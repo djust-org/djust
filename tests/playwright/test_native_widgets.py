@@ -126,8 +126,14 @@ def test_widget_instances_and_save_actions(page: Page, transport: str) -> None:
     right.fill("Unsent right draft")
     expect(page.locator("#save-count")).to_have_text("Server saves 0")
     update_props = page.get_by_role("button", name="Update left props", exact=True)
+    widget_id = None
     if socket is None:
-        update_props.click()
+        with page.expect_response(
+            lambda response: response.request.headers.get("x-djust-event") == "bump_left"
+        ) as http_response:
+            update_props.click()
+        assert http_response.value.ok
+        frame = http_response.value.json()
     else:
 
         def is_prop_update(raw: str | bytes) -> bool:
@@ -136,20 +142,20 @@ def test_widget_instances_and_save_actions(page: Page, transport: str) -> None:
 
         widget_id = left_editor.get_attribute("dj-id")
         assert widget_id is not None
-        with socket.expect_event("framereceived", predicate=is_prop_update) as response:
+        with socket.expect_event("framereceived", predicate=is_prop_update) as ws_response:
             update_props.click()
-        frame = json.loads(response.value)
-        assert "html" not in frame, "The first widget prop update sent a full HTML frame"
-        prop_patches = [
-            patch
-            for patch in frame["patches"]
-            if patch["type"] == "SetAttr"
-            and patch["key"] == "dj-hook-value-props"
-            and patch.get("d") == widget_id
-        ]
-        assert [json.loads(patch["value"]) for patch in prop_patches] == [
-            {"label": "Left", "revision": 1}
-        ]
+        frame = json.loads(ws_response.value)
+    assert "html" not in frame, f"The first widget prop update sent full HTML over {transport}"
+    prop_patches = [
+        patch
+        for patch in frame["patches"]
+        if patch["type"] == "SetAttr"
+        and patch["key"] == "dj-hook-value-props"
+        and (widget_id is None or patch.get("d") == widget_id)
+    ]
+    assert [json.loads(patch["value"]) for patch in prop_patches] == [
+        {"label": "Left", "revision": 1}
+    ]
     expect(left_editor.get_by_text("Server revision 1", exact=True)).to_be_visible()
     expect(right_editor.get_by_text("Server revision 0", exact=True)).to_be_visible()
     expect(left).to_have_value(left_text)
