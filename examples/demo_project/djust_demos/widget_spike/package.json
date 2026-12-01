@@ -6,8 +6,7 @@
     "build": "npm run build:react && npm run build:vue && npm run build:svelte",
     "build:react": "esbuild demo.jsx --bundle --minify --format=iife --outfile=../static/demos/widget-spike/bundle.js",
     "build:vue": "esbuild demo-vue.js --bundle --minify --format=iife --define:__VUE_OPTIONS_API__=true --define:__VUE_PROD_DEVTOOLS__=false --define:__VUE_PROD_HYDRATION_MISMATCH_DETAILS__=false --outfile=../static/demos/widget-spike/vue.js",
-    "build:svelte": "node build-svelte.js",
-    "test": "node --test widget-hook.test.js"
+    "build:svelte": "node build-svelte.js"
   },
   "dependencies": {
     "react": "19.3.1",

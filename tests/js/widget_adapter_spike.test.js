@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { createWidgetHook } from './widget-hook.js';
+import { test } from 'vitest';
+import { createWidgetHook } from '../../examples/demo_project/djust_demos/widget_spike/widget-hook.js';
 
 function plainAdapter() {
     const calls = [];

@@ -16,7 +16,8 @@ Use a working djust demo environment with its database migrated.
 5. Save the left draft. The left saved text and server save count should update.
 6. Remove and restore the right editor. It should start with an empty draft.
 
-`npm test` exercises the shared hook with a plain JavaScript adapter.
+From the repository root, run `npm test -- tests/js/widget_adapter_spike.test.js`
+to exercise the shared hook with a plain JavaScript adapter.
 `tests/playwright/test_widget_adapter_spike.py` exercises all three demos on
 WebSocket and HTTP. The WebSocket cases also request full HTML recovery.
 Set `DJUST_BASE_URL` to your demo server URL if it uses a different port.
