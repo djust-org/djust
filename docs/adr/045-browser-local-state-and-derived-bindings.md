@@ -4,7 +4,7 @@
 **Date**: 2026-12-01
 **Deciders**: Project maintainers
 **Evidence baseline**: `7a3a29e37` on `main`.
-**Related**: [ADR-025](025-js-extension-sockets.md), [ADR-034](034-component-scoped-events-and-bindings.md), [ADR-038](038-explicit-context-and-state-exposure.md).
+**Related**: [ADR-020](020-island-attribute-component-interop.md), [ADR-025](025-js-extension-sockets.md), [ADR-032](032-component-scoped-rendering.md), [ADR-034](034-component-scoped-events-and-bindings.md), [ADR-038](038-explicit-context-and-state-exposure.md).
 
 ## Context
 
@@ -19,6 +19,22 @@ that needs data can run on the server. Apply that ownership distinction to
 djust's existing HTML templates and command format. The browser can own a
 selection among pre-rendered panels. The LiveView owns a filter that queries
 records or changes the URL. [Topcoat's reactivity model](https://github.com/tokio-rs/topcoat/blob/v0.12.1/README.md#client-reactivity-without-the-boilerplate)
+
+### What djust already provides
+
+| Existing feature | What it handles |
+| --- | --- |
+| [Native controls and JS Commands](../website/guides/js-commands.md) | Browser-local actions such as opening a disclosure or applying a sequence of DOM changes. |
+| [Hooks and ignored DOM](../website/guides/hooks.md) | App or widget code owns its state and DOM. Put the hook and its changing values on a patched wrapper around an ignored child. `dj-ignore-attrs` gives client code control over selected attributes. This is the supported contract that superseded the proposed `dj-island` attribute in [ADR-020](020-island-attribute-component-interop.md). |
+| [Embedded and lazy LiveViews](../website/guides/multiple-views.md) | Independently mounted server-rendered regions. A lazy chart or chat widget can keep its own state, render and event routing. |
+| [Component-scoped rendering](032-component-scoped-rendering.md) | Server-side component events can update only the component subtree when the scoped-render conditions hold. |
+| [`{% dj_activity %}`](../website/guides/activity.md) | A server-rendered panel keeps its DOM, form values and scroll state when hidden. The activity runtime also gates work for hidden panels. |
+
+[ADR-025](025-js-extension-sockets.md#non-goals) left a general client
+reactivity engine out of djust. This proposal revisits that decision for
+one case. A named browser-local value drives several presentation attributes
+and the patch lifecycle reapplies those bindings. Native controls, JS command
+chains and hooks can already produce the individual effects.
 
 ## Decision
 
@@ -110,6 +126,9 @@ restore its latest fallback. A fresh element supplies its own fallback.
 Keep one client writer per sink. An attribute claimed by `dj-ignore-attrs`
 is ineligible for binding. Leave `dj-update="ignore"` subtrees to their
 existing owner.
+Keep visibility on a `data-djust-activity` wrapper under its existing
+server contract. A local scope inside the panel can control its own
+presentation.
 
 Use the existing patch change records to discover inserted declarations and
 recheck affected bindings. Use `reinitAfterDOMUpdate` for mount and full
@@ -145,8 +164,11 @@ changing a binding. These rules apply equally to WebSocket and HTTP transports.
 
 ## Delivery and acceptance
 
-1. Implement the parser, scoped store and two JS Commands. Exercise a
-   two-panel demo using only app-authored HTML. Unit-test malformed JSON,
+1. Build a two-panel demo using existing JS Commands. Implement the parser,
+   scoped store and two commands in a second version of the same demo.
+   Compare how much application code each version needs to keep both panels
+   and their controls in sync. Use the result to decide if the proposal
+   justifies a runtime addition. Unit-test malformed JSON,
    unknown names, type mismatches, unsafe attribute names, duplicate widget
    instances, and nested-scope isolation.
 2. Wire the store into the patch, morph, and view lifecycle. Test attribute
