@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Use a native djust widget</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body {
+            margin: 0;
+            font: 1rem / 1.6 system-ui, sans-serif;
+        }
+        main {
+            max-inline-size: 52rem;
+            margin-inline: auto;
+            padding: 2rem 1rem 3rem;
+        }
+        h1, h2 { line-height: 1.2; }
+        section { margin-block-start: 2rem; }
+        pre {
+            overflow-x: auto;
+            padding: 1rem;
+            background: color-mix(in srgb, Canvas, CanvasText 6%);
+            border: 1px solid GrayText;
+            border-radius: .5rem;
+        }
+        iframe {
+            display: block;
+            box-sizing: border-box;
+            inline-size: 100%;
+            block-size: 30rem;
+            color-scheme: normal;
+            background: white;
+            border: 1px solid GrayText;
+            border-radius: .5rem;
+        }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Use a native djust widget</h1>
+    <p>Add the prebuilt notes editor to a Django LiveView. You will pass props from the server,
+        save a draft through a LiveView event, and see how a patch keeps the draft in place.
+        Django serves the editor as a static asset.</p>
+
+    <section aria-labelledby="try">
+        <h2 id="try">1. Try the editor</h2>
+        <ol>
+            <li>Type a draft in the left editor.</li>
+            <li>Click <strong>Update left props</strong>. The server revision increases and the
+                draft stays in the editor.</li>
+            <li>Click <strong>Save</strong> in the left editor. The page shows the saved text and
+                increases the server save count.</li>
+        </ol>
+        <p><a href="{% url 'editors' %}">Open the demo on its own</a> to give the editor more room.</p>
+        <iframe src="{% url 'editors' %}" title="Live notes editor demo"></iframe>
+    </section>
+
+    <section aria-labelledby="declare">
+        <h2 id="declare">2. Declare the widget in HTML</h2>
+        <p>In your LiveView template, load <code>djust_widgets</code>. Give the editor a stable
+            ID, pass its props, and map its <code>save</code> action to <code>save_left</code>.</p>
+        <pre><code>{% verbatim %}{% load djust_widgets %}
+&lt;main dj-root&gt;
+    &lt;button type="button" dj-click="bump_left"&gt;Update left props&lt;/button&gt;
+    {% djust_widget "notes-editor" id="left-editor" props=left_props on_save="save_left" %}
+    &lt;p&gt;Saved left note &lt;output id="left-saved"&gt;{{ left_saved }}&lt;/output&gt;&lt;/p&gt;
+    &lt;p&gt;Server saves {{ saves }}&lt;/p&gt;
+&lt;/main&gt;{% endverbatim %}</code></pre>
+        <p>Include <code>{% verbatim %}{% djust_client_config %}{% endverbatim %}</code> from
+            <code>live_tags</code> in your base template. Run <code>collectstatic</code> to serve the
+            editor from Django’s configured static files.</p>
+    </section>
+
+    <section aria-labelledby="handle">
+        <h2 id="handle">3. Handle prop updates and saves in Python</h2>
+        <p>Declare the values with <code>state()</code> on the view. Assign a new props object when
+            the server revision changes. The editor sends the draft as <code>text</code> when the
+            reader clicks Save.</p>
+        <pre><code>from djust import LiveView, event_handler, state
+
+
+class WidgetDemoView(LiveView):
+    template_name = "editors.html"
+    left_props = state({"label": "Left", "revision": 0}, persist="server")
+    left_saved = state("", persist="server")
+    saves = state(0, persist="server")
+
+    @event_handler()
+    def bump_left(self) -&gt; None:
+        self.left_props = {**self.left_props, "revision": self.left_props["revision"] + 1}
+
+    @event_handler()
+    def save_left(self, text: str) -&gt; None:
+        self.left_saved = text
+        self.saves += 1</code></pre>
+        <p>The demo saves into this LiveView’s session state. For a database-backed note, validate
+            the draft and check the user’s edit permission in the save handler before writing.</p>
+    </section>
+
+    <section aria-labelledby="verify">
+        <h2 id="verify">4. Inspect the patch and run the checks</h2>
+        <ol>
+            <li>Open the demo on its own. In browser developer tools, open Network and reload.</li>
+            <li>Select the <code>/ws/live/</code> connection. Click <strong>Update left props</strong>
+                and inspect the incoming <code>render</code> message.</li>
+            <li>Find the <code>SetAttr</code> patch for <code>dj-hook-value-props</code>. Its JSON
+                value contains the new revision. The editor keeps ownership of its draft.</li>
+        </ol>
+        <p>Run these commands from the repository root. Django checks the widget declarations.
+            The audit lists each widget’s source location, asset, and action mappings.</p>
+        <pre><code>uv run --no-sync python examples/widget_demo/manage.py check --tag djust
+uv run --no-sync python examples/widget_demo/manage.py djust_audit --json</code></pre>
+    </section>
+</main>
+</body>
+</html>

@@ -78,5 +78,6 @@ Run `python manage.py djust_audit --json` to see each widget's source location,
 identity, static asset, and action mapping. Computed names, IDs or handler
 names are reported as unresolved. The audit omits props and payloads.
 
-The [plain Django example](../../../examples/widget_demo/) demonstrates
-the prebuilt widget and requires no frontend toolchain.
+The [plain Django example](../../../examples/widget_demo/) includes an
+interactive HTML tutorial at `/tutorial/`. Follow it to declare the notes
+editor, update its props, save a draft, and inspect the patch in your browser.
