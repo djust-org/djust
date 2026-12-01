@@ -84,8 +84,9 @@ The proposed wire format below shows the rendered HTML.
   renders the matching initial attributes so they are correct before hydration.
 - `data-dj-local-bind` maps an allowed attribute to a boolean result. The
   accepted forms are a boolean key such as `"open"`, a boolean negation such
-  as `["not","open"]`, and string equality such as `["eq","panel","data"]`.
-  The last form supports a selection shared by multiple pre-rendered panels.
+  as `["not","open"]`, and string comparison with `eq` or `ne`, such as
+  `["eq","panel","data"]`. A tab and its panel can use opposite comparisons
+  against the same key and value.
 - `JS.set_local(key, value)` and `JS.toggle_local(key)` append operations to
   the existing command chain. Set requires a declared key and a value of its
   original type. Toggle requires a boolean key. Both resolve scope from the
@@ -193,6 +194,11 @@ inspect them. Keep diagnostics free of state values, event payloads, and
 browser click logs.
 
 ## Delivery and acceptance
+
+The [tabs demo](../../examples/demo_project/djust_demos/templates/demos/local_tabs.html)
+is at `/demos/local-tabs/` in the Django demo project. Both versions render through
+one template and use the same keyboard controls. The declarative side uses a
+demo-local `JS.ext` command and hook to test the authoring model.
 
 1. Build a two-panel demo using existing JS Commands. Implement the parser,
    scoped store and two commands in a second version of the same demo.

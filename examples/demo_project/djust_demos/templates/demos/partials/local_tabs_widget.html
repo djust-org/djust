@@ -1,0 +1,44 @@
+<section class="demo-widget" id="{{ widget.id }}" dj-hook="Adr045Tabs"
+    {% if widget.local_scope %}data-dj-local="{{ widget.local_scope }}"{% endif %}>
+    <h2 id="{{ widget.id }}-title">{{ widget.title }}</h2>
+    <div class="tab-list" role="tablist" aria-labelledby="{{ widget.id }}-title">
+        {% for tab in widget.tabs %}
+            <button type="button" role="tab" id="{{ tab.tab_id }}"
+                    aria-controls="{{ tab.panel_id }}"
+                    aria-selected="{% if tab.selected %}true{% else %}false{% endif %}"
+                    tabindex="{% if tab.selected %}0{% else %}-1{% endif %}"
+                    dj-click="{{ tab.action }}"
+                    {% if widget.local_scope %}data-dj-local-bind="{{ tab.tab_binding }}"
+                    {% else %}dj-ignore-attrs="aria-selected,tabindex"{% endif %}>
+                {{ tab.label }}
+            </button>
+        {% endfor %}
+    </div>
+    {% for tab in widget.tabs %}
+        <div class="tab-panel" role="tabpanel" id="{{ tab.panel_id }}" dj-key="{{ tab.panel_id }}"
+             aria-labelledby="{{ tab.tab_id }}" tabindex="0"
+             {% if not tab.selected %}hidden{% endif %}
+             {% if widget.local_scope %}data-dj-local-bind="{{ tab.panel_binding }}"
+             {% else %}dj-ignore-attrs="hidden"{% endif %}>
+            {% if tab.name == "overview" %}
+                <p>This content was rendered on the server. Selecting the tab runs in the browser.</p>
+            {% else %}
+                <label for="{{ tab.panel_id }}-note">Draft note</label>
+                <textarea id="{{ tab.panel_id }}-note" rows="2"></textarea>
+            {% endif %}
+            <p class="panel-revision">Panel revision {{ revision }}</p>
+        </div>
+    {% endfor %}
+    <details>
+        <summary>Details tab · {{ widget.details.operations }} command{{ widget.details.operations|pluralize }}</summary>
+        {% if widget.local_scope %}
+            <p><code>data-dj-local</code></p>
+            <pre>{{ widget.local_scope }}</pre>
+            <p><code>data-dj-local-bind</code> on the Details tab and panel</p>
+            <pre>{{ widget.details.tab_binding }}
+{{ widget.details.panel_binding }}</pre>
+        {% endif %}
+        <p><code>dj-click</code> on the Details tab</p>
+        <pre>{{ widget.details.action }}</pre>
+    </details>
+</section>

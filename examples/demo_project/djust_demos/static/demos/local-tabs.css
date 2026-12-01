@@ -1,0 +1,98 @@
+:root {
+    color-scheme: light;
+    font-family: system-ui, sans-serif;
+    color: #182331;
+    background: #f2f5f8;
+}
+
+body { margin: 0; }
+
+.local-tabs-demo {
+    max-width: 68rem;
+    margin: auto;
+    padding: clamp(1.25rem, 5vw, 4rem);
+}
+
+h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.25rem); letter-spacing: -.04em; }
+h2 { margin: 0 0 1rem; font-size: 1.2rem; }
+p { line-height: 1.5; }
+
+.demo-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .65rem;
+    align-items: center;
+    margin-top: 2rem;
+}
+
+button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    min-height: 2.5rem;
+}
+
+.demo-controls button {
+    background: white;
+    padding: .45rem .85rem;
+    border: 1px solid #a7b5c5;
+    border-radius: .5rem;
+}
+
+.demo-hint, .panel-revision, output { color: #44576c; font-size: .9rem; }
+
+.demo-comparison {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    gap: 1rem;
+    margin-top: 1.5rem;
+}
+
+.demo-widget {
+    min-width: 0;
+    background: white;
+    border: 1px solid #c9d4df;
+    border-radius: .85rem;
+    padding: 1.25rem;
+}
+
+.tab-list {
+    display: flex;
+    gap: .25rem;
+    border-bottom: 1px solid #c9d4df;
+}
+
+.tab-list button {
+    border: 0;
+    border-radius: .4rem .4rem 0 0;
+    background: transparent;
+    padding: .45rem .85rem;
+}
+
+.tab-list button[aria-selected="true"] {
+    box-shadow: inset 0 -3px #126056;
+    background: #e3f0ed;
+    color: #114c44;
+    font-weight: 650;
+}
+
+:focus-visible { outline: 2px solid #127168; outline-offset: 3px; }
+.tab-panel { min-height: 8rem; padding-top: 1rem; }
+.tab-panel p { margin: 0 0 .75rem; }
+.tab-panel label { display: block; margin-bottom: .35rem; }
+
+textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid #a7b5c5;
+    border-radius: .45rem;
+    padding: .5rem;
+    color: inherit;
+    font: inherit;
+    margin-bottom: .75rem;
+}
+
+details { border-top: 1px solid #c9d4df; padding-top: .75rem; }
+summary { cursor: pointer; font-size: .9rem; }
+pre { background: #f2f5f8; padding: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -4,6 +4,7 @@ URL configuration for djust_demos app.
 
 from django.urls import path
 from .views import *
+from .views.local_tabs_demo import LocalTabsDemoView
 
 app_name = "demos"
 
@@ -18,6 +19,7 @@ urlpatterns = [
     path("shadcn/", DemosIndexShadcnView.as_view(), name="shadcn"),
     # Basic Demos
     path("counter/", CounterView.as_view(), name="counter"),
+    path("local-tabs/", LocalTabsDemoView.as_view(), name="local-tabs"),
     # Nav Demo (#1742) — dj-navigate cross-view SPA flow dogfood.
     # Two plain LiveViews linked by dj-navigate; the route map auto-derives
     # from these URLconf entries (no live_session wiring needed — #1733).
