@@ -1,0 +1,12 @@
+{
+  "name": "djust-notes-widget",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "svelte": "5.59.2"
+  }
+}

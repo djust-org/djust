@@ -164,6 +164,48 @@ function _djustIsCoreBundle() {
     return window.djust._clientBundle === 'core';
 }
 
+function _djustLoadScript(url, name, kind) {
+    return new Promise(function (resolve, reject) {
+        const timeoutMs = window.djust._chunkLoadTimeoutMs || _DJUST_CHUNK_TIMEOUT_MS;
+        const script = document.createElement('script');
+        const timer = setTimeout(function () {
+            script.remove();
+            reject(new Error('[djust] ' + kind + ' ' + name + ' did not load within ' +
+                timeoutMs + ' ms (' + url + ')'));
+        }, timeoutMs);
+        script.src = url;
+        const nonce = _djustClientNonce();
+        if (nonce) script.setAttribute('nonce', nonce);
+        script.setAttribute(kind === 'client chunk' ? 'data-djust-chunk' : 'data-djust-widget-asset', name);
+        script.onload = function () { clearTimeout(timer); resolve(); };
+        script.onerror = function () {
+            clearTimeout(timer);
+            script.remove();
+            reject(new Error('[djust] failed to load ' + kind + ' ' + name + ' from ' + url));
+        };
+        document.head.appendChild(script);
+    });
+}
+
+// Resolve only configured static assets, from the trusted executing client
+// tag. The widget markup supplies a registry key, never a script URL.
+function _djustLoadWidgetAsset(name) {
+    const own = _djustClientScript;
+    const raw = own?.getAttribute('data-djust-widget-assets');
+    let url = null;
+    if (raw) {
+        try {
+            const assets = JSON.parse(raw);
+            const asset = assets && Object.hasOwn(assets, name) ? Reflect.get(assets, name) : null;
+            if (typeof asset === 'string') url = _djustSameOriginScriptUrl(asset, own);
+        } catch (_err) {
+            if (globalThis.djustDebug) console.log('[djust] unreadable widget asset map');
+        }
+    }
+    if (!url) return Promise.reject(new Error('[djust] missing or invalid widget asset'));
+    return _djustLoadScript(url, name, 'widget asset');
+}
+
 /**
  * Load one client chunk. Resolves once its code has run; resolves at once
  * when it is already loaded or when the full bundle is running.
@@ -182,25 +224,7 @@ function loadClientChunk(name) {
         return Promise.reject(new Error('[djust] cannot locate client chunk ' + name +
             ': the client script has no src (use the full bundle, client.min.js)'));
     }
-    const promise = new Promise(function (resolve, reject) {
-        // window.djust._chunkLoadTimeoutMs: private override, for tests.
-        const timeoutMs = window.djust._chunkLoadTimeoutMs || _DJUST_CHUNK_TIMEOUT_MS;
-        const timer = setTimeout(function () {
-            reject(new Error('[djust] client chunk ' + name + ' did not load within ' +
-                timeoutMs + ' ms (' + url + ')'));
-        }, timeoutMs);
-        const script = document.createElement('script');
-        script.src = url;
-        const nonce = _djustClientNonce();
-        if (nonce) script.setAttribute('nonce', nonce);
-        script.setAttribute('data-djust-chunk', name);
-        script.onload = function () { clearTimeout(timer); resolve(); };
-        script.onerror = function () {
-            clearTimeout(timer);
-            reject(new Error('[djust] failed to load client chunk ' + name + ' from ' + url));
-        };
-        document.head.appendChild(script);
-    });
+    const promise = _djustLoadScript(url, name, 'client chunk');
     // eslint-disable-next-line security/detect-object-injection
     _djustChunkPromises[name] = promise;
     promise.catch(function () {
@@ -472,3 +496,4 @@ function _djustExposeChunkScope() {
 
 window.djust.loadClientChunk = loadClientChunk;
 window.djust._neededClientChunks = _djustNeededChunks;
+window.djust._loadWidgetAsset = _djustLoadWidgetAsset;

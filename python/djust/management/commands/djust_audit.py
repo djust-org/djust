@@ -1078,7 +1078,23 @@ class Command(BaseCommand):
 
     def _collect_audits(self, app_label: Optional[str], verbose: bool) -> list[Any]:
         """Discover and audit all LiveView and LiveComponent subclasses."""
+        from djust._template_bindings import django_engine
+        from djust.checks.bindings import scan_owner
+        from djust.checks.components import _routed_liveview_classes
+
+        # Import the URLconf even when the caller passed --skip-checks.
+        tuple(_routed_liveview_classes())
+        engine = django_engine()
+        cache: dict[Any, Any] = {}
         audits: list[Any] = []
+
+        def collect(cls: type, cls_type: str, kind: str, base: type) -> None:
+            audit = _audit_class(cls, cls_type, verbose, base_classes=[base])
+            if engine is not None:
+                widgets = scan_owner(cls, kind, engine, cache).widgets
+                if widgets:
+                    audit["widgets"] = widgets
+            audits.append(audit)
 
         # Discover LiveViews
         from djust.live_view import LiveView
@@ -1088,7 +1104,7 @@ class Command(BaseCommand):
                 continue
             if app_label and _app_label_for_class(cls) != app_label:
                 continue
-            audits.append(_audit_class(cls, "LiveView", verbose, base_classes=[LiveView]))
+            collect(cls, "LiveView", "view", LiveView)
 
         # Discover LiveComponents
         try:
@@ -1099,9 +1115,7 @@ class Command(BaseCommand):
                     continue
                 if app_label and _app_label_for_class(cls) != app_label:
                     continue
-                audits.append(
-                    _audit_class(cls, "LiveComponent", verbose, base_classes=[LiveComponent])
-                )
+                collect(cls, "LiveComponent", "component", LiveComponent)
         except ImportError:
             pass  # LiveComponent not available (optional module)
 
@@ -1188,6 +1202,23 @@ class Command(BaseCommand):
                     )
                 )
                 self.stdout.write("    Template:   %s" % audit["template"])
+                for widget in audit.get("widgets", ()):
+                    actions = ", ".join(
+                        "%s → %s" % (action, handler or "(unresolved)")
+                        for action, handler in widget["actions"].items()
+                    )
+                    self.stdout.write(
+                        "    Widget:     %s (%s) at %s:%d%s"
+                        % (
+                            widget["widget"] or "(unresolved)",
+                            widget["status"],
+                            widget["file"],
+                            widget["line"],
+                            " · " + actions if actions else "",
+                        )
+                    )
+                    for finding in widget["findings"]:
+                        self.stdout.write("                %s" % finding)
 
                 # Auth info
                 auth = audit.get("auth", {})

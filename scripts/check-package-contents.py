@@ -42,6 +42,9 @@ REQUIRED = [
     "djust/static/djust/chunks/cursor-overlay.js",
     "djust/static/djust/chunks/tutorial.js",
     "djust/static/djust/chunks/service-worker.js",
+    # The prebuilt widget is collected by Django from an installed release.
+    "djust/static/djust/widgets/notes.js",
+    "djust/static/djust/widgets/notes.LICENSE.txt",
 ]
 
 
