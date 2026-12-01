@@ -91,14 +91,21 @@ def test_local_tabs_demo() -> None:
 
             page.get_by_role("button", name="Replace panels").click()
             expect(page.locator("#tabs-revision")).to_have_text("Server revision 2")
-            expect(page.locator("#bindings-details-panel-1")).to_be_visible()
             expect_selected(page, "bindings", "details")
+            expect(
+                page.locator("#bindings").get_by_role("heading", name="Details panel")
+            ).to_be_visible()
+            expect(page.locator("#bindings textarea")).to_have_value("")
+            expect(page.locator("#commands-details-tab")).to_have_attribute("aria-selected", "true")
             expect(page.locator("#commands-details-panel-1")).to_be_hidden()
-            expect(page.locator("#commands-overview-panel-1")).to_be_visible()
+            expect(
+                page.locator("#commands").get_by_role("heading", name="Overview panel")
+            ).to_be_visible()
             if screenshot := os.getenv("DJUST_TABS_SCREENSHOT"):
                 page.screenshot(path=screenshot, full_page=True)
             page.locator("#commands-details-tab").click()
             expect_selected(page, "commands", "details")
+            expect(page.locator("#commands textarea")).to_have_value("")
 
             assert outbound_events == ["patch_tabs", "replace_panels"]
             assert posts == []

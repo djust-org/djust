@@ -20,6 +20,7 @@
              {% if not tab.selected %}hidden{% endif %}
              {% if widget.local_scope %}data-dj-local-bind="{{ tab.panel_binding }}"
              {% else %}dj-ignore-attrs="hidden"{% endif %}>
+            <h3>{{ tab.label }} panel</h3>
             {% if tab.name == "overview" %}
                 <p>This content was rendered on the server. Selecting the tab runs in the browser.</p>
             {% else %}

@@ -78,6 +78,7 @@ button {
 
 :focus-visible { outline: 2px solid #127168; outline-offset: 3px; }
 .tab-panel { min-height: 8rem; padding-top: 1rem; }
+.tab-panel h3 { margin: 0 0 .5rem; font-size: 1rem; }
 .tab-panel p { margin: 0 0 .75rem; }
 .tab-panel label { display: block; margin-bottom: .35rem; }
 
