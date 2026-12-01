@@ -125,7 +125,31 @@ def test_widget_instances_and_save_actions(page: Page, transport: str) -> None:
     left.fill(left_text)
     right.fill("Unsent right draft")
     expect(page.locator("#save-count")).to_have_text("Server saves 0")
-    page.get_by_role("button", name="Update left props", exact=True).click()
+    update_props = page.get_by_role("button", name="Update left props", exact=True)
+    if socket is None:
+        update_props.click()
+    else:
+
+        def is_prop_update(raw: str | bytes) -> bool:
+            frame = json.loads(raw)
+            return frame.get("type") == "render" and frame.get("event_name") == "bump_left"
+
+        widget_id = left_editor.get_attribute("dj-id")
+        assert widget_id is not None
+        with socket.expect_event("framereceived", predicate=is_prop_update) as response:
+            update_props.click()
+        frame = json.loads(response.value)
+        assert "html" not in frame, "The first widget prop update sent a full HTML frame"
+        prop_patches = [
+            patch
+            for patch in frame["patches"]
+            if patch["type"] == "SetAttr"
+            and patch["key"] == "dj-hook-value-props"
+            and patch.get("d") == widget_id
+        ]
+        assert [json.loads(patch["value"]) for patch in prop_patches] == [
+            {"label": "Left", "revision": 1}
+        ]
     expect(left_editor.get_by_text("Server revision 1", exact=True)).to_be_visible()
     expect(right_editor.get_by_text("Server revision 0", exact=True)).to_be_visible()
     expect(left).to_have_value(left_text)

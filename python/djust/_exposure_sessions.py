@@ -35,6 +35,7 @@ from ._exposure import (
     StateLimitError,
     StateLimits,
     clone_json_state,
+    explicit_state_projection,
 )
 
 _SERVER_SESSION_TYPES = (DBSession, CachedDBSession, CacheSession, FileSession)
@@ -589,7 +590,15 @@ def load_server_state(view: Any, request: Any) -> dict[str, Any] | None:
             restored = adapter.load()
         except ExposureError:
             restored = None
-    declared_restored = restored is not None
+    declared_changed = restored is not None
+    if restored is not None and adapter is not None and not adapter.contract.components:
+        try:
+            mounted = explicit_state_projection(view, "server")
+        except ExposureError:
+            pass  # When the comparison is unavailable, keep the full-HTML safeguard.
+        else:
+            # Compare the JSON values so e.g. 1, 1.0 and true stay distinct.
+            declared_changed = json.dumps(restored) != json.dumps(mounted)
     # Assigned again after handle_params() when the URL is the one they were
     # saved under (``finish_mount``): one rule for declared and undeclared state.
     # Interactive components' records are restored once, not re-assigned (#4046).
@@ -602,8 +611,8 @@ def load_server_state(view: Any, request: Any) -> dict[str, Any] | None:
     if automatic is not None:
         restored = {**automatic, **(restored or {})}
     # For the socket mount (#1977): did the restore change what mount() built?
-    view.__dict__["_djust_restore_changed_view"] = declared_restored or not view.__dict__.get(
-        "_djust_auto_restore_same", False
+    view.__dict__["_djust_restore_changed_view"] = declared_changed or (
+        automatic is not None and not view.__dict__.get("_djust_auto_restore_same", False)
     )
     return restored
 
