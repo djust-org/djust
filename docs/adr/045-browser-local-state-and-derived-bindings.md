@@ -4,7 +4,7 @@
 **Date**: 2026-12-01
 **Deciders**: Project maintainers
 **Evidence baseline**: `7a3a29e37` on `main`.
-**Related**: [ADR-020](020-island-attribute-component-interop.md), [ADR-025](025-js-extension-sockets.md), [ADR-032](032-component-scoped-rendering.md), [ADR-034](034-component-scoped-events-and-bindings.md), [ADR-038](038-explicit-context-and-state-exposure.md).
+**Related**: [ADR-020](020-island-attribute-component-interop.md), [ADR-025](025-js-extension-sockets.md), [ADR-032](032-component-scoped-rendering.md), [ADR-034](034-component-scoped-events-and-bindings.md), [ADR-037](037-event-contract-checks-and-executable-documentation.md), [ADR-038](038-explicit-context-and-state-exposure.md).
 
 ## Context
 
@@ -48,9 +48,22 @@ The browser interprets data attributes and the existing command JSON. Django
 and other djust hosts can emit the same markup. A host can add an authoring
 helper without defining a second runtime protocol.
 
+### Design criteria
+
+- Keep the template readable. A reviewer should be able to follow the initial
+  value, what changes it, and which elements depend on it from the template.
+  Use native controls where they express the whole interaction.
+- Declare the state once per widget. Derive every managed attribute from
+  that state. Reuse the existing JS Command chain and view lifecycle.
+  A Django authoring helper, if needed, derives both the initial HTML
+  attributes and browser bindings from the same inputs.
+- Maintain one contract for the allowed values, expressions, commands, and
+  target attributes. Have the browser and checker consume the same contract
+  data. Run shared valid and invalid fixtures against both implementations.
+
 ### Declaration and commands
 
-The proposed names below make the contract concrete.
+The proposed wire format below shows the rendered HTML.
 
 ```html
 <section id="report-options" data-dj-local='{"open":false}'>
@@ -162,13 +175,31 @@ event path. Local state cannot grant permission or trigger a server call by
 changing a binding. These rules apply equally to WebSocket and HTTP transports.
 [ADR-038](038-explicit-context-and-state-exposure.md)
 
+### Checks and audit
+
+Extend the existing Django template checks. Report malformed literal
+declarations, unknown keys, incompatible types, and unsupported targets
+with a source location and a suggested correction. When the scope and
+initial values are literal, check that the initial HTML agrees with the
+bindings. Check commands against their statically resolved scope. Use
+rendered fixtures for dynamic markup and validate all markup in the client.
+[ADR-037](037-event-contract-checks-and-executable-documentation.md)
+
+Use the same template analysis in `djust_audit`. Report where a local scope
+is declared, which presentation attributes it can change, and any explicit
+server event in the same command chain. Use the existing handler audit for
+that event. Report dynamic declarations as unresolved when the audit cannot
+inspect them. Keep diagnostics free of state values, event payloads, and
+browser click logs.
+
 ## Delivery and acceptance
 
 1. Build a two-panel demo using existing JS Commands. Implement the parser,
    scoped store and two commands in a second version of the same demo.
-   Compare how much application code each version needs to keep both panels
-   and their controls in sync. Use the result to decide if the proposal
-   justifies a runtime addition. Unit-test malformed JSON,
+   Verify that the new version declares selection once and keeps both
+   panels and their controls in sync without app-authored lifecycle code.
+   Compare the authoring effort with the existing version before adding
+   code to the client bundle. Unit-test malformed JSON,
    unknown names, type mismatches, unsafe attribute names, duplicate widget
    instances, and nested-scope isolation.
 2. Wire the store into the patch, morph, and view lifecycle. Test attribute
@@ -177,10 +208,10 @@ changing a binding. These rules apply equally to WebSocket and HTTP transports.
    logical mount. Exercise WebSocket and HTTP fallback. Assert that a local
    change leaves the DOM shape digest stable and that a normal server patch
    still applies with the panel open.
-3. Publish the template example and add it to the framework's discovery
-   reference. Check literal declarations with the existing template checks
-   where their scope can be resolved statically. In a browser, verify the
-   default HTML, keyboard activation,
+3. Use one executable example for documentation and capability discovery.
+   Demonstrate that an invalid fixture produces a source-located finding
+   and that the audit reports the binding without exposing its values.
+   In a browser, verify the default HTML, keyboard activation,
    synchronized visibility and ARIA state, and no event frame or POST for a
    local-only action. Verify that a separate server-backed search sends its
    normal typed event and still honors permissions. Measure the change in
