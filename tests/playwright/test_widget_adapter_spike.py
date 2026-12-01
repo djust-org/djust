@@ -10,7 +10,8 @@ from ._transports import INIT
 
 
 @pytest.mark.parametrize("transport", ["websocket", "http"])
-def test_widget_adapter_spike(transport: str) -> None:
+@pytest.mark.parametrize("framework,suffix", [("React", ""), ("Vue", "vue/")])
+def test_widget_adapter_spike(transport: str, framework: str, suffix: str) -> None:
     base = os.getenv("DJUST_BASE_URL", "http://127.0.0.1:64746")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("DJUST_BROWSER_CHANNEL"))
@@ -24,7 +25,7 @@ def test_widget_adapter_spike(transport: str) -> None:
                 document.addEventListener('widget-spike:lifecycle',
                     event => window.widgetLifecycle.push(event.detail));"""
             )
-            url = f"{base}/demos/widget-spike/"
+            url = f"{base}/demos/widget-spike/{suffix}"
             if transport == "websocket":
                 with page.expect_websocket() as socket_info:
                     page.goto(url)
@@ -50,8 +51,23 @@ def test_widget_adapter_spike(transport: str) -> None:
                 page.goto(url)
                 page.wait_for_function("window.djust?.liveViewInstance?.httpOnly === true")
 
+            expect(
+                page.get_by_role("heading", name=f"{framework} widget adapter spike")
+            ).to_be_visible()
+            expect(page.get_by_role("link", name=framework)).to_have_attribute(
+                "aria-current", "page"
+            )
+            bundle = "vue.js" if framework == "Vue" else "bundle.js"
+            expect(page.locator("script[src*='demos/widget-spike/']")).to_have_attribute(
+                "src", f"/static/demos/widget-spike/{bundle}"
+            )
+
             left = page.get_by_role("textbox", name="Left draft")
             right = page.get_by_role("textbox", name="Right draft")
+            if framework == "Vue":
+                mount = page.locator("#left-editor-mount")
+                expect(mount.locator(":scope > [data-v-app]")).to_be_attached()
+                assert mount.get_attribute("data-v-app") is None
             left.fill('Left <draft> "&"')
             right.fill("Right draft")
             assert calls == []
@@ -63,7 +79,7 @@ def test_widget_adapter_spike(transport: str) -> None:
 
             if transport == "websocket":
                 # A client-only attribute on the server-owned wrapper disappears
-                # after the real recovery frame morphs it. React's draft stays.
+                # after the real recovery frame morphs it. Widget drafts stay.
                 page.evaluate(
                     """() => {
                         document.querySelector('#left-editor').setAttribute('data-recovery-probe', 'pending');

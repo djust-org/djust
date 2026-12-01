@@ -1,4 +1,4 @@
-"""Two renderers exercise independent local drafts and LiveView event routing."""
+"""React and Vue versions of the same widget adapter demo."""
 
 from typing import Any
 
@@ -9,6 +9,8 @@ class WidgetSpikeView(LiveView):
     template_name = "demos/widget_spike.html"
     exposure_policy = "explicit"
     login_required = False  # The demo only handles session-local, synthetic notes.
+    framework = "React"
+    bundle = "demos/widget-spike/bundle.js"
 
     revision = state(0)
     right_open = state(True)
@@ -19,6 +21,8 @@ class WidgetSpikeView(LiveView):
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         return {
             **super().get_context_data(**kwargs),
+            "widget_framework": self.framework,
+            "widget_bundle": self.bundle,
             "left_props": {"label": "Left", "revision": self.revision},
             "right_props": {"label": "Right", "revision": 0},
         }
@@ -44,3 +48,8 @@ class WidgetSpikeView(LiveView):
             return
         self.right_saved = text
         self.saves += 1
+
+
+class VueWidgetSpikeView(WidgetSpikeView):
+    framework = "Vue"
+    bundle = "demos/widget-spike/vue.js"

@@ -5,8 +5,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     {% djust_client_config %}
-    <title>Widget adapter spike · djust</title>
-    <script defer src="{% static 'demos/widget-spike/bundle.js' %}"></script>
+    <title>{{ widget_framework }} widget adapter spike · djust</title>
+    <script defer src="{% static widget_bundle %}"></script>
     <style>
         body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f4f6fa; color: #182236; }
         main { max-width: 58rem; margin: 3rem auto; padding: 0 1.5rem; }
@@ -23,7 +23,11 @@
     <main dj-root>
         {% load widget_spike %}
         <header>
-            <h1>Widget adapter spike</h1>
+            <h1>{{ widget_framework }} widget adapter spike</h1>
+            <nav aria-label="Widget demos">
+                <a href="{% url 'demos:widget-spike' %}"{% if widget_framework == "React" %} aria-current="page"{% endif %}>React</a>
+                <a href="{% url 'demos:widget-spike-vue' %}"{% if widget_framework == "Vue" %} aria-current="page"{% endif %}>Vue</a>
+            </nav>
             <p>Type in both editors, then update the left editor’s server props. Each draft stays with its widget.</p>
         </header>
         <button type="button" dj-click="bump_left">Update left props</button>
