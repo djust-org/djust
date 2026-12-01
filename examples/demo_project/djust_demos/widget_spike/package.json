@@ -1,0 +1,16 @@
+{
+  "name": "djust-widget-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild demo.jsx --bundle --minify --format=iife --outfile=../static/demos/widget-spike/bundle.js",
+    "test": "node --test widget-hook.test.js"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

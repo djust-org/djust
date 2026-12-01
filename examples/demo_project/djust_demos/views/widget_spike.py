@@ -1,0 +1,46 @@
+"""Two renderers exercise independent local drafts and LiveView event routing."""
+
+from typing import Any
+
+from djust import LiveView, event_handler, state
+
+
+class WidgetSpikeView(LiveView):
+    template_name = "demos/widget_spike.html"
+    exposure_policy = "explicit"
+    login_required = False  # The demo only handles session-local, synthetic notes.
+
+    revision = state(0)
+    right_open = state(True)
+    left_saved = state("")
+    right_saved = state("")
+    saves = state(0)
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        return {
+            **super().get_context_data(**kwargs),
+            "left_props": {"label": "Left", "revision": self.revision},
+            "right_props": {"label": "Right", "revision": 0},
+        }
+
+    @event_handler()
+    def bump_left(self) -> None:
+        self.revision += 1
+
+    @event_handler()
+    def toggle_right(self) -> None:
+        self.right_open = not self.right_open
+
+    @event_handler()
+    def save_left(self, text: str) -> None:
+        if len(text) > 1000:
+            return
+        self.left_saved = text
+        self.saves += 1
+
+    @event_handler()
+    def save_right(self, text: str) -> None:
+        if len(text) > 1000:
+            return
+        self.right_saved = text
+        self.saves += 1
