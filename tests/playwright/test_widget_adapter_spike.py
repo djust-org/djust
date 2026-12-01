@@ -10,8 +10,12 @@ from ._transports import INIT
 
 
 @pytest.mark.parametrize("transport", ["websocket", "http"])
-@pytest.mark.parametrize("framework,suffix", [("React", ""), ("Vue", "vue/")])
-def test_widget_adapter_spike(transport: str, framework: str, suffix: str) -> None:
+@pytest.mark.parametrize(
+    "framework,suffix,bundle",
+    [("React", "", "bundle.js"), ("Vue", "vue/", "vue.js"), ("Svelte", "svelte/", "svelte.js")],
+    ids=["react", "vue", "svelte"],
+)
+def test_widget_adapter_spike(transport: str, framework: str, suffix: str, bundle: str) -> None:
     base = os.getenv("DJUST_BASE_URL", "http://127.0.0.1:64746")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("DJUST_BROWSER_CHANNEL"))
@@ -57,7 +61,6 @@ def test_widget_adapter_spike(transport: str, framework: str, suffix: str) -> No
             expect(page.get_by_role("link", name=framework)).to_have_attribute(
                 "aria-current", "page"
             )
-            bundle = "vue.js" if framework == "Vue" else "bundle.js"
             expect(page.locator("script[src*='demos/widget-spike/']")).to_have_attribute(
                 "src", f"/static/demos/widget-spike/{bundle}"
             )

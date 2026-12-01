@@ -27,6 +27,7 @@
             <nav aria-label="Widget demos">
                 <a href="{% url 'demos:widget-spike' %}"{% if widget_framework == "React" %} aria-current="page"{% endif %}>React</a>
                 <a href="{% url 'demos:widget-spike-vue' %}"{% if widget_framework == "Vue" %} aria-current="page"{% endif %}>Vue</a>
+                <a href="{% url 'demos:widget-spike-svelte' %}"{% if widget_framework == "Svelte" %} aria-current="page"{% endif %}>Svelte</a>
             </nav>
             <p>Type in both editors, then update the left editor’s server props. Each draft stays with its widget.</p>
         </header>

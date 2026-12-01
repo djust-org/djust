@@ -1,4 +1,4 @@
-"""React and Vue versions of the same widget adapter demo."""
+"""React, Vue, and Svelte versions of the same widget adapter demo."""
 
 from typing import Any
 
@@ -53,3 +53,8 @@ class WidgetSpikeView(LiveView):
 class VueWidgetSpikeView(WidgetSpikeView):
     framework = "Vue"
     bundle = "demos/widget-spike/vue.js"
+
+
+class SvelteWidgetSpikeView(WidgetSpikeView):
+    framework = "Svelte"
+    bundle = "demos/widget-spike/svelte.js"
