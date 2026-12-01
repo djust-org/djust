@@ -1,14 +1,12 @@
 """Compare JS Commands and browser-local bindings on the same LiveView."""
 
-import json
 from typing import Any
 
 from djust import LiveView, event_handler, state
-from djust.js import JS, JSChain
+from djust.js import JSChain
 
 
 TABS = (("overview", "Overview"), ("details", "Details"))
-INITIAL_TAB = TABS[0][0]
 
 
 def _tab_ids(widget: str, name: str, generation: int) -> tuple[str, str]:
@@ -32,28 +30,21 @@ def _widget(widget: str, title: str, generation: int) -> dict[str, Any]:
     bindings = widget == "bindings"
     for name, label in TABS:
         tab_id, panel_id = _tab_ids(widget, name, generation)
-        action = (
-            JS.ext.adr045_set_local(key="active_tab", value=name)
-            if bindings
-            else _commands(name, generation)
-        )
+        action = None if bindings else _commands(name, generation)
         tabs.append(
             {
                 "name": name,
                 "label": label,
                 "tab_id": tab_id,
                 "panel_id": panel_id,
-                "selected": name == INITIAL_TAB,
-                "action": action.to_json(),
-                "tab_binding": json.dumps({"aria-selected": ["eq", "active_tab", name]}),
-                "panel_binding": json.dumps({"hidden": ["ne", "active_tab", name]}),
-                "operations": len(action.ops),
+                "action": action.to_json() if action else "",
+                "operations": len(action.ops) if action else 1,
             }
         )
     return {
         "id": widget,
         "title": title,
-        "local_scope": json.dumps({"active_tab": INITIAL_TAB}) if bindings else "",
+        "uses_local_bindings": bindings,
         "tabs": tabs,
         "details": tabs[1],
     }

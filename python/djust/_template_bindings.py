@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any, Optional
 
+from djust import _local_binding_checks
+
 logger = logging.getLogger(__name__)
 
 # Placeholders for output that is not known statically. Private-use code
@@ -783,6 +785,7 @@ class TemplateScan:
     gaps: list[Gap]
     files: dict[str, str]
     error: Optional[str] = None
+    local_declarations: list[_local_binding_checks.LocalDeclaration] = field(default_factory=list)
 
 
 def _data_key(attribute: str) -> Optional[tuple[str, Optional[str]]]:
@@ -791,6 +794,9 @@ def _data_key(attribute: str) -> Optional[tuple[str, Optional[str]]]:
     if attribute.startswith(("data-liveview", "data-live-", "data-djust")) or attribute in (
         "data-loading",
         "data-component-id",
+        _local_binding_checks.SCOPE,
+        _local_binding_checks.BIND,
+        "data-dj-tab-activation",
     ):
         return None
     raw, hint = _split_hint(attribute[5:])
@@ -1124,7 +1130,14 @@ def _scan_flat(flat: _Flat, label: str, file: str) -> TemplateScan:
             elif any(e.has("data-djust-embedded") for e in chain):
                 binding.region = "embedded"
             bindings.append(binding)
-    return TemplateScan(label, file, bindings, flat.gaps, flat.files)
+    return TemplateScan(
+        label,
+        file,
+        bindings,
+        flat.gaps,
+        flat.files,
+        local_declarations=_local_binding_checks.scan(parser.elements, locate),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1275,7 +1288,7 @@ def scan_class_template(
             else:
                 scan = scan_source(engine, template, "<inline>", file, inline)
             offset = first_line - 1
-            for item in [*scan.bindings, *scan.gaps]:
+            for item in [*scan.bindings, *scan.gaps, *scan.local_declarations]:
                 if item.file == file:
                     item.line += offset
             cache[key] = scan

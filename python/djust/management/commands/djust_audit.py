@@ -1078,7 +1078,31 @@ class Command(BaseCommand):
 
     def _collect_audits(self, app_label: Optional[str], verbose: bool) -> list[Any]:
         """Discover and audit all LiveView and LiveComponent subclasses."""
+        from djust._template_bindings import TemplateScan, django_engine, scan_class_template
+
+        engine = django_engine()
+        cache: dict[Any, Any] = {}
         audits: list[Any] = []
+
+        def add(cls: type, kind: str, base: type) -> None:
+            audit = _audit_class(cls, kind, verbose, base_classes=[base])
+            if engine is not None:
+                _, key = scan_class_template(cls, engine, cache)
+                scan = cache.get(key)
+                if isinstance(scan, TemplateScan) and scan.local_declarations:
+                    audit["browser_local"] = [
+                        {
+                            "file": entry.file,
+                            "line": entry.line,
+                            "kind": entry.kind,
+                            "status": "unresolved" if entry.dynamic else "literal",
+                            "sinks": entry.sinks,
+                            "server_events": entry.server_events,
+                            "findings": entry.problems,
+                        }
+                        for entry in scan.local_declarations
+                    ]
+            audits.append(audit)
 
         # Discover LiveViews
         from djust.live_view import LiveView
@@ -1088,7 +1112,7 @@ class Command(BaseCommand):
                 continue
             if app_label and _app_label_for_class(cls) != app_label:
                 continue
-            audits.append(_audit_class(cls, "LiveView", verbose, base_classes=[LiveView]))
+            add(cls, "LiveView", LiveView)
 
         # Discover LiveComponents
         try:
@@ -1099,9 +1123,7 @@ class Command(BaseCommand):
                     continue
                 if app_label and _app_label_for_class(cls) != app_label:
                     continue
-                audits.append(
-                    _audit_class(cls, "LiveComponent", verbose, base_classes=[LiveComponent])
-                )
+                add(cls, "LiveComponent", LiveComponent)
         except ImportError:
             pass  # LiveComponent not available (optional module)
 
@@ -1188,6 +1210,20 @@ class Command(BaseCommand):
                     )
                 )
                 self.stdout.write("    Template:   %s" % audit["template"])
+                for entry in audit.get("browser_local", ()):
+                    details = entry["sinks"] + entry["server_events"]
+                    if entry["findings"]:
+                        details += entry["findings"]
+                    self.stdout.write(
+                        "    Browser local: %s:%d %s (%s)%s"
+                        % (
+                            entry["file"],
+                            entry["line"],
+                            entry["kind"],
+                            entry["status"],
+                            " · " + ", ".join(details) if details else "",
+                        )
+                    )
 
                 # Auth info
                 auth = audit.get("auth", {})

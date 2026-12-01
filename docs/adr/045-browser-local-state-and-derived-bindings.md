@@ -63,7 +63,7 @@ helper without defining a second runtime protocol.
 
 ### Declaration and commands
 
-The proposed wire format below shows the rendered HTML.
+The wire format below shows the rendered HTML.
 
 ```html
 <section id="report-options" data-dj-local='{"open":false}'>
@@ -197,8 +197,8 @@ browser click logs.
 
 The [tabs demo](../../examples/demo_project/djust_demos/templates/demos/local_tabs.html)
 is at `/demos/local-tabs/` in the Django demo project. Both versions render through
-one template and use the same keyboard controls. The declarative side uses a
-demo-local `JS.ext` command and hook to test the authoring model.
+one template and use djust's keyboard controls. The declarative side uses
+native local commands and bindings written in the template.
 
 1. Build a two-panel demo using existing JS Commands. Implement the parser,
    scoped store and two commands in a second version of the same demo.

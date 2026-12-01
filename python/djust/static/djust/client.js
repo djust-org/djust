@@ -7970,6 +7970,7 @@ function reinitAfterDOMUpdate(scope, changes) {
     // A page-wide scan covers what was inserted between patches; collect anew
     // from here (#4001 review: the next scoped record includes what follows).
     if (!scoped && (!scope || scope === document) && typeof _ambientReset === 'function') _ambientReset();
+    if (!scoped) window.djust._localBindings?.sync(scope);
     bindLiveViewEvents(scope, scoped);
     // A clear_draft() from an event handler arrives in a patch (#2971).
     applyDraftClearFlag(scoped);
@@ -10759,10 +10760,12 @@ function _morphElementInner(existing, desired) {
     const _isIgnored = (globalThis.djust && typeof globalThis.djust.isIgnoredAttr === 'function')
         ? globalThis.djust.isIgnoredAttr
         : null;
+    const localAttrs = window.djust._localBindings?.captureMorph(existing, desired);
     for (let i = existing.attributes.length - 1; i >= 0; i--) {
         // eslint-disable-next-line security/detect-object-injection
         const name = existing.attributes[i].name;
         if (!desired.hasAttribute(name)) {
+            if (localAttrs?.has(name)) continue;
             if (isCanvas && (name === 'width' || name === 'height')) continue;
             // The address the client gave a view's container is not the
             // server's to remove: a page mount that morphs the container's
@@ -10781,6 +10784,7 @@ function _morphElementInner(existing, desired) {
     }
     // Set/update attributes from desired
     for (const attr of desired.attributes) {
+        if (localAttrs?.has(attr.name)) continue;
         if (_isIgnored && _isIgnored(existing, attr.name)) continue;
         if (existing.getAttribute(attr.name) !== attr.value) {
             existing.setAttribute(attr.name, attr.value);
@@ -12384,6 +12388,8 @@ function applySinglePatch(patch, rootEl = null) {
                 // Sanitize key to prevent prototype pollution
                 const attrKey = String(patch.key);
                 if (UNSAFE_KEYS.includes(attrKey)) break;
+                const attrVal = String(patch.value != null ? patch.value : '');
+                if (window.djust._localBindings?.capture(node, attrKey, attrVal)) break;
                 // dj-ignore-attrs: element opts out of server updates for this key
                 // (e.g. <dialog dj-ignore-attrs="open">).
                 if (globalThis.djust && typeof globalThis.djust.isIgnoredAttr === 'function' &&
@@ -12393,7 +12399,6 @@ function applySinglePatch(patch, rootEl = null) {
                     }
                     break;
                 }
-                const attrVal = String(patch.value != null ? patch.value : '');
                 if (attrKey === 'value' && (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA')) {
                     if (document.activeElement !== node) {
                         node.value = attrVal;
@@ -12431,6 +12436,7 @@ function applySinglePatch(patch, rootEl = null) {
                     break;
                 }
                 if (UNSAFE_KEYS.includes(removeKey)) break;
+                if (window.djust._localBindings?.capture(node, removeKey, null)) break;
                 if (removeKey === 'checked' && node.tagName === 'INPUT') {
                     node.checked = false;
                 } else if (removeKey === 'selected' && node.tagName === 'OPTION') {
@@ -12859,6 +12865,7 @@ function _applyPatchesInner(patches, rootEl, changes = null) {
             _summarizeMutations(observer.takeRecords(), changes);
             _ambientMergeInto(changes);
         }
+        window.djust._localBindings?.sync(rootEl || getLiveViewRoot() || document, changes);
     }
 }
 
@@ -14342,6 +14349,8 @@ function _djustInitNow() {
     if (!_startPageTransport(eagerContainers) && lazyContainers.length > 0) {
         if (globalThis.djustDebug) console.log('[LiveView] Deferring WebSocket connection until lazy elements are needed');
     }
+
+    window.djust._localBindings?.sync();
 
     // Bind initial events
     bindLiveViewEvents();
@@ -18391,6 +18400,8 @@ window.djust.bindModelElements = bindModelElements;
         focus: execFocus,
         dispatch: execDispatch,
         push: execPush,
+        set_local: (args, origin) => window.djust._localBindings?.write(origin, args, false),
+        toggle_local: (args, origin) => window.djust._localBindings?.write(origin, args, true),
     };
 
     // ------------------------------------------------------------------------
@@ -18627,6 +18638,14 @@ window.djust.bindModelElements = bindModelElements;
         return _chainAdd(this, 'ext.' + name, Object.assign({}, options || {}));
     };
 
+    JSChain.prototype.setLocal = function(key, value) {
+        return _chainAdd(this, 'set_local', { key, value });
+    };
+
+    JSChain.prototype.toggleLocal = function(key) {
+        return _chainAdd(this, 'toggle_local', { key });
+    };
+
     /**
      * Run the chain against ``originEl`` (or the document body if omitted).
      * Returns a promise that resolves when every op is complete — relevant
@@ -18658,6 +18677,8 @@ window.djust.bindModelElements = bindModelElements;
         focus: function(selector, options) { return new JSChain().focus(selector, options); },
         dispatch: function(event, options) { return new JSChain().dispatch(event, options); },
         push: function(event, options) { return new JSChain().push(event, options); },
+        setLocal: function(key, value) { return new JSChain().setLocal(key, value); },
+        toggleLocal: function(key) { return new JSChain().toggleLocal(key); },
         ext: function(name, options) { return new JSChain().ext(name, options); },
 
         // Internal hooks used by the event-binding layer:
@@ -24414,22 +24435,32 @@ globalThis.djust.djTransitionGroup = {
             });
         }
         target.focus();
-        return true;
+        return target;
     }
 
     // -----------------------------------------------------------------------
     // Per-pattern handlers
     // -----------------------------------------------------------------------
 
-    function _handleTablist(tablist, target, e) {
-        const tabs = Array.prototype.slice.call(
-            tablist.querySelectorAll('[role="tab"]')
+    const autoTablistSelector = '[role="tablist"][data-dj-tab-activation="auto"]';
+
+    function _tabsOf(tablist) {
+        return Array.from(tablist.querySelectorAll('[role="tab"]')).filter(
+            (tab) => tab.closest('[role="tablist"]') === tablist
         );
+    }
+
+    function _handleTablist(tablist, target, e) {
+        const tabs = _tabsOf(tablist);
         const current = target.closest('[role="tab"]');
         if (!current) return false;
-        if (_moveFocus(tabs, current, e.key,
-            ['ArrowRight', 'ArrowDown'], ['ArrowLeft', 'ArrowUp'], true)) {
+        const automatic = tablist.matches(autoTablistSelector);
+        const enabled = automatic ? tabs.filter((tab) => !tab.matches(':disabled,[aria-disabled="true"]')) : tabs;
+        const next = _moveFocus(enabled, current, e.key,
+            ['ArrowRight', 'ArrowDown'], ['ArrowLeft', 'ArrowUp'], true);
+        if (next) {
             e.preventDefault();
+            if (automatic && next !== current) next.click();
             return true;
         }
         return false;
@@ -24447,15 +24478,18 @@ globalThis.djust.djTransitionGroup = {
         if (!tablist) return;
         const next = e.relatedTarget;
         if (next && tablist.contains(next)) return;
-        const tabs = Array.prototype.slice.call(
-            tablist.querySelectorAll('[role="tab"]')
-        );
-        const selected = tabs.filter(function (el) {
+        _syncTabStops(tablist);
+    }
+
+    function _syncTabStops(tablist) {
+        const tabs = _tabsOf(tablist);
+        const selected = tabs.find(function (el) {
             return el.getAttribute('aria-selected') === 'true';
-        })[0];
+        });
         if (!selected) return;
         tabs.forEach(function (el) {
-            el.setAttribute('tabindex', el === selected ? '0' : '-1');
+            const stop = el === selected ? '0' : '-1';
+            if (el.getAttribute('tabindex') !== stop) el.setAttribute('tabindex', stop);
         });
     }
 
@@ -24686,21 +24720,29 @@ globalThis.djust.djTransitionGroup = {
         initial.forEach(function (el) {
             if (_isDialog(el)) _onDialogAdded(el);
         });
+        doc.querySelectorAll(autoTablistSelector).forEach(_syncTabStops);
 
         const observer = new MutationObserver(function (mutations) {
+            const tablists = new Set();
             mutations.forEach(function (m) {
+                const list = m.target.closest?.('[role="tablist"]');
+                if (list?.matches(autoTablistSelector)) tablists.add(list);
                 if (m.type !== 'childList') return;
                 m.addedNodes.forEach(function (n) {
                     _scanForDialogs(n, _onDialogAdded);
+                    if (n.matches?.(autoTablistSelector)) tablists.add(n);
+                    n.querySelectorAll?.(autoTablistSelector).forEach((el) => tablists.add(el));
                 });
                 m.removedNodes.forEach(function (n) {
                     _scanForDialogs(n, _onDialogRemoved);
                 });
             });
+            tablists.forEach(_syncTabStops);
         });
         observer.observe(doc.documentElement, {
             childList: true,
             subtree: true,
+            attributeFilter: ['aria-selected', 'tabindex', 'data-dj-tab-activation'],
         });
     }
 
@@ -25809,6 +25851,206 @@ if (typeof document !== 'undefined' && document.head &&
 
 globalThis.djust = globalThis.djust || {};
 globalThis.djust.djStyle = { props: _DJ_STYLE_PROPS, scan: _djStyleScan, ok: _djStyleOk };
+// ADR-045: app-authored local state and presentation-only bindings.
+(function () {
+    const scopeSelector = '[data-dj-local]';
+    const bindingSelector = '[data-dj-local-bind]';
+    const mountSelector = '[dj-view],[dj-root],[data-djust-embedded],[dj-sticky-root]';
+    const ignoredSelector = '[dj-update="ignore"]';
+    const attributes = new Set(['hidden', 'aria-expanded', 'aria-pressed', 'aria-selected']);
+    const keyPattern = /^[a-z][a-z0-9_]{0,31}$/;
+    const maxBytes = 2048;
+    const scopes = new WeakMap();
+    const mountedScopes = new Set();
+    const overlays = new Map();
+    let pageEpoch = 0;
+
+    function isBounded(raw) {
+        return raw.length <= maxBytes && new Blob([raw]).size <= maxBytes;
+    }
+
+    function parseObject(raw) {
+        if (!raw || !isBounded(raw)) return null;
+        try {
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function readScope(element) {
+        const raw = element.getAttribute('data-dj-local');
+        const mount = element.closest(mountSelector);
+        if (!mount || element.closest(ignoredSelector)) return null;
+        const view = mount.getAttribute('dj-view');
+        const epoch = mount.closest('[dj-sticky-root]') ? 0 : pageEpoch;
+        const previous = scopes.get(element);
+        const sameMount = previous?.mount === mount && previous.view === view && previous.epoch === epoch;
+        if (sameMount && previous.raw === raw) return previous.seed ? previous : null;
+        const object = parseObject(raw);
+        const entries = Object.entries(object || {});
+        const seed = object && entries.length <= 16 && entries.every(([key, value]) =>
+            keyPattern.test(key) && (typeof value === 'string' || typeof value === 'boolean'))
+            ? new Map(entries) : null;
+        if (sameMount && seed && previous.seed?.size === seed.size &&
+            entries.every(([key, value]) => previous.seed.get(key) === value)) {
+            previous.raw = raw;
+            return previous;
+        }
+        const scope = { raw, mount, view, epoch, seed, values: new Map(seed), byKey: new Map() };
+        scopes.set(element, scope);
+        mountedScopes.add(element);
+        return seed ? scope : null;
+    }
+
+    function ownerOf(element) {
+        if (!element?.isConnected || element.closest(ignoredSelector)) return null;
+        const owner = element.closest(scopeSelector);
+        if (!owner || owner.closest(mountSelector) !== element.closest(mountSelector)) return null;
+        return readScope(owner);
+    }
+
+    function compile(expression, values) {
+        if (typeof expression === 'string' && typeof values.get(expression) === 'boolean') {
+            return { key: expression, op: 'bool' };
+        }
+        if (!Array.isArray(expression)) return null;
+        const [op, key, literal] = expression;
+        if (op === 'not' && expression.length === 2 && typeof values.get(key) === 'boolean') {
+            return { key, op };
+        }
+        if ((op === 'eq' || op === 'ne') && expression.length === 3 &&
+            typeof values.get(key) === 'string' && typeof literal === 'string') {
+            return { key, op, literal };
+        }
+        return null;
+    }
+
+    function writeAttribute(element, attribute, value) {
+        if (element.getAttribute(attribute) === value) return;
+        if (value === null) element.removeAttribute(attribute);
+        else element.setAttribute(attribute, value);
+    }
+
+    function apply(binding) {
+        const { element, attribute, scope, key, op, literal } = binding;
+        const value = scope.values.get(key);
+        let result = value;
+        if (op === 'not') result = !value;
+        else if (op === 'eq') result = value === literal;
+        else if (op === 'ne') result = value !== literal;
+        writeAttribute(element, attribute, attribute === 'hidden' ? (result ? '' : null) : String(result));
+    }
+
+    function syncElement(element) {
+        const previous = overlays.get(element);
+        const raw = element.getAttribute('data-dj-local-bind');
+        const scope = raw === null ? null : ownerOf(element);
+        const next = new Map();
+        const object = scope && parseObject(raw);
+        for (const [attribute, expression] of Object.entries(object || {})) {
+            if (!attributes.has(attribute) || window.djust.isIgnoredAttr?.(element, attribute) ||
+                (attribute === 'hidden' && element.hasAttribute('data-djust-activity'))) continue;
+            const compiled = compile(expression, scope.values);
+            if (!compiled) continue;
+            const prior = previous?.get(attribute);
+            const fallback = prior ? prior.fallback : element.getAttribute(attribute);
+            const binding = { element, attribute, scope, fallback, ...compiled };
+            next.set(attribute, binding);
+        }
+        for (const binding of previous?.values() || []) {
+            const { scope: oldScope, key, attribute, fallback } = binding;
+            const subscribers = oldScope.byKey.get(key);
+            subscribers.delete(binding);
+            if (!subscribers.size) oldScope.byKey.delete(key);
+            if (element.isConnected && !next.has(attribute)) writeAttribute(element, attribute, fallback);
+        }
+        if (!next.size) {
+            overlays.delete(element);
+            return;
+        }
+        overlays.set(element, next);
+        for (const binding of next.values()) {
+            if (!scope.byKey.has(binding.key)) scope.byKey.set(binding.key, new Set());
+            scope.byKey.get(binding.key).add(binding);
+            apply(binding);
+        }
+    }
+
+    function sync(root = document, changes = null) {
+        if (!root.querySelectorAll) return;
+        for (const element of overlays.keys()) {
+            if (!element.isConnected || (root.contains(element) && !element.matches(bindingSelector))) {
+                syncElement(element);
+            }
+        }
+        for (const element of mountedScopes) {
+            if (!element.isConnected || !element.matches(scopeSelector) || !element.closest(mountSelector) ||
+                element.closest(ignoredSelector)) {
+                scopes.delete(element);
+                mountedScopes.delete(element);
+            }
+        }
+        const selector = scopeSelector + ',' + bindingSelector;
+        const elements = new Set();
+        function collect(subtree) {
+            if (subtree.matches?.(selector)) elements.add(subtree);
+            subtree.querySelectorAll(selector).forEach((element) => elements.add(element));
+        }
+        if (changes?.scoped) {
+            changes.inserted.forEach(collect);
+            const ownerAttrs = ['data-dj-local', 'dj-update', 'dj-view', 'dj-root',
+                'data-djust-embedded', 'dj-sticky-root'];
+            changes.attrs.forEach((names, element) => {
+                if (!element.isConnected) return;
+                if (ownerAttrs.some((name) => names.has(name))) collect(element);
+                else if (names.has('data-dj-local-bind') || names.has('dj-ignore-attrs') ||
+                    names.has('data-djust-activity')) elements.add(element);
+            });
+        } else {
+            collect(root);
+        }
+        for (const element of elements) {
+            if (element.matches(scopeSelector)) readScope(element);
+            if (element.matches(bindingSelector) || overlays.has(element)) syncElement(element);
+        }
+    }
+
+    // Capture the server's value even when it happens to match the overlay.
+    function capture(element, attribute, value) {
+        const binding = overlays.get(element)?.get(attribute);
+        if (!binding) return false;
+        binding.fallback = value;
+        return true;
+    }
+
+    function captureMorph(element, desired) {
+        const bindings = overlays.get(element);
+        if (!bindings) return null;
+        for (const binding of bindings.values()) {
+            binding.fallback = desired.getAttribute(binding.attribute);
+        }
+        return bindings;
+    }
+
+    function write(origin, args, toggle) {
+        const scope = ownerOf(origin);
+        if (!scope?.values.has(args.key)) return;
+        const previous = scope.values.get(args.key);
+        if (toggle && typeof previous !== 'boolean') return;
+        const value = toggle ? !previous : args.value;
+        if (typeof value !== typeof previous || value === previous) return;
+        if (typeof value === 'string' && !isBounded(value)) return;
+        scope.values.set(args.key, value);
+        for (const binding of scope.byKey.get(args.key) || []) {
+            if (ownerOf(binding.element) === scope) apply(binding);
+        }
+    }
+
+    window.addEventListener('djust:before-navigate', () => { pageEpoch += 1; });
+    window.djust._localBindings = { sync, capture, captureMorph, write };
+})();
 
 window.djust._clientBundle = window.djust._clientBundle || 'full';
 })();

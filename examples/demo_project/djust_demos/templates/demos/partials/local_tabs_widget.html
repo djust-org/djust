@@ -1,15 +1,19 @@
-<section class="demo-widget" id="{{ widget.id }}" dj-hook="Adr045Tabs"
-    {% if widget.local_scope %}data-dj-local="{{ widget.local_scope }}"{% endif %}>
+{% with initial_tab="overview" %}
+<section class="demo-widget" id="{{ widget.id }}"
+    {% if widget.uses_local_bindings %}
+    data-dj-local='{"active_tab":"{{ initial_tab|escapejs }}"}'
+    {% endif %}>
     <h2 id="{{ widget.id }}-title">{{ widget.title }}</h2>
-    <div class="tab-list" role="tablist" aria-labelledby="{{ widget.id }}-title">
+    <div class="tab-list" role="tablist" aria-labelledby="{{ widget.id }}-title" data-dj-tab-activation="auto">
         {% for tab in widget.tabs %}
             <button type="button" role="tab" id="{{ tab.tab_id }}"
                     aria-controls="{{ tab.panel_id }}"
-                    aria-selected="{% if tab.selected %}true{% else %}false{% endif %}"
-                    tabindex="{% if tab.selected %}0{% else %}-1{% endif %}"
-                    dj-click="{{ tab.action }}"
-                    {% if widget.local_scope %}data-dj-local-bind="{{ tab.tab_binding }}"
-                    {% else %}dj-ignore-attrs="aria-selected,tabindex"{% endif %}>
+                    aria-selected="{% if tab.name == initial_tab %}true{% else %}false{% endif %}"
+                    tabindex="{% if tab.name == initial_tab %}0{% else %}-1{% endif %}"
+                    {% if widget.uses_local_bindings %}
+                    dj-click='[["set_local",{"key":"active_tab","value":"{{ tab.name|escapejs }}"}]]'
+                    data-dj-local-bind='{"aria-selected":["eq","active_tab","{{ tab.name|escapejs }}"]}'
+                    {% else %}dj-click="{{ tab.action }}" dj-ignore-attrs="aria-selected,tabindex"{% endif %}>
                 {{ tab.label }}
             </button>
         {% endfor %}
@@ -17,8 +21,9 @@
     {% for tab in widget.tabs %}
         <div class="tab-panel" role="tabpanel" id="{{ tab.panel_id }}" dj-key="{{ tab.panel_id }}"
              aria-labelledby="{{ tab.tab_id }}" tabindex="0"
-             {% if not tab.selected %}hidden{% endif %}
-             {% if widget.local_scope %}data-dj-local-bind="{{ tab.panel_binding }}"
+             {% if tab.name != initial_tab %}hidden{% endif %}
+             {% if widget.uses_local_bindings %}
+             data-dj-local-bind='{"hidden":["ne","active_tab","{{ tab.name|escapejs }}"]}'
              {% else %}dj-ignore-attrs="hidden"{% endif %}>
             <h3>{{ tab.label }} panel</h3>
             {% if tab.name == "overview" %}
@@ -32,14 +37,12 @@
     {% endfor %}
     <details>
         <summary>Details tab · {{ widget.details.operations }} command{{ widget.details.operations|pluralize }}</summary>
-        {% if widget.local_scope %}
-            <p><code>data-dj-local</code></p>
-            <pre>{{ widget.local_scope }}</pre>
-            <p><code>data-dj-local-bind</code> on the Details tab and panel</p>
-            <pre>{{ widget.details.tab_binding }}
-{{ widget.details.panel_binding }}</pre>
+        {% if widget.uses_local_bindings %}
+            <p>One command updates <code>active_tab</code>. The tab and panel derive their attributes from it.</p>
+        {% else %}
+            <p><code>dj-click</code> on the Details tab</p>
+            <pre>{{ widget.details.action }}</pre>
         {% endif %}
-        <p><code>dj-click</code> on the Details tab</p>
-        <pre>{{ widget.details.action }}</pre>
     </details>
 </section>
+{% endwith %}

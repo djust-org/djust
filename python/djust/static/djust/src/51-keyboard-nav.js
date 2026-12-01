@@ -217,22 +217,32 @@
             });
         }
         target.focus();
-        return true;
+        return target;
     }
 
     // -----------------------------------------------------------------------
     // Per-pattern handlers
     // -----------------------------------------------------------------------
 
-    function _handleTablist(tablist, target, e) {
-        const tabs = Array.prototype.slice.call(
-            tablist.querySelectorAll('[role="tab"]')
+    const autoTablistSelector = '[role="tablist"][data-dj-tab-activation="auto"]';
+
+    function _tabsOf(tablist) {
+        return Array.from(tablist.querySelectorAll('[role="tab"]')).filter(
+            (tab) => tab.closest('[role="tablist"]') === tablist
         );
+    }
+
+    function _handleTablist(tablist, target, e) {
+        const tabs = _tabsOf(tablist);
         const current = target.closest('[role="tab"]');
         if (!current) return false;
-        if (_moveFocus(tabs, current, e.key,
-            ['ArrowRight', 'ArrowDown'], ['ArrowLeft', 'ArrowUp'], true)) {
+        const automatic = tablist.matches(autoTablistSelector);
+        const enabled = automatic ? tabs.filter((tab) => !tab.matches(':disabled,[aria-disabled="true"]')) : tabs;
+        const next = _moveFocus(enabled, current, e.key,
+            ['ArrowRight', 'ArrowDown'], ['ArrowLeft', 'ArrowUp'], true);
+        if (next) {
             e.preventDefault();
+            if (automatic && next !== current) next.click();
             return true;
         }
         return false;
@@ -250,15 +260,18 @@
         if (!tablist) return;
         const next = e.relatedTarget;
         if (next && tablist.contains(next)) return;
-        const tabs = Array.prototype.slice.call(
-            tablist.querySelectorAll('[role="tab"]')
-        );
-        const selected = tabs.filter(function (el) {
+        _syncTabStops(tablist);
+    }
+
+    function _syncTabStops(tablist) {
+        const tabs = _tabsOf(tablist);
+        const selected = tabs.find(function (el) {
             return el.getAttribute('aria-selected') === 'true';
-        })[0];
+        });
         if (!selected) return;
         tabs.forEach(function (el) {
-            el.setAttribute('tabindex', el === selected ? '0' : '-1');
+            const stop = el === selected ? '0' : '-1';
+            if (el.getAttribute('tabindex') !== stop) el.setAttribute('tabindex', stop);
         });
     }
 
@@ -489,21 +502,29 @@
         initial.forEach(function (el) {
             if (_isDialog(el)) _onDialogAdded(el);
         });
+        doc.querySelectorAll(autoTablistSelector).forEach(_syncTabStops);
 
         const observer = new MutationObserver(function (mutations) {
+            const tablists = new Set();
             mutations.forEach(function (m) {
+                const list = m.target.closest?.('[role="tablist"]');
+                if (list?.matches(autoTablistSelector)) tablists.add(list);
                 if (m.type !== 'childList') return;
                 m.addedNodes.forEach(function (n) {
                     _scanForDialogs(n, _onDialogAdded);
+                    if (n.matches?.(autoTablistSelector)) tablists.add(n);
+                    n.querySelectorAll?.(autoTablistSelector).forEach((el) => tablists.add(el));
                 });
                 m.removedNodes.forEach(function (n) {
                     _scanForDialogs(n, _onDialogRemoved);
                 });
             });
+            tablists.forEach(_syncTabStops);
         });
         observer.observe(doc.documentElement, {
             childList: true,
             subtree: true,
+            attributeFilter: ['aria-selected', 'tabindex', 'data-dj-tab-activation'],
         });
     }
 

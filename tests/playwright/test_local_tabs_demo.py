@@ -3,7 +3,10 @@
 import json
 import os
 
+import pytest
 from playwright.sync_api import Page, expect, sync_playwright
+
+from ._transports import INIT
 
 
 def expect_selected(page: Page, widget: str, selected: str) -> None:
@@ -19,7 +22,8 @@ def expect_selected(page: Page, widget: str, selected: str) -> None:
             expect(panel).to_be_hidden()
 
 
-def test_local_tabs_demo() -> None:
+@pytest.mark.parametrize("transport", ["websocket", "http"])
+def test_local_tabs_demo(transport: str) -> None:
     origin = os.getenv("DJUST_BASE_URL", "http://127.0.0.1:8002")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("DJUST_BROWSER_CHANNEL"))
@@ -27,23 +31,36 @@ def test_local_tabs_demo() -> None:
             page = browser.new_page(viewport={"width": 1200, "height": 800})
             outbound_events: list[str] = []
             posts: list[str] = []
+            sockets: list[str] = []
             errors: list[str] = []
             page.on(
                 "request",
-                lambda request: posts.append(request.url) if request.method == "POST" else None,
+                lambda request: (
+                    posts.append(request.headers.get("x-djust-event", ""))
+                    if request.method == "POST"
+                    else None
+                ),
             )
             page.on("pageerror", lambda error: errors.append(str(error)))
-            with page.expect_websocket() as socket_info:
-                page.goto(f"{origin}/demos/local-tabs/")
-            socket = socket_info.value
+            page.on("websocket", lambda socket: sockets.append(socket.url))
 
             def record_event(raw: str | bytes) -> None:
                 frame = json.loads(raw)
                 if frame.get("type") == "event":
                     outbound_events.append(frame["event"])
 
-            socket.on("framesent", record_event)
-            page.wait_for_function("window.djust?.liveViewInstance?.viewMounted === true")
+            if transport == "websocket":
+                with page.expect_websocket() as socket_info:
+                    page.goto(f"{origin}/demos/local-tabs/")
+                socket_info.value.on("framesent", record_event)
+                page.wait_for_function("window.djust?.liveViewInstance?.viewMounted === true")
+            else:
+                page.add_init_script(INIT["http"])
+                page.goto(f"{origin}/demos/local-tabs/")
+                page.wait_for_function("window.djust?.liveViewInstance?.httpOnly === true")
+            server_events = outbound_events if transport == "websocket" else posts
+            assert page.locator("script[src*='demos/local-tabs.js']").count() == 0
+            assert page.locator("#bindings[dj-hook], #bindings [dj-hook]").count() == 0
 
             for widget in ("commands", "bindings"):
                 expect_selected(page, widget, "overview")
@@ -84,7 +101,7 @@ def test_local_tabs_demo() -> None:
 
             page.get_by_role("button", name="Patch both tab sets").click()
             expect(page.locator("#tabs-revision")).to_have_text("Server revision 1")
-            assert outbound_events == ["patch_tabs"]
+            assert server_events == ["patch_tabs"]
             for widget in ("commands", "bindings"):
                 expect_selected(page, widget, "details")
                 expect(page.locator(f"#{widget} textarea")).to_have_value(f"{widget} draft")
@@ -101,14 +118,17 @@ def test_local_tabs_demo() -> None:
             expect(
                 page.locator("#commands").get_by_role("heading", name="Overview panel")
             ).to_be_visible()
-            if screenshot := os.getenv("DJUST_TABS_SCREENSHOT"):
+            if transport == "websocket" and (screenshot := os.getenv("DJUST_TABS_SCREENSHOT")):
                 page.screenshot(path=screenshot, full_page=True)
             page.locator("#commands-details-tab").click()
             expect_selected(page, "commands", "details")
             expect(page.locator("#commands textarea")).to_have_value("")
 
-            assert outbound_events == ["patch_tabs", "replace_panels"]
-            assert posts == []
+            assert server_events == ["patch_tabs", "replace_panels"]
+            if transport == "websocket":
+                assert posts == []
+            else:
+                assert sockets == []
             assert errors == []
         finally:
             browser.close()

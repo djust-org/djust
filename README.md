@@ -47,9 +47,9 @@ class CounterView(LiveView):
 - **One codebase.** Views, state and event handlers are Python. No API layer, no frontend build.
 - **Small wire traffic.** A Rust virtual DOM diffs each render and sends only the changed patches.
 - **Fast templates.** A Rust template engine renders Django templates 7–11x faster on variable- and filter-heavy pages ([Performance](#performance)).
-- **Injected client, no bundler.** The core runtime is ~68 KB gzipped <!-- size-claim: core -->
+- **Injected client, no bundler.** The core runtime is ~71 KB gzipped <!-- size-claim: core -->
   and loads optional features (uploads, virtual lists, transitions, dialogs, component widgets, the DEBUG error overlay and more) only on pages that use them.
-  The single full bundle is ~91 KB gzipped <!-- size-claim: full -->
+  The single full bundle is ~95 KB gzipped <!-- size-claim: full -->
   ([client bundle](docs/website/guides/client-bundle.md)). Nothing to bundle.
 - **Django all the way down.** Your templates, forms, auth, permissions and ORM work as they are, with CSRF, escaping and per-view authorization built in.
 - **Resilient transport.** WebSocket with automatic reconnection and an HTTP fallback.
