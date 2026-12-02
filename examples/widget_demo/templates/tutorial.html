@@ -1,117 +1,155 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Use a native djust widget</title>
-    <style>
-        :root { color-scheme: light dark; }
-        body {
-            margin: 0;
-            font: 1rem / 1.6 system-ui, sans-serif;
-        }
-        main {
-            max-inline-size: 52rem;
-            margin-inline: auto;
-            padding: 2rem 1rem 3rem;
-        }
-        h1, h2 { line-height: 1.2; }
-        section { margin-block-start: 2rem; }
-        pre {
-            overflow-x: auto;
-            padding: 1rem;
-            background: color-mix(in srgb, Canvas, CanvasText 6%);
-            border: 1px solid GrayText;
-            border-radius: .5rem;
-        }
-        iframe {
-            display: block;
-            box-sizing: border-box;
-            inline-size: 100%;
-            block-size: 30rem;
-            color-scheme: normal;
-            background: white;
-            border: 1px solid GrayText;
-            border-radius: .5rem;
-        }
-    </style>
-</head>
-<body>
-<main>
-    <h1>Use a native djust widget</h1>
-    <p>Add the prebuilt notes editor to a Django LiveView. You will pass props from the server,
-        save a draft through a LiveView event, and see how a patch keeps the draft in place.
-        Django serves the editor as a static asset.</p>
+{% extends "base.html" %}
+{% load djust_widgets %}
+
+{% block title %}Build a support-ticket handoff with djust{% endblock %}
+
+{% block head %}
+<style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font: 1rem / 1.6 system-ui, sans-serif; }
+    .tutorial {
+        max-inline-size: 50rem;
+        margin-inline: auto;
+        padding: 2rem 1rem 3rem;
+    }
+    h1, h2, h3 { line-height: 1.2; }
+    .tutorial > section { margin-block-start: 2.5rem; }
+    pre {
+        overflow-x: auto;
+        padding: 1rem;
+        background: color-mix(in srgb, Canvas, CanvasText 6%);
+        border-radius: .5rem;
+    }
+    .ticket-demo {
+        margin-block-start: 1.5rem;
+        border: 1px solid color-mix(in srgb, CanvasText, Canvas 70%);
+        border-radius: .75rem;
+        padding: 1.25rem;
+    }
+    .ticket-demo h3, .ticket-demo p { margin-block-start: 0; }
+    .ticket-demo dt { font-weight: 600; }
+    .ticket-demo dd { margin-inline-start: 0; }
+    .ticket-demo label { display: block; font-weight: 600; }
+    .ticket-demo textarea {
+        display: block;
+        box-sizing: border-box;
+        inline-size: 100%;
+        margin-block: .35rem .75rem;
+        padding: .5rem;
+        font: inherit;
+        resize: vertical;
+    }
+    .ticket-demo button { font: inherit; padding: .25rem .65rem; }
+    .ticket-demo hr {
+        margin-block: 1.25rem;
+        border: 0;
+        border-block-start: 1px solid color-mix(in srgb, CanvasText, Canvas 70%);
+    }
+    #saved-handoff { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="tutorial">
+    <h1>Build a support-ticket handoff</h1>
+    <p>A customer is waiting for a refund. Start a handoff note, then assign the ticket to Billing
+        before you finish typing. Django updates the assignment and the editor label. Your draft
+        stays where you left it.</p>
 
     <section aria-labelledby="try">
-        <h2 id="try">1. Try the editor</h2>
+        <h2 id="try">1. Try the handoff</h2>
         <ol>
-            <li>Type a draft in the left editor.</li>
-            <li>Click <strong>Update left props</strong>. The server revision increases and the
-                draft stays in the editor.</li>
-            <li>Click <strong>Save</strong> in the left editor. The page shows the saved text and
-                increases the server save count.</li>
+            <li>Type a note, such as “Refund requested Friday. Please check the payment status.”</li>
+            <li>Click <strong>Route to Billing</strong>. Check that the assignment and draft label change.</li>
+            <li>Click <strong>Save</strong> to record the draft under <strong>Saved handoff</strong>.</li>
         </ol>
-        <p><a href="{% url 'editors' %}">Open the demo on its own</a> to give the editor more room.</p>
-        <iframe src="{% url 'editors' %}" title="Live notes editor demo"></iframe>
+        <article dj-root class="ticket-demo" aria-labelledby="ticket-title">
+            <h3 id="ticket-title">Refund still pending</h3>
+            <blockquote>“My bank still shows the original charge. Has the refund gone through?”</blockquote>
+            <dl>
+                <dt>Assigned to</dt>
+                <dd id="ticket-team" aria-live="polite">{{ ticket_team }}</dd>
+            </dl>
+            <button type="button" dj-click="reroute_ticket">
+                {% if ticket_team == "Support" %}Route to Billing{% else %}Route to Support{% endif %}
+            </button>
+            <hr>
+            {% djust_widget "notes-editor" id="handoff-editor" props=handoff_props on_save="save_handoff" %}
+            <hr>
+            <h3>Saved handoff</h3>
+            <p id="saved-handoff">{{ handoff_note|default:"No handoff recorded yet." }}</p>
+        </article>
     </section>
 
-    <section aria-labelledby="declare">
-        <h2 id="declare">2. Declare the widget in HTML</h2>
-        <p>In your LiveView template, load <code>djust_widgets</code>. Give the editor a stable
-            ID, pass its props, and map its <code>save</code> action to <code>save_left</code>.</p>
+    <section aria-labelledby="ownership">
+        <h2 id="ownership">2. See what each part owns</h2>
+        <dl>
+            <dt><strong>Django owns the ticket</strong></dt>
+            <dd>The LiveView decides the assignment, passes it into the editor label, and records
+                the submitted handoff. The same handler is where a real app checks ticket permissions
+                and writes to its database.</dd>
+            <dt><strong>The editor owns the draft</strong></dt>
+            <dd>Typing, editing, and save feedback happen inside the widget. djust patches the
+                widget’s props and keeps its mounted editor. The same pattern fits a code editor
+                with undo history or a map with its own viewport.</dd>
+        </dl>
+        <p>The template declares the widget and its save handler. djust handles loading the prebuilt
+            asset, keeping the widget in place during updates, and delivering the save action.
+            The app can use the same Django route, template, and event handler it uses for the
+            rest of the ticket.</p>
+    </section>
+
+    <section aria-labelledby="code">
+        <h2 id="code">3. Wire it into a Django template</h2>
+        <p>Give the widget a stable ID. Pass its props and map the widget’s <code>save</code> action
+            to a named LiveView handler.</p>
         <pre><code>{% verbatim %}{% load djust_widgets %}
-&lt;main dj-root&gt;
-    &lt;button type="button" dj-click="bump_left"&gt;Update left props&lt;/button&gt;
-    {% djust_widget "notes-editor" id="left-editor" props=left_props on_save="save_left" %}
-    &lt;p&gt;Saved left note &lt;output id="left-saved"&gt;{{ left_saved }}&lt;/output&gt;&lt;/p&gt;
-    &lt;p&gt;Server saves {{ saves }}&lt;/p&gt;
-&lt;/main&gt;{% endverbatim %}</code></pre>
-        <p>Include <code>{% verbatim %}{% djust_client_config %}{% endverbatim %}</code> from
-            <code>live_tags</code> in your base template. Run <code>collectstatic</code> to serve the
-            editor from Django’s configured static files.</p>
-    </section>
-
-    <section aria-labelledby="handle">
-        <h2 id="handle">3. Handle prop updates and saves in Python</h2>
-        <p>Declare the values with <code>state()</code> on the view. Assign a new props object when
-            the server revision changes. The editor sends the draft as <code>text</code> when the
-            reader clicks Save.</p>
+&lt;button type="button" dj-click="reroute_ticket"&gt;
+    {% if ticket_team == "Support" %}Route to Billing{% else %}Route to Support{% endif %}
+&lt;/button&gt;
+{% djust_widget "notes-editor" id="handoff-editor" props=handoff_props on_save="save_handoff" %}{% endverbatim %}</code></pre>
+        <p>The label comes from the same team field the ticket displays. This is the LiveView code
+            behind the example.</p>
         <pre><code>from djust import LiveView, event_handler, state
 
 
-class WidgetDemoView(LiveView):
-    template_name = "editors.html"
-    left_props = state({"label": "Left", "revision": 0}, persist="server")
-    left_saved = state("", persist="server")
-    saves = state(0, persist="server")
+class TicketHandoffView(LiveView):
+    template_name = "tutorial.html"
+    ticket_team = state("Support", persist="server")
+    handoff_note = state("", persist="server")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["handoff_props"] = {"label": f"{self.ticket_team} handoff"}
+        return context
 
     @event_handler()
-    def bump_left(self) -&gt; None:
-        self.left_props = {**self.left_props, "revision": self.left_props["revision"] + 1}
+    def reroute_ticket(self):
+        self.ticket_team = "Billing" if self.ticket_team == "Support" else "Support"
 
     @event_handler()
-    def save_left(self, text: str) -&gt; None:
-        self.left_saved = text
-        self.saves += 1</code></pre>
-        <p>The demo saves into this LiveView’s session state. For a database-backed note, validate
-            the draft and check the user’s edit permission in the save handler before writing.</p>
+    def save_handoff(self, text: str):
+        self.handoff_note = text</code></pre>
+        <p>The tutorial stores the sample ticket in the session. Include
+            <code>{% verbatim %}{% djust_client_config %}{% endverbatim %}</code> from
+            <code>live_tags</code> in the base template. Run <code>collectstatic</code> to serve
+            the prebuilt editor with the rest of the Django static assets.</p>
     </section>
 
     <section aria-labelledby="verify">
-        <h2 id="verify">4. Inspect the patch and run the checks</h2>
+        <h2 id="verify">4. Inspect the update and run the checks</h2>
         <ol>
-            <li>Open the demo on its own. In browser developer tools, open Network and reload.</li>
-            <li>Select the <code>/ws/live/</code> connection. Click <strong>Update left props</strong>
+            <li>Open the Network tab in your browser’s developer tools and reload this page.</li>
+            <li>Select <code>/ws/live/</code>. If the ticket is with Billing, first click
+                <strong>Route to Support</strong>. Then click <strong>Route to Billing</strong>
                 and inspect the incoming <code>render</code> message.</li>
-            <li>Find the <code>SetAttr</code> patch for <code>dj-hook-value-props</code>. Its JSON
-                value contains the new revision. The editor keeps ownership of its draft.</li>
+            <li>Find the <code>SetAttr</code> patch for <code>dj-hook-value-props</code>.
+                Its JSON value contains the <code>Billing handoff</code> label.</li>
         </ol>
-        <p>Run these commands from the repository root. Django checks the widget declarations.
-            The audit lists each widget’s source location, asset, and action mappings.</p>
+        <p>From the repository root, run the Django check for invalid widget declarations.
+            Run the audit to see the widget’s source location, asset, and save handler.</p>
         <pre><code>uv run --no-sync python examples/widget_demo/manage.py check --tag djust
 uv run --no-sync python examples/widget_demo/manage.py djust_audit --json</code></pre>
     </section>
 </main>
-</body>
-</html>
+{% endblock %}

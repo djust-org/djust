@@ -45,7 +45,9 @@
     }
 </script>
 
-<p>Server revision {presentation.revision ?? 0}</p>
+{#if presentation.revision != null}
+    <p>Server revision {presentation.revision}</p>
+{/if}
 <label for={inputId}>{presentation.label ?? "Notes"} draft</label>
 <textarea id={inputId} rows="4" bind:value={draft}></textarea>
 <button type="button" disabled={saving} onclick={save}>Save</button>

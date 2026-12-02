@@ -15,8 +15,8 @@ contents and sends named actions to LiveView handlers.
 ## Use the notes editor
 
 Pass a JSON object through the template context. The shipped notes editor
-accepts `label`, initial `text`, and `revision` props. Its `save` action sends
-`{"text": "..."}`.
+accepts `label`, initial `text`, and an optional `revision` to display. Its
+`save` action sends `{"text": "..."}`.
 
 ```django
 <main dj-root>
@@ -79,5 +79,5 @@ identity, static asset, and action mapping. Computed names, IDs or handler
 names are reported as unresolved. The audit omits props and payloads.
 
 The [plain Django example](../../../examples/widget_demo/) includes an
-interactive HTML tutorial at `/tutorial/`. Follow it to declare the notes
-editor, update its props, save a draft, and inspect the patch in your browser.
+interactive HTML tutorial at `/tutorial/`. Reroute a support ticket while
+drafting a handoff note, then see how Django and the editor share the work.

@@ -4,8 +4,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Native widget demo</title>
+    <title>{% block title %}Native widget demo{% endblock %}</title>
     {% djust_client_config %}
+    {% block head %}{% endblock %}
 </head>
 <body>
     {% block content %}{% endblock %}

@@ -22,7 +22,7 @@ The consuming app needs only the wheel and Django staticfiles.
 
 | Route | What to check |
 | --- | --- |
-| `/tutorial/` | Follow the HTML tutorial and try the editor while reading the Django template and LiveView code. |
+| `/tutorial/` | Reroute a support ticket while drafting a handoff, then save the note and inspect the code. |
 | `/` | Update the left editor's revision, save both drafts, and remove and restore the right editor. |
 | `/bare/` | Increment the LiveView counter without requesting the notes asset. |
 | `/late/` | Insert the first editor and watch the browser request the hashed notes asset. |

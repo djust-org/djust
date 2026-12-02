@@ -19,6 +19,30 @@ class BareView(LiveView):
         self.count += 1
 
 
+class TicketHandoffView(LiveView):
+    """Keep a sample ticket's assignment and saved handoff in the session."""
+
+    login_required = False
+    template_name = "tutorial.html"
+    ticket_team = state("Support", persist="server")
+    handoff_note = state("", persist="server")
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        context["handoff_props"] = {"label": f"{self.ticket_team} handoff"}
+        return context
+
+    @event_handler()
+    def reroute_ticket(self) -> None:
+        """Move the sample refund request between Support and Billing."""
+        self.ticket_team = "Billing" if self.ticket_team == "Support" else "Support"
+
+    @event_handler()
+    def save_handoff(self, text: str) -> None:
+        """Save the submitted draft as plain text in this demo session."""
+        self.handoff_note = text
+
+
 class WidgetDemoView(LiveView):
     """Edit two independent notes while the server controls revision and visibility."""
 

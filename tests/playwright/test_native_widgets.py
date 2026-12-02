@@ -196,6 +196,34 @@ def test_widget_instances_and_save_actions(page: Page, transport: str) -> None:
     _assert_transport(watch, transport)
 
 
+@pytest.mark.parametrize("transport", ["websocket", "http"])
+def test_ticket_routing_preserves_an_unsaved_handoff(page: Page, transport: str) -> None:
+    calls: list[str] = []
+    watch = TransportWatch(page)
+    _open_view(page, "/tutorial/", transport, calls)
+    ticket_team = page.locator("#ticket-team")
+    editor = page.locator("#handoff-editor")
+    draft = editor.get_by_role("textbox", name="Support handoff draft", exact=True)
+    expect(ticket_team).to_have_text("Support")
+    expect(editor.get_by_text("Server revision", exact=False)).to_have_count(0)
+    note = "Refund requested Friday. Please check the payment status."
+    draft.fill(note)
+    expect(page.locator("#saved-handoff")).to_have_text("No handoff recorded yet.")
+
+    page.get_by_role("button", name="Route to Billing", exact=True).click()
+    expect(ticket_team).to_have_text("Billing")
+    expect(editor.get_by_role("textbox", name="Billing handoff draft", exact=True)).to_have_value(
+        note
+    )
+    editor.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#saved-handoff")).to_have_text(note)
+    page.get_by_role("button", name="Route to Support", exact=True).click()
+    expect(ticket_team).to_have_text("Support")
+    expect(draft).to_have_value(note)
+    assert calls == ["reroute_ticket", "save_handoff", "reroute_ticket"]
+    _assert_transport(watch, transport)
+
+
 def test_bare_liveview_does_not_request_widget_asset(page: Page) -> None:
     urls = _notes_requests(page)
     calls: list[str] = []

@@ -69,7 +69,7 @@ class NotesWidgetTest(TestCase):
         page.evaluate("window.editor = mountNotes('#mount', {})")
         draft = page.get_by_role("textbox", name="Notes draft", exact=True)
         expect(draft).to_have_value("")
-        expect(page.get_by_text("Server revision 0", exact=True)).to_be_visible()
+        expect(page.get_by_text("Server revision", exact=False)).to_have_count(0)
         draft.fill("local draft")
         page.evaluate("window.originalDraft = document.querySelector('#mount textarea')")
         page.evaluate("editor.update({ label: '<Work>', text: 'server copy', revision: 2 })")
