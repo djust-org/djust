@@ -50,7 +50,7 @@ fn try_render(source: &str, value: &str) -> Result<String, String> {
 /// A naive datetime `hours` in the past, in the shape Python's `.isoformat()`
 /// produces — no offset, which is exactly what did not parse.
 fn naive_hours_ago(hours: i64) -> String {
-    (jiff::Zoned::now().datetime() - jiff::SignedDuration::from_hours(hours))
+    (jiff::ZonedDateTime::now().datetime() - jiff::SignedDuration::from_hours(hours))
         .strftime("%Y-%m-%dT%H:%M:%S%.f")
         .to_string()
 }
@@ -106,7 +106,7 @@ fn a_date_only_value_is_measured_too() {
     // A `DateField` is one of `timesince`'s commonest inputs, and it did not
     // parse either. Yesterday is between 24 and 48 hours ago whatever the time
     // of day, so `1 day` holds all day.
-    let yesterday = (jiff::Zoned::now().date() - jiff::Span::new().days(1))
+    let yesterday = (jiff::ZonedDateTime::now().date() - jiff::Span::new().days(1))
         .strftime("%Y-%m-%d")
         .to_string();
     // Depth-2 adds an hours component that moves through the day, so pin the
@@ -149,7 +149,7 @@ fn timeuntil_gets_the_same_parse_and_the_same_refusal() {
     let err = try_render("{{ v|timeuntil }}", "09:30:00").expect_err("a bare time must be refused");
     assert!(err.contains("needs a date"), "got {err:?}");
 
-    let future = (jiff::Zoned::now().datetime() + jiff::SignedDuration::from_hours(30))
+    let future = (jiff::ZonedDateTime::now().datetime() + jiff::SignedDuration::from_hours(30))
         .strftime("%Y-%m-%dT%H:%M:%S%.f")
         .to_string();
     assert!(render("{{ v|timeuntil }}", &future).starts_with(&format!("1{NBSP}day")));
