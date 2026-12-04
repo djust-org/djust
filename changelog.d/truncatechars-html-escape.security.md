@@ -1,0 +1,1 @@
+- `truncatechars_html` escapes the text it returns whole when the input is exactly the limit long, as Django 5.2.20 / 6.0.11 / 6.1.4 now do. Before, a quote or `&` in marked-safe input at exactly the limit reached the page unescaped.

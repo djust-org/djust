@@ -348,9 +348,12 @@ impl TruncateSink<'_> {
         };
         // `len(self.output) + len(data) == len(self.rawdata)`: the whole input
         // is one run of text of exactly `length` characters. Django emits it
-        // RAW — no escape, no truncation text — which is divergences #1 and #2.
+        // whole, with no truncation text — divergences #1 and #2. It is
+        // escaped like every other kept run: emitted raw, a quote or `&` in
+        // marked-safe input reached the page unescaped. Django 5.2.20 /
+        // 6.0.11 / 6.1.4 escape it too.
         if special && self.output_chars as i64 + dlen == self.raw_chars as i64 {
-            self.push_out(data);
+            self.push_out(&html_escape(data));
             return Err(Stop);
         }
         let take = self.remaining.max(0) as usize;
@@ -1461,6 +1464,13 @@ mod tests {
         // The reported cell: 8 characters at a limit of 8 is not "over".
         assert_eq!(html_chars("Infinity", 8, None), "Infinity");
         assert_eq!(html_chars("Infinity!", 8, None), "Infinit…");
+    }
+
+    #[test]
+    fn chars_special_case_escapes_a_decoded_reference() {
+        // The whole-input branch escapes like every other kept run.
+        assert_eq!(html_chars("a\"b", 3, None), "a&quot;b");
+        assert_eq!(html_chars("{'a': 1}", 8, None), "{&#x27;a&#x27;: 1}");
     }
 
     #[test]

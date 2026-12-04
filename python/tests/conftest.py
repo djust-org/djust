@@ -52,3 +52,44 @@ def corpus_payload(corpus: CorpusCache) -> dict:
     content-keyed runs; this fixture represents only the unmodified sweep.
     """
     return corpus.sweep()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _django_truncate_reference_is_patched():
+    """Differentials compare djust's `truncatechars_html` port with Django's.
+
+    Django's December 2026 security releases (5.2.20, 6.0.11, 6.1.4) escape the
+    text `TruncateCharsHTMLParser.process` returns whole at the limit; the port
+    does the same. A Django without that fix (4.2, 5.0, 5.1, older patches) is
+    given the fixed method here, so the reference the tests compare against is
+    the secure one on every Django in the matrix.
+    """
+    try:
+        from django.utils import text
+    except ImportError:
+        yield
+        return
+    parser = getattr(text, "TruncateCharsHTMLParser", None)
+    if parser is None:
+        yield
+        return
+    import inspect
+
+    if "self.output += escape(data)" in inspect.getsource(parser.process):
+        yield
+        return
+    original = parser.process
+
+    def process(self, data):
+        self.processed_chars += len(data)
+        if (self.processed_chars == self.length) and (
+            len(self.output) + len(data) == len(self.rawdata)
+        ):
+            self.output += text.escape(data)
+            raise self.TruncationCompleted
+        output = text.escape("".join(data[: self.remaining]))
+        return data, output
+
+    parser.process = process
+    yield
+    parser.process = original
