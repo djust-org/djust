@@ -259,6 +259,17 @@ function trackedParams(url) {
     return new URL(url, 'http://localhost').searchParams.getAll('_djust_track_static');
 }
 
+describe('#4383 a query-versioned URL keeps its query', () => {
+    it('a reconnect mount sends path plus query for a same-origin URL', async () => {
+        const { dom, ws } = await loadWsPage(
+            '<link dj-track-static rel="stylesheet" href="/static/css/app.css?v=abc123">',
+        );
+        dom.window.djust._isReconnect = true;
+        ws.mount('test.views.Page', {}, { primary: true });
+        expect(mountFrames(ws)[0].track_static).toEqual(['/static/css/app.css?v=abc123']);
+    });
+});
+
 describe('#2966 over SSE', () => {
     it('the stream URL carries the tracked URLs, same-origin as paths', () => {
         const { sse, opened } = loadSsePage(HEAD);
