@@ -1706,6 +1706,14 @@ settings turns it into an error that fails the test that renders it. Suppress wi
 
 **Fix**: add the field to the view's `allowed_model_fields` (the view then accepts it whatever the tag renders), or move the input out of the tag. A Rust block-tag handler that always emits its body unchanged can declare `EMITS_BODY = True`. Suppress with `DJUST_CONFIG = {"suppress_checks": ["T030"]}`.
 
+### T032: Invalid widget declaration or asset registration
+
+**Severity**: Warning
+
+**What causes it**: A literal widget declaration or its configured asset fails validation.
+
+**Fix**: Follow the hint to correct the declaration. See [Widgets](widgets.md).
+
 <!-- END GENERATED check-sections:T -->
 
 ---

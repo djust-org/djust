@@ -730,7 +730,8 @@ def badge(
         status: online, offline, warning, error, default
         pulse: whether the dot should animate
         sr_label: the screen-reader text written before the label, in place of
-            ``Status: <status>``; ``""`` writes none (#4359)
+            ``Status: <status>``; ``""`` writes none (#4359). Without one, the
+            ``DJUST_COMPONENTS_BADGE_SR_LABEL`` setting supplies it (#4379)
     """
     from djust.components.rust_handlers import render_badge
 

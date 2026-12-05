@@ -6,3 +6,13 @@
 # id = "GHSA-xxxx-xxxx-xxxx"
 # ignoreUntil = 2026-12-31
 # reason = "Not reachable: … (#NNNN)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-06-30
+reason = "Informational 'unmaintained' notice for chrono, no patched version exists. Only the 1.3 line ships it (timesince/timezone filters); 2.0 replaced it with jiff (#4222). Security-only line, revisit at 1.3 end of support (#4380)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0555"
+ignoreUntil = 2027-06-30
+reason = "Informational 'unmaintained' notice for chrono-tz, no patched version exists. Only the 1.3 line ships it; 2.0 replaced it with jiff (#4222). Security-only line, revisit at 1.3 end of support (#4381)"

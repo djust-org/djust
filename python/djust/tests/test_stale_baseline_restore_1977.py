@@ -143,6 +143,13 @@ class _ClientFilterView(LiveView):
 
 
 CLIENT_VIEW_PATH = f"{__name__}._ClientFilterView"
+
+
+class _ServerFilterView(_ClientFilterView):
+    n = state(5, persist="server")
+
+
+SERVER_VIEW_PATH = f"{__name__}._ServerFilterView"
 TOKEN = "state_snapshot_signed"
 PAGE_URL = "/feed/"
 
@@ -277,3 +284,37 @@ class TestFreshMountUnaffected:
         assert not transport.frames_of("html_update"), (
             f"fresh-mount first event must NOT force full HTML; got {transport.sent!r}"
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("saved_value", "frame_type"),
+    [(5, "patch"), (6, "html_update"), (5.0, "html_update")],
+)
+async def test_first_event_after_declared_server_restore(saved_value, frame_type):
+    from djust._exposure_sessions import save_server_state
+
+    session = await sync_to_async(_make_db_session)()
+    prerendered_view = _ServerFilterView()
+    prerendered_view.n = saved_value
+    await sync_to_async(save_server_state)(prerendered_view, _make_request(session), page_load=True)
+
+    reopened = await sync_to_async(_load_db_session)(session.session_key)
+    runtime, transport = _make_runtime(_make_request(reopened))
+    await _mount(
+        runtime,
+        {
+            "type": "mount",
+            "view": SERVER_VIEW_PATH,
+            "url": PAGE_URL,
+            "has_prerendered": True,
+        },
+    )
+    assert type(runtime.view_instance.n) is type(saved_value)
+    assert runtime.view_instance.n == saved_value
+    _fresh_event_requests(transport, session)
+    await _event(runtime, "bump")
+
+    assert transport.frames_of(frame_type)
+    other_type = "html_update" if frame_type == "patch" else "patch"
+    assert not transport.frames_of(other_type)

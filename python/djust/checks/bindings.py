@@ -87,6 +87,7 @@ class OwnerReport:
     error: str = ""
     #: Every template file the scan read: the template, its includes and parents.
     files: tuple[str, ...] = ()
+    widgets: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def label(self) -> str:
@@ -137,6 +138,7 @@ def _overrides(cls: type, name: str, framework: tuple[type, ...]) -> bool:
 def scan_owner(cls: type, kind: str, engine: Any, cache: dict[Any, Any]) -> OwnerReport:
     """Scan the template ``cls`` renders, or report why it cannot be."""
     from djust._template_bindings import scan_class_template
+    from djust._widget_checks import widget_inventory
     from djust.components.base import LiveComponent
     from djust.live_view import LiveView
 
@@ -155,6 +157,9 @@ def scan_owner(cls: type, kind: str, engine: Any, cache: dict[Any, Any]) -> Owne
     report = OwnerReport(cls, label, scan.file, gaps=list(scan.gaps), files=tuple(scan.files))
     context = _OwnerContext(cls, kind, scan)
     report.results = [context.check(binding) for binding in scan.bindings]
+    report.widgets = widget_inventory(
+        scan.widgets, handlers=set(context.handlers) if kind == "view" else None
+    )
     return report
 
 
@@ -801,8 +806,10 @@ def _emit(
 @register("djust")
 def check_event_bindings(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     """``djust.T019``-``T022``: template event bindings against their owners;
-    ``djust.T024``: floor-excluded user fields in those templates."""
-    if all(_is_check_suppressed("djust.%s" % check_id) for check_id in (*BINDING_IDS, "T024")):
+    ``djust.T024``: floor-excluded fields; ``djust.T032``: widget declarations."""
+    if all(
+        _is_check_suppressed("djust.%s" % check_id) for check_id in (*BINDING_IDS, "T024", "T032")
+    ):
         return []
     try:
         from djust.live_view import LiveView  # noqa: F401
@@ -823,7 +830,37 @@ def check_event_bindings(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
             )
         ]
     reports = binding_reports()
-    return _messages(reports) + _floor_messages(reports)
+    return _messages(reports) + _floor_messages(reports) + _widget_messages(reports)
+
+
+def _widget_messages(reports: list[OwnerReport]) -> list[CheckMessage]:
+    if _is_check_suppressed("djust.T032"):
+        return []
+    from djust.widgets import widget_assets
+
+    _, errors = widget_assets()
+    messages: list[CheckMessage] = [DjustWarning(error, id="djust.T032") for error in errors]
+    seen = set()
+    for report in reports:
+        for entry in report.widgets:
+            if noqa_state(entry["file"], entry["line"], "T032") == "suppressed":
+                continue
+            for problem in entry["findings"]:
+                key = (entry["file"], entry["line"], problem)
+                if key in seen:
+                    continue
+                seen.add(key)
+                messages.append(
+                    DjustWarning(
+                        f"{entry['file']}:{entry['line']}: Invalid widget declaration.",
+                        hint=problem,
+                        fix_hint=problem,
+                        file_path=entry["file"],
+                        line_number=entry["line"],
+                        id="djust.T032",
+                    )
+                )
+    return messages
 
 
 # ---------------------------------------------------------------------------

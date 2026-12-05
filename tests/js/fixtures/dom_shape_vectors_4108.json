@@ -26,6 +26,12 @@
    "client": "same"
   },
   {
+   "name": "hook_attribute_name_prefix",
+   "html": "<main dj-root><div dj-hook-value-props=\"{&quot;revision&quot;:1}\" dj-hook=\"DjustWidget\"></div></main>",
+   "shape": "c1c96f73bec415ff",
+   "client": "same"
+  },
+  {
    "name": "void_elements",
    "html": "<div dj-root=\"\"><input name=\"a\" /><br><img src=\"x\"><p>x</p></div>",
    "shape": "68fedbd8eca50bb0",
