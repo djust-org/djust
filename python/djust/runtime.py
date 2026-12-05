@@ -3989,6 +3989,7 @@ class ViewRuntime(RuntimeTurnPort):
                     view_instance.__dict__["_djust_not_restored"] = True
             from django.conf import settings
 
+            client_state_restored = False
             incoming = data.get("state_snapshot")
             if (
                 getattr(settings, "DJUST_STATE_SNAPSHOT_ENABLED", True)
@@ -4004,6 +4005,7 @@ class ViewRuntime(RuntimeTurnPort):
                 codec = await sync_to_async(snapshot_codec)(view_instance, request)
                 client_values = codec.restore(incoming.get("state_json")) if codec else None
                 if client_values is not None:
+                    client_state_restored = bool(client_values)
                     # Server/client fields are disjoint by declaration;
                     # both dictionaries are completely validated first.
                     restored = {**(restored or {}), **client_values}
@@ -4028,7 +4030,9 @@ class ViewRuntime(RuntimeTurnPort):
                 # put back exactly what mount() built (#4107): the page
                 # GET saved that state and rendered the page from it, so
                 # the browser's DOM and the baseline already agree.
-                if view_instance.__dict__.get("_djust_restore_changed_view", True):
+                if client_state_restored or view_instance.__dict__.get(
+                    "_djust_restore_changed_view", True
+                ):
                     view_instance._force_full_html = True
         except Exception as exc:
             response = handle_exception(

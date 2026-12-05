@@ -160,6 +160,8 @@ _T012_EXEMPT_ATTRIBUTES = frozenset(
         # dj-stream-mode shape patches, and a page without patches is merely
         # static, not broken.
         "dj-hook",
+        # A widget's JSON props, read by the DjustWidget hook (no server event).
+        "dj-hook-value-props",
         "dj-update",
         "dj-stream-mode",
         "dj-audio",
