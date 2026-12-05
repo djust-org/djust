@@ -1471,6 +1471,7 @@ def test_an_unfired_handler_is_still_held_to_a_strict_signature(settings):
 # read by the draft manager and the rate limiter, not sent).
 _DATA_MARKERS = re.compile(
     r"data-(?:component-id|debounce|throttle|loading|dj-close|draft(?:-[a-z-]+)?"
+    r"|dj-local(?:-bind)?|dj-tab-activation"
     r"|liveview[a-z-]*|live-[a-z-]+|djust[a-z-]*)$"
 )
 _BEFORE_FENCE_RE = re.compile(
@@ -1529,6 +1530,8 @@ def test_data_argument_scan_finds_a_data_argument_and_spares_markers():
     assert not data_argument_findings(
         '<button dj-click="inc" data-component-id="c1">+</button>'
         '<input dj-input="search" data-debounce="300">'
+        """<button dj-click='[["toggle_local",{"key":"open"}]]'
+            data-dj-local='{"open":false}' data-dj-local-bind='{"aria-expanded":"open"}'>+</button>"""
         '<div data-item-id="5">not an event element</div>'
     )
     before = (

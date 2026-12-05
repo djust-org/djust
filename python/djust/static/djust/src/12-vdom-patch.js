@@ -1487,10 +1487,12 @@ function _morphElementInner(existing, desired) {
     const _isIgnored = (globalThis.djust && typeof globalThis.djust.isIgnoredAttr === 'function')
         ? globalThis.djust.isIgnoredAttr
         : null;
+    const localAttrs = window.djust._localBindings?.captureMorph(existing, desired);
     for (let i = existing.attributes.length - 1; i >= 0; i--) {
         // eslint-disable-next-line security/detect-object-injection
         const name = existing.attributes[i].name;
         if (!desired.hasAttribute(name)) {
+            if (localAttrs?.has(name)) continue;
             if (isCanvas && (name === 'width' || name === 'height')) continue;
             // The address the client gave a view's container is not the
             // server's to remove: a page mount that morphs the container's
@@ -1509,6 +1511,7 @@ function _morphElementInner(existing, desired) {
     }
     // Set/update attributes from desired
     for (const attr of desired.attributes) {
+        if (localAttrs?.has(attr.name)) continue;
         if (_isIgnored && _isIgnored(existing, attr.name)) continue;
         if (existing.getAttribute(attr.name) !== attr.value) {
             existing.setAttribute(attr.name, attr.value);
@@ -3116,6 +3119,8 @@ function applySinglePatch(patch, rootEl = null) {
                 // Sanitize key to prevent prototype pollution
                 const attrKey = String(patch.key);
                 if (UNSAFE_KEYS.includes(attrKey)) break;
+                const attrVal = String(patch.value != null ? patch.value : '');
+                if (window.djust._localBindings?.capture(node, attrKey, attrVal)) break;
                 // dj-ignore-attrs: element opts out of server updates for this key
                 // (e.g. <dialog dj-ignore-attrs="open">).
                 if (globalThis.djust && typeof globalThis.djust.isIgnoredAttr === 'function' &&
@@ -3125,7 +3130,6 @@ function applySinglePatch(patch, rootEl = null) {
                     }
                     break;
                 }
-                const attrVal = String(patch.value != null ? patch.value : '');
                 if (attrKey === 'value' && (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA')) {
                     if (document.activeElement !== node) {
                         node.value = attrVal;
@@ -3163,6 +3167,7 @@ function applySinglePatch(patch, rootEl = null) {
                     break;
                 }
                 if (UNSAFE_KEYS.includes(removeKey)) break;
+                if (window.djust._localBindings?.capture(node, removeKey, null)) break;
                 if (removeKey === 'checked' && node.tagName === 'INPUT') {
                     node.checked = false;
                 } else if (removeKey === 'selected' && node.tagName === 'OPTION') {
@@ -3591,6 +3596,7 @@ function _applyPatchesInner(patches, rootEl, changes = null) {
             _summarizeMutations(observer.takeRecords(), changes);
             _ambientMergeInto(changes);
         }
+        window.djust._localBindings?.sync(rootEl || getLiveViewRoot() || document, changes);
     }
 }
 

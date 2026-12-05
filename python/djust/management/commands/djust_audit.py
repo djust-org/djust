@@ -1091,9 +1091,22 @@ class Command(BaseCommand):
         def collect(cls: type, cls_type: str, kind: str, base: type) -> None:
             audit = _audit_class(cls, cls_type, verbose, base_classes=[base])
             if engine is not None:
-                widgets = scan_owner(cls, kind, engine, cache).widgets
-                if widgets:
-                    audit["widgets"] = widgets
+                report = scan_owner(cls, kind, engine, cache)
+                if report.widgets:
+                    audit["widgets"] = report.widgets
+                if report.local_declarations:
+                    audit["browser_local"] = [
+                        {
+                            "file": entry.file,
+                            "line": entry.line,
+                            "kind": entry.kind,
+                            "status": "unresolved" if entry.dynamic else "literal",
+                            "sinks": entry.sinks,
+                            "server_events": entry.server_events,
+                            "findings": entry.problems,
+                        }
+                        for entry in report.local_declarations
+                    ]
             audits.append(audit)
 
         # Discover LiveViews
@@ -1219,6 +1232,20 @@ class Command(BaseCommand):
                     )
                     for finding in widget["findings"]:
                         self.stdout.write("                %s" % finding)
+                for entry in audit.get("browser_local", ()):
+                    details = entry["sinks"] + entry["server_events"]
+                    if entry["findings"]:
+                        details += entry["findings"]
+                    self.stdout.write(
+                        "    Browser local: %s:%d %s (%s)%s"
+                        % (
+                            entry["file"],
+                            entry["line"],
+                            entry["kind"],
+                            entry["status"],
+                            " · " + ", ".join(details) if details else "",
+                        )
+                    )
 
                 # Auth info
                 auth = audit.get("auth", {})
