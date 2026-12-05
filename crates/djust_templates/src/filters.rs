@@ -3,7 +3,7 @@
 use djust_core::{Context, DjangoRustError, Result, Value};
 use jiff::civil;
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
-use jiff::{SignedDuration, Timestamp, Zoned};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 
 use crate::filter_registry;
 
@@ -3233,10 +3233,10 @@ fn parse_serialized_datetime(
 /// A wall clock plus the UTC offset it is expressed in — what chrono's
 /// `DateTime<FixedOffset>` was before #4222.
 ///
-/// Not `jiff::Zoned`, for a range reason found by the Django differential:
+/// Not `jiff::ZonedDateTime`, for a range reason found by the Django differential:
 /// `jiff::Timestamp` stops at `9999-12-30T22:00:00Z` (so that every offset
 /// still lands on a valid civil date), while Python's `datetime` — and chrono —
-/// reach `9999-12-31T23:59:59.999999`. A `Zoned` could not hold
+/// reach `9999-12-31T23:59:59.999999`. A `ZonedDateTime` could not hold
 /// `datetime(9999, 12, 31, 23, 59)` at all, and the filters rendered `""` for
 /// the last 26 hours of the calendar. A civil wall clock has Python's range, and
 /// the instant is computed from it arithmetically ([`Stamp::unix_seconds`]).
@@ -3604,7 +3604,7 @@ fn now_and_then(dt: &Stamp, aware: bool) -> (civil::DateTime, civil::DateTime) {
     } else {
         // `datetime.now()`: the process-local wall clock, which Django pins
         // to `TIME_ZONE` via the `TZ` environment variable.
-        (dt.naive_utc(), Zoned::now().datetime())
+        (dt.naive_utc(), ZonedDateTime::now().datetime())
     }
 }
 

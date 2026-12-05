@@ -25,6 +25,7 @@ from django.urls import path
 from djust import LiveView, turns
 from djust.decorators import background, event_handler
 from djust.tests._frames import effects_of, legacy_type
+from djust.tests._ws_frames import has_type, receive_until
 from djust.turns import Refuse
 
 pytest.importorskip("channels")
@@ -435,7 +436,11 @@ async def test_ws_middleware_error_gets_the_protected_envelope():
     comm, _ = await _ws()
     try:
         await comm.send_json_to({"type": "event", "event": "bump", "params": {}, "ref": 6})
-        frames = await _frames(comm)
+        # Wait for the error frame itself: a quiet-window read returned []
+        # on a saturated CI shard (#4382).
+        frames = await receive_until(
+            comm, has_type("error"), what="the error frame", allow_close=True
+        )
     finally:
         await _close(comm)
     # A legacy view with diagnostics allowed: the error goes on to the

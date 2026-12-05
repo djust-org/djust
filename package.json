@@ -12,19 +12,19 @@
     "lint:fix": "eslint python/djust/static/djust/ --fix"
   },
   "devDependencies": {
-    "@vitest/coverage-istanbul": "^5.1.0",
-    "@vitest/istanbul-lib-coverage": "^2.0.0",
-    "@vitest/istanbul-lib-instrument": "^2.0.0",
-    "@vitest/istanbul-lib-source-maps": "^2.0.0",
-    "@vitest/ui": "^5.0.5",
-    "chart.js": "4.5.1",
-    "eslint": "^10.15.0",
+    "@vitest/coverage-istanbul": "^5.1.2",
+    "@vitest/istanbul-lib-coverage": "^2.1.1",
+    "@vitest/istanbul-lib-instrument": "^2.1.1",
+    "@vitest/istanbul-lib-source-maps": "^2.1.1",
+    "@vitest/ui": "^5.1.2",
+    "chart.js": "4.6.2",
+    "eslint": "^10.16.0",
     "eslint-plugin-security": "^4.2.1",
     "happy-dom": "^21.0.4",
     "jsdom": "^31.0.1",
     "magic-string": "^1.4.5",
     "terser": "^5.51.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "flatted": ">=3.4.2",

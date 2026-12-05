@@ -7,6 +7,14 @@ an older hash: the manifest still has the asset under its original name, but
 maps it to a different hashed name. That is exactly "a deploy changed this
 file", and it needs no page render, no GET and no session write.
 
+Opt-in, for an app that versions a static URL by its query (``app.css?v=<hash>``)
+or by any other deterministic ``storage.url()`` (#4383): with
+``DJUST_TRACK_STATIC_COMPARE_URLS = True`` (or ``track_static_compare_urls = True``
+on the storage class), a tracked URL under ``STATIC_URL`` is also reported when
+``staticfiles_storage.url(<name>)`` now answers a different URL. It is off by
+default because a storage that signs its URLs (S3 with ``querystring_auth``)
+answers a new query on every call, and every reconnect would report every asset.
+
 Anything this cannot judge is never reported, because a false positive on a
 ``dj-track-static="reload"`` element reloads the page on every reconnect:
 
@@ -81,20 +89,64 @@ def _static_name(url: str) -> "str | None":
     return unquote(target.path[len(prefix) :])
 
 
+def _compare_urls() -> bool:
+    """Whether the opt-in ``storage.url()`` comparison is on (#4383)."""
+    from django.conf import settings
+    from django.contrib.staticfiles.storage import staticfiles_storage
+
+    if getattr(settings, "DJUST_TRACK_STATIC_COMPARE_URLS", False) is True:
+        return True
+    return getattr(staticfiles_storage, "track_static_compare_urls", False) is True
+
+
+def _url_changed(url: str, name: str) -> bool:
+    """``storage.url(name)`` now answers something other than ``url``.
+
+    Compared as path plus query, and as the host too when both carry one: a
+    same-origin URL arrives from the client as its path and query.
+    """
+    from django.contrib.staticfiles.storage import staticfiles_storage
+
+    try:
+        now = staticfiles_storage.url(name)
+    except Exception as exc:  # noqa: BLE001 - a name the storage cannot answer is not judged
+        from djust._exposure_diagnostics import log_failure
+
+        log_failure(logger, exc, "track_static: storage.url(%r) failed", name, level="debug")
+        return False
+    if not isinstance(now, str) or not now:
+        return False
+    sent, current = urlsplit(url), urlsplit(now)
+    if sent.netloc and current.netloc and sent.netloc != current.netloc:
+        return True
+    return (sent.path, sent.query) != (current.path, current.query)
+
+
 def stale_static_urls(urls: Any) -> List[str]:
-    """The URLs in ``urls`` that name an older hashed build of a current asset."""
+    """The URLs in ``urls`` that name an older build of a current asset.
+
+    The manifest check (an older hashed name) always runs when the storage has
+    a manifest; the ``storage.url()`` comparison runs only when opted in.
+    """
     if not isinstance(urls, list) or not urls:
         return []
     manifest = _manifest()
-    if manifest is None:
+    compare = _compare_urls()
+    if manifest is None and not compare:
         return []
-    current = _current_names(manifest)
+    current = _current_names(manifest) if manifest is not None else frozenset()
     stale: List[str] = []
     for url in urls[:MAX_TRACKED_URLS]:
         if not isinstance(url, str) or not url or len(url) > MAX_URL_LENGTH:
             continue
         name = _static_name(url)
-        if not name or name in current or name in manifest:
+        if not name:
+            continue
+        if name in current:
+            continue
+        if manifest is None or name in manifest:
+            if compare and _url_changed(url, name) and url not in stale:
+                stale.append(url)
             continue
         directory, basename = os.path.split(name)
         m = _HASHED_BASENAME_RE.match(basename)

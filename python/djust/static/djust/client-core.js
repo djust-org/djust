@@ -11174,9 +11174,13 @@ function _shapePiece(el, keep) {
         if (_SHAPE_SKIPPED.has(lower) || _SHAPE_SKIPPED_PREFIX.test(lower)) continue;
         // Django masks the CSRF token again on every render.
         if (csrf && lower === 'value') continue;
-        attrs.push(' ' + lower + '=' + el.getAttribute(name) + '\0');
+        attrs.push([lower, el.getAttribute(name)]);
     }
-    hash.put('<' + el.tagName.toLowerCase() + attrs.sort().join(''));
+    // Sort names before adding '='. A prefix such as dj-hook sorts before
+    // dj-hook-value-props on the server, but dj-hook= sorts after it.
+    attrs.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+    const pairs = attrs.map(([name, value]) => ' ' + name + '=' + value + '\0');
+    hash.put('<' + el.tagName.toLowerCase() + pairs.join(''));
     // dj-disable-with shows other text while its request is out.
     const shown = el.getAttribute('data-djust-original-text');
     // A dj-update="ignore" subtree is the client's (#4283): not walked.
@@ -13867,6 +13871,48 @@ function _djustIsCoreBundle() {
     return window.djust._clientBundle === 'core';
 }
 
+function _djustLoadScript(url, name, kind) {
+    return new Promise(function (resolve, reject) {
+        const timeoutMs = window.djust._chunkLoadTimeoutMs || _DJUST_CHUNK_TIMEOUT_MS;
+        const script = document.createElement('script');
+        const timer = setTimeout(function () {
+            script.remove();
+            reject(new Error('[djust] ' + kind + ' ' + name + ' did not load within ' +
+                timeoutMs + ' ms (' + url + ')'));
+        }, timeoutMs);
+        script.src = url;
+        const nonce = _djustClientNonce();
+        if (nonce) script.setAttribute('nonce', nonce);
+        script.setAttribute(kind === 'client chunk' ? 'data-djust-chunk' : 'data-djust-widget-asset', name);
+        script.onload = function () { clearTimeout(timer); resolve(); };
+        script.onerror = function () {
+            clearTimeout(timer);
+            script.remove();
+            reject(new Error('[djust] failed to load ' + kind + ' ' + name + ' from ' + url));
+        };
+        document.head.appendChild(script);
+    });
+}
+
+// Resolve only configured static assets, from the trusted executing client
+// tag. The widget markup supplies a registry key, never a script URL.
+function _djustLoadWidgetAsset(name) {
+    const own = _djustClientScript;
+    const raw = own?.getAttribute('data-djust-widget-assets');
+    let url = null;
+    if (raw) {
+        try {
+            const assets = JSON.parse(raw);
+            const asset = assets && Object.hasOwn(assets, name) ? Reflect.get(assets, name) : null;
+            if (typeof asset === 'string') url = _djustSameOriginScriptUrl(asset, own);
+        } catch (_err) {
+            if (globalThis.djustDebug) console.log('[djust] unreadable widget asset map');
+        }
+    }
+    if (!url) return Promise.reject(new Error('[djust] missing or invalid widget asset'));
+    return _djustLoadScript(url, name, 'widget asset');
+}
+
 /**
  * Load one client chunk. Resolves once its code has run; resolves at once
  * when it is already loaded or when the full bundle is running.
@@ -13885,25 +13931,7 @@ function loadClientChunk(name) {
         return Promise.reject(new Error('[djust] cannot locate client chunk ' + name +
             ': the client script has no src (use the full bundle, client.min.js)'));
     }
-    const promise = new Promise(function (resolve, reject) {
-        // window.djust._chunkLoadTimeoutMs: private override, for tests.
-        const timeoutMs = window.djust._chunkLoadTimeoutMs || _DJUST_CHUNK_TIMEOUT_MS;
-        const timer = setTimeout(function () {
-            reject(new Error('[djust] client chunk ' + name + ' did not load within ' +
-                timeoutMs + ' ms (' + url + ')'));
-        }, timeoutMs);
-        const script = document.createElement('script');
-        script.src = url;
-        const nonce = _djustClientNonce();
-        if (nonce) script.setAttribute('nonce', nonce);
-        script.setAttribute('data-djust-chunk', name);
-        script.onload = function () { clearTimeout(timer); resolve(); };
-        script.onerror = function () {
-            clearTimeout(timer);
-            reject(new Error('[djust] failed to load client chunk ' + name + ' from ' + url));
-        };
-        document.head.appendChild(script);
-    });
+    const promise = _djustLoadScript(url, name, 'client chunk');
     // eslint-disable-next-line security/detect-object-injection
     _djustChunkPromises[name] = promise;
     promise.catch(function () {
@@ -14175,6 +14203,7 @@ function _djustExposeChunkScope() {
 
 window.djust.loadClientChunk = loadClientChunk;
 window.djust._neededClientChunks = _djustNeededChunks;
+window.djust._loadWidgetAsset = _djustLoadWidgetAsset;
 
 // ============================================================================
 // SSE Transport Fallback
@@ -19145,6 +19174,144 @@ globalThis.djust.djLayout = {
     } else {
         document.addEventListener('DOMContentLoaded', _apply, { once: true });
     }
+})();
+// Widget adapters own the contents of an ignored child. Their mount method
+// returns update(props) and destroy(). The outer wrapper remains LiveView DOM.
+(function () {
+    const registry = new Map();
+    const loads = new Map();
+    const namePattern = /^[a-z][a-z0-9_-]{0,63}$/;
+    const handlerPattern = /^[a-z][a-z0-9_]{0,63}$/;
+
+    function register(name, adapter) {
+        if (typeof name !== 'string' || !namePattern.test(name) ||
+            typeof adapter?.mount !== 'function') {
+            throw new TypeError('[djust widget] register requires a name and a mount method.');
+        }
+        if (registry.has(name)) throw new Error('[djust widget] A widget is already registered under that name.');
+        registry.set(name, adapter);
+    }
+
+    function isRecord(value) {
+        return value !== null && typeof value === 'object' && !Array.isArray(value);
+    }
+
+    function outcome(status) {
+        return { status, reply: null, error: null };
+    }
+
+    function setStatus(hook, status) {
+        const attribute = 'data-dj-widget-status';
+        if (hook.el.getAttribute(attribute) !== status) hook.el.setAttribute(attribute, status);
+    }
+
+    function dispose(hook) {
+        hook.widgetPending = null;
+        const current = hook.widgetInstance;
+        if (!current) return;
+        hook.widgetInstance = null;
+        current.active = false;
+        current.renderer.destroy();
+    }
+
+    function reportFailure(hook, element) {
+        setStatus(hook, 'error');
+        if (element?.parentElement === hook.el && element.getAttribute('dj-update') === 'ignore') {
+            element.textContent = 'This widget is unavailable.';
+        }
+    }
+
+    function waitForAdapter(hook, name, element) {
+        const previous = hook.widgetPending;
+        if (previous?.name === name && previous.element === element) {
+            setStatus(hook, previous.failed ? 'error' : 'loading');
+            return;
+        }
+        const pending = { name, element };
+        hook.widgetPending = pending;
+        setStatus(hook, 'loading');
+        if (!loads.has(name)) {
+            loads.set(name, window.djust._loadWidgetAsset(name).then(() => {
+                if (!registry.has(name)) throw new Error('[djust widget] The asset did not register its widget.');
+            }));
+        }
+        loads.get(name).then(() => {
+            if (hook.widgetPending !== pending || !hook.el.isConnected) return;
+            hook.widgetPending = null;
+            sync.call(hook);
+        }).catch(() => {
+            if (hook.widgetPending !== pending || !hook.el.isConnected) return;
+            // Retain the failed request on this mount. Other LiveView updates
+            // must not continuously retry a missing or blocked asset.
+            pending.failed = true;
+            reportFailure(hook, element);
+        });
+    }
+
+    function sync() {
+        const name = this.values.widget;
+        const element = this.target('mount');
+        const current = this.widgetInstance;
+        const rawProps = this.el.getAttribute('dj-hook-value-props');
+        if (typeof name !== 'string' || !namePattern.test(name) || !element?.id ||
+            element.parentElement !== this.el || element.getAttribute('dj-update') !== 'ignore') {
+            dispose(this);
+            reportFailure(this, element);
+            return;
+        }
+        if (current?.name === name && current.element === element && current.rawProps === rawProps) {
+            setStatus(this, 'ready');
+            return;
+        }
+        const props = this.values.props;
+        if (!isRecord(props)) {
+            dispose(this);
+            reportFailure(this, element);
+            return;
+        }
+        if (current?.name === name && current.element === element) {
+            current.renderer.update(props);
+            current.rawProps = rawProps;
+            setStatus(this, 'ready');
+            return;
+        }
+        if (current) dispose(this);
+        const adapter = registry.get(name);
+        if (!adapter) {
+            waitForAdapter(this, name, element);
+            return;
+        }
+
+        this.widgetPending = null;
+        const instance = { name, element, rawProps, active: true };
+        const emit = async (action, payload = {}) => {
+            if (!instance.active || !this.el.isConnected) return outcome('cancelled');
+            const events = this.values.events;
+            if (typeof action !== 'string' || !isRecord(events) || !isRecord(payload) ||
+                !Object.hasOwn(events, action)) return outcome('rejected');
+            const handler = Reflect.get(events, action);
+            if (typeof handler !== 'string' || !handlerPattern.test(handler)) return outcome('rejected');
+            return this.pushEvent(handler, payload, { outcome: true });
+        };
+        try {
+            element.replaceChildren();
+            instance.renderer = adapter.mount(element, props, { emit });
+            if (typeof instance.renderer?.update !== 'function' ||
+                typeof instance.renderer?.destroy !== 'function') {
+                throw new TypeError('[djust widget] mount must return update and destroy methods.');
+            }
+            this.widgetInstance = instance;
+            setStatus(this, 'ready');
+        } catch (error) {
+            instance.active = false;
+            reportFailure(this, element);
+            console.error('[djust widget] Mount failed:', error);
+        }
+    }
+
+    window.djust.widgets = Object.freeze({ register });
+    window.djust.hooks ||= {};
+    window.djust.hooks.DjustWidget = { mounted: sync, updated: sync, destroyed() { dispose(this); } };
 })();
 
 window.djust._clientBundle = window.djust._clientBundle || 'core';
