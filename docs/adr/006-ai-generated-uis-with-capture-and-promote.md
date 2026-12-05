@@ -1,12 +1,43 @@
 # ADR-006: AI-Generated UIs with Capture-and-Promote
 
-**Status**: Deferred — post-1.0 (AI/server-driven arc, issue #1044; roadmap-committed)
+**Status**: Partially Accepted — experimental read-only document compiler (A1); generation and capture remain deferred
 **Date**: 2026-04-11
 **Deciders**: Project maintainers
-**Target version**: post-1.0 (deferred — lands after AssistantMixin, Phase 5 of ADR-002; see Status)
+**Target version**: v2.0 development line for A1. The AI and capture milestones are deferred.
 **Related**: [ADR-002](002-backend-driven-ui-automation.md), [ADR-003](003-llm-provider-abstraction.md), [ADR-004](004-undo-for-llm-driven-actions.md), [ADR-005](005-consent-envelope-for-remote-control.md)
 
 ---
+
+## A1 amendment — compile a workspace from declarations
+
+The experimental `djust.composition` API accepts decoded JSON and a catalog supplied by the host for the current author. It compiles the document without fetching a source, constructing a view, or calling a model. A host can use exactly the same declarations for manual authoring and a future editor. Rendering, identity checks at read time, persistence, publication, and export are later milestones. The designs and version targets below describe that longer-term proposal.
+
+For the synthetic [Case Review workspace](../../python/djust/tests/fixtures/composition/case_review.json), declare the portion of the case system's schema an author may bind:
+
+```python
+from djust.composition import BUILTIN_BLOCKS, Catalog, Field, Source, compile_document
+
+cases = Source(
+    name="support.cases",
+    revision=1,
+    fields=(
+        Field("totals.open", "number", ("display",)),
+        Field("totals.overdue", "integer", ("display",)),
+        Field("cases", "rows"),
+        *(Field(f"cases[].{name}", "string", ("display",))
+          for name in ("key", "summary", "owner", "status")),
+        Field("cases[].url", "uri", ("navigate",)),
+    ),
+)
+catalog = Catalog(blocks=BUILTIN_BLOCKS, sources=(cases,))
+# document is the decoded Case Review fixture.
+plan = compile_document(document, catalog=catalog)
+```
+
+- The version-1 document declares source aliases in `data_bindings`. A `SourcePanel` selects an alias for its descendants. A metric selects a numeric object path. A table selects a rows path and names individual fields relative to each row. A missing column kind defaults to `text`. A link requires the `uri` kind and the `navigate` use. Destination policy still belongs to the eventual reader/renderer.
+- A source declaration is the local integration point for an external schema. An adapter supplies the permitted scalar leaves, bounded row bindings and supported scalar arguments. Treat unrepresentable constraints as errors in the adapter. Version 1 accepts explicit declarations and does not interpret arbitrary JSON Schema documents.
+- `catalog.manifest()` returns detached JSON metadata. Supply a catalog filtered for the author at every compile. The resulting plan contains immutable normalized properties, the block and source revisions, and the ordered scalar selections per alias. One workspace cannot look up another workspace's registrations.
+- Node IDs are required and unique. Depth includes the root and is limited to 6; total nodes and source bindings are each limited to 60. `CompositionError.code` and `.path` identify refusals. Changing the fixture's last column to text yields `field.use` at `root.children[1].props.columns[4].field`.
 
 ## Summary
 
