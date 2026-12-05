@@ -797,16 +797,16 @@
       "version": "6.0.0"
     },
     {
-      "bom-ref": "rust:pkg:cargo/ahash@0.8.12",
+      "bom-ref": "rust:pkg:cargo/ahash@0.8.15",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
         }
       ],
       "name": "ahash",
-      "purl": "pkg:cargo/ahash@0.8.12",
+      "purl": "pkg:cargo/ahash@0.8.15",
       "type": "library",
-      "version": "0.8.12"
+      "version": "0.8.15"
     },
     {
       "bom-ref": "rust:pkg:cargo/aho-corasick@1.1.4",
@@ -821,6 +821,18 @@
       "version": "1.1.4"
     },
     {
+      "bom-ref": "rust:pkg:cargo/anyhow@1.0.104",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "anyhow",
+      "purl": "pkg:cargo/anyhow@1.0.104",
+      "type": "library",
+      "version": "1.0.104"
+    },
+    {
       "bom-ref": "rust:pkg:cargo/bitflags@2.11.1",
       "licenses": [
         {
@@ -831,6 +843,18 @@
       "purl": "pkg:cargo/bitflags@2.11.1",
       "type": "library",
       "version": "2.11.1"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/bumpalo@3.20.2",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "bumpalo",
+      "purl": "pkg:cargo/bumpalo@3.20.2",
+      "type": "library",
+      "version": "3.20.2"
     },
     {
       "bom-ref": "rust:pkg:cargo/cfg-if@1.0.4",
@@ -881,16 +905,28 @@
       "version": "1.0.2"
     },
     {
-      "bom-ref": "rust:pkg:cargo/getrandom@0.3.4",
+      "bom-ref": "rust:pkg:cargo/foldhash@0.1.5",
+      "licenses": [
+        {
+          "expression": "Zlib"
+        }
+      ],
+      "name": "foldhash",
+      "purl": "pkg:cargo/foldhash@0.1.5",
+      "type": "library",
+      "version": "0.1.5"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/getrandom@0.4.2",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
         }
       ],
       "name": "getrandom",
-      "purl": "pkg:cargo/getrandom@0.3.4",
+      "purl": "pkg:cargo/getrandom@0.4.2",
       "type": "library",
-      "version": "0.3.4"
+      "version": "0.4.2"
     },
     {
       "bom-ref": "rust:pkg:cargo/hashbrown@0.14.5",
@@ -903,6 +939,18 @@
       "purl": "pkg:cargo/hashbrown@0.14.5",
       "type": "library",
       "version": "0.14.5"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/hashbrown@0.15.5",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "hashbrown",
+      "purl": "pkg:cargo/hashbrown@0.15.5",
+      "type": "library",
+      "version": "0.15.5"
     },
     {
       "bom-ref": "rust:pkg:cargo/hashbrown@0.17.0",
@@ -941,6 +989,18 @@
       "version": "0.40.1"
     },
     {
+      "bom-ref": "rust:pkg:cargo/id-arena@2.3.0",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "id-arena",
+      "purl": "pkg:cargo/id-arena@2.3.0",
+      "type": "library",
+      "version": "2.3.0"
+    },
+    {
       "bom-ref": "rust:pkg:cargo/indexmap@2.14.2",
       "licenses": [
         {
@@ -965,52 +1025,76 @@
       "version": "1.0.18"
     },
     {
-      "bom-ref": "rust:pkg:cargo/jiff-core@0.1.4",
+      "bom-ref": "rust:pkg:cargo/jiff-core@1.1.0",
       "licenses": [
         {
           "expression": "Unlicense OR MIT"
         }
       ],
       "name": "jiff-core",
-      "purl": "pkg:cargo/jiff-core@0.1.4",
+      "purl": "pkg:cargo/jiff-core@1.1.0",
       "type": "library",
-      "version": "0.1.4"
+      "version": "1.1.0"
     },
     {
-      "bom-ref": "rust:pkg:cargo/jiff-static@0.2.42",
+      "bom-ref": "rust:pkg:cargo/jiff-static@1.1.0",
       "licenses": [
         {
           "expression": "Unlicense OR MIT"
         }
       ],
       "name": "jiff-static",
-      "purl": "pkg:cargo/jiff-static@0.2.42",
+      "purl": "pkg:cargo/jiff-static@1.1.0",
       "type": "library",
-      "version": "0.2.42"
+      "version": "1.1.0"
     },
     {
-      "bom-ref": "rust:pkg:cargo/jiff-tzdb@0.1.9",
+      "bom-ref": "rust:pkg:cargo/jiff-tzdb@1.0.0",
       "licenses": [
         {
           "expression": "Unlicense OR MIT"
         }
       ],
       "name": "jiff-tzdb",
-      "purl": "pkg:cargo/jiff-tzdb@0.1.9",
+      "purl": "pkg:cargo/jiff-tzdb@1.0.0",
       "type": "library",
-      "version": "0.1.9"
+      "version": "1.0.0"
     },
     {
-      "bom-ref": "rust:pkg:cargo/jiff@0.2.42",
+      "bom-ref": "rust:pkg:cargo/jiff@1.1.0",
       "licenses": [
         {
           "expression": "Unlicense OR MIT"
         }
       ],
       "name": "jiff",
-      "purl": "pkg:cargo/jiff@0.2.42",
+      "purl": "pkg:cargo/jiff@1.1.0",
       "type": "library",
-      "version": "0.2.42"
+      "version": "1.1.0"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/js-sys@0.3.95",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "js-sys",
+      "purl": "pkg:cargo/js-sys@0.3.95",
+      "type": "library",
+      "version": "0.3.95"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/leb128fmt@0.1.0",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "leb128fmt",
+      "purl": "pkg:cargo/leb128fmt@0.1.0",
+      "type": "library",
+      "version": "0.1.0"
     },
     {
       "bom-ref": "rust:pkg:cargo/libc@0.2.191",
@@ -1235,6 +1319,18 @@
       "version": "0.1.1"
     },
     {
+      "bom-ref": "rust:pkg:cargo/prettyplease@0.2.37",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "prettyplease",
+      "purl": "pkg:cargo/prettyplease@0.2.37",
+      "type": "library",
+      "version": "0.2.37"
+    },
+    {
       "bom-ref": "rust:pkg:cargo/proc-macro2@1.0.107",
       "licenses": [
         {
@@ -1343,16 +1439,28 @@
       "version": "1.0.45"
     },
     {
-      "bom-ref": "rust:pkg:cargo/r-efi@5.3.0",
+      "bom-ref": "rust:pkg:cargo/r-efi@6.0.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0 OR LGPL-2.1-or-later"
         }
       ],
       "name": "r-efi",
-      "purl": "pkg:cargo/r-efi@5.3.0",
+      "purl": "pkg:cargo/r-efi@6.0.0",
       "type": "library",
-      "version": "5.3.0"
+      "version": "6.0.0"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/rand_core@0.10.1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "rand_core",
+      "purl": "pkg:cargo/rand_core@0.10.1",
+      "type": "library",
+      "version": "0.10.1"
     },
     {
       "bom-ref": "rust:pkg:cargo/redox_syscall@0.5.18",
@@ -1367,40 +1475,40 @@
       "version": "0.5.18"
     },
     {
-      "bom-ref": "rust:pkg:cargo/regex-automata@0.4.16",
+      "bom-ref": "rust:pkg:cargo/regex-automata@0.4.19",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
         }
       ],
       "name": "regex-automata",
-      "purl": "pkg:cargo/regex-automata@0.4.16",
+      "purl": "pkg:cargo/regex-automata@0.4.19",
       "type": "library",
-      "version": "0.4.16"
+      "version": "0.4.19"
     },
     {
-      "bom-ref": "rust:pkg:cargo/regex-syntax@0.8.11",
+      "bom-ref": "rust:pkg:cargo/regex-syntax@0.8.12",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
         }
       ],
       "name": "regex-syntax",
-      "purl": "pkg:cargo/regex-syntax@0.8.11",
+      "purl": "pkg:cargo/regex-syntax@0.8.12",
       "type": "library",
-      "version": "0.8.11"
+      "version": "0.8.12"
     },
     {
-      "bom-ref": "rust:pkg:cargo/regex@1.13.1",
+      "bom-ref": "rust:pkg:cargo/regex@1.13.2",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
         }
       ],
       "name": "regex",
-      "purl": "pkg:cargo/regex@1.13.1",
+      "purl": "pkg:cargo/regex@1.13.2",
       "type": "library",
-      "version": "1.13.1"
+      "version": "1.13.2"
     },
     {
       "bom-ref": "rust:pkg:cargo/rmp-serde@1.3.1",
@@ -1437,6 +1545,18 @@
       "purl": "pkg:cargo/scopeguard@1.2.0",
       "type": "library",
       "version": "1.2.0"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/semver@1.0.28",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "semver",
+      "purl": "pkg:cargo/semver@1.0.28",
+      "type": "library",
+      "version": "1.0.28"
     },
     {
       "bom-ref": "rust:pkg:cargo/serde@1.0.229",
@@ -1691,6 +1811,18 @@
       "version": "0.1.26"
     },
     {
+      "bom-ref": "rust:pkg:cargo/unicode-xid@0.2.6",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "unicode-xid",
+      "purl": "pkg:cargo/unicode-xid@0.2.6",
+      "type": "library",
+      "version": "0.2.6"
+    },
+    {
       "bom-ref": "rust:pkg:cargo/valuable@0.1.1",
       "licenses": [
         {
@@ -1713,6 +1845,102 @@
       "purl": "pkg:cargo/wasip2@1.0.3+wasi-0.2.9",
       "type": "library",
       "version": "1.0.3+wasi-0.2.9"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wasip3@0.4.0+wasi-0.3.0-rc-2026-01-06",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "wasip3",
+      "purl": "pkg:cargo/wasip3@0.4.0+wasi-0.3.0-rc-2026-01-06",
+      "type": "library",
+      "version": "0.4.0+wasi-0.3.0-rc-2026-01-06"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wasm-bindgen-macro-support@0.2.118",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "wasm-bindgen-macro-support",
+      "purl": "pkg:cargo/wasm-bindgen-macro-support@0.2.118",
+      "type": "library",
+      "version": "0.2.118"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wasm-bindgen-macro@0.2.118",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "wasm-bindgen-macro",
+      "purl": "pkg:cargo/wasm-bindgen-macro@0.2.118",
+      "type": "library",
+      "version": "0.2.118"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wasm-bindgen-shared@0.2.118",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "wasm-bindgen-shared",
+      "purl": "pkg:cargo/wasm-bindgen-shared@0.2.118",
+      "type": "library",
+      "version": "0.2.118"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wasm-bindgen@0.2.118",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "wasm-bindgen",
+      "purl": "pkg:cargo/wasm-bindgen@0.2.118",
+      "type": "library",
+      "version": "0.2.118"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wasm-encoder@0.244.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "wasm-encoder",
+      "purl": "pkg:cargo/wasm-encoder@0.244.0",
+      "type": "library",
+      "version": "0.244.0"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wasm-metadata@0.244.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "wasm-metadata",
+      "purl": "pkg:cargo/wasm-metadata@0.244.0",
+      "type": "library",
+      "version": "0.244.0"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wasmparser@0.244.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "wasmparser",
+      "purl": "pkg:cargo/wasmparser@0.244.0",
+      "type": "library",
+      "version": "0.244.0"
     },
     {
       "bom-ref": "rust:pkg:cargo/web_atoms@0.3.0",
@@ -1751,6 +1979,54 @@
       "version": "0.61.2"
     },
     {
+      "bom-ref": "rust:pkg:cargo/wit-bindgen-core@0.51.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "wit-bindgen-core",
+      "purl": "pkg:cargo/wit-bindgen-core@0.51.0",
+      "type": "library",
+      "version": "0.51.0"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wit-bindgen-rust-macro@0.51.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "wit-bindgen-rust-macro",
+      "purl": "pkg:cargo/wit-bindgen-rust-macro@0.51.0",
+      "type": "library",
+      "version": "0.51.0"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wit-bindgen-rust@0.51.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "wit-bindgen-rust",
+      "purl": "pkg:cargo/wit-bindgen-rust@0.51.0",
+      "type": "library",
+      "version": "0.51.0"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wit-bindgen@0.51.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "wit-bindgen",
+      "purl": "pkg:cargo/wit-bindgen@0.51.0",
+      "type": "library",
+      "version": "0.51.0"
+    },
+    {
       "bom-ref": "rust:pkg:cargo/wit-bindgen@0.57.1",
       "licenses": [
         {
@@ -1761,6 +2037,30 @@
       "purl": "pkg:cargo/wit-bindgen@0.57.1",
       "type": "library",
       "version": "0.57.1"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wit-component@0.244.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "wit-component",
+      "purl": "pkg:cargo/wit-component@0.244.0",
+      "type": "library",
+      "version": "0.244.0"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/wit-parser@0.244.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "wit-parser",
+      "purl": "pkg:cargo/wit-parser@0.244.0",
+      "type": "library",
+      "version": "0.244.0"
     },
     {
       "bom-ref": "rust:pkg:cargo/xml5ever@0.40.0",

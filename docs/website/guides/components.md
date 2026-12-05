@@ -1011,6 +1011,16 @@ label that already says the state:
 {% badge label="Completed" status="online" sr_label="" %}     {# read "Completed" #}
 ```
 
+When every badge's label already says the state, set a project-wide default
+instead of passing `sr_label` on each call. A call's own `sr_label` still wins:
+
+```python
+# settings.py
+DJUST_COMPONENTS_BADGE_SR_LABEL = ""  # no screen-reader prefix unless a call names one
+```
+
+Leaving the setting out keeps `Status: <status>`.
+
 | Tag | Classes it renders |
 | --- | --- |
 | `{% badge %}` | `dj-badge`, `dj-badge--<status>` (`default`, `online`, `offline`, `warning`, `error`, `info`), `dj-badge__dot`, `dj-badge__dot--pulse`, `dj-badge__label` |
