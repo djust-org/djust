@@ -5821,7 +5821,7 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
             // {% now "Y-m-d" %} → current date/time
             // The process-local zone, as chrono's `Local` read it before
             // #4222: `TZ`, then `/etc/localtime`.
-            let now = jiff::Zoned::now();
+            let now = jiff::ZonedDateTime::now();
             Ok((django_date_format(&now, format)).into())
         }
 
@@ -7907,7 +7907,7 @@ impl ToF64 for Value {
 /// year). Each arm reproduces what the chrono `strftime` specifier it used
 /// before #4222 printed, byte for byte; the jiff port changed the library, not
 /// the output.
-fn django_date_format(dt: &jiff::Zoned, django_fmt: &str) -> String {
+fn django_date_format(dt: &jiff::ZonedDateTime, django_fmt: &str) -> String {
     let mut result = String::new();
     let chars = django_fmt.chars();
     let mut escaped = false;
