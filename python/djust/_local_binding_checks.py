@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable
+from typing import Any, Callable
 
-if TYPE_CHECKING:
-    from djust._template_bindings import Element
+# A ``djust._template_bindings.Element``. Not imported, even for type checking:
+# ``_template_bindings`` imports this module, and CodeQL reports any
+# module-level import cycle (py/unsafe-cyclic-import).
+Element = Any
 
 SCOPE = "data-dj-local"
 BIND = "data-dj-local-bind"
