@@ -5,6 +5,7 @@ URL configuration for djust_demos app.
 from django.urls import path
 from .views import *
 from .views.widget_spike import SvelteWidgetSpikeView, VueWidgetSpikeView, WidgetSpikeView
+from .views.local_tabs_demo import LocalTabsDemoView
 
 app_name = "demos"
 
@@ -22,6 +23,7 @@ urlpatterns = [
     path("widget-spike/", WidgetSpikeView.as_view(), name="widget-spike"),
     path("widget-spike/vue/", VueWidgetSpikeView.as_view(), name="widget-spike-vue"),
     path("widget-spike/svelte/", SvelteWidgetSpikeView.as_view(), name="widget-spike-svelte"),
+    path("local-tabs/", LocalTabsDemoView.as_view(), name="local-tabs"),
     # Nav Demo (#1742) — dj-navigate cross-view SPA flow dogfood.
     # Two plain LiveViews linked by dj-navigate; the route map auto-derives
     # from these URLconf entries (no live_session wiring needed — #1733).

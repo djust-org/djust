@@ -24,7 +24,10 @@ import logging
 import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:
+    from djust._local_binding_checks import LocalDeclaration
 
 from djust._widget_checks import WidgetDeclaration, read_widget
 
@@ -815,6 +818,15 @@ class TemplateScan:
     files: dict[str, str]
     error: Optional[str] = None
     widgets: list[WidgetDeclaration] = field(default_factory=list)
+    local_declarations: list[LocalDeclaration] = field(default_factory=list)
+
+
+def _local_scan(elements: Any, locate: Any) -> list[LocalDeclaration]:
+    # Imported here: ``_local_binding_checks`` names ``Element`` from this
+    # module, so a module-level import would be a cycle.
+    from djust import _local_binding_checks
+
+    return _local_binding_checks.scan(elements, locate)
 
 
 def _data_key(attribute: str) -> Optional[tuple[str, Optional[str]]]:
@@ -823,6 +835,9 @@ def _data_key(attribute: str) -> Optional[tuple[str, Optional[str]]]:
     if attribute.startswith(("data-liveview", "data-live-", "data-djust")) or attribute in (
         "data-loading",
         "data-component-id",
+        "data-dj-local",  # _local_binding_checks.SCOPE
+        "data-dj-local-bind",  # _local_binding_checks.BIND
+        "data-dj-tab-activation",
     ):
         return None
     raw, hint = _split_hint(attribute[5:])
@@ -1156,7 +1171,15 @@ def _scan_flat(flat: _Flat, label: str, file: str) -> TemplateScan:
             elif any(e.has("data-djust-embedded") for e in chain):
                 binding.region = "embedded"
             bindings.append(binding)
-    return TemplateScan(label, file, bindings, flat.gaps, flat.files, widgets=flat.widgets)
+    return TemplateScan(
+        label,
+        file,
+        bindings,
+        flat.gaps,
+        flat.files,
+        widgets=flat.widgets,
+        local_declarations=_local_scan(parser.elements, locate),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1307,7 +1330,7 @@ def scan_class_template(
             else:
                 scan = scan_source(engine, template, "<inline>", file, inline)
             offset = first_line - 1
-            for item in [*scan.bindings, *scan.gaps, *scan.widgets]:
+            for item in [*scan.bindings, *scan.gaps, *scan.widgets, *scan.local_declarations]:
                 if item.file == file:
                     item.line += offset
             cache[key] = scan

@@ -94,6 +94,48 @@ await window.djust.js
 
 ---
 
+## Browser-local state
+
+Declare a scope and its initial values with `data-dj-local`. A command updates
+one key in the nearest scope. Each bound element derives its own presentation
+attribute from that key.
+
+```html
+<section data-dj-local='{"open":false}'>
+  <button type="button" aria-controls="options" aria-expanded="false"
+          dj-click='[["toggle_local",{"key":"open"}]]'
+          data-dj-local-bind='{"aria-expanded":"open"}'>Options</button>
+  <div id="options" hidden data-dj-local-bind='{"hidden":["not","open"]}'>
+    The server renders this content.
+  </div>
+</section>
+```
+
+- Use a boolean key or `["not","key"]` for booleans. Use
+  `["eq","key","value"]` and `["ne","key","value"]` for strings.
+- Bind `hidden`, `aria-pressed`, `aria-expanded`, or `aria-selected`.
+  Render the matching initial attributes so the markup works before hydration.
+- Keep each JSON declaration within 2 KiB. Use up to 16 keys per scope.
+  Keys start with a lowercase letter and use up to 32 lowercase letters, digits, or underscores.
+- Use `set_local` with a key and a value of its declared type. Use `toggle_local`
+  with a boolean key. In a Python chain, use `JS.set_local(key, value)` or
+  `JS.toggle_local(key)`.
+- Place a scope within its LiveView. A stable scope keeps its values when the
+  server updates it or replaces a bound element. A fresh scope starts from its declaration.
+- Add `data-dj-tab-activation="auto"` to a `role="tablist"` when its tab
+  commands are immediate. Arrow keys, Home, and End move focus and activate
+  the next tab. Each tab still needs its ARIA markup and click command.
+
+Local commands stay in the browser. Use an explicit server event for a server
+action, and keep access control on the server. Any panel rendered into the page
+is already present in the browser.
+
+Use `manage.py check --tag djust` for literal declaration checks and
+`manage.py djust_audit --json` for source locations, sinks, and explicit server
+events. For a Django template variable inside a double-quoted JSON string, use
+`"{{ value|escapejs }}"` within the single-quoted HTML attribute. Verify
+computed declarations against the rendered page.
+
 ## Targeting: `to`, `inner`, `closest`
 
 Every command accepts **at most one** of these three target kwargs. If you omit all three, the command targets the element that fired the event.

@@ -30,11 +30,16 @@ import linecache
 import re
 import types
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from django.core.checks import CheckMessage, Info, register
 
 from djust.checks.utils import DjustWarning, LineCounter, _is_check_suppressed
+
+if TYPE_CHECKING:
+    # Annotation only: importing it at module load put it in the
+    # django.setup() import footprint (test_lazy_package_init_2559).
+    from djust._local_binding_checks import LocalDeclaration
 
 BINDING_IDS = ("T019", "T020", "T021", "T022")
 _ABSENT = object()
@@ -88,6 +93,7 @@ class OwnerReport:
     #: Every template file the scan read: the template, its includes and parents.
     files: tuple[str, ...] = ()
     widgets: list[dict[str, Any]] = field(default_factory=list)
+    local_declarations: list[LocalDeclaration] = field(default_factory=list)
 
     @property
     def label(self) -> str:
@@ -154,7 +160,14 @@ def scan_owner(cls: type, kind: str, engine: Any, cache: dict[Any, Any]) -> Owne
     scan = cache[key]
     if isinstance(scan, str):
         return OwnerReport(cls, label, "", error="the template cannot be compiled (%s)" % scan)
-    report = OwnerReport(cls, label, scan.file, gaps=list(scan.gaps), files=tuple(scan.files))
+    report = OwnerReport(
+        cls,
+        label,
+        scan.file,
+        gaps=list(scan.gaps),
+        files=tuple(scan.files),
+        local_declarations=scan.local_declarations,
+    )
     context = _OwnerContext(cls, kind, scan)
     report.results = [context.check(binding) for binding in scan.bindings]
     report.widgets = widget_inventory(
@@ -806,9 +819,11 @@ def _emit(
 @register("djust")
 def check_event_bindings(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     """``djust.T019``-``T022``: template event bindings against their owners;
-    ``djust.T024``: floor-excluded fields; ``djust.T032``: widget declarations."""
+    ``djust.T024``: floor-excluded fields; ``djust.T031``: local bindings;
+    ``djust.T032``: widget declarations."""
     if all(
-        _is_check_suppressed("djust.%s" % check_id) for check_id in (*BINDING_IDS, "T024", "T032")
+        _is_check_suppressed("djust.%s" % check_id)
+        for check_id in (*BINDING_IDS, "T024", "T031", "T032")
     ):
         return []
     try:
@@ -830,7 +845,12 @@ def check_event_bindings(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
             )
         ]
     reports = binding_reports()
-    return _messages(reports) + _floor_messages(reports) + _widget_messages(reports)
+    return (
+        _messages(reports)
+        + _floor_messages(reports)
+        + _widget_messages(reports)
+        + _local_messages(reports)
+    )
 
 
 def _widget_messages(reports: list[OwnerReport]) -> list[CheckMessage]:
@@ -858,6 +878,33 @@ def _widget_messages(reports: list[OwnerReport]) -> list[CheckMessage]:
                         file_path=entry["file"],
                         line_number=entry["line"],
                         id="djust.T032",
+                    )
+                )
+    return messages
+
+
+def _local_messages(reports: list[OwnerReport]) -> list[CheckMessage]:
+    if _is_check_suppressed("djust.T031"):
+        return []
+    messages: list[CheckMessage] = []
+    seen = set()
+    for report in reports:
+        for entry in report.local_declarations:
+            if noqa_state(entry.file, entry.line, "T031") == "suppressed":
+                continue
+            for problem in entry.problems:
+                key = (entry.file, entry.line, problem)
+                if key in seen:
+                    continue
+                seen.add(key)
+                messages.append(
+                    DjustWarning(
+                        f"{entry.file}:{entry.line}: Invalid browser-local {entry.kind}.",
+                        hint=problem,
+                        fix_hint=problem,
+                        file_path=entry.file,
+                        line_number=entry.line,
+                        id="djust.T031",
                     )
                 )
     return messages

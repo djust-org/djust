@@ -2,7 +2,7 @@
 
 <!-- BEGIN GENERATED check-count: do not edit by hand; edit docs/checks/<ID>.md and run make generated-docs -->
 
-Quick reference for all 133 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
+Quick reference for all 134 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
 
 <!-- END GENERATED check-count -->
 
@@ -141,6 +141,7 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | T028 | Templates | Retired | Retired in 2.0 with the legacy parameter policy (#4205); strict findings are djust.T020 / T021. Never emitted; the ID is not reused |
 | T029 | Templates | Warning | Python code emits a `data-*` event argument (strict handlers receive only `dj-value-*`) |
 | T030 | Templates | Warning | '`dj-model` inside a custom block tag body is not writable unless listed in `allowed_model_fields`' |
+| T031 | Templates | Warning | Invalid browser-local scope, binding, or JS Command |
 | T032 | Templates | Warning | Invalid widget declaration or asset registration |
 | Q001 | Quality | Info | print() statement found |
 | Q002 | Quality | Warning | f-string in logger call |
@@ -1331,6 +1332,13 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 - **What it detects**: a `dj-model="<field>"` binding in the body of a block tag other than Django's control-flow and structural tags (`if`, `for`, `with`, `block`, `autoescape`, `spaceless`, `partialdef` and the locale/time-zone scope tags; a `{% filter %}` body counts as custom, since its filters rewrite it), including one in a template that a literal `{% include %}` in such a body pulls in (reported at the include). The view's dj-model write allowlist holds only the bindings the last render emitted from template text, and the body of a custom block tag (`{% ifperm %}…{% endifperm %}`, `{% ifchanged %}`, a library block tag) never counts, because the tag decides what of its body reaches the page. A block-tag handler that declares `EMITS_BODY = True` is exempt; the built-in component tags that always emit their body (`card`, `accordion`, `tabs`, `form_group`, `app_shell` and the others listed in `djust.components.rust_handlers.EMITS_BODY_TAGS`) do. `modal`, `dropdown`, `await`, `nav_item`, `{% call %}` / `{% slot %}` and the other tags that can hide their body do not.
 - **Fix**: list the field in the view's `allowed_model_fields`, or move the input out of the tag.
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["T030"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.T030"]`
+
+### T031 — Invalid browser-local declaration
+- **Severity**: Warning
+- **Method**: Static scan of LiveView and LiveComponent templates.
+- **What it detects**: Invalid literal scope declarations, binding expressions, initial attributes, or local commands. It also detects conflicting owners of a presentation attribute.
+- **Fix**: Follow the hint for the declaration. See [Browser-local state](website/guides/js-commands.md#browser-local-state).
+- **Suppression**: `{# noqa: T031 -- <reason> #}` on the declaration line or the line above, or `DJUST_CONFIG = {"suppress_checks": ["T031"]}`.
 
 ### T032 — Invalid widget declaration or asset registration
 - **Severity**: Warning
