@@ -21992,13 +21992,14 @@ function _onWsReconnected() {
 // reconnecting client therefore sends the URLs its page LOADED with its mount
 // frame (`track_static`), and the server answers with the ones its current
 // static manifest has replaced (`stale_static`). Same-origin URLs are sent as
-// paths; the list is capped like the server's.
+// path plus query (a query can carry the version, `app.css?v=<hash>`, #4383);
+// the list is capped like the server's.
 const _TRACK_STATIC_MAX = 64;
 
 function _sentUrl(url) {
     try {
         const parsed = new URL(url, window.location.href);
-        if (parsed.origin === window.location.origin) return parsed.pathname;
+        if (parsed.origin === window.location.origin) return parsed.pathname + parsed.search;
     } catch (_e) { /* keep the attribute value as written */ }
     return url;
 }
