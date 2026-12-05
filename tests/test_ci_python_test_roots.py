@@ -151,6 +151,10 @@ OUTSIDE_ROOTS = {
     "examples/demo_project/djust_rentals/components/tests/test_component_security.py": _RENTALS,
     "examples/demo_project/djust_rentals/tests/test_jit_integration.py": _RENTALS,
     "examples/demo_project/djust_rentals/tests/test_lease_forms.py": _RENTALS,
+    "scripts/widgets/test_notes.py": (
+        "a standalone Playwright check of the prebuilt notes widget asset, run by hand with "
+        "its own pinned playwright (scripts/widgets/README.md), not a suite test"
+    ),
     "python/djust/test_isolation.py": (
         "a library module (public test-isolation helpers), not a test file"
     ),
