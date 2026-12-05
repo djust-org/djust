@@ -30,12 +30,16 @@ import linecache
 import re
 import types
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from django.core.checks import CheckMessage, Info, register
 
-from djust._local_binding_checks import LocalDeclaration
 from djust.checks.utils import DjustWarning, LineCounter, _is_check_suppressed
+
+if TYPE_CHECKING:
+    # Annotation only: importing it at module load put it in the
+    # django.setup() import footprint (test_lazy_package_init_2559).
+    from djust._local_binding_checks import LocalDeclaration
 
 BINDING_IDS = ("T019", "T020", "T021", "T022")
 _ABSENT = object()
