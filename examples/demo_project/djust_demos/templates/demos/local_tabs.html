@@ -1,0 +1,33 @@
+{% load live_tags static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% djust_client_config %}
+    <title>Browser-local tabs · djust</title>
+    <link rel="icon" href="{% static 'images/djust-icon.png' %}">
+    <link rel="stylesheet" href="{% static 'demos/local-tabs.css' %}">
+</head>
+<body>
+    <main dj-root class="local-tabs-demo">
+        <header>
+            <h1>Browser-local tabs</h1>
+            <p>Switch either tab set, then update the page from the server. Both use the same HTML and keyboard controls.</p>
+        </header>
+
+        <div class="demo-controls" aria-label="Server updates" role="group">
+            <button type="button" dj-click="patch_tabs" dj-loading.disable>Patch both tab sets</button>
+            <button type="button" dj-click="replace_panels" dj-loading.disable>Replace panels</button>
+            <output id="tabs-revision">Server revision {{ revision }}</output>
+        </div>
+        <p class="demo-hint">Select Details on both sides, then replace the panels. Compare each selected tab with the visible panel title. Replacing panels clears both drafts.</p>
+
+        <div class="demo-comparison">
+            {% for widget in widgets %}
+                {% include "demos/partials/local_tabs_widget.html" with widget=widget revision=revision only %}
+            {% endfor %}
+        </div>
+    </main>
+</body>
+</html>

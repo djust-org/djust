@@ -204,6 +204,8 @@
         focus: execFocus,
         dispatch: execDispatch,
         push: execPush,
+        set_local: (args, origin) => window.djust._localBindings?.write(origin, args, false),
+        toggle_local: (args, origin) => window.djust._localBindings?.write(origin, args, true),
     };
 
     // ------------------------------------------------------------------------
@@ -440,6 +442,14 @@
         return _chainAdd(this, 'ext.' + name, Object.assign({}, options || {}));
     };
 
+    JSChain.prototype.setLocal = function(key, value) {
+        return _chainAdd(this, 'set_local', { key, value });
+    };
+
+    JSChain.prototype.toggleLocal = function(key) {
+        return _chainAdd(this, 'toggle_local', { key });
+    };
+
     /**
      * Run the chain against ``originEl`` (or the document body if omitted).
      * Returns a promise that resolves when every op is complete — relevant
@@ -471,6 +481,8 @@
         focus: function(selector, options) { return new JSChain().focus(selector, options); },
         dispatch: function(event, options) { return new JSChain().dispatch(event, options); },
         push: function(event, options) { return new JSChain().push(event, options); },
+        setLocal: function(key, value) { return new JSChain().setLocal(key, value); },
+        toggleLocal: function(key) { return new JSChain().toggleLocal(key); },
         ext: function(name, options) { return new JSChain().ext(name, options); },
 
         // Internal hooks used by the event-binding layer:
