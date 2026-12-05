@@ -1,6 +1,5 @@
 import { h, onMounted, onUnmounted, ref, useId } from 'vue';
 import { useDjustWidget, vueWidget } from './vue-adapter.js';
-import { createWidgetHook } from './widget-hook.js';
 
 const NotesEditor = {
     props: { label: String, revision: Number },
@@ -46,7 +45,6 @@ const NotesEditor = {
     },
 };
 
-window.DjustHooks ??= {};
-window.DjustHooks.WidgetSpike = createWidgetHook(new Map([
-    ['NotesEditor', vueWidget(NotesEditor)],
-]));
+// djust's native widget runtime (#4386) loads this bundle on demand from
+// DJUST_WIDGETS and mounts each {% djust_widget %} that names it.
+window.djust.widgets.register('spike-notes-vue', vueWidget(NotesEditor));

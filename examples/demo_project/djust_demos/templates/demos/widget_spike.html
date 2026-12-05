@@ -6,7 +6,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     {% djust_client_config %}
     <title>{{ widget_framework }} widget adapter spike · djust</title>
-    <script defer src="{% static widget_bundle %}"></script>
     <style>
         body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f4f6fa; color: #182236; }
         main { max-width: 58rem; margin: 3rem auto; padding: 0 1.5rem; }
@@ -21,7 +20,7 @@
 </head>
 <body>
     <main dj-root>
-        {% load widget_spike %}
+        {% load djust_widgets %}
         <header>
             <h1>{{ widget_framework }} widget adapter spike</h1>
             <nav aria-label="Widget demos">
@@ -37,13 +36,13 @@
         <div class="editors">
             <section aria-labelledby="left-heading">
                 <h2 id="left-heading">Left editor</h2>
-                {% widget "NotesEditor" id="left-editor" props=left_props on_save="save_left" %}
+                {% djust_widget widget_name id="left-editor" props=left_props on_save="save_left" %}
                 <p class="saved">Saved text <output id="left-saved">{{ left_saved }}</output></p>
             </section>
             {% if right_open %}
                 <section aria-labelledby="right-heading" dj-key="right-editor-section">
                     <h2 id="right-heading">Right editor</h2>
-                    {% widget "NotesEditor" id="right-editor" props=right_props on_save="save_right" %}
+                    {% djust_widget widget_name id="right-editor" props=right_props on_save="save_right" %}
                     <p class="saved">Saved text <output id="right-saved">{{ right_saved }}</output></p>
                 </section>
             {% endif %}

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -61,8 +62,9 @@ def test_widget_adapter_spike(transport: str, framework: str, suffix: str, bundl
             expect(page.get_by_role("link", name=framework)).to_have_attribute(
                 "aria-current", "page"
             )
-            expect(page.locator("script[src*='demos/widget-spike/']")).to_have_attribute(
-                "src", f"/static/demos/widget-spike/{bundle}"
+            # djust's native widget loader fetched the bundle DJUST_WIDGETS names.
+            expect(page.locator("script[data-djust-widget-asset]")).to_have_attribute(
+                "src", re.compile(rf"/static/demos/widget-spike/{re.escape(bundle)}(\?|$)")
             )
 
             left = page.get_by_role("textbox", name="Left draft")

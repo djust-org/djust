@@ -10,7 +10,7 @@ class WidgetSpikeView(LiveView):
     exposure_policy = "explicit"
     login_required = False  # The demo only handles session-local, synthetic notes.
     framework = "React"
-    bundle = "demos/widget-spike/bundle.js"
+    widget_name = "spike-notes-react"  # DJUST_WIDGETS maps it to demos/widget-spike/bundle.js
 
     revision = state(0)
     right_open = state(True)
@@ -22,7 +22,7 @@ class WidgetSpikeView(LiveView):
         return {
             **super().get_context_data(**kwargs),
             "widget_framework": self.framework,
-            "widget_bundle": self.bundle,
+            "widget_name": self.widget_name,
             "left_props": {"label": "Left", "revision": self.revision},
             "right_props": {"label": "Right", "revision": 0},
         }
@@ -52,9 +52,9 @@ class WidgetSpikeView(LiveView):
 
 class VueWidgetSpikeView(WidgetSpikeView):
     framework = "Vue"
-    bundle = "demos/widget-spike/vue.js"
+    widget_name = "spike-notes-vue"
 
 
 class SvelteWidgetSpikeView(WidgetSpikeView):
     framework = "Svelte"
-    bundle = "demos/widget-spike/svelte.js"
+    widget_name = "spike-notes-svelte"

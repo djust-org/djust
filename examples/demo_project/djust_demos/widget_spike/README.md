@@ -1,7 +1,7 @@
 # Widget adapter spike
 
-This demo tests whether djust can host a JavaScript widget through its existing
-hook and ignored DOM APIs. Open `/demos/widget-spike/` for React,
+This demo mounts React, Vue and Svelte widgets through djust's native widget
+runtime (`{% djust_widget %}` and `window.djust.widgets.register`). Open `/demos/widget-spike/` for React,
 `/demos/widget-spike/vue/` for Vue, or `/demos/widget-spike/svelte/` for Svelte.
 All three pages share the LiveView behavior and template.
 
@@ -16,8 +16,11 @@ Use a working djust demo environment with its database migrated.
 5. Save the left draft. The left saved text and server save count should update.
 6. Remove and restore the right editor. It should start with an empty draft.
 
-From the repository root, run `npm test -- tests/js/widget_adapter_spike.test.js`
-to exercise the shared hook with a plain JavaScript adapter.
+`DJUST_WIDGETS` in the demo settings maps each widget name
+(`spike-notes-react`, `spike-notes-vue`, `spike-notes-svelte`) to its bundle;
+djust loads a bundle the first time a page renders that widget. Until the
+bundles are built, the page shows the widget as unavailable and `djust_check`
+warns (T032) that the assets are missing.
 `tests/playwright/test_widget_adapter_spike.py` exercises all three demos on
 WebSocket and HTTP. The WebSocket cases also request full HTML recovery.
 Set `DJUST_BASE_URL` to your demo server URL if it uses a different port.
@@ -25,8 +28,7 @@ Set `DJUST_BASE_URL` to your demo server URL if it uses a different port.
 ## Renderer contract
 
 ```js
-// One registry entry per component name.
-const adapter = {
+window.djust.widgets.register('my-widget', {
     mount(element, props, { emit }) {
         // Render into element and use emit(action, payload) for declared actions.
         return {
@@ -34,10 +36,10 @@ const adapter = {
             destroy() { /* Dispose of the widget. */ },
         };
     },
-};
+});
 ```
 
-djust owns the outer wrapper and its hook values. The renderer owns the
+djust owns the outer wrapper and its hook values (the `DjustWidget` hook). The renderer owns the
 ID-bearing `dj-update="ignore"` child. The hook updates a surviving renderer
 only when its prop snapshot changes. Removing the widget ends its lifecycle.
 
@@ -52,5 +54,5 @@ mounts once and passes new prop snapshots to the component through a writable
 store. On teardown it unmounts with no outro and handles the returned promise.
 All three expose the bridge through `useDjustWidget()`.
 
-The spike uses client-side rendering and leaves SSR, streaming, prop diffs,
-targeted server pushes, and production check and audit integration for later work.
+The adapters use client-side rendering. SSR, streaming, prop diffs and
+targeted server pushes are later work.

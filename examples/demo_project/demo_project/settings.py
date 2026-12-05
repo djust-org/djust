@@ -190,6 +190,16 @@ DJUST_CONFIG = {
     "TENANT_DEFAULT": "acme",  # Default tenant for demo
 }
 
+# Widget adapter demos (/demos/widget-spike/): djust loads each bundle the
+# first time a {% djust_widget %} names it. Build them with `npm ci && npm run
+# build` in djust_demos/widget_spike; until then the page reports the widget
+# as unavailable and djust_check warns (T032) that the assets are missing.
+DJUST_WIDGETS = {
+    "spike-notes-react": "demos/widget-spike/bundle.js",
+    "spike-notes-vue": "demos/widget-spike/vue.js",
+    "spike-notes-svelte": "demos/widget-spike/svelte.js",
+}
+
 # Production Redis Configuration Example:
 # DJUST_CONFIG = {
 #     'STATE_BACKEND': 'redis',

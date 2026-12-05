@@ -1,6 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
 import { reactWidget, useDjustWidget } from './react-adapter.js';
-import { createWidgetHook } from './widget-hook.js';
 
 function NotesEditor({ label, revision }) {
     const inputId = useId();
@@ -41,7 +40,6 @@ function NotesEditor({ label, revision }) {
     );
 }
 
-window.DjustHooks ??= {};
-window.DjustHooks.WidgetSpike = createWidgetHook(new Map([
-    ['NotesEditor', reactWidget(NotesEditor)],
-]));
+// djust's native widget runtime (#4386) loads this bundle on demand from
+// DJUST_WIDGETS and mounts each {% djust_widget %} that names it.
+window.djust.widgets.register('spike-notes-react', reactWidget(NotesEditor));
