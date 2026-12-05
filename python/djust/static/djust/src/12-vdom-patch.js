@@ -1905,9 +1905,13 @@ function _shapePiece(el, keep) {
         if (_SHAPE_SKIPPED.has(lower) || _SHAPE_SKIPPED_PREFIX.test(lower)) continue;
         // Django masks the CSRF token again on every render.
         if (csrf && lower === 'value') continue;
-        attrs.push(' ' + lower + '=' + el.getAttribute(name) + '\0');
+        attrs.push([lower, el.getAttribute(name)]);
     }
-    hash.put('<' + el.tagName.toLowerCase() + attrs.sort().join(''));
+    // Sort names before adding '='. A prefix such as dj-hook sorts before
+    // dj-hook-value-props on the server, but dj-hook= sorts after it.
+    attrs.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+    const pairs = attrs.map(([name, value]) => ' ' + name + '=' + value + '\0');
+    hash.put('<' + el.tagName.toLowerCase() + pairs.join(''));
     // dj-disable-with shows other text while its request is out.
     const shown = el.getAttribute('data-djust-original-text');
     // A dj-update="ignore" subtree is the client's (#4283): not walked.

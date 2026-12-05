@@ -234,9 +234,12 @@ class PostProcessingMixin:
         if chunk_urls:
             chunks_attr = f' data-djust-chunks="{escape(json.dumps(chunk_urls, sort_keys=True))}"'
 
+        from ..widgets import widget_asset_urls
+
+        widget_assets_attr = escape(json.dumps(widget_asset_urls(), sort_keys=True))
         script = (
             f'<script src="{escape(client_js_url)}" defer data-turbo-track="reload"'
-            f"{chunks_attr}{nonce_attr}></script>"
+            f'{chunks_attr} data-djust-widget-assets="{widget_assets_attr}"{nonce_attr}></script>'
         )
 
         # Official adapters (ADR-025 milestone C). Opt-in via

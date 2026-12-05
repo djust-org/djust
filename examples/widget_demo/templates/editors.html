@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<main dj-root>
+    {% load djust_widgets %}
+    <h1>Native widget demo</h1>
+    {% if left_open %}
+        <button type="button" dj-click="bump_left">Update left props</button>
+    {% else %}
+        <button type="button" dj-click="show_left">Show left editor</button>
+    {% endif %}
+    <button type="button" dj-click="toggle_right">{% if right_open %}Remove{% else %}Restore{% endif %} right editor</button>
+    <section aria-label="Left note">
+        {% if left_open %}
+            {% djust_widget "notes-editor" id="left-editor" props=left_props on_save="save_left" %}
+        {% endif %}
+        <p>Saved left note <output id="left-saved">{{ left_saved }}</output></p>
+    </section>
+    <section aria-label="Right note">
+        {% if right_open %}
+            {% djust_widget "notes-editor" id="right-editor" props=right_props on_save="save_right" %}
+        {% endif %}
+        <p>Saved right note <output id="right-saved">{{ right_saved }}</output></p>
+    </section>
+    <p id="save-count">Server saves {{ saves }}</p>
+</main>
+{% endblock %}

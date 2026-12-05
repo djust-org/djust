@@ -11,6 +11,8 @@ description: "Lifecycle callbacks for integrating charts, maps, editors, and cus
 
 djust hooks let you run custom JavaScript when elements are mounted, updated, or removed from the DOM. This is essential for integrating third-party libraries (charts, maps, editors) or any behavior that requires direct DOM access.
 
+Use [widgets](widgets.md) to declare a registered renderer, props, and LiveView actions in a template.
+
 ## What You Get
 
 - **Lifecycle callbacks** -- `mounted()`, `updated()`, `destroyed()`, `disconnected()`, `reconnected()`, `beforeUpdate()`

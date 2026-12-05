@@ -1714,6 +1714,14 @@ settings turns it into an error that fails the test that renders it. Suppress wi
 
 **Fix**: Follow the hint to correct the declaration. See [Browser-local state](js-commands.md#browser-local-state).
 
+### T032: Invalid widget declaration or asset registration
+
+**Severity**: Warning
+
+**What causes it**: A literal widget declaration or its configured asset fails validation.
+
+**Fix**: Follow the hint to correct the declaration. See [Widgets](widgets.md).
+
 <!-- END GENERATED check-sections:T -->
 
 ---

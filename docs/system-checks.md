@@ -2,7 +2,7 @@
 
 <!-- BEGIN GENERATED check-count: do not edit by hand; edit docs/checks/<ID>.md and run make generated-docs -->
 
-Quick reference for all 133 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
+Quick reference for all 134 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
 
 <!-- END GENERATED check-count -->
 
@@ -142,6 +142,7 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | T029 | Templates | Warning | Python code emits a `data-*` event argument (strict handlers receive only `dj-value-*`) |
 | T030 | Templates | Warning | '`dj-model` inside a custom block tag body is not writable unless listed in `allowed_model_fields`' |
 | T031 | Templates | Warning | Invalid browser-local scope, binding, or JS Command |
+| T032 | Templates | Warning | Invalid widget declaration or asset registration |
 | Q001 | Quality | Info | print() statement found |
 | Q002 | Quality | Warning | f-string in logger call |
 | Q003 | Quality | Info | console.log without djustDebug guard |
@@ -1338,6 +1339,13 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 - **What it detects**: Invalid literal scope declarations, binding expressions, initial attributes, or local commands. It also detects conflicting owners of a presentation attribute.
 - **Fix**: Follow the hint for the declaration. See [Browser-local state](website/guides/js-commands.md#browser-local-state).
 - **Suppression**: `{# noqa: T031 -- <reason> #}` on the declaration line or the line above, or `DJUST_CONFIG = {"suppress_checks": ["T031"]}`.
+
+### T032 — Invalid widget declaration or asset registration
+- **Severity**: Warning
+- **Method**: Static scan of LiveView and LiveComponent templates and `DJUST_WIDGETS`.
+- **What it detects**: Invalid widget registrations, unregistered literal names, missing static assets, duplicate literal IDs, and action mappings to missing or non-callable handlers.
+- **Fix**: Follow the hint at the declaration. See [Widgets](website/guides/widgets.md).
+- **Suppression**: `{# noqa: T032 -- <reason> #}` on the declaration or preceding line, or `DJUST_CONFIG = {"suppress_checks": ["T032"]}`.
 
 <!-- END GENERATED check-sections:T -->
 
