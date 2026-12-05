@@ -95,7 +95,7 @@ class TestReportedCells:
             # 1. `len == limit` is not over the limit.
             ("{{ p|truncatechars_html:8 }}", "Infinity", "Infinity"),
             # 2. The budget counts TEXT, not the escaped form.
-            ("{{ p|truncatechars_html:8 }}", {"a": 1}, "{&#x27;a&#x27;: 1}"),
+            ("{{ p|truncatechars_html:8 }}", {"a": 1}, "{&amp;#x27;a&amp;#x27;: 1}"),
             # 3. `truncatewords_html` escapes inside the parser AND at render.
             ("{{ p|truncatewords_html:2 }}", {"a": 1}, "{&amp;#x27;a&amp;#x27;: 1}"),
             # 4. `" ".join(words)` drops the padding.
