@@ -6,7 +6,7 @@
       "promoted": "2026-11-26",
       "last_failed": "2026-11-26",
       "reason": "failed in the nightly main-health suite: https://github.com/djust-org/djust/actions/runs/45868490070",
-      "green_streak": 0,
+      "green_streak": 3,
       "pinned": false
     },
     {
@@ -14,6 +14,14 @@
       "promoted": "2026-11-26",
       "last_failed": "2026-11-26",
       "reason": "failed in the nightly main-health suite: https://github.com/djust-org/djust/actions/runs/45868490070",
+      "green_streak": 3,
+      "pinned": false
+    },
+    {
+      "test": "tests/test_ci_python_test_roots.py::test_every_test_file_is_collected_or_listed",
+      "promoted": "2026-12-05",
+      "last_failed": "2026-12-05",
+      "reason": "failed in the nightly main-health suite: https://github.com/djust-org/djust/actions/runs/47540058877",
       "green_streak": 0,
       "pinned": false
     }
