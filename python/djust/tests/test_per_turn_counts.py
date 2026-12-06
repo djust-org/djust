@@ -216,9 +216,18 @@ async def test_a_counter_turn_compiles_no_contract_and_builds_no_codec(monkeypat
     assert now["explicit_save.hops.calls"] == 1
     assert now["save_server_state.calls"] == 1
     assert now["request_binding.calls"] >= 1
+    # No session load on a turn within the socket's recheck window (#4399):
+    # the authorization reuses the session the mount read, and the save reuses
+    # that too.
+    assert now.get("session.load.calls", 0) == 0
+    assert now["sent_keys"] == [["count"]]
+
+
+async def test_a_turn_after_the_recheck_window_loads_the_session_once(monkeypatch):
+    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    now = await turn(monkeypatch, BareCounter, "inc")
     # One session load per turn: the authorization's. The save reuses it.
     assert now["session.load.calls"] == 1
-    assert now["sent_keys"] == [["count"]]
 
 
 async def test_contract_cache_gate_off(monkeypatch):

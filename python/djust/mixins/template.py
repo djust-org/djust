@@ -2159,10 +2159,8 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
             with library_render_scope():
                 from .._render_provenance import render_html
 
-                page_root = _page_root_render(self)
-                liveview_html = render_html(
-                    self._rust_view, self._full_template, page_root=page_root
-                )
+                page_root, full = _page_root_render(self), self._full_template
+                liveview_html = render_html(self._rust_view, full, page_root=page_root)
             # Record the dj-model auto-allowlist (CWE-915 mass-assignment
             # guard): the template's dj-model bindings (template text only)
             # that this view's current state renders.
