@@ -18,6 +18,7 @@ import inspect
 import json
 import operator
 import types
+import weakref
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
@@ -173,7 +174,7 @@ class _ClassPlan:
     rebuilds the plan instead of serving a stale one.
     """
 
-    __slots__ = ("entries", "mros", "names", "snapshot", "types", "tags")
+    __slots__ = ("entries", "mros", "names", "relevant", "snapshot", "types", "tags")
 
     def __init__(self, owner_type: type, declaration_type: type, bound_component: bool) -> None:
         from ._class_snapshot import version_tags
@@ -201,6 +202,10 @@ class _ClassPlan:
             entries.append((name, member, wrapper, data, _may_resolve(member, wrapper)))
         self.entries = tuple(entries)
         self.names = frozenset(members)
+        # The names whose instance storage ``_event_methods`` reads (#4402).
+        self.relevant = frozenset(
+            name for name, _member, _wrapper, data, maybe in entries if maybe or not data
+        )
         # The data-descriptor verdicts depend on the descriptors' own classes
         # (their dicts AND their MROs). Immutable types (``str``, ``function``,
         # ``property``, ...) can never gain ``__set__``/``__delete__``, so they
@@ -432,7 +437,94 @@ def _published_declared(cls: type) -> tuple[DeclaredHandler, ...]:
     return tuple(declared_handlers(cls, view_stop, server_functions=True, decorated=True))
 
 
+#: Each owner's handler table with the inputs it was built from (#4402).
+_HANDLER_TABLES: "weakref.WeakKeyDictionary[Any, tuple[tuple[Any, ...], dict[str, Any]]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _handler_inputs(owner: Any) -> tuple[Any, ...]:
+    """Everything ``_event_methods`` reads for ``owner`` (#4402), compared by identity.
+
+    The class plan (a new object whenever a class it covers changes), the
+    component's declaration, and each instance value it consults: the values
+    of the plan's names that the instance can override, and every function or
+    method the instance holds. Equal inputs resolve to the same handlers.
+    """
+    from .components.base import BoundComponent
+
+    bound_component = isinstance(owner, BoundComponent)
+    storage = _instance_dict(owner)
+    declaration = storage["_descriptor"] if bound_component else owner
+    plan = _class_plan(type(owner), type(declaration), bound_component)
+    relevant = plan.relevant
+    method_types = _METHOD_TYPES + (types.MethodType,)
+    held = tuple(
+        (name, _held(value))
+        for name, value in storage.items()
+        if name in relevant or type(value) in method_types
+    )
+    # The cache must not keep its owner alive: a view is its own declaration.
+    return (plan, None if declaration is owner else declaration, held)
+
+
+def _held(value: Any) -> Any:
+    """``value`` by identity, weakly where it can be: a bound method held by
+    its owner would otherwise keep the owner alive from the cache. The id
+    rides along because a freed value's id can be reused."""
+    try:
+        return (id(value), weakref.ref(value))
+    except TypeError:
+        return (id(value), value)
+
+
+def _same_value(a: Any, b: Any) -> bool:
+    if a[0] != b[0]:
+        return False
+    first, second = a[1], b[1]
+    if isinstance(first, weakref.ref):
+        return isinstance(second, weakref.ref) and first() is not None and first() is second()
+    return first is second
+
+
+def _same_inputs(a: tuple[Any, ...], b: tuple[Any, ...]) -> bool:
+    if a[0] is not b[0] or a[1] is not b[1] or len(a[2]) != len(b[2]):
+        return False
+    return all(x[0] == y[0] and _same_value(x[1], y[1]) for x, y in zip(a[2], b[2]))
+
+
+def _detached(value: Any) -> Any:
+    """A copy of a handler table's JSON-shaped records: callers own their manifest."""
+    if type(value) is dict:
+        return {key: _detached(item) for key, item in value.items()}
+    if type(value) is list:
+        return [_detached(item) for item in value]
+    return value
+
+
 def _handlers(owner: Any) -> dict[str, Any]:
+    """The manifest's handler table for one owner.
+
+    Built again only when ``_handler_inputs`` changed: the manifest goes out
+    with every render frame, and its tables were rebuilt from the class plan
+    on each one (#4402).
+    """
+    inputs = _handler_inputs(owner)
+    try:
+        cached = _HANDLER_TABLES.get(owner)
+    except TypeError:  # not weakly referenceable or not hashable
+        cached = None
+    if cached is not None and _same_inputs(cached[0], inputs):
+        return _detached(cached[1])
+    result = _build_handlers(owner)
+    try:
+        _HANDLER_TABLES[owner] = (inputs, _detached(result))
+    except TypeError:
+        pass  # not weakly referenceable or not hashable: built on every call
+    return result
+
+
+def _build_handlers(owner: Any) -> dict[str, Any]:
     result = {}
     for name, method in _event_methods(owner).items():
         result[name] = {
@@ -449,54 +541,113 @@ def parameter_contract_manifest(root: Any) -> dict[str, Any] | None:
     The root uses (None, None); root components use (None, component_id);
     registered embedded children use (view_id, None). Nested component routing
     is not implied: the current child dispatcher resolves handlers on the child.
-    Rebuild on each call; no owner or mutable manifest is globally retained.
     Returns ``None`` when the tree declares no handlers at all.
+
+    Every render frame carries it, so the encoded manifest is kept per root,
+    weakly, with the owners and the handler inputs it was built from (#4402):
+    while those are the same objects, the call returns a copy of it instead of
+    resolving and encoding every table again. No owner is kept alive by it,
+    and every caller gets its own copy.
 
     The result is wire version 2 (#4307): each distinct contract and handler
     table is listed once and each owner row names its table, so the manifest
     grows with the distinct declarations, not with the rows of a collection.
     See ``_encode_manifest`` for the layout and the caps.
     """
-    owners = []
-    total_handlers = 0
-
-    def add(owner: Any, view_id: str | None, component_id: str | None) -> None:
-        nonlocal total_handlers
-        handlers = _handlers(owner)
-        total_handlers += len(handlers)
-        owners.append({"view_id": view_id, "component_id": component_id, "handlers": handlers})
-
-    add(root, None, None)
     storage = _instance_dict(root)
     from ._component_state import wire_id
 
+    registered: list[tuple[Any, str | None, str | None]] = [(root, None, None)]
     for key, component in storage.get("_components", {}).items():
         # Keyed by the id the page carries (``data-component-id``), which the
         # client looks up: for an explicit view's interactive component that is
         # its tagged wire id, not the registry key (#4046).
-        add(
-            component, None, wire_id(component) if getattr(component, "_derived_id", False) else key
+        registered.append(
+            (
+                component,
+                None,
+                wire_id(component) if getattr(component, "_derived_id", False) else key,
+            )
         )
     for key, child in storage.get("_child_views", {}).items():
         if _instance_dict(child).get("_djust_child_disposed", False):
             continue
-        add(child, key, None)
-    if total_handlers == 0:
-        return None
-    if any(
-        value is not None and (type(value) is not str or not value)
-        for owner in owners
-        for value in (owner["view_id"], owner["component_id"])
-    ):
-        raise ContractError("Invalid registered parameter contract owner.")
+        registered.append((child, key, None))
     root_id = storage.get("_view_id")
-    if any(
-        (owner["view_id"] is None and owner["component_id"] is None)
-        or (root_id is not None and owner["view_id"] == root_id)
-        for owner in owners[1:]
-    ):
-        raise ContractError("Ambiguous registered parameter contract owner.")
-    return _encode_manifest(owners)
+
+    inputs = _manifest_inputs(registered, root_id)
+    if inputs is not None:
+        try:
+            cached = _MANIFESTS.get(root)
+        except TypeError:  # not weakly referenceable or not hashable
+            cached, inputs = None, None
+        if cached is not None and _same_manifest_inputs(cached[0], inputs):
+            return _detached(cached[1])
+
+    owners = []
+    total_handlers = 0
+    for owner, view_id, component_id in registered:
+        handlers = _handlers(owner)
+        total_handlers += len(handlers)
+        owners.append({"view_id": view_id, "component_id": component_id, "handlers": handlers})
+    if total_handlers == 0:
+        manifest = None
+    else:
+        if any(
+            value is not None and (type(value) is not str or not value)
+            for owner in owners
+            for value in (owner["view_id"], owner["component_id"])
+        ):
+            raise ContractError("Invalid registered parameter contract owner.")
+        if any(
+            (owner["view_id"] is None and owner["component_id"] is None)
+            or (root_id is not None and owner["view_id"] == root_id)
+            for owner in owners[1:]
+        ):
+            raise ContractError("Ambiguous registered parameter contract owner.")
+        manifest = _encode_manifest(owners)
+    if inputs is not None:
+        try:
+            _MANIFESTS[root] = (inputs, _detached(manifest))
+        except TypeError:
+            pass  # not weakly referenceable or not hashable: built on every call
+    return manifest
+
+
+#: Each root's last encoded manifest with the inputs it was built from (#4402).
+_MANIFESTS: "weakref.WeakKeyDictionary[Any, tuple[tuple[Any, ...], dict[str, Any] | None]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _manifest_inputs(
+    registered: list[tuple[Any, str | None, str | None]], root_id: Any
+) -> tuple[Any, ...] | None:
+    """What one manifest is built from; None when an owner cannot be held weakly."""
+    rows = []
+    for owner, view_id, component_id in registered:
+        try:
+            ref = weakref.ref(owner)
+        except TypeError:
+            return None
+        rows.append((ref, view_id, component_id, _handler_inputs(owner)))
+    return (root_id, tuple(rows))
+
+
+def _same_manifest_inputs(a: tuple[Any, ...], b: tuple[Any, ...]) -> bool:
+    if a[0] != b[0] or len(a[1]) != len(b[1]):
+        return False
+    for (ref_a, view_a, comp_a, in_a), (ref_b, view_b, comp_b, in_b) in zip(a[1], b[1]):
+        owner = ref_a()
+        if (
+            owner is None
+            or owner is not ref_b()
+            or view_a != view_b
+            or comp_a != comp_b
+            or not _same_inputs(in_a, in_b)
+        ):
+            return False
+    return True
 
 
 # Bounds on one encoded manifest (#4307). Module constants so tests can lower

@@ -44,6 +44,15 @@ from djust.tests import _per_turn_harness as harness
 from djust.tests._frames import legacy_type
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+
+@pytest.fixture(autouse=True)
+def _session_read_every_event(monkeypatch):
+    """These tests pin the revocation of the very next event: the socket's
+    session is read on every event (``session_recheck_interval`` 0, #4399)."""
+    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+
+
 MODULE = __name__
 
 #: Every ``SessionStore.save`` (djust's merged write and the middleware's alike).

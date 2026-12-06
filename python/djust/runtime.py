@@ -4001,6 +4001,17 @@ class ViewRuntime(RuntimeTurnPort):
                 from ._state_flush_request import request_flush
 
                 await request_flush(view_instance, request, page_serial)
+            if (
+                page_serial is None
+                and not slot_target
+                and data.get("reconnect") is not True
+                and not getattr(self.transport, "mount_is_reconnect", False)
+            ):
+                # The page's first connection: its holder record may ride on
+                # its first save instead of a write now (#4401).
+                from ._automatic_state import FIRST_PAGE_MOUNT
+
+                view_instance.__dict__[FIRST_PAGE_MOUNT] = True
             restored = await sync_to_async(_load_and_name_flush_group)(
                 load_server_state, view_instance, request
             )
@@ -6760,7 +6771,7 @@ class ViewRuntime(RuntimeTurnPort):
         lands while the save waits for its thread stores nothing; the turn
         then returns False without a frame or an error.
         """
-        from ._exposure import ExposureError
+        from ._exposure import ExposureError, SessionRevoked
         from ._exposure_sessions import StateLimitExceeded
         from .state_store import StateStoreError
 
@@ -6800,6 +6811,12 @@ class ViewRuntime(RuntimeTurnPort):
                 deferred.work if deferred.work is not None else _SAVE_NEVER_STARTED
             )
             await self._explicit_save_deferred(view, extra, child=False, waited=deferred.waited)
+            return False
+        except SessionRevoked:
+            # The session this socket reused within its recheck window (#4399)
+            # was logged out, flushed or expired elsewhere: refused as the
+            # next event's fresh read would have refused it. Nothing was saved.
+            await self.deny_explicit_turn()
             return False
         except LateSaveDropped:
             # Another request logged the session out while this save ran: the

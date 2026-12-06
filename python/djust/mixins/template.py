@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import threading
 from html import escape as _html_escape
 from typing import Any, Callable, Dict, List, Optional, Tuple, TYPE_CHECKING, cast
@@ -746,6 +747,56 @@ _GET_TEMPLATE_HELPERS = (
 )
 
 
+PAGE_ROOT_RENDER = "_djust_page_root_render"
+
+#: Stands in for the root in a page shell rendered without it (#4397). Random
+#: per process, so no template or value can produce it.
+_SHELL_ROOT_MARKER = "<!--djust-root-%s-->" % secrets.token_hex(8)
+_SHELL_SOURCES: Dict[str, Optional[str]] = {}
+_INHERITANCE_TAG_RE = re.compile(r"{%-?\s*(?:extends|block|partialdef)\b")
+
+
+def _shell_without_root(source: str) -> Optional[str]:
+    """The page template with its root element replaced by a marker (#4397).
+
+    The page shell is rendered around the root, which the view's own Rust
+    renderer has already rendered: evaluating the root's markup a second time
+    in the shell only to cut it out cost a whole extra template render. Found
+    with the locator ``_extract_liveview_root_with_wrapper`` uses. None (the
+    shell renders the whole template, as before) for a template using
+    inheritance or partials, where the root cannot be cut out of the source
+    without changing block scopes or the template's identity, and for one
+    without a balanced root.
+    """
+    if source in _SHELL_SOURCES:
+        return _SHELL_SOURCES[source]
+    shell: Optional[str] = None
+    if not _INHERITANCE_TAG_RE.search(source):
+        masked = _mask_template_comments(source)
+        opening = _search_dj_root_open(masked, _DJ_ROOT_RE, _DJ_VIEW_RE)
+        if opening is not None:
+            end = _find_root_close(masked, opening)[1]
+            if end is not None:
+                shell = source[: opening.start()] + _SHELL_ROOT_MARKER + source[end:]
+    if len(_SHELL_SOURCES) >= 64:
+        _SHELL_SOURCES.clear()
+    _SHELL_SOURCES[source] = shell
+    return shell
+
+
+def _page_root_render(view: Any) -> bool:
+    """Whether this root render is a page load's, with its baseline next (#4397).
+
+    Set by the HTTP GET for the one render of its root; taken here, so no other
+    render of the view sees it. A view with ``temporary_assigns`` keeps two
+    renders: ``render()`` resets those values between the page and the baseline,
+    and the sync does not name them as changed.
+    """
+    return bool(view.__dict__.pop(PAGE_ROOT_RENDER, False)) and not getattr(
+        view, "temporary_assigns", None
+    )
+
+
 class TemplateMixin:
     """Template-related methods: get_template, render, render_full_template, render_with_diff,
     and various HTML extraction/stripping helpers."""
@@ -1094,7 +1145,8 @@ class TemplateMixin:
         with active_parent_view(self), library_render_scope():
             from .._render_provenance import render_html
 
-            html = render_html(self._rust_view, self.get_template())
+            page_root = _page_root_render(self)
+            html = render_html(self._rust_view, self.get_template(), page_root=page_root)
 
         # Record the dj-model auto-allowlist (CWE-915 mass-assignment guard):
         # the template's dj-model bindings (template text only) that this
@@ -2107,7 +2159,8 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
             with library_render_scope():
                 from .._render_provenance import render_html
 
-                liveview_html = render_html(self._rust_view, self._full_template)
+                page_root, full = _page_root_render(self), self._full_template
+                liveview_html = render_html(self._rust_view, full, page_root=page_root)
             # Record the dj-model auto-allowlist (CWE-915 mass-assignment
             # guard): the template's dj-model bindings (template text only)
             # that this view's current state renders.
@@ -2132,7 +2185,14 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
             from djust._rust import RustLiveView
 
             template_dirs = get_template_dirs()
-            temp_rust = RustLiveView(self._full_template, template_dirs)
+            # #4397: the shell renders without the root where the template
+            # allows it (``_shell_without_root``); the root goes in at the marker.
+            shell_source = (
+                None
+                if self._rust_view.authenticated_partial_root()
+                else _shell_without_root(self._full_template)
+            )
+            temp_rust = RustLiveView(shell_source or self._full_template, template_dirs)
             if self._rust_view.authenticated_partial_root():
                 temp_rust.set_template_origin(
                     getattr(self, "_authenticated_partial_root_origin", None)
@@ -2236,7 +2296,13 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
                         rendered, tuple(spans), origins=tuple(origins), root_spans=tuple(root_spans)
                     )
                 else:
-                    shell_html = render_html(temp_rust, self._full_template)
+                    shell_html = render_html(temp_rust, shell_source or self._full_template)
+                    if shell_source is not None and shell_html.count(_SHELL_ROOT_MARKER) != 1:
+                        # The root sits in a branch not taken or in a loop:
+                        # render the whole template and locate the root in it.
+                        shell_source = None
+                        temp_rust.update_template(self._full_template)
+                        shell_html = render_html(temp_rust, self._full_template)
 
             # --- Step 3: Replace the ENTIRE dj-root div in the shell ---
             # liveview_html already includes its own <div dj-root>...</div>
@@ -2279,6 +2345,9 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
                     None,
                     close_end,
                 )
+            elif shell_source is not None:
+                marker_at = shell_html.index(_SHELL_ROOT_MARKER)
+                span = (marker_at, None, None, marker_at + len(_SHELL_ROOT_MARKER))
             else:
                 span = root_element_span(shell_html)
             if span is not None:

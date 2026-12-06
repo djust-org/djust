@@ -492,6 +492,8 @@ pub struct RustLiveViewBackend {
     /// when it was last rendered, parallel to `node_html_cache`: a node the
     /// partial renderer serves from the cache contributes these.
     node_binding_records: Vec<Vec<String>>,
+    /// Set by `render_page_root` for the one render it runs (#4397).
+    prime_page_root: bool,
     /// The dj-model bindings the last render emitted from template text, or
     /// `None` when it recorded none (see `writable_dj_model_fields`).
     last_dj_model_bindings: Option<Vec<String>>,
@@ -646,6 +648,7 @@ impl RustLiveViewBackend {
             last_render_timing: None,
             node_html_cache: Vec::new(),
             node_binding_records: Vec::new(),
+            prime_page_root: false,
             last_dj_model_bindings: None,
             dj_model_gate: None,
             node_child_cache: Vec::new(),
@@ -1297,6 +1300,18 @@ impl RustLiveViewBackend {
         self.render_result(false).map(|result| result.0)
     }
 
+    /// `render()` for a page load whose VDOM baseline comes next (#4397).
+    ///
+    /// Before the first diff it keeps this render's per-node output, and the
+    /// next `render_with_diff()` re-renders only the nodes whose keys the state
+    /// sync in between names (none, when nothing changed), exactly as an event
+    /// turn's partial render does. Without it a page load evaluated the whole
+    /// template twice: once for the HTML and again for the baseline.
+    fn render_page_root(&mut self) -> PyResult<String> {
+        self.prime_page_root = true;
+        self.render_result(false).map(|result| result.0)
+    }
+
     /// Result-bound UTF-8 authored spans; no reset/take state (#3252).
     fn render_with_provenance(&mut self) -> PyResult<(String, Vec<(usize, usize)>)> {
         self.render_result(true).map(|r| (r.0, r.1))
@@ -1557,6 +1572,7 @@ impl RustLiveViewBackend {
 
     fn render_result(&mut self, track_provenance: bool) -> PyResult<LazyRenderOutput> {
         self.pending_partial_page = None;
+        let prime_requested = std::mem::take(&mut self.prime_page_root);
         let authenticate = self.potential_authenticated_partial_root;
         let result = guard_panic("render", || {
             if authenticate {
@@ -1598,6 +1614,14 @@ impl RustLiveViewBackend {
             self.node_child_cache = Vec::new();
             self.last_html = None; // Invalidate text fast path cache
             self.text_node_index = None; // Invalidate text-region fast-path index
+                                         // #4397 (`render_page_root`): before the first diff, keep this
+                                         // render's per-node fragments for the baseline render to reuse.
+                                         // There is no previous tree yet, so no fast path compares against
+                                         // them.
+            let prime = prime_requested
+                && !track_provenance
+                && self.last_vdom.is_none()
+                && self.template_origin.is_none();
 
             // Get template from cache or parse and cache it (#2669: the ONE
             // generation-gated entry into `TEMPLATE_CACHE`).
@@ -1634,7 +1658,18 @@ impl RustLiveViewBackend {
             // Use template loader for {% include %} support
             let loader = FilesystemTemplateLoader::new(self.template_dirs.clone());
             let recording = self.begin_dj_model_recording();
-            let rendered = if track_provenance {
+            let rendered = if prime {
+                if template_arc.uses_extends() {
+                    template_arc.resolve_inheritance(&loader)?;
+                }
+                template_arc
+                    .render_with_loader_collecting_children(&context, &loader)
+                    .map(|rendered| {
+                        self.node_html_cache = rendered.fragments;
+                        self.node_child_cache = rendered.children;
+                        (rendered.html, Vec::new(), Vec::new())
+                    })
+            } else if track_provenance {
                 template_arc
                     .render_output_named_mut::<_, djust_templates::provenance::Rendered>(
                         &mut context,
@@ -1651,9 +1686,18 @@ impl RustLiveViewBackend {
                     .render_with_loader_named(&context, &loader, self.template_origin.as_deref())
                     .map(|html| (html, Vec::new(), Vec::new()))
             };
-            self.finish_dj_model_recording(recording, rendered.is_ok());
-            // `render()` leaves the node cache empty, so no per-node record.
-            self.node_binding_records.clear();
+            let ok = rendered.is_ok();
+            self.finish_dj_model_recording(recording, ok);
+            if prime && ok {
+                // The fragments match the state as of now: the next diff
+                // renders only what a sync names as changed from here.
+                self.changed_keys = Some(HashSet::new());
+            } else {
+                // No node cache kept, so no per-node record.
+                self.node_html_cache.clear();
+                self.node_child_cache.clear();
+                self.node_binding_records.clear();
+            }
             Ok(rendered?)
         });
         if result.is_ok() && !authenticate {
@@ -2312,6 +2356,7 @@ impl RustLiveViewBackend {
             last_render_timing: None,
             node_html_cache: Vec::new(),
             node_binding_records: Vec::new(),
+            prime_page_root: false,
             last_dj_model_bindings: None,
             dj_model_gate: None,
             node_child_cache: Vec::new(),

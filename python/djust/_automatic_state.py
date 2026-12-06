@@ -1899,6 +1899,9 @@ def _hold(view: Any, store: _Store, *, socket: bool, write: bool) -> None:
                                                     only lets others through)
     A is the oldest of 33 tabs (record dropped)     accepted, re-recorded
     two fresh sockets A then B                      A refused (last taker holds)
+    a page's first socket A and a duplicate B of    the first of them to save
+    that page (both first connections, no record    holds; the other is refused
+    stored yet; #4401: neither writes at mount)
     a fallback request after A that changes the     A refused; the fallback
     state                                           itself is never refused
     A superseded, then its record is wiped          refused: A's in-memory
@@ -1933,6 +1936,32 @@ def _hold(view: Any, store: _Store, *, socket: bool, write: bool) -> None:
     view.__dict__["_djust_auto_holder"] = token
 
 
+#: Set by the socket mount (``runtime``) on a page's first connection: not a
+#: reconnect, no turn serial sent back, not a view mounted beside the page
+#: view. The page GET saved the state it restores moments earlier (#4401).
+FIRST_PAGE_MOUNT = "_djust_first_page_mount"
+
+
+def _first_holder(view: Any, store: _Store) -> bool:
+    """Whether this socket mount may leave its holder record to its first save
+    instead of writing it now (#4401).
+
+    Only a page's first connection (:data:`FIRST_PAGE_MOUNT`), and only while
+    no holder record of the tab is stored: no other connection has restored
+    or saved this tab, so none can be fenced out by the write. The record
+    rides on this socket's first save, which the holder rule
+    (:func:`djust._session_merge.holder_refuses`) still checks: when another
+    connection recorded its own token first (a duplicated browser tab opening
+    the same page), that save is refused and this view stops saving the tab.
+    So the first of them to save holds the tab, where the last to connect
+    held it; a reconnect, or any mount once a record is stored, still writes
+    its record at once.
+    """
+    if not view.__dict__.pop(FIRST_PAGE_MOUNT, False):
+        return False
+    return holder_key(store) not in store.session
+
+
 def _record_pending_claim(view: Any, session: Any, changed: bool) -> None:
     """A fallback request's claim on its tab (:func:`_hold`), recorded with
     the first of its saves that changes the stored state; a request whose
@@ -1964,7 +1993,13 @@ def saved(view: Any, request: Any, *, socket: bool = False) -> Optional[Saved]:
         # A restoring socket mount makes no save of its own: its record is
         # written now. Otherwise the record rides on the save that follows
         # (the socket mount's with nothing stored, the fallback request's).
-        _hold(view, store, socket=socket, write=socket and found is not None)
+        # So does the record of a page's first socket while no connection has
+        # recorded one for the tab yet (#4401): see ``_hold``.
+        write = socket and found is not None
+        if write and _first_holder(view, store):
+            write = False
+        _hold(view, store, socket=socket, write=write)
+    view.__dict__.pop(FIRST_PAGE_MOUNT, None)
     # The query the state was saved under, for ``note_url`` to compare with.
     view.__dict__["_djust_auto_saved_url"] = found.url if found is not None else None
     # The turn serial carries on from the stored state (#4164 item 1).

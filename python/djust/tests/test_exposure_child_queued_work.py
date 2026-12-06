@@ -21,6 +21,14 @@ from djust.tests.test_exposure_child_events import EventChild, EventParent, moun
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
 
+
+@pytest.fixture(autouse=True)
+def _session_read_every_event(monkeypatch):
+    """These tests pin the revocation of the very next event: the socket's
+    session is read on every event (``session_recheck_interval`` 0, #4399)."""
+    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+
+
 WORK_SENTINEL = "QUEUED_WORK_RESULT_SENTINEL"
 
 
