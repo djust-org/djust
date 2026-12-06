@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0rc8] - 2026-12-06
+
+> **Upgrading from rc7.** No required changes. Three additions: browser-local
+> state (`data-dj-local`, `data-dj-local-bind`, `set_local` / `toggle_local`,
+> checked by T031), native widgets (`{% djust_widget %}`, `DJUST_WIDGETS`, a
+> prebuilt notes editor, checked by T032), and an experimental read-only
+> workspace compiler. The full client grows from about 93 to 96 KB gzipped.
+> `{% badge %}`'s screen-reader text gets a project default, and
+> `dj-track-static` can compare query-versioned static URLs (opt-in). Built
+> against Django 5.2.20, whose `truncatechars_html` escaping the Rust filter now
+> matches.
+
+### Added
+
+- `DJUST_COMPONENTS_BADGE_SR_LABEL` sets the project-wide default for `{% badge %}`'s screen-reader text; `""` drops it unless a call passes `sr_label` (#4379).
+- `dj-track-static` can judge a static URL versioned by its query (`app.css?v=<hash>`): the client sends a same-origin tracked URL's path and query, and with `DJUST_TRACK_STATIC_COMPARE_URLS = True` (or `track_static_compare_urls = True` on the storage class) the server reports a URL that `staticfiles_storage.url()` now answers differently. Off by default, for storages that sign their URLs (#4383).
+- **Browser-local state bindings in LiveView templates.** Declare state with
+  `data-dj-local` and derive presentation attributes with `data-dj-local-bind`.
+  Native `set_local` and `toggle_local` commands update the nearest scope without
+  a server event. Django checks and `djust_audit` inspect literal declarations.
+- **Experimental read-only workspace compiler** validates decoded documents against a host-specific catalog of components, source fields, and permitted uses. It returns an immutable plan and structured diagnostics before any data access.
+- **Native widget adapters for LiveViews.** Use `djust_widget` with the
+  prebuilt notes editor or register an adapter from a Django static asset.
+  Widget declarations appear in Django check T032 and `djust_audit`.
+
 ## [2.0.0rc7] - 2026-11-28
 
 > **Upgrading from rc6.** A performance release with no required changes. A
