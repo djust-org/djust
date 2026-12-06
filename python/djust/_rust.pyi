@@ -472,6 +472,14 @@ def fast_json_dumps(obj: Any) -> str:
     """
     ...
 
+def type_version_tag(cls: type) -> int:
+    """CPython's version tag of ``cls`` (``tp_version_tag``), 0 when it has none.
+
+    Reset for a class and its subclasses whenever a class attribute of it or of
+    a base is set or deleted, or ``__bases__`` changes; never reused (#4400).
+    """
+    ...
+
 def plain_digest(
     value: Any, budget: int, rows: bool = False
 ) -> Optional[Tuple[bytes, int, Optional[bytes]]]:
@@ -1548,6 +1556,7 @@ __all__ = [
     "plain_digest",
     "digest_rows_changed",
     "render_shape_walk",
+    "type_version_tag",
     "MAX_VDOM_DEPTH",
     "WALK_FLOOR_COVERS_FORMS",
     "collapse_inter_tag_whitespace",

@@ -474,11 +474,17 @@ def _refuse_removed_configuration(view: Any) -> None:
     view mounted into a slot) runs no params hook, so its mount sites call this
     same function right after ``mount()``.
     """
+    from ._class_snapshot import class_fact
     from ._exposure_providers import class_level_plain_component_error
     from .live_view import LiveView, _refuse_reserved_state_names
 
     if isinstance(view, LiveView):
         reject_removed_view_attributes(view)
+        # Both checks below read the class dictionaries alone: a class that
+        # passed them is not walked again while they are unchanged (#4400).
+        # One that fails is walked each time, so each refusal is a new error.
+        if class_fact(type(view), "class_body_accepted", _class_body_accepted):
+            return
         # #4070: a state() field under a reserved name, refused at class
         # creation too.
         _refuse_reserved_state_names(type(view))
@@ -487,6 +493,19 @@ def _refuse_removed_configuration(view: Any) -> None:
         shared = class_level_plain_component_error(view)
         if shared is not None:
             raise shared
+
+
+def _class_body_accepted(view_class: type) -> bool:
+    """Whether ``_refuse_removed_configuration``'s class-body checks pass for ``view_class``."""
+    from ._exposure import ExposureConfigurationError
+    from ._exposure_providers import class_level_plain_components
+    from .live_view import _refuse_reserved_state_names
+
+    try:
+        _refuse_reserved_state_names(view_class)
+    except ExposureConfigurationError:  # the caller walks again and raises it
+        return False
+    return not class_level_plain_components(view_class)
 
 
 def _note_url(view: Any, params: Any) -> None:

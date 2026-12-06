@@ -312,9 +312,17 @@ class PostProcessingMixin:
             from django.middleware.csrf import get_token
             from django.utils.html import escape
 
+            # The token the render already masked, when it has one: each
+            # ``get_token()`` masks the secret again (~0.15 ms, #4400).
+            token = None
+            for_render = getattr(self, "_csrf_token_for_render", None)
+            if for_render is not None:
+                token = for_render(request)
+            if token is None:
+                token = get_token(request)
             csrf_meta = (
                 f'<meta name="djust-csrf-cookie" content="{escape(settings.CSRF_COOKIE_NAME)}">'
-                f'<meta name="djust-csrf-token" content="{escape(get_token(request))}">'
+                f'<meta name="djust-csrf-token" content="{escape(token)}">'
             )
         # Both go into the document's real <head>, once (#2987).
         masked = _mask_document_text(html)

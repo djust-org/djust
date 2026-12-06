@@ -23,7 +23,9 @@ download.
 from __future__ import annotations
 
 import re
-from typing import Callable, Dict, FrozenSet, Iterable, List, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Tuple
+
+from django.core.signals import setting_changed
 
 # Kept in step with CHUNK_SPECS and the loader by
 # tests/unit/test_client_chunks_4007.py.
@@ -80,11 +82,38 @@ def client_bundle_urls() -> Tuple[str, Dict[str, str]]:
     """
     from django.conf import settings
 
+    from ._render_caches import render_caches_enabled
     from .config import config
 
     use_min = getattr(settings, "DJUST_CLIENT_JS_MINIFIED", not settings.DEBUG)
-    suffix = ".min.js" if use_min else ".js"
     full_bundle = config.get("client_bundle", "core") == "full"
+    # Every page load asked staticfiles for the same 17 URLs (#4400). They are
+    # kept while render caches are on (``DEBUG`` off); any settings change
+    # (``STATIC_URL``, ``STORAGES``, ``LIVEVIEW_CONFIG`` ...) forgets them.
+    if not render_caches_enabled():
+        return _bundle_urls(use_min, full_bundle)
+    key = (use_min, full_bundle, settings.STATIC_URL)
+    urls = _BUNDLE_URLS.get(key)
+    if urls is None:
+        urls = _bundle_urls(use_min, full_bundle)
+        _BUNDLE_URLS.clear()
+        _BUNDLE_URLS[key] = urls
+    return urls[0], dict(urls[1])
+
+
+#: ``client_bundle_urls()`` per (minified, full bundle, ``STATIC_URL``).
+_BUNDLE_URLS: Dict[Tuple[Any, ...], Tuple[str, Dict[str, str]]] = {}
+
+
+def _forget_bundle_urls(**kwargs: Any) -> None:
+    _BUNDLE_URLS.clear()
+
+
+setting_changed.connect(_forget_bundle_urls, dispatch_uid="djust.client_chunks.bundle_urls")
+
+
+def _bundle_urls(use_min: bool, full_bundle: bool) -> Tuple[str, Dict[str, str]]:
+    suffix = ".min.js" if use_min else ".js"
     bundle = versioned_url(
         static_url(("djust/client" if full_bundle else "djust/client-core") + suffix)
     )

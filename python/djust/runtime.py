@@ -3366,10 +3366,37 @@ def _public_decorator_metadata(view_instance: Any) -> List[Tuple[str, Dict[str, 
     and an app property that raised (an ORM read on the loop) made the
     caller's ``except`` drop the whole config.
     """
+    from ._class_snapshot import class_fact
+
+    # The scan of the class is kept per class (#4400); only a name the
+    # instance's own dictionary shadows is read from the instance again.
+    readable = class_fact(
+        type(view_instance), "public_decorator_metadata", _class_decorator_metadata
+    )
+    own = getattr(view_instance, "__dict__", None)
+    if not isinstance(own, dict) or not any(name in own for name, _ in readable):
+        return [(name, decorators) for name, decorators in readable if decorators]
+    found: List[Tuple[str, Dict[str, Any]]] = []
+    for attr_name, decorators in readable:
+        if attr_name in own:
+            decorators = getattr(getattr(view_instance, attr_name, None), "_djust_decorators", None)
+        if decorators:
+            found.append((attr_name, decorators))
+    return found
+
+
+def _class_decorator_metadata(cls: type) -> Tuple[Tuple[str, Any], ...]:
+    """``(name, _djust_decorators or None)`` for every public name of ``cls``
+    that :func:`_public_decorator_metadata` may read (not a descriptor other
+    than a function, ``staticmethod`` or ``classmethod``).
+
+    A function's ``_djust_decorators`` is the same dict on the function and
+    on the bound method, so the class answers for every instance that does
+    not shadow the name.
+    """
     from ._parameter_metadata import _ABSENT, _METHOD_TYPES, _mro_lookup
 
-    cls = type(view_instance)
-    found: List[Tuple[str, Dict[str, Any]]] = []
+    readable: List[Tuple[str, Any]] = []
     # dir() races a first-use class cache on a free-threaded build, and the
     # callers' ``except`` would silently drop the config (#3151).
     for attr_name in attribute_names(cls):
@@ -3382,10 +3409,9 @@ def _public_decorator_metadata(view_instance: Any) -> List[Tuple[str, Dict[str, 
             and _mro_lookup(type(declared), "__get__") is not _ABSENT
         ):
             continue
-        decorators = getattr(getattr(view_instance, attr_name, None), "_djust_decorators", None)
-        if decorators:
-            found.append((attr_name, decorators))
-    return found
+        decorators = getattr(getattr(cls, attr_name, None), "_djust_decorators", None)
+        readable.append((attr_name, decorators or None))
+    return tuple(readable)
 
 
 #: How often a deferred SSE push re-checks that the client is draining (#3809).
