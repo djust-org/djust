@@ -960,7 +960,16 @@ class RequestMixin:
 
         self._prepare_child_ids()
         self._defer_lazy_registration = True
-        html = render_view_full_template(self, request, serialized_context=state_serializable)
+        # #4397: the root render keeps its per-node output, and the baseline
+        # render below re-renders only what the state sync in between names
+        # as changed, instead of the whole template again.
+        from .template import PAGE_ROOT_RENDER
+
+        self.__dict__[PAGE_ROOT_RENDER] = True
+        try:
+            html = render_view_full_template(self, request, serialized_context=state_serializable)
+        finally:
+            self.__dict__.pop(PAGE_ROOT_RENDER, None)
         # #3252: the VDOM-diff render below runs the template a SECOND time, so
         # the tag stashes a second thunk for every lazy slot. Those are NOT
         # interchangeable with the page pass: `_prepare_child_ids` scopes the

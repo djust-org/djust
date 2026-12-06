@@ -1426,6 +1426,15 @@ class RustLiveView:
         """
         ...
 
+    def render_page_root(self) -> str:
+        """``render()`` for a page load whose diff baseline follows (#4397).
+
+        Before the first diff, keeps the per-node output so the next
+        ``render_with_diff()`` re-renders only the nodes whose keys the state
+        sync in between names.
+        """
+        ...
+
     def render_full_provenance(
         self,
     ) -> Tuple[str, List[Tuple[int, int]], List[Tuple[int, int, int, str]]]: ...

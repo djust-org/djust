@@ -241,14 +241,21 @@ def _needs_provenance(source: str, dirs: tuple = ()) -> bool:
     return template_needs_provenance(source, list(dirs))
 
 
-def render_html(rust_view: Any, source: str) -> str:
-    """Plan from compiled authored nodes and resolved template dependencies."""
+def render_html(rust_view: Any, source: str, *, page_root: bool = False) -> str:
+    """Plan from compiled authored nodes and resolved template dependencies.
+
+    ``page_root``: a page load's root render, whose diff baseline is taken next
+    from the same Rust view; the baseline then reuses this render's output for
+    every node the state sync in between does not name as changed (#4397).
+    """
     if getattr(rust_view, "potential_authenticated_partial_root", lambda: False)():
         html, spans, origins, root_spans = rust_view.render_full_root_provenance()
         return RenderedHTML(
             html, tuple(spans), origins=tuple(origins), root_spans=tuple(root_spans)
         )
     if not _needs_provenance(source):
+        if page_root:
+            return rust_view.render_page_root()
         return rust_view.render()
     html, spans, origins = rust_view.render_lazy_html()
     return RenderedHTML(html, tuple(spans), origins=tuple(origins)) if spans else html
