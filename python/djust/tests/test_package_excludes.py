@@ -48,6 +48,8 @@ def test_checker_flags_tests_and_sources(tmp_path):
                 )
                 for suffix in (".js", ".min.js")
             ),
+            "djust/static/djust/widgets/notes.js",
+            "djust/static/djust/widgets/notes.LICENSE.txt",
             "djust/tests/test_x.py",
             "djust/static/djust/src/00-namespace.js",
         ):
@@ -70,6 +72,7 @@ def test_checker_requires_the_bundles(tmp_path):
     # The default injected bundle and its chunks are required too (#4007).
     assert any("missing djust/static/djust/client-core.min.js" in e for e in errors)
     assert any("missing djust/static/djust/chunks/uploads.min.js" in e for e in errors)
+    assert any("missing djust/static/djust/widgets/notes.js" in e for e in errors)
 
 
 def test_component_hooks_are_read_from_the_shipped_bundle():

@@ -24,7 +24,12 @@ import logging
 import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:
+    from djust._local_binding_checks import LocalDeclaration
+
+from djust._widget_checks import WidgetDeclaration, read_widget
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +155,7 @@ NON_EVENT_ATTRIBUTES = frozenset(
         "dj-force-value",
         "dj-form-pending",
         "dj-hook",
+        "dj-hook-value-props",
         "dj-id",
         "dj-ignore-attrs",
         "dj-key",
@@ -331,6 +337,7 @@ class _Flat:
     segments: list[tuple[int, str, int]] = field(default_factory=list)
     gaps: list[Gap] = field(default_factory=list)
     files: dict[str, str] = field(default_factory=dict)  # file -> source
+    widgets: list[WidgetDeclaration] = field(default_factory=list)
 
     def emit(self, text: str, file: str = "", line: int = 0) -> None:
         if not text:
@@ -383,6 +390,9 @@ class _Flattener:
         #: ``close_modal``) into the flattened markup, so the binding check
         #: sees them (#4126). Off for scans that only read attribute names.
         self.tag_events = tag_events
+        self.widget_branches: tuple[tuple[int, int], ...] = ()
+        self.widget_branch_count = 0
+        self.widget_loop_depth = 0
 
     def template(self, template: Any, file: str, blocks: dict[str, Any], depth: int) -> None:
         from django.template.loader_tags import ExtendsNode
@@ -455,13 +465,20 @@ class _Flattener:
             elif isinstance(node, IncludeNode):
                 self.include(node, node_file, line, depth)
             elif isinstance(node, IfNode):
-                for _condition, branch in node.conditions_nodelists:
+                previous = self.widget_branches
+                self.widget_branch_count += 1
+                group = self.widget_branch_count
+                for index, (_condition, branch) in enumerate(node.conditions_nodelists):
                     flat.emit(BRANCH)
+                    self.widget_branches = (*previous, (group, index))
                     self.nodes(branch, node_file, blocks, depth + 1)
+                self.widget_branches = previous
                 flat.emit(BRANCH)
             elif isinstance(node, ForNode):
                 flat.emit(BRANCH)
+                self.widget_loop_depth += 1
                 self.nodes(node.nodelist_loop, node_file, blocks, depth + 1)
+                self.widget_loop_depth -= 1
                 flat.emit(BRANCH)
                 if node.nodelist_empty:
                     self.nodes(node.nodelist_empty, node_file, blocks, depth + 1)
@@ -480,6 +497,23 @@ class _Flattener:
                     flat.emit(VALUE)
             else:
                 tag = (getattr(getattr(node, "token", None), "contents", "") or "").split()
+                if (
+                    tag
+                    and tag[0] == "djust_widget"
+                    and _tag_module(node) == "djust.templatetags.djust_widgets"
+                ):
+                    if self.tag_events:
+                        flat.widgets.append(
+                            read_widget(
+                                node,
+                                node_file,
+                                line,
+                                self.widget_branches,
+                                self.widget_loop_depth > 0,
+                            )
+                        )
+                    flat.emit(VALUE)
+                    continue
                 if tag and tag[0] in _SELF_CHECKED_TAGS:
                     flat.emit(VALUE)
                     continue
@@ -783,6 +817,16 @@ class TemplateScan:
     gaps: list[Gap]
     files: dict[str, str]
     error: Optional[str] = None
+    widgets: list[WidgetDeclaration] = field(default_factory=list)
+    local_declarations: list[LocalDeclaration] = field(default_factory=list)
+
+
+def _local_scan(elements: Any, locate: Any) -> list[LocalDeclaration]:
+    # Imported here: ``_local_binding_checks`` names ``Element`` from this
+    # module, so a module-level import would be a cycle.
+    from djust import _local_binding_checks
+
+    return _local_binding_checks.scan(elements, locate)
 
 
 def _data_key(attribute: str) -> Optional[tuple[str, Optional[str]]]:
@@ -791,6 +835,9 @@ def _data_key(attribute: str) -> Optional[tuple[str, Optional[str]]]:
     if attribute.startswith(("data-liveview", "data-live-", "data-djust")) or attribute in (
         "data-loading",
         "data-component-id",
+        "data-dj-local",  # _local_binding_checks.SCOPE
+        "data-dj-local-bind",  # _local_binding_checks.BIND
+        "data-dj-tab-activation",
     ):
         return None
     raw, hint = _split_hint(attribute[5:])
@@ -1124,7 +1171,15 @@ def _scan_flat(flat: _Flat, label: str, file: str) -> TemplateScan:
             elif any(e.has("data-djust-embedded") for e in chain):
                 binding.region = "embedded"
             bindings.append(binding)
-    return TemplateScan(label, file, bindings, flat.gaps, flat.files)
+    return TemplateScan(
+        label,
+        file,
+        bindings,
+        flat.gaps,
+        flat.files,
+        widgets=flat.widgets,
+        local_declarations=_local_scan(parser.elements, locate),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1275,7 +1330,7 @@ def scan_class_template(
             else:
                 scan = scan_source(engine, template, "<inline>", file, inline)
             offset = first_line - 1
-            for item in [*scan.bindings, *scan.gaps]:
+            for item in [*scan.bindings, *scan.gaps, *scan.widgets, *scan.local_declarations]:
                 if item.file == file:
                     item.line += offset
             cache[key] = scan

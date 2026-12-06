@@ -786,6 +786,9 @@ async def test_a_cancelled_mount_stops_the_tick_task(members):
     runtime = members[-1]._transport.runtime
     tick = runtime._tick_task
     assert tick is not None, "on_view_mounted started the tick"
+    # Admission comes before mount() runs in its worker thread: cancelling
+    # in between left BLOCKED empty (IndexError on the serial suite, #4382).
+    await wait_until(lambda: BLOCKED, what="mount() to start")
     await _cancel(task)
     await wait_until(tick.done, what="the tick task to end")
     assert BLOCKED[-1].n == 0, "the view never ticked"

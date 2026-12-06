@@ -2425,6 +2425,7 @@ function reinitAfterDOMUpdate(scope, changes) {
     // A page-wide scan covers what was inserted between patches; collect anew
     // from here (#4001 review: the next scoped record includes what follows).
     if (!scoped && (!scope || scope === document) && typeof _ambientReset === 'function') _ambientReset();
+    if (!scoped) window.djust._localBindings?.sync(scope);
     bindLiveViewEvents(scope, scoped);
     // A clear_draft() from an event handler arrives in a patch (#2971).
     applyDraftClearFlag(scoped);

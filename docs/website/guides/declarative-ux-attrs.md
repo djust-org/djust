@@ -99,6 +99,8 @@ Warns clients on long-lived WebSocket connections that they are running stale Ja
 
 Deploy detection needs a hashed static storage: `ManifestStaticFilesStorage` (or a subclass). The server compares each tracked URL with the current `staticfiles.json` manifest. With any other storage, only the in-page check in step 2 below runs. Before 1.3 (#2966), `dj-track-static` could not detect a deploy at all.
 
+An app that versions static URLs by a query instead (`app.css?v=<hash>`, one file name that every release serves, so a rolling deploy never 404s an asset) can opt in to a second check with `DJUST_TRACK_STATIC_COMPARE_URLS = True`, or `track_static_compare_urls = True` on the storage class. The server then asks `staticfiles_storage.url(<name>)` for each tracked URL under `STATIC_URL` and reports one whose answer has changed. The client sends a same-origin URL's path and query. Leave it off for a storage that signs its URLs (S3 with `querystring_auth`): it answers a new query on every call, so every reconnect would report every asset (#4383).
+
 Phoenix parity: this is `phx-track-static`, renamed for djust.
 
 ### Quick start

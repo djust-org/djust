@@ -166,6 +166,8 @@ function _djustInitNow() {
         if (globalThis.djustDebug) console.log('[LiveView] Deferring WebSocket connection until lazy elements are needed');
     }
 
+    window.djust._localBindings?.sync();
+
     // Bind initial events
     bindLiveViewEvents();
 

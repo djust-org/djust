@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "data_bindings": {"queue": {"source": "support.cases", "revision": 1, "args": {}}},
+  "root": {
+    "id": "review", "type": "SourcePanel",
+    "props": {"title": "Case review", "source": "queue"},
+    "children": [
+      {"id": "counts", "type": "Metrics", "props": {"items": [
+        {"label": "Open", "value": {"path": "totals.open"}},
+        {"label": "Overdue", "value": {"path": "totals.overdue"}}
+      ]}},
+      {"id": "cases", "type": "DataTable", "props": {
+        "title": "Cases", "rows": {"path": "cases"}, "columns": [
+          {"label": "Case", "field": "key"}, {"label": "Summary", "field": "summary"},
+          {"label": "Owner", "field": "owner"}, {"label": "Status", "field": "status"},
+          {"label": "Open", "field": "url", "kind": "link"}
+        ]
+      }}
+    ]
+  }
+}

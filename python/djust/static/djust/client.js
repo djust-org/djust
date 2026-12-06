@@ -7970,6 +7970,7 @@ function reinitAfterDOMUpdate(scope, changes) {
     // A page-wide scan covers what was inserted between patches; collect anew
     // from here (#4001 review: the next scoped record includes what follows).
     if (!scoped && (!scope || scope === document) && typeof _ambientReset === 'function') _ambientReset();
+    if (!scoped) window.djust._localBindings?.sync(scope);
     bindLiveViewEvents(scope, scoped);
     // A clear_draft() from an event handler arrives in a patch (#2971).
     applyDraftClearFlag(scoped);
@@ -10759,10 +10760,12 @@ function _morphElementInner(existing, desired) {
     const _isIgnored = (globalThis.djust && typeof globalThis.djust.isIgnoredAttr === 'function')
         ? globalThis.djust.isIgnoredAttr
         : null;
+    const localAttrs = window.djust._localBindings?.captureMorph(existing, desired);
     for (let i = existing.attributes.length - 1; i >= 0; i--) {
         // eslint-disable-next-line security/detect-object-injection
         const name = existing.attributes[i].name;
         if (!desired.hasAttribute(name)) {
+            if (localAttrs?.has(name)) continue;
             if (isCanvas && (name === 'width' || name === 'height')) continue;
             // The address the client gave a view's container is not the
             // server's to remove: a page mount that morphs the container's
@@ -10781,6 +10784,7 @@ function _morphElementInner(existing, desired) {
     }
     // Set/update attributes from desired
     for (const attr of desired.attributes) {
+        if (localAttrs?.has(attr.name)) continue;
         if (_isIgnored && _isIgnored(existing, attr.name)) continue;
         if (existing.getAttribute(attr.name) !== attr.value) {
             existing.setAttribute(attr.name, attr.value);
@@ -11174,9 +11178,13 @@ function _shapePiece(el, keep) {
         if (_SHAPE_SKIPPED.has(lower) || _SHAPE_SKIPPED_PREFIX.test(lower)) continue;
         // Django masks the CSRF token again on every render.
         if (csrf && lower === 'value') continue;
-        attrs.push(' ' + lower + '=' + el.getAttribute(name) + '\0');
+        attrs.push([lower, el.getAttribute(name)]);
     }
-    hash.put('<' + el.tagName.toLowerCase() + attrs.sort().join(''));
+    // Sort names before adding '='. A prefix such as dj-hook sorts before
+    // dj-hook-value-props on the server, but dj-hook= sorts after it.
+    attrs.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+    const pairs = attrs.map(([name, value]) => ' ' + name + '=' + value + '\0');
+    hash.put('<' + el.tagName.toLowerCase() + pairs.join(''));
     // dj-disable-with shows other text while its request is out.
     const shown = el.getAttribute('data-djust-original-text');
     // A dj-update="ignore" subtree is the client's (#4283): not walked.
@@ -12384,6 +12392,8 @@ function applySinglePatch(patch, rootEl = null) {
                 // Sanitize key to prevent prototype pollution
                 const attrKey = String(patch.key);
                 if (UNSAFE_KEYS.includes(attrKey)) break;
+                const attrVal = String(patch.value != null ? patch.value : '');
+                if (window.djust._localBindings?.capture(node, attrKey, attrVal)) break;
                 // dj-ignore-attrs: element opts out of server updates for this key
                 // (e.g. <dialog dj-ignore-attrs="open">).
                 if (globalThis.djust && typeof globalThis.djust.isIgnoredAttr === 'function' &&
@@ -12393,7 +12403,6 @@ function applySinglePatch(patch, rootEl = null) {
                     }
                     break;
                 }
-                const attrVal = String(patch.value != null ? patch.value : '');
                 if (attrKey === 'value' && (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA')) {
                     if (document.activeElement !== node) {
                         node.value = attrVal;
@@ -12431,6 +12440,7 @@ function applySinglePatch(patch, rootEl = null) {
                     break;
                 }
                 if (UNSAFE_KEYS.includes(removeKey)) break;
+                if (window.djust._localBindings?.capture(node, removeKey, null)) break;
                 if (removeKey === 'checked' && node.tagName === 'INPUT') {
                     node.checked = false;
                 } else if (removeKey === 'selected' && node.tagName === 'OPTION') {
@@ -12859,6 +12869,7 @@ function _applyPatchesInner(patches, rootEl, changes = null) {
             _summarizeMutations(observer.takeRecords(), changes);
             _ambientMergeInto(changes);
         }
+        window.djust._localBindings?.sync(rootEl || getLiveViewRoot() || document, changes);
     }
 }
 
@@ -13867,6 +13878,48 @@ function _djustIsCoreBundle() {
     return window.djust._clientBundle === 'core';
 }
 
+function _djustLoadScript(url, name, kind) {
+    return new Promise(function (resolve, reject) {
+        const timeoutMs = window.djust._chunkLoadTimeoutMs || _DJUST_CHUNK_TIMEOUT_MS;
+        const script = document.createElement('script');
+        const timer = setTimeout(function () {
+            script.remove();
+            reject(new Error('[djust] ' + kind + ' ' + name + ' did not load within ' +
+                timeoutMs + ' ms (' + url + ')'));
+        }, timeoutMs);
+        script.src = url;
+        const nonce = _djustClientNonce();
+        if (nonce) script.setAttribute('nonce', nonce);
+        script.setAttribute(kind === 'client chunk' ? 'data-djust-chunk' : 'data-djust-widget-asset', name);
+        script.onload = function () { clearTimeout(timer); resolve(); };
+        script.onerror = function () {
+            clearTimeout(timer);
+            script.remove();
+            reject(new Error('[djust] failed to load ' + kind + ' ' + name + ' from ' + url));
+        };
+        document.head.appendChild(script);
+    });
+}
+
+// Resolve only configured static assets, from the trusted executing client
+// tag. The widget markup supplies a registry key, never a script URL.
+function _djustLoadWidgetAsset(name) {
+    const own = _djustClientScript;
+    const raw = own?.getAttribute('data-djust-widget-assets');
+    let url = null;
+    if (raw) {
+        try {
+            const assets = JSON.parse(raw);
+            const asset = assets && Object.hasOwn(assets, name) ? Reflect.get(assets, name) : null;
+            if (typeof asset === 'string') url = _djustSameOriginScriptUrl(asset, own);
+        } catch (_err) {
+            if (globalThis.djustDebug) console.log('[djust] unreadable widget asset map');
+        }
+    }
+    if (!url) return Promise.reject(new Error('[djust] missing or invalid widget asset'));
+    return _djustLoadScript(url, name, 'widget asset');
+}
+
 /**
  * Load one client chunk. Resolves once its code has run; resolves at once
  * when it is already loaded or when the full bundle is running.
@@ -13885,25 +13938,7 @@ function loadClientChunk(name) {
         return Promise.reject(new Error('[djust] cannot locate client chunk ' + name +
             ': the client script has no src (use the full bundle, client.min.js)'));
     }
-    const promise = new Promise(function (resolve, reject) {
-        // window.djust._chunkLoadTimeoutMs: private override, for tests.
-        const timeoutMs = window.djust._chunkLoadTimeoutMs || _DJUST_CHUNK_TIMEOUT_MS;
-        const timer = setTimeout(function () {
-            reject(new Error('[djust] client chunk ' + name + ' did not load within ' +
-                timeoutMs + ' ms (' + url + ')'));
-        }, timeoutMs);
-        const script = document.createElement('script');
-        script.src = url;
-        const nonce = _djustClientNonce();
-        if (nonce) script.setAttribute('nonce', nonce);
-        script.setAttribute('data-djust-chunk', name);
-        script.onload = function () { clearTimeout(timer); resolve(); };
-        script.onerror = function () {
-            clearTimeout(timer);
-            reject(new Error('[djust] failed to load client chunk ' + name + ' from ' + url));
-        };
-        document.head.appendChild(script);
-    });
+    const promise = _djustLoadScript(url, name, 'client chunk');
     // eslint-disable-next-line security/detect-object-injection
     _djustChunkPromises[name] = promise;
     promise.catch(function () {
@@ -14175,6 +14210,7 @@ function _djustExposeChunkScope() {
 
 window.djust.loadClientChunk = loadClientChunk;
 window.djust._neededClientChunks = _djustNeededChunks;
+window.djust._loadWidgetAsset = _djustLoadWidgetAsset;
 
 // ============================================================================
 // SSE Transport Fallback
@@ -14342,6 +14378,8 @@ function _djustInitNow() {
     if (!_startPageTransport(eagerContainers) && lazyContainers.length > 0) {
         if (globalThis.djustDebug) console.log('[LiveView] Deferring WebSocket connection until lazy elements are needed');
     }
+
+    window.djust._localBindings?.sync();
 
     // Bind initial events
     bindLiveViewEvents();
@@ -18391,6 +18429,8 @@ window.djust.bindModelElements = bindModelElements;
         focus: execFocus,
         dispatch: execDispatch,
         push: execPush,
+        set_local: (args, origin) => window.djust._localBindings?.write(origin, args, false),
+        toggle_local: (args, origin) => window.djust._localBindings?.write(origin, args, true),
     };
 
     // ------------------------------------------------------------------------
@@ -18627,6 +18667,14 @@ window.djust.bindModelElements = bindModelElements;
         return _chainAdd(this, 'ext.' + name, Object.assign({}, options || {}));
     };
 
+    JSChain.prototype.setLocal = function(key, value) {
+        return _chainAdd(this, 'set_local', { key, value });
+    };
+
+    JSChain.prototype.toggleLocal = function(key) {
+        return _chainAdd(this, 'toggle_local', { key });
+    };
+
     /**
      * Run the chain against ``originEl`` (or the document body if omitted).
      * Returns a promise that resolves when every op is complete — relevant
@@ -18658,6 +18706,8 @@ window.djust.bindModelElements = bindModelElements;
         focus: function(selector, options) { return new JSChain().focus(selector, options); },
         dispatch: function(event, options) { return new JSChain().dispatch(event, options); },
         push: function(event, options) { return new JSChain().push(event, options); },
+        setLocal: function(key, value) { return new JSChain().setLocal(key, value); },
+        toggleLocal: function(key) { return new JSChain().toggleLocal(key); },
         ext: function(name, options) { return new JSChain().ext(name, options); },
 
         // Internal hooks used by the event-binding layer:
@@ -21963,13 +22013,14 @@ function _onWsReconnected() {
 // reconnecting client therefore sends the URLs its page LOADED with its mount
 // frame (`track_static`), and the server answers with the ones its current
 // static manifest has replaced (`stale_static`). Same-origin URLs are sent as
-// paths; the list is capped like the server's.
+// path plus query (a query can carry the version, `app.css?v=<hash>`, #4383);
+// the list is capped like the server's.
 const _TRACK_STATIC_MAX = 64;
 
 function _sentUrl(url) {
     try {
         const parsed = new URL(url, window.location.href);
-        if (parsed.origin === window.location.origin) return parsed.pathname;
+        if (parsed.origin === window.location.origin) return parsed.pathname + parsed.search;
     } catch (_e) { /* keep the attribute value as written */ }
     return url;
 }
@@ -24414,22 +24465,32 @@ globalThis.djust.djTransitionGroup = {
             });
         }
         target.focus();
-        return true;
+        return target;
     }
 
     // -----------------------------------------------------------------------
     // Per-pattern handlers
     // -----------------------------------------------------------------------
 
-    function _handleTablist(tablist, target, e) {
-        const tabs = Array.prototype.slice.call(
-            tablist.querySelectorAll('[role="tab"]')
+    const autoTablistSelector = '[role="tablist"][data-dj-tab-activation="auto"]';
+
+    function _tabsOf(tablist) {
+        return Array.from(tablist.querySelectorAll('[role="tab"]')).filter(
+            (tab) => tab.closest('[role="tablist"]') === tablist
         );
+    }
+
+    function _handleTablist(tablist, target, e) {
+        const tabs = _tabsOf(tablist);
         const current = target.closest('[role="tab"]');
         if (!current) return false;
-        if (_moveFocus(tabs, current, e.key,
-            ['ArrowRight', 'ArrowDown'], ['ArrowLeft', 'ArrowUp'], true)) {
+        const automatic = tablist.matches(autoTablistSelector);
+        const enabled = automatic ? tabs.filter((tab) => !tab.matches(':disabled,[aria-disabled="true"]')) : tabs;
+        const next = _moveFocus(enabled, current, e.key,
+            ['ArrowRight', 'ArrowDown'], ['ArrowLeft', 'ArrowUp'], true);
+        if (next) {
             e.preventDefault();
+            if (automatic && next !== current) next.click();
             return true;
         }
         return false;
@@ -24447,15 +24508,18 @@ globalThis.djust.djTransitionGroup = {
         if (!tablist) return;
         const next = e.relatedTarget;
         if (next && tablist.contains(next)) return;
-        const tabs = Array.prototype.slice.call(
-            tablist.querySelectorAll('[role="tab"]')
-        );
-        const selected = tabs.filter(function (el) {
+        _syncTabStops(tablist);
+    }
+
+    function _syncTabStops(tablist) {
+        const tabs = _tabsOf(tablist);
+        const selected = tabs.find(function (el) {
             return el.getAttribute('aria-selected') === 'true';
-        })[0];
+        });
         if (!selected) return;
         tabs.forEach(function (el) {
-            el.setAttribute('tabindex', el === selected ? '0' : '-1');
+            const stop = el === selected ? '0' : '-1';
+            if (el.getAttribute('tabindex') !== stop) el.setAttribute('tabindex', stop);
         });
     }
 
@@ -24686,21 +24750,29 @@ globalThis.djust.djTransitionGroup = {
         initial.forEach(function (el) {
             if (_isDialog(el)) _onDialogAdded(el);
         });
+        doc.querySelectorAll(autoTablistSelector).forEach(_syncTabStops);
 
         const observer = new MutationObserver(function (mutations) {
+            const tablists = new Set();
             mutations.forEach(function (m) {
+                const list = m.target.closest?.('[role="tablist"]');
+                if (list?.matches(autoTablistSelector)) tablists.add(list);
                 if (m.type !== 'childList') return;
                 m.addedNodes.forEach(function (n) {
                     _scanForDialogs(n, _onDialogAdded);
+                    if (n.matches?.(autoTablistSelector)) tablists.add(n);
+                    n.querySelectorAll?.(autoTablistSelector).forEach((el) => tablists.add(el));
                 });
                 m.removedNodes.forEach(function (n) {
                     _scanForDialogs(n, _onDialogRemoved);
                 });
             });
+            tablists.forEach(_syncTabStops);
         });
         observer.observe(doc.documentElement, {
             childList: true,
             subtree: true,
+            attributeFilter: ['aria-selected', 'tabindex', 'data-dj-tab-activation'],
         });
     }
 
@@ -25809,6 +25881,344 @@ if (typeof document !== 'undefined' && document.head &&
 
 globalThis.djust = globalThis.djust || {};
 globalThis.djust.djStyle = { props: _DJ_STYLE_PROPS, scan: _djStyleScan, ok: _djStyleOk };
+// ADR-045: app-authored local state and presentation-only bindings.
+(function () {
+    const scopeSelector = '[data-dj-local]';
+    const bindingSelector = '[data-dj-local-bind]';
+    const mountSelector = '[dj-view],[dj-root],[data-djust-embedded],[dj-sticky-root]';
+    const ignoredSelector = '[dj-update="ignore"]';
+    const attributes = new Set(['hidden', 'aria-expanded', 'aria-pressed', 'aria-selected']);
+    const keyPattern = /^[a-z][a-z0-9_]{0,31}$/;
+    const maxBytes = 2048;
+    const scopes = new WeakMap();
+    const mountedScopes = new Set();
+    const overlays = new Map();
+    let pageEpoch = 0;
+
+    function isBounded(raw) {
+        return raw.length <= maxBytes && new Blob([raw]).size <= maxBytes;
+    }
+
+    function parseObject(raw) {
+        if (!raw || !isBounded(raw)) return null;
+        try {
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function readScope(element) {
+        const raw = element.getAttribute('data-dj-local');
+        const mount = element.closest(mountSelector);
+        if (!mount || element.closest(ignoredSelector)) return null;
+        const view = mount.getAttribute('dj-view');
+        const epoch = mount.closest('[dj-sticky-root]') ? 0 : pageEpoch;
+        const previous = scopes.get(element);
+        const sameMount = previous?.mount === mount && previous.view === view && previous.epoch === epoch;
+        if (sameMount && previous.raw === raw) return previous.seed ? previous : null;
+        const object = parseObject(raw);
+        const entries = Object.entries(object || {});
+        const seed = object && entries.length <= 16 && entries.every(([key, value]) =>
+            keyPattern.test(key) && (typeof value === 'string' || typeof value === 'boolean'))
+            ? new Map(entries) : null;
+        if (sameMount && seed && previous.seed?.size === seed.size &&
+            entries.every(([key, value]) => previous.seed.get(key) === value)) {
+            previous.raw = raw;
+            return previous;
+        }
+        const scope = { raw, mount, view, epoch, seed, values: new Map(seed), byKey: new Map() };
+        scopes.set(element, scope);
+        mountedScopes.add(element);
+        return seed ? scope : null;
+    }
+
+    function ownerOf(element) {
+        if (!element?.isConnected || element.closest(ignoredSelector)) return null;
+        const owner = element.closest(scopeSelector);
+        if (!owner || owner.closest(mountSelector) !== element.closest(mountSelector)) return null;
+        return readScope(owner);
+    }
+
+    function compile(expression, values) {
+        if (typeof expression === 'string' && typeof values.get(expression) === 'boolean') {
+            return { key: expression, op: 'bool' };
+        }
+        if (!Array.isArray(expression)) return null;
+        const [op, key, literal] = expression;
+        if (op === 'not' && expression.length === 2 && typeof values.get(key) === 'boolean') {
+            return { key, op };
+        }
+        if ((op === 'eq' || op === 'ne') && expression.length === 3 &&
+            typeof values.get(key) === 'string' && typeof literal === 'string') {
+            return { key, op, literal };
+        }
+        return null;
+    }
+
+    function writeAttribute(element, attribute, value) {
+        if (element.getAttribute(attribute) === value) return;
+        if (value === null) element.removeAttribute(attribute);
+        else element.setAttribute(attribute, value);
+    }
+
+    function apply(binding) {
+        const { element, attribute, scope, key, op, literal } = binding;
+        const value = scope.values.get(key);
+        let result = value;
+        if (op === 'not') result = !value;
+        else if (op === 'eq') result = value === literal;
+        else if (op === 'ne') result = value !== literal;
+        writeAttribute(element, attribute, attribute === 'hidden' ? (result ? '' : null) : String(result));
+    }
+
+    function syncElement(element) {
+        const previous = overlays.get(element);
+        const raw = element.getAttribute('data-dj-local-bind');
+        const scope = raw === null ? null : ownerOf(element);
+        const next = new Map();
+        const object = scope && parseObject(raw);
+        for (const [attribute, expression] of Object.entries(object || {})) {
+            if (!attributes.has(attribute) || window.djust.isIgnoredAttr?.(element, attribute) ||
+                (attribute === 'hidden' && element.hasAttribute('data-djust-activity'))) continue;
+            const compiled = compile(expression, scope.values);
+            if (!compiled) continue;
+            const prior = previous?.get(attribute);
+            const fallback = prior ? prior.fallback : element.getAttribute(attribute);
+            const binding = { element, attribute, scope, fallback, ...compiled };
+            next.set(attribute, binding);
+        }
+        for (const binding of previous?.values() || []) {
+            const { scope: oldScope, key, attribute, fallback } = binding;
+            const subscribers = oldScope.byKey.get(key);
+            subscribers.delete(binding);
+            if (!subscribers.size) oldScope.byKey.delete(key);
+            if (element.isConnected && !next.has(attribute)) writeAttribute(element, attribute, fallback);
+        }
+        if (!next.size) {
+            overlays.delete(element);
+            return;
+        }
+        overlays.set(element, next);
+        for (const binding of next.values()) {
+            if (!scope.byKey.has(binding.key)) scope.byKey.set(binding.key, new Set());
+            scope.byKey.get(binding.key).add(binding);
+            apply(binding);
+        }
+    }
+
+    function sync(root = document, changes = null) {
+        if (!root.querySelectorAll) return;
+        for (const element of overlays.keys()) {
+            if (!element.isConnected || (root.contains(element) && !element.matches(bindingSelector))) {
+                syncElement(element);
+            }
+        }
+        for (const element of mountedScopes) {
+            if (!element.isConnected || !element.matches(scopeSelector) || !element.closest(mountSelector) ||
+                element.closest(ignoredSelector)) {
+                scopes.delete(element);
+                mountedScopes.delete(element);
+            }
+        }
+        const selector = scopeSelector + ',' + bindingSelector;
+        const elements = new Set();
+        function collect(subtree) {
+            if (subtree.matches?.(selector)) elements.add(subtree);
+            subtree.querySelectorAll(selector).forEach((element) => elements.add(element));
+        }
+        if (changes?.scoped) {
+            changes.inserted.forEach(collect);
+            const ownerAttrs = ['data-dj-local', 'dj-update', 'dj-view', 'dj-root',
+                'data-djust-embedded', 'dj-sticky-root'];
+            changes.attrs.forEach((names, element) => {
+                if (!element.isConnected) return;
+                if (ownerAttrs.some((name) => names.has(name))) collect(element);
+                else if (names.has('data-dj-local-bind') || names.has('dj-ignore-attrs') ||
+                    names.has('data-djust-activity')) elements.add(element);
+            });
+        } else {
+            collect(root);
+        }
+        for (const element of elements) {
+            if (element.matches(scopeSelector)) readScope(element);
+            if (element.matches(bindingSelector) || overlays.has(element)) syncElement(element);
+        }
+    }
+
+    // Capture the server's value even when it happens to match the overlay.
+    function capture(element, attribute, value) {
+        const binding = overlays.get(element)?.get(attribute);
+        if (!binding) return false;
+        binding.fallback = value;
+        return true;
+    }
+
+    function captureMorph(element, desired) {
+        const bindings = overlays.get(element);
+        if (!bindings) return null;
+        for (const binding of bindings.values()) {
+            binding.fallback = desired.getAttribute(binding.attribute);
+        }
+        return bindings;
+    }
+
+    function write(origin, args, toggle) {
+        const scope = ownerOf(origin);
+        if (!scope?.values.has(args.key)) return;
+        const previous = scope.values.get(args.key);
+        if (toggle && typeof previous !== 'boolean') return;
+        const value = toggle ? !previous : args.value;
+        if (typeof value !== typeof previous || value === previous) return;
+        if (typeof value === 'string' && !isBounded(value)) return;
+        scope.values.set(args.key, value);
+        for (const binding of scope.byKey.get(args.key) || []) {
+            if (ownerOf(binding.element) === scope) apply(binding);
+        }
+    }
+
+    window.addEventListener('djust:before-navigate', () => { pageEpoch += 1; });
+    window.djust._localBindings = { sync, capture, captureMorph, write };
+})();
+// Widget adapters own the contents of an ignored child. Their mount method
+// returns update(props) and destroy(). The outer wrapper remains LiveView DOM.
+(function () {
+    const registry = new Map();
+    const loads = new Map();
+    const namePattern = /^[a-z][a-z0-9_-]{0,63}$/;
+    const handlerPattern = /^[a-z][a-z0-9_]{0,63}$/;
+
+    function register(name, adapter) {
+        if (typeof name !== 'string' || !namePattern.test(name) ||
+            typeof adapter?.mount !== 'function') {
+            throw new TypeError('[djust widget] register requires a name and a mount method.');
+        }
+        if (registry.has(name)) throw new Error('[djust widget] A widget is already registered under that name.');
+        registry.set(name, adapter);
+    }
+
+    function isRecord(value) {
+        return value !== null && typeof value === 'object' && !Array.isArray(value);
+    }
+
+    function outcome(status) {
+        return { status, reply: null, error: null };
+    }
+
+    function setStatus(hook, status) {
+        const attribute = 'data-dj-widget-status';
+        if (hook.el.getAttribute(attribute) !== status) hook.el.setAttribute(attribute, status);
+    }
+
+    function dispose(hook) {
+        hook.widgetPending = null;
+        const current = hook.widgetInstance;
+        if (!current) return;
+        hook.widgetInstance = null;
+        current.active = false;
+        current.renderer.destroy();
+    }
+
+    function reportFailure(hook, element) {
+        setStatus(hook, 'error');
+        if (element?.parentElement === hook.el && element.getAttribute('dj-update') === 'ignore') {
+            element.textContent = 'This widget is unavailable.';
+        }
+    }
+
+    function waitForAdapter(hook, name, element) {
+        const previous = hook.widgetPending;
+        if (previous?.name === name && previous.element === element) {
+            setStatus(hook, previous.failed ? 'error' : 'loading');
+            return;
+        }
+        const pending = { name, element };
+        hook.widgetPending = pending;
+        setStatus(hook, 'loading');
+        if (!loads.has(name)) {
+            loads.set(name, window.djust._loadWidgetAsset(name).then(() => {
+                if (!registry.has(name)) throw new Error('[djust widget] The asset did not register its widget.');
+            }));
+        }
+        loads.get(name).then(() => {
+            if (hook.widgetPending !== pending || !hook.el.isConnected) return;
+            hook.widgetPending = null;
+            sync.call(hook);
+        }).catch(() => {
+            if (hook.widgetPending !== pending || !hook.el.isConnected) return;
+            // Retain the failed request on this mount. Other LiveView updates
+            // must not continuously retry a missing or blocked asset.
+            pending.failed = true;
+            reportFailure(hook, element);
+        });
+    }
+
+    function sync() {
+        const name = this.values.widget;
+        const element = this.target('mount');
+        const current = this.widgetInstance;
+        const rawProps = this.el.getAttribute('dj-hook-value-props');
+        if (typeof name !== 'string' || !namePattern.test(name) || !element?.id ||
+            element.parentElement !== this.el || element.getAttribute('dj-update') !== 'ignore') {
+            dispose(this);
+            reportFailure(this, element);
+            return;
+        }
+        if (current?.name === name && current.element === element && current.rawProps === rawProps) {
+            setStatus(this, 'ready');
+            return;
+        }
+        const props = this.values.props;
+        if (!isRecord(props)) {
+            dispose(this);
+            reportFailure(this, element);
+            return;
+        }
+        if (current?.name === name && current.element === element) {
+            current.renderer.update(props);
+            current.rawProps = rawProps;
+            setStatus(this, 'ready');
+            return;
+        }
+        if (current) dispose(this);
+        const adapter = registry.get(name);
+        if (!adapter) {
+            waitForAdapter(this, name, element);
+            return;
+        }
+
+        this.widgetPending = null;
+        const instance = { name, element, rawProps, active: true };
+        const emit = async (action, payload = {}) => {
+            if (!instance.active || !this.el.isConnected) return outcome('cancelled');
+            const events = this.values.events;
+            if (typeof action !== 'string' || !isRecord(events) || !isRecord(payload) ||
+                !Object.hasOwn(events, action)) return outcome('rejected');
+            const handler = Reflect.get(events, action);
+            if (typeof handler !== 'string' || !handlerPattern.test(handler)) return outcome('rejected');
+            return this.pushEvent(handler, payload, { outcome: true });
+        };
+        try {
+            element.replaceChildren();
+            instance.renderer = adapter.mount(element, props, { emit });
+            if (typeof instance.renderer?.update !== 'function' ||
+                typeof instance.renderer?.destroy !== 'function') {
+                throw new TypeError('[djust widget] mount must return update and destroy methods.');
+            }
+            this.widgetInstance = instance;
+            setStatus(this, 'ready');
+        } catch (error) {
+            instance.active = false;
+            reportFailure(this, element);
+            console.error('[djust widget] Mount failed:', error);
+        }
+    }
+
+    window.djust.widgets = Object.freeze({ register });
+    window.djust.hooks ||= {};
+    window.djust.hooks.DjustWidget = { mounted: sync, updated: sync, destroyed() { dispose(this); } };
+})();
 
 window.djust._clientBundle = window.djust._clientBundle || 'full';
 })();

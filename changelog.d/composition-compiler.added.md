@@ -1,0 +1,1 @@
+- **Experimental read-only workspace compiler** validates decoded documents against a host-specific catalog of components, source fields, and permitted uses. It returns an immutable plan and structured diagnostics before any data access.

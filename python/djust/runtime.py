@@ -1713,6 +1713,10 @@ class WSConsumerTransport:
         """
         return int(self._consumer._next_version_armed(html))
 
+    #: An event turn's page HTML may be left unserialized (``""``): recovery
+    #: serializes the committed tree on request (``_deferred_html``).
+    defers_recovery_html = True
+
     def build_request(self) -> Optional[Any]:
         """WS has no captured HTTP request — the runtime synthesizes from
         ``self.scope`` (carrying the authenticated user + session)."""
@@ -3985,6 +3989,7 @@ class ViewRuntime(RuntimeTurnPort):
                     view_instance.__dict__["_djust_not_restored"] = True
             from django.conf import settings
 
+            client_state_restored = False
             incoming = data.get("state_snapshot")
             if (
                 getattr(settings, "DJUST_STATE_SNAPSHOT_ENABLED", True)
@@ -4000,6 +4005,7 @@ class ViewRuntime(RuntimeTurnPort):
                 codec = await sync_to_async(snapshot_codec)(view_instance, request)
                 client_values = codec.restore(incoming.get("state_json")) if codec else None
                 if client_values is not None:
+                    client_state_restored = bool(client_values)
                     # Server/client fields are disjoint by declaration;
                     # both dictionaries are completely validated first.
                     restored = {**(restored or {}), **client_values}
@@ -4024,7 +4030,9 @@ class ViewRuntime(RuntimeTurnPort):
                 # put back exactly what mount() built (#4107): the page
                 # GET saved that state and rendered the page from it, so
                 # the browser's DOM and the baseline already agree.
-                if view_instance.__dict__.get("_djust_restore_changed_view", True):
+                if client_state_restored or view_instance.__dict__.get(
+                    "_djust_restore_changed_view", True
+                ):
                     view_instance._force_full_html = True
         except Exception as exc:
             response = handle_exception(
@@ -4757,6 +4765,8 @@ class ViewRuntime(RuntimeTurnPort):
         # push_event()/push_commands() without touching real state is detected as
         # a true no-op (mirrors WS handle_event websocket.py:3551-3556).
         _fw_attrs: frozenset[str] = getattr(view, "_framework_attrs", frozenset())
+        from . import _snapshot_reuse
+
         pre_assigns: Optional[Dict[str, Any]]
         pre_identity: Optional[Dict[str, int]]
         _pre_box: Dict[str, Any] = {}
@@ -4770,7 +4780,7 @@ class ViewRuntime(RuntimeTurnPort):
             _inner_handler = handler
 
             def handler(*args: Any, **kwargs: Any) -> Any:  # noqa: F811
-                _pre_box["assigns"] = _snapshot_assigns(view)
+                _pre_box["assigns"] = _snapshot_reuse.pre_snapshot(view, _snapshot_assigns)
                 _pre_box["identity"] = {
                     k: id(v) for k, v in view.__dict__.items() if k not in _fw_attrs
                 }
@@ -4781,7 +4791,7 @@ class ViewRuntime(RuntimeTurnPort):
 
             pre_assigns = pre_identity = None
         else:
-            pre_assigns = _snapshot_assigns(view)
+            pre_assigns = _snapshot_reuse.pre_snapshot(view, _snapshot_assigns)
             pre_identity = {k: id(v) for k, v in view.__dict__.items() if k not in _fw_attrs}
 
         # Call handler. On a raise, send the error frame and return early.
@@ -4849,6 +4859,10 @@ class ViewRuntime(RuntimeTurnPort):
         # there do not change the view's state. Off with the shortcut, the
         # snapshot is taken where it always was.
         early_post_assigns: Optional[Dict[str, Any]] = None
+        # The post snapshot this turn keeps for the next event's pre snapshot
+        # (``_snapshot_reuse``), with the objects it was taken from.
+        post_assigns: Optional[Dict[str, Any]] = None
+        kept_objects: Optional[Dict[str, Any]] = None
         if (
             _per_turn.on("unchanged_save_skip")
             and target_view is view
@@ -4856,6 +4870,7 @@ class ViewRuntime(RuntimeTurnPort):
             and not getattr(view, "_force_full_html", False)
         ):
             early_post_assigns = _snapshot_assigns(view)
+            kept_objects = _snapshot_reuse.covered_objects(view, early_post_assigns)
             view.__dict__["_djust_auto_changed"] = _compute_changed_keys(
                 pre_assigns, early_post_assigns
             )
@@ -4886,9 +4901,11 @@ class ViewRuntime(RuntimeTurnPort):
         # A handler can mutate a child without changing a parent declaration.
         has_explicit_children = bool(getattr(view, "_child_views", None))
         if not skip_render and not force_html:
-            post_assigns = (
-                early_post_assigns if early_post_assigns is not None else _snapshot_assigns(view)
-            )
+            if early_post_assigns is not None:
+                post_assigns = early_post_assigns
+            else:
+                post_assigns = _snapshot_assigns(view)
+                kept_objects = _snapshot_reuse.covered_objects(view, post_assigns)
             if pre_assigns == post_assigns and not has_explicit_children and not rows_written(view):
                 skip_render = True
             else:
@@ -4952,6 +4969,7 @@ class ViewRuntime(RuntimeTurnPort):
             noop_msg.update(snapshot_fields)
             # One frame: the acknowledgement and every queued effect (#3658).
             await self._send_render(noop_msg)
+            self._keep_event_snapshot(view, post_assigns, kept_objects, has_async)
             # Dispatch background work UNCONDITIONALLY after the turn (matches WS
             # handle_event websocket.py:4235, NOT the legacy SSE which gated this
             # on has_async). The captured batch includes named and legacy work
@@ -4981,6 +4999,7 @@ class ViewRuntime(RuntimeTurnPort):
             scoped_component=_scoped_component_for(view, getattr(view, "_changed_keys", None)),
             snapshot_fields=snapshot_fields,
         )
+        self._keep_event_snapshot(view, post_assigns, kept_objects, has_async)
 
         # Dispatch background work UNCONDITIONALLY after the render (WS parity,
         # websocket.py:4235): start_async / @background callbacks run off-thread
@@ -7678,8 +7697,14 @@ class ViewRuntime(RuntimeTurnPort):
         else:
             try:
                 from ._child_rendering import render_view_with_diff
+                from ._deferred_html import deferring_html
 
-                html, patches, version = await sync_to_async(render_view_with_diff)(view)
+                if getattr(self.transport, "defers_recovery_html", False):
+                    # Patches only: the page is serialized if a recovery asks.
+                    with deferring_html():
+                        html, patches, version = await sync_to_async(render_view_with_diff)(view)
+                else:
+                    html, patches, version = await sync_to_async(render_view_with_diff)(view)
             except Exception as exc:
                 from ._exposure_diagnostics import restrict_diagnostics
 
@@ -7734,6 +7759,12 @@ class ViewRuntime(RuntimeTurnPort):
         # RENDER_REQUESTED forces the render but keeps the diff (#4286).
         if force_html is True:
             patches = None
+        if patches is None:
+            from ._deferred_html import materialize
+
+            # A frame without patches carries the page: serialize it if the
+            # render left it for a recovery (``_deferred_html``).
+            html = materialize(view, html, version)
 
         # Stamp the transport's client-checked wire version (#1858, the #1788
         # parallel-path twin) from the RAW pre-strip render. WS → consumer-owned
@@ -7754,6 +7785,10 @@ class ViewRuntime(RuntimeTurnPort):
             PATCH_THRESHOLD = 100
             _compressed_patch_count: Optional[int] = None
             if scoped is None and patch_list and len(patch_list) > PATCH_THRESHOLD:
+                from ._deferred_html import materialize
+
+                # The size test (and the fallback) need the page itself.
+                html = materialize(view, html, version)
                 patches_size = len(patches.encode("utf-8")) if isinstance(patches, str) else 0
                 html_size = len(html.encode("utf-8")) if html else 0
                 if patches_size and html_size < patches_size * 0.7:
@@ -7957,6 +7992,23 @@ class ViewRuntime(RuntimeTurnPort):
         frame.pop("_timing_render_ms", None)
         frame.pop("_timing_scope", None)
         return frame
+
+    @staticmethod
+    def _keep_event_snapshot(
+        view: Any,
+        post_assigns: Optional[Dict[str, Any]],
+        objects: Optional[Dict[str, Any]],
+        has_async: bool,
+    ) -> None:
+        """Keep this event turn's post snapshot as the next one's pre snapshot
+        (``_snapshot_reuse``), or forget any: no snapshot was taken, or the turn
+        started background work that will change the view."""
+        from . import _snapshot_reuse
+
+        if post_assigns is None or objects is None or has_async:
+            _snapshot_reuse.drop(view)
+        else:
+            _snapshot_reuse.keep(view, post_assigns, objects)
 
     async def _render_scoped_component(
         self, view: Any, component: Any

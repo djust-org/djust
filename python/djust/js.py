@@ -103,6 +103,18 @@ class JSChain:
         return JSChain(ops=self.ops + [[op, args]])
 
     # ------------------------------------------------------------------
+    # Browser-local state
+    # ------------------------------------------------------------------
+
+    def set_local(self, key: str, value: str | bool) -> "JSChain":
+        """Set a declared key in the invoking element's local scope."""
+        return self._append("set_local", {"key": key, "value": value})
+
+    def toggle_local(self, key: str) -> "JSChain":
+        """Invert a declared boolean in the invoking element's local scope."""
+        return self._append("toggle_local", {"key": key})
+
+    # ------------------------------------------------------------------
     # Visibility
     # ------------------------------------------------------------------
 
@@ -447,13 +459,19 @@ class _JSFactory:
     def push(self, *args: Any, **kwargs: Any) -> JSChain:
         return JSChain().push(*args, **kwargs)
 
+    def set_local(self, key: str, value: str | bool) -> JSChain:
+        return JSChain().set_local(key, value)
+
+    def toggle_local(self, key: str) -> JSChain:
+        return JSChain().toggle_local(key)
+
     @property
     def ext(self) -> _JSExt:
         """Start a chain with a custom command: ``JS.ext.scroll_to(to="#top")``."""
         return _JSExt(JSChain())
 
 
-#: The 11 built-in op names (Phoenix LiveView 1.0 parity). Kept as an explicit
+#: The built-in op names. Kept as an explicit
 #: literal so `_JSExt` can veto them without introspecting `_JSFactory` (the
 #: factory now also carries the non-op `ext` property); a test pins that this
 #: set matches `_JSFactory`'s public methods.
@@ -470,6 +488,8 @@ _BUILTIN_OPS = frozenset(
         "focus",
         "dispatch",
         "push",
+        "set_local",
+        "toggle_local",
     }
 )
 

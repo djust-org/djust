@@ -1,0 +1,52 @@
+{% load live_tags static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% djust_client_config %}
+    <title>{{ widget_framework }} widget adapter spike · djust</title>
+    <style>
+        body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f4f6fa; color: #182236; }
+        main { max-width: 58rem; margin: 3rem auto; padding: 0 1.5rem; }
+        header { margin-bottom: 1.5rem; }
+        h1, h2 { margin: 0; }
+        section { padding: 1.25rem; background: white; border: 1px solid #d5dce8; border-radius: .75rem; }
+        button { font: inherit; padding: .4rem .8rem; margin-right: .4rem; }
+        textarea { display: block; box-sizing: border-box; width: 100%; margin: .4rem 0 .75rem; font: inherit; }
+        .editors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; margin-top: 1rem; }
+        .saved { overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+    <main dj-root>
+        {% load djust_widgets %}
+        <header>
+            <h1>{{ widget_framework }} widget adapter spike</h1>
+            <nav aria-label="Widget demos">
+                <a href="{% url 'demos:widget-spike' %}"{% if widget_framework == "React" %} aria-current="page"{% endif %}>React</a>
+                <a href="{% url 'demos:widget-spike-vue' %}"{% if widget_framework == "Vue" %} aria-current="page"{% endif %}>Vue</a>
+                <a href="{% url 'demos:widget-spike-svelte' %}"{% if widget_framework == "Svelte" %} aria-current="page"{% endif %}>Svelte</a>
+            </nav>
+            <p>Type in both editors, then update the left editor’s server props. Each draft stays with its widget.</p>
+        </header>
+        <button type="button" dj-click="bump_left">Update left props</button>
+        <button type="button" dj-click="toggle_right">{% if right_open %}Remove right editor{% else %}Restore right editor{% endif %}</button>
+        <span id="save-count">Server saves {{ saves }}</span>
+        <div class="editors">
+            <section aria-labelledby="left-heading">
+                <h2 id="left-heading">Left editor</h2>
+                {% djust_widget widget_name id="left-editor" props=left_props on_save="save_left" %}
+                <p class="saved">Saved text <output id="left-saved">{{ left_saved }}</output></p>
+            </section>
+            {% if right_open %}
+                <section aria-labelledby="right-heading" dj-key="right-editor-section">
+                    <h2 id="right-heading">Right editor</h2>
+                    {% djust_widget widget_name id="right-editor" props=right_props on_save="save_right" %}
+                    <p class="saved">Saved text <output id="right-saved">{{ right_saved }}</output></p>
+                </section>
+            {% endif %}
+        </div>
+    </main>
+</body>
+</html>

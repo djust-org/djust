@@ -705,6 +705,14 @@ benchmark-client-turns: ## Browser side of a turn, same 5 workloads: input-to-se
 	@PYTHONPATH=python nice -n 10 $(PYTHON) scripts/bench_client_turns.py --turns $${TURNS:-30} \
 		$${JSON:+--json $$JSON}
 
+.PHONY: benchmark-components
+benchmark-components: ## Each layer on its own: component tags, Python components, Rust render, VDOM diff, page GET + mount, one-change turns; RELEASE build. ROUNDS=30 SUITES=page,turn CASES=includes JSON=out.json COMPARE=old.json PROFILE=dir PYSPY=dir STATE_STORE=path SAVE_INTERVAL=0
+	@echo "$(GREEN)Running the component benchmark (serial; release build required)...$(NC)"
+	@PYTHONPATH=python nice -n 10 $(PYTHON) scripts/bench_components.py --rounds $${ROUNDS:-30} \
+		$${SUITES:+--suites $$SUITES} $${CASES:+--cases $$CASES} $${JSON:+--json $$JSON} \
+		$${COMPARE:+--compare $$COMPARE} $${PROFILE:+--profile $$PROFILE} $${PYSPY:+--pyspy $$PYSPY} \
+		$${STATE_STORE:+--state-store $$STATE_STORE} $${SAVE_INTERVAL:+--save-interval $$SAVE_INTERVAL}
+
 ##@ Database
 
 .PHONY: demo-tests
@@ -886,8 +894,13 @@ endif
 	@# The distribution SBOM's root version comes from pyproject.toml (ADR-040).
 	@echo "$(GREEN)Regenerating python/djust/djust.cdx.json...$(NC)"
 	@PYTHONPATH=python/djust $(PYTHON) -m assets.sbom --distribution
+	@# The HTTP-fallback replay fixture records rendered pages, which carry the
+	@# version in their static URLs: a bump leaves it stale (2.0.0rc7 main was red).
+	@echo "$(GREEN)Regenerating tests/js/fixtures/http_fallback_replay_4108.json...$(NC)"
+	@DJUST_WRITE_HTTP_FALLBACK_FIXTURE=1 $(PYTHON) -m pytest -q -p no:cacheprovider \
+		python/djust/tests/test_http_fallback_differential_4108.py::test_committed_fixture_is_current
 	@echo "$(YELLOW)Don't forget to update CHANGELOG.md!$(NC)"
-	@echo "$(YELLOW)Commit uv.lock + Cargo.lock + python/djust/djust.cdx.json alongside the manifest bump.$(NC)"
+	@echo "$(YELLOW)Commit uv.lock + Cargo.lock + python/djust/djust.cdx.json + tests/js/fixtures/http_fallback_replay_4108.json alongside the manifest bump.$(NC)"
 
 .PHONY: version-check
 version-check: ## Check current version in all files

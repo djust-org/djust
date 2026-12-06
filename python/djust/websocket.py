@@ -15,6 +15,7 @@ import uuid
 import weakref
 import zlib
 from typing import (
+    AbstractSet,
     Any,
     Awaitable,
     Callable,
@@ -510,7 +511,9 @@ def _should_expose_timing() -> bool:
     )
 
 
-def _snapshot_assigns(view_instance: Any) -> Dict[str, Any]:
+def _snapshot_assigns(
+    view_instance: Any, only: Optional[AbstractSet[str]] = None
+) -> Dict[str, Any]:
     """Identity + structural snapshot of public assigns for change detection.
 
     Uses id() for every value plus :func:`djust.change_detection.deep_fingerprint`
@@ -535,6 +538,9 @@ def _snapshot_assigns(view_instance: Any) -> Dict[str, Any]:
     ``_sync_state_to_rust`` maps a change onto the rendered keys by comparing
     every context value against the previous render, not by name.
     ``test_exposure_invalidation.py`` pins both halves.
+
+    ``only`` limits the walk to those attribute names (``_snapshot_reuse``
+    refreshes the entries of a kept snapshot whose objects were replaced).
     """
     # #762: Filter framework-internal attrs so change detection doesn't fire
     # on attrs like ``template_name`` / ``http_method_names`` that the user
@@ -558,6 +564,8 @@ def _snapshot_assigns(view_instance: Any) -> Dict[str, Any]:
             items.append((name, bound))
     for k, v in items:
         if k in _fw_attrs or k in _static_skip or k in CHANGE_DETECTION_IGNORED:
+            continue
+        if only is not None and k not in only:
             continue
         if type(k) is not str:
             continue  # not an attribute name: nothing renders it (#4143)
@@ -1798,6 +1806,14 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         self._recovery_version = getattr(self, "_last_sent_version", 0)
         self._recovery_contracts: Optional[bytes] = None
         view = getattr(self, "view_instance", None)
+        # An event turn that sent patches only left the page unserialized
+        # (``html == ""``): recovery serializes the tree committed at this
+        # Rust version, if the view is still there (``_deferred_html``).
+        from ._deferred_html import deferred_version
+
+        self._recovery_deferred: Optional[int] = (
+            deferred_version(view) if not html and view is not None else None
+        )
         try:
             self._recovery_owner = weakref.ref(view) if view is not None else None
         except TypeError:
@@ -5648,6 +5664,9 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 html = getattr(self, "_recovery_html", None)
         else:
             html = getattr(self, "_recovery_html", None)
+            deferred = getattr(self, "_recovery_deferred", None)
+            if not html and deferred is not None:
+                html = await self._deferred_recovery_html(view, deferred)
 
         if not html:
             await self.send_error(
@@ -5681,6 +5700,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
 
         # Clear recovery state (one-time use)
         self._recovery_html = None
+        self._recovery_deferred = None
         self._recovery_contracts = None
         self._recovery_owner = None
 
@@ -5692,6 +5712,29 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 **(json.loads(contracts) if contracts is not None else {}),
             }
         )
+
+    async def _deferred_recovery_html(self, view: Any, version: int) -> Optional[str]:
+        """The page an event turn left unserialized (``_deferred_html``): the
+        tree committed at Rust ``version``, or, when a later render that armed
+        nothing (a scoped child update) moved the view on, a fresh render of
+        the view as it is now. ``None`` when neither can be had."""
+
+        from .sync_turn import sync_step
+
+        def serialize() -> Optional[str]:
+            found = view._rust_view.committed_html(version)
+            if found is not None:
+                return str(found)
+            if hasattr(view, "_sync_state_to_rust"):
+                view._sync_state_to_rust()
+            fresh_html, _patches, _version = view.render_with_diff()
+            return fresh_html or None
+
+        try:
+            return await sync_to_async(sync_step(view, "render", serialize))()
+        except Exception:  # noqa: BLE001 — the caller answers "unavailable"
+            logger.warning("[djust] request_html could not serialize the deferred page")
+            return None
 
     async def presence_event(self, event: Dict[str, Any]) -> None:
         """

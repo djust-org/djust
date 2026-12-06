@@ -2,7 +2,7 @@
 
 <!-- BEGIN GENERATED check-count: do not edit by hand; edit docs/checks/<ID>.md and run make generated-docs -->
 
-Quick reference for all 132 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
+Quick reference for all 134 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
 
 <!-- END GENERATED check-count -->
 
@@ -93,7 +93,7 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | V027 | LiveView | Warning | An explicit view declares a `state()` field named `user` or `perms` (without `render=False`): it replaces `request.user` / the permission proxy in every template the view renders |
 | V028 | LiveView | Retired | Retired in 2.0 when the legacy exposure policy was refused (#4199): a class stated `exposure_policy = "legacy"`. Never emitted; the ID is not reused |
 | V029 | LiveView | Warning | An explicit view's event handler reads and then changes a `state()` field declared `persist=False`, so the change is not saved between requests |
-| V030 | LiveView | Warning | A view or mixin defines or assigns `skip_render`, `rows_changed`, `request_full_render`, `cancel_full_render`, `reset_submitted_form`, `clear_push_events` or `get_theme_state`, replacing djust's method of that name |
+| V030 | LiveView | Warning | A view or mixin defines or assigns `skip_render`, `rows_changed`, `request_full_render`, `cancel_full_render`, `reset_submitted_form`, `clear_push_events` or `get_theme_state`, or stores a value under any other LiveView method or read-only property, replacing djust's member of that name |
 | V031 | LiveView | Error | A `dj-auto-recover` handler takes `_form_values` / `_data_attrs`, or declares `form_values` / `data_attrs` positional-only |
 | V032 | LiveView | Retired | Retired in 2.0 when the legacy exposure policy was refused (#4199): a `DjustModelAdmin` widget stated `exposure_policy = "legacy"`. Never emitted; the ID is not reused |
 | V033 | LiveView | Retired | Retired in 2.0 with the legacy parameter policy (#4205); strict declaration problems are djust.V016. Never emitted; the ID is not reused |
@@ -141,6 +141,8 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | T028 | Templates | Retired | Retired in 2.0 with the legacy parameter policy (#4205); strict findings are djust.T020 / T021. Never emitted; the ID is not reused |
 | T029 | Templates | Warning | Python code emits a `data-*` event argument (strict handlers receive only `dj-value-*`) |
 | T030 | Templates | Warning | '`dj-model` inside a custom block tag body is not writable unless listed in `allowed_model_fields`' |
+| T031 | Templates | Warning | Invalid browser-local scope, binding, or JS Command |
+| T032 | Templates | Warning | Invalid widget declaration or asset registration |
 | Q001 | Quality | Info | print() statement found |
 | Q002 | Quality | Warning | f-string in logger call |
 | Q003 | Quality | Info | console.log without djustDebug guard |
@@ -694,7 +696,7 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 ### V030 — a view attribute replaces one of djust's view methods
 - **Severity**: Warning
 - **Method**: Runtime (class inspection and the source of the classes' methods).
-- **What it detects**: a LiveView, or a mixin of one, that defines one of `skip_render`, `rows_changed`, `request_full_render`, `cancel_full_render`, `reset_submitted_form`, `clear_push_events` or `get_theme_state` (#4129) in its class body, or assigns `self.<name>` in one of its methods. The attribute replaces djust's method with no error: if it is an `@event_handler`, a client can call it, and the view's own `self.skip_render()` runs the handler instead of skipping the render. Reported once per class and name, on the class that defines it. djust's own classes are not checked.
+- **What it detects**: a LiveView, or a mixin of one, that defines one of `skip_render`, `rows_changed`, `request_full_render`, `cancel_full_render`, `reset_submitted_form`, `clear_push_events` or `get_theme_state` (#4129) in its class body, or assigns `self.<name>` in one of its methods. The attribute replaces djust's method with no error: if it is an `@event_handler`, a client can call it, and the view's own `self.skip_render()` runs the handler instead of skipping the render. Since #4360 it also reports a plain value stored under the name of any other method or setter-less property of djust's `LiveView` classes: `self._pending = []` in `mount()` hid `CommandsMixin._pending()`, so `assert_push_event` saw nothing queued and the 1.x `_pending_push_events` property raised `TypeError`. A `def` of such a name is an override and is not reported. Reported once per class and name, on the class that defines it. djust's own classes are not checked.
 - **Fix**: rename the attribute.
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["V030"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.V030"]`
 
@@ -1330,6 +1332,20 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 - **What it detects**: a `dj-model="<field>"` binding in the body of a block tag other than Django's control-flow and structural tags (`if`, `for`, `with`, `block`, `autoescape`, `spaceless`, `partialdef` and the locale/time-zone scope tags; a `{% filter %}` body counts as custom, since its filters rewrite it), including one in a template that a literal `{% include %}` in such a body pulls in (reported at the include). The view's dj-model write allowlist holds only the bindings the last render emitted from template text, and the body of a custom block tag (`{% ifperm %}…{% endifperm %}`, `{% ifchanged %}`, a library block tag) never counts, because the tag decides what of its body reaches the page. A block-tag handler that declares `EMITS_BODY = True` is exempt; the built-in component tags that always emit their body (`card`, `accordion`, `tabs`, `form_group`, `app_shell` and the others listed in `djust.components.rust_handlers.EMITS_BODY_TAGS`) do. `modal`, `dropdown`, `await`, `nav_item`, `{% call %}` / `{% slot %}` and the other tags that can hide their body do not.
 - **Fix**: list the field in the view's `allowed_model_fields`, or move the input out of the tag.
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["T030"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.T030"]`
+
+### T031 — Invalid browser-local declaration
+- **Severity**: Warning
+- **Method**: Static scan of LiveView and LiveComponent templates.
+- **What it detects**: Invalid literal scope declarations, binding expressions, initial attributes, or local commands. It also detects conflicting owners of a presentation attribute.
+- **Fix**: Follow the hint for the declaration. See [Browser-local state](website/guides/js-commands.md#browser-local-state).
+- **Suppression**: `{# noqa: T031 -- <reason> #}` on the declaration line or the line above, or `DJUST_CONFIG = {"suppress_checks": ["T031"]}`.
+
+### T032 — Invalid widget declaration or asset registration
+- **Severity**: Warning
+- **Method**: Static scan of LiveView and LiveComponent templates and `DJUST_WIDGETS`.
+- **What it detects**: Invalid widget registrations, unregistered literal names, missing static assets, duplicate literal IDs, and action mappings to missing or non-callable handlers.
+- **Fix**: Follow the hint at the declaration. See [Widgets](website/guides/widgets.md).
+- **Suppression**: `{# noqa: T032 -- <reason> #}` on the declaration or preceding line, or `DJUST_CONFIG = {"suppress_checks": ["T032"]}`.
 
 <!-- END GENERATED check-sections:T -->
 

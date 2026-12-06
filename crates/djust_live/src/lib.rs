@@ -18,6 +18,7 @@ mod child_bindings;
 mod deferred_children;
 mod fingerprint;
 mod provenance_edits;
+mod render_shape;
 use dashmap::DashMap;
 use djust_core::html_whitespace::is_html_whitespace_only;
 use djust_core::{Context, RenderEnv, Value};
@@ -212,6 +213,20 @@ fn clear_dj_model_fields_cache() {
     DJ_MODEL_CACHE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether each view's dj-model gate may share its template walk through
+/// [`DJ_MODEL_FIELD_SPLIT_CACHE`]: render caches on (`DEBUG` off), set from
+/// Python by `djust._render_caches` (#4363). Off, every new view walks again,
+/// as before, so a template edit is seen.
+static DJ_MODEL_GATE_SHARED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Let (or stop) the dj-model gate of every new view share the template walk
+/// through the `writable_dj_model_fields(cache=True)` split cache (#4363).
+#[pyfunction]
+fn set_dj_model_gate_shared(enabled: bool) {
+    DJ_MODEL_GATE_SHARED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Serializable representation of RustLiveViewBackend for Redis storage
 #[derive(Serialize, Deserialize)]
 struct SerializableViewState {
@@ -398,6 +413,13 @@ fn holds_accumulating_container(node: &VNode, ids: &HashSet<String>) -> bool {
                 .any(|child| holds_accumulating_container(child, ids)))
 }
 
+static NEXT_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// A new, process-unique baseline stamp (``RustLiveView::epoch``).
+fn next_epoch() -> u64 {
+    NEXT_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// A LiveView component that manages state and rendering (Rust backend)
 #[pyclass(name = "RustLiveView")]
 pub struct RustLiveViewBackend {
@@ -441,8 +463,20 @@ pub struct RustLiveViewBackend {
     /// Cached HTML from the last render, used for text-only fast path detection.
     /// Not serialized — transient cache that's rebuilt on next render.
     last_html: Option<String>,
+    /// When set, `render_with_diff` leaves the page HTML unserialized on a
+    /// render that produced patches (it returns `""`): the caller sends the
+    /// patches and asks `committed_html` only if the page is needed later
+    /// (a WebSocket recovery). Set per render by the caller; never persisted.
+    defer_html: bool,
+    /// Whether the last `render_with_diff` left its HTML unserialized.
+    html_deferred: bool,
     /// Version number incremented on each render, used for VDOM synchronization
     version: u64,
+    /// A process-unique stamp of the current diff baseline: a new value
+    /// whenever the version moves (a render, a commit, a reset), and on
+    /// construction. Python reads it to tell whether anything rendered between
+    /// two event turns (``_snapshot_reuse``). Not serialized.
+    epoch: u64,
     /// Unix timestamp when this view was last serialized (for session age tracking)
     timestamp: f64,
     /// Template directories for {% include %} tag support
@@ -597,7 +631,10 @@ impl RustLiveViewBackend {
             last_vdom: None,
             last_root_ns: None,
             last_html: None,
+            defer_html: false,
+            html_deferred: false,
             version: 0,
+            epoch: next_epoch(),
             timestamp: 0.0, // Will be set on first serialization
             template_dirs: template_dirs
                 .unwrap_or_default()
@@ -1954,6 +1991,7 @@ impl RustLiveViewBackend {
             self.last_vdom = Some(new_vdom);
             self.last_root_ns = Some(root_ns);
             self.version += 1;
+            self.epoch = next_epoch();
             // #2999: the tree may have changed shape; the fragment→text-node
             // map is rebuilt by the next full-parse render_with_diff.
             self.fragment_text_map = None;
@@ -2115,6 +2153,7 @@ impl RustLiveViewBackend {
             let serialize_ms = t_serial.elapsed().as_secs_f64() * 1000.0;
 
             self.version += 1;
+            self.epoch = next_epoch();
             self.last_html = Some(full_html.clone());
             self.node_html_cache = Vec::new();
             self.node_child_cache = Vec::new();
@@ -2141,6 +2180,7 @@ impl RustLiveViewBackend {
         self.last_root_ns = None;
         self.last_html = None;
         self.version = 0;
+        self.epoch = next_epoch();
         self.node_html_cache = Vec::new();
         self.node_child_cache = Vec::new();
         self.changed_keys = None;
@@ -2261,7 +2301,10 @@ impl RustLiveViewBackend {
             last_vdom: serializable.last_vdom,
             last_root_ns: None, // Not serialized: the next render parses
             last_html: None,    // Transient cache — rebuilt on next render
+            defer_html: false,
+            html_deferred: false,
             version: serializable.version,
+            epoch: next_epoch(),
             timestamp: serializable.timestamp,
             template_dirs: Vec::new(),
             safe_keys: HashSet::new(),
@@ -2314,6 +2357,11 @@ impl RustLiveViewBackend {
         retained::report(self)
     }
 
+    /// The stamp of the current diff baseline (see the ``epoch`` field).
+    fn baseline_epoch(&self) -> u64 {
+        self.epoch
+    }
+
     /// Get per-phase timing from the last render_with_diff() call.
     /// Returns a dict with render_ms, parse_ms, diff_ms, serialize_ms, total_ms,
     /// html_len, and `fast_path` (#2532: 0.0 = full parse + diff, 1.0 = the
@@ -2329,6 +2377,39 @@ impl RustLiveViewBackend {
             m.insert("html_len".to_string(), t.html_len as f64);
             m.insert("fast_path".to_string(), t.fast_path);
             m
+        })
+    }
+
+    /// Leave the page HTML of the next `render_with_diff` calls unserialized
+    /// when they produce patches (they return `""` and `html_deferred()` is
+    /// true). For a caller that sends the patches and needs the page only on
+    /// a later recovery, which reads it with `committed_html`.
+    fn set_defer_html(&mut self, defer: bool) {
+        self.defer_html = defer;
+        if defer {
+            // A render that does not reach the deferring paths (an owned
+            // child diff) must not report an older render's deferral.
+            self.html_deferred = false;
+        }
+    }
+
+    /// Whether the last `render_with_diff` left its HTML unserialized.
+    fn html_deferred(&self) -> bool {
+        self.html_deferred
+    }
+
+    /// The HTML of the committed tree, as `render_with_diff` would have
+    /// returned it, while the view is still at `version`; `None` once a later
+    /// render, patch or reset has moved it on (or with no tree).
+    fn committed_html(&self, py: Python<'_>, version: u64) -> PyResult<Option<String>> {
+        guard_panic("committed_html", || {
+            if self.version != version {
+                return Ok(None);
+            }
+            let (Some(vdom), Some(root_ns)) = (self.last_vdom.as_ref(), self.last_root_ns) else {
+                return Ok(None);
+            };
+            Ok(Some(py.detach(|| vdom.to_html_in(Some(root_ns)))))
         })
     }
 
@@ -2360,14 +2441,53 @@ impl RustLiveViewBackend {
                 return *answer;
             }
         }
-        let loader =
-            djust_templates::inheritance::FilesystemTemplateLoader::new(self.template_dirs.clone());
-        // A template the static walk cannot read records (fail closed: the
-        // allowlist then holds only what the render emitted).
-        let answer =
-            djust_templates::extract_dj_model_field_split(&self.template_source, Some(&loader))
-                .map(|(all, unconditional)| all.len() != unconditional.len())
-                .unwrap_or(true);
+        // Every HTTP GET and socket mount builds a new view (and a GET a
+        // second, throwaway one for the page shell), so the memo above is cold
+        // on each request. With render caches on (DEBUG off) the walk is shared
+        // through the split cache `writable_dj_model_fields(cache=True)` keeps:
+        // the same walk of the same template and directories, cleared with this
+        // generation. Otherwise each new view re-parsed the page and every
+        // include site, each running its `{% load %}` hook (#4363).
+        let shared = DJ_MODEL_GATE_SHARED.load(std::sync::atomic::Ordering::Relaxed);
+        let key = (self.template_source.to_string(), self.template_dirs.clone());
+        let hit = if shared {
+            DJ_MODEL_FIELD_SPLIT_CACHE
+                .get(&key)
+                .map(|hit| hit.value().0.len() != hit.value().1.len())
+        } else {
+            None
+        };
+        let answer = match hit {
+            Some(answer) => answer,
+            None => {
+                let loader = djust_templates::inheritance::FilesystemTemplateLoader::new(
+                    self.template_dirs.clone(),
+                );
+                match djust_templates::extract_dj_model_field_split(
+                    &self.template_source,
+                    Some(&loader),
+                ) {
+                    Ok(split) => {
+                        let answer = split.0.len() != split.1.len();
+                        // A clear during the walk (a reload) moved the generation:
+                        // this walk may be of the old templates, so it is not shared.
+                        let current =
+                            DJ_MODEL_CACHE_GENERATION.load(std::sync::atomic::Ordering::Relaxed);
+                        if shared && current == generation {
+                            if DJ_MODEL_FIELD_SPLIT_CACHE.len() >= DJ_MODEL_FIELDS_CACHE_MAX {
+                                DJ_MODEL_FIELD_SPLIT_CACHE.clear();
+                            }
+                            DJ_MODEL_FIELD_SPLIT_CACHE.insert(key, split);
+                        }
+                        answer
+                    }
+                    // A template the static walk cannot read records (fail
+                    // closed: the allowlist then holds only what the render
+                    // emitted).
+                    Err(_) => true,
+                }
+            }
+        };
         self.dj_model_gate = Some((source, self.template_dirs.clone(), generation, answer));
         answer
     }
@@ -2633,9 +2753,11 @@ impl RustLiveViewBackend {
         // As on the ordinary diff path (#3647); this IS the commit, so the view counts it.
         self.accumulate_dropped +=
             splice_accumulating_subtrees(self.last_vdom.as_ref(), &mut vdom, &self.accumulate_ids);
+        let mut changed = false;
         let patches = if let Some(old) = &self.last_vdom {
             let patches = diff_in(old, &vdom, namespace);
             sync_ids(old, &mut vdom);
+            changed = !patches.is_empty();
             Some(if binary {
                 rmp_serde::to_vec_named(&patches)
                     .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
@@ -2646,7 +2768,14 @@ impl RustLiveViewBackend {
         } else {
             None
         };
-        let html = vdom.to_html_in(Some(namespace));
+        // As on the ordinary path: a caller that sends only the patches
+        // (`set_defer_html`) has the page serialized later, on request.
+        self.html_deferred = self.defer_html && !binary && changed;
+        let html = if self.html_deferred {
+            String::new()
+        } else {
+            vdom.to_html_in(Some(namespace))
+        };
         cache_ignore_subtree_html_in(&mut vdom, namespace);
         self.install_committed_page(vdom, namespace, fields, authenticated, self.version + 1);
         Ok((html, patches, self.version))
@@ -2672,6 +2801,7 @@ impl RustLiveViewBackend {
         self.changed_keys = None;
         self.loop_render_cache.clear();
         self.version = version;
+        self.epoch = next_epoch();
     }
 
     fn render_authenticated_diff(
@@ -2687,6 +2817,7 @@ impl RustLiveViewBackend {
     /// directly). Returns (html, patches_json, version).
     fn render_with_diff_detached(&mut self) -> PyResult<(String, Option<String>, u64)> {
         self.pending_partial_page = None;
+        self.html_deferred = false;
         let authenticate = self.potential_authenticated_partial_root;
         let result = guard_panic("render_with_diff", || {
             if authenticate {
@@ -3199,9 +3330,18 @@ impl RustLiveViewBackend {
             // the parse cache (splice) and populate it (miss items); put it back now.
             self.loop_render_cache = loop_cache;
 
-            // Phase 4: HTML serialization
+            // Phase 4: HTML serialization, unless the caller sends only the
+            // patches (`set_defer_html`) and this render produced some: the
+            // committed tree serializes later, on request (`committed_html`).
             let t_serial_start = Instant::now();
-            let hydrated_html = new_vdom.to_html_in(Some(root_ns));
+            // `patches` is `None` only for a first render (no baseline); the
+            // fast paths have taken `last_vdom` by now, so it is not the test.
+            self.html_deferred = self.defer_html && patches.as_deref().is_some_and(|p| p != "[]");
+            let hydrated_html = if self.html_deferred {
+                String::new()
+            } else {
+                new_vdom.to_html_in(Some(root_ns))
+            };
             let serialize_ms = t_serial_start.elapsed().as_secs_f64() * 1000.0;
 
             let total_ms = t_start.elapsed().as_secs_f64() * 1000.0;
@@ -3227,6 +3367,7 @@ impl RustLiveViewBackend {
             self.last_vdom = Some(new_vdom);
             self.last_root_ns = Some(root_ns);
             self.version += 1;
+            self.epoch = next_epoch();
 
             // Fragment→VDOM text node map for the text fast path on later renders.
             // Each plain-text fragment is matched to a VDOM text node by BYTE
@@ -8429,6 +8570,7 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fast_json_dumps, m)?)?;
     // Native plain-data content digest for change detection (#4325).
     m.add_function(wrap_pyfunction!(fingerprint::plain_digest, m)?)?;
+    m.add_function(wrap_pyfunction!(render_shape::render_shape_walk, m)?)?;
     m.add_function(wrap_pyfunction!(fingerprint::digest_rows_changed, m)?)?;
     m.add_function(wrap_pyfunction!(
         fingerprint::_set_plain_digest_sabotage,
@@ -8460,6 +8602,7 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(active_unlocalized_number_format, m)?)?;
     m.add_function(wrap_pyfunction!(dj_model_fields_from_template, m)?)?;
     m.add_function(wrap_pyfunction!(clear_dj_model_fields_cache, m)?)?;
+    m.add_function(wrap_pyfunction!(set_dj_model_gate_shared, m)?)?;
     m.add_function(wrap_pyfunction!(dj_model_recording_active, m)?)?;
     m.add_function(wrap_pyfunction!(record_dj_model_bindings, m)?)?;
 

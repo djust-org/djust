@@ -980,7 +980,7 @@ Retired in 2.0 (#4199). Nothing reports it; the class statement itself is refuse
 
 **Severity**: Warning
 
-**What causes it**: A view or one of its mixins defines `skip_render`, `rows_changed`, `request_full_render`, `cancel_full_render`, `reset_submitted_form`, `clear_push_events` or `get_theme_state`, or assigns `self.<name>`. These are djust's view methods; the attribute replaces the method of that name, and an `@event_handler` of that name can be called by the client. Message: "<view> defines skip_render, which replaces djust's skip_render() method on the view."
+**What causes it**: A view or one of its mixins defines `skip_render`, `rows_changed`, `request_full_render`, `cancel_full_render`, `reset_submitted_form`, `clear_push_events` or `get_theme_state`, or assigns `self.<name>`. These are djust's view methods; the attribute replaces the method of that name, and an `@event_handler` of that name can be called by the client. A value stored under any other LiveView method or read-only property (`self._pending = []`) is reported too (#4360): djust's own code calls it and breaks with no error at the assignment. Message: "<view> defines skip_render, which replaces djust's skip_render() method on the view." or "<view> mount() assigns self._pending, which replaces djust's method _pending() on the view."
 
 **Fix**: Rename the attribute or handler. Suppress with `DJUST_CONFIG = {"suppress_checks": ["V030"]}`.
 
@@ -1705,6 +1705,22 @@ settings turns it into an error that fails the test that renders it. Suppress wi
 **What causes it**: a `dj-model="<field>"` binding in the body of a custom block tag. The tag decides what of its body reaches the page (a permission-gate tag may drop it), so the binding is not added to the view's dj-model write allowlist, and a client update of that field is refused. Message: '<file>:<line> -- dj-model="note" is inside the body of {% ifperm %}; it is not writable unless listed in allowed_model_fields.'
 
 **Fix**: add the field to the view's `allowed_model_fields` (the view then accepts it whatever the tag renders), or move the input out of the tag. A Rust block-tag handler that always emits its body unchanged can declare `EMITS_BODY = True`. Suppress with `DJUST_CONFIG = {"suppress_checks": ["T030"]}`.
+
+### T031: Invalid browser-local declaration
+
+**Severity**: Warning
+
+**What causes it**: A literal scope, binding, or local command fails a static check.
+
+**Fix**: Follow the hint to correct the declaration. See [Browser-local state](js-commands.md#browser-local-state).
+
+### T032: Invalid widget declaration or asset registration
+
+**Severity**: Warning
+
+**What causes it**: A literal widget declaration or its configured asset fails validation.
+
+**Fix**: Follow the hint to correct the declaration. See [Widgets](widgets.md).
 
 <!-- END GENERATED check-sections:T -->
 

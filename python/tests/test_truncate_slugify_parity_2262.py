@@ -54,10 +54,18 @@ import pytest
 
 pytest.importorskip("django")
 
+import django  # noqa: E402
 from django.template import Context as DjangoContext  # noqa: E402
 from django.template import Template as DjangoTemplate  # noqa: E402
 
 from djust import _rust  # noqa: E402
+
+# Django escapes the text `TruncateCharsHTMLParser.process` returns whole at
+# the limit from 5.2.20 / 6.0.11 / 6.1.4 (it was emitted raw before).
+_DJANGO_ESCAPES_WHOLE_TEXT = django.VERSION[:3] >= (6, 1, 4) or (
+    (6, 0, 11) <= django.VERSION[:3] < (6, 1, 0)
+    or (5, 2, 20) <= django.VERSION[:3] < (6, 0, 0)
+)
 from djust.serialization import normalize_django_value  # noqa: E402
 
 
@@ -94,8 +102,17 @@ class TestReportedCells:
             # -- #2262 --------------------------------------------------------
             # 1. `len == limit` is not over the limit.
             ("{{ p|truncatechars_html:8 }}", "Infinity", "Infinity"),
-            # 2. The budget counts TEXT, not the escaped form.
-            ("{{ p|truncatechars_html:8 }}", {"a": 1}, "{&#x27;a&#x27;: 1}"),
+            # 2. The budget counts TEXT, not the escaped form. Django's
+            # December 2026 security releases (5.2.20, 6.0.11, 6.1.4) escape
+            # the whole-input-at-the-limit text too, so it is escaped twice
+            # like `truncatewords_html` below; older patches emit it once.
+            (
+                "{{ p|truncatechars_html:8 }}",
+                {"a": 1},
+                "{&amp;#x27;a&amp;#x27;: 1}"
+                if _DJANGO_ESCAPES_WHOLE_TEXT
+                else "{&#x27;a&#x27;: 1}",
+            ),
             # 3. `truncatewords_html` escapes inside the parser AND at render.
             ("{{ p|truncatewords_html:2 }}", {"a": 1}, "{&amp;#x27;a&amp;#x27;: 1}"),
             # 4. `" ".join(words)` drops the padding.
