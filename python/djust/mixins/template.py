@@ -855,9 +855,10 @@ class TemplateMixin:
                 for helper in _GET_TEMPLATE_HELPERS
             )
         ):
-            from django.template import loader
+            from .._render_caches import request_template
 
-            source = getattr(getattr(loader.get_template(name), "template", None), "source", None)
+            template = request_template(getattr(self, "request", None), name)
+            source = getattr(getattr(template, "template", None), "source", None)
             if isinstance(source, str):
                 key = (cls, name, tuple(get_template_dirs()), source)
         if key is not None:

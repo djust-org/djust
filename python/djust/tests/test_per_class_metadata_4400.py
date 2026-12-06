@@ -146,3 +146,23 @@ class TestBundleUrls:
         )
         client_bundle_urls()
         assert calls
+
+
+@pytest.mark.django_db
+@override_settings(DEBUG=False)
+def test_a_page_load_looks_its_template_up_once(client, monkeypatch):
+    from django.template import engine
+
+    names = []
+    original = engine.Engine.get_template
+
+    def counting(self, name):
+        names.append(name)
+        return original(self, name)
+
+    monkeypatch.setattr(engine.Engine, "get_template", counting)
+    client.get("/tests/cache/")  # warm the per-class caches
+    names.clear()
+    response = client.get("/tests/cache/")
+    assert response.status_code == 200
+    assert names.count("tests/cache_test.html") == 1
