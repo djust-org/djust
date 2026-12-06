@@ -173,13 +173,17 @@ class _ClassPlan:
     rebuilds the plan instead of serving a stale one.
     """
 
-    __slots__ = ("entries", "mros", "names", "snapshot", "types")
+    __slots__ = ("entries", "mros", "names", "snapshot", "types", "tags")
 
     def __init__(self, owner_type: type, declaration_type: type, bound_component: bool) -> None:
+        from ._class_snapshot import version_tags
+
         # The class OBJECTS this plan was built for; see ``_class_plan``.
         self.types = (owner_type, declaration_type)
         # Snapshot BEFORE resolving: a class changed while the plan is being
-        # built then fails the very next ``fresh()`` rather than never.
+        # built then fails the very next ``fresh()`` rather than never. The
+        # version tags (#4400) are read before the dictionaries for the same reason.
+        tags = version_tags((owner_type, declaration_type))
         self.mros = ((owner_type, owner_type.__mro__), (declaration_type, declaration_type.__mro__))
         classes = dict.fromkeys(owner_type.__mro__ + declaration_type.__mro__)
         snapshot = [_dict_snapshot(cls) for cls in classes if not cls.__flags__ & _IMMUTABLE_TYPE]
@@ -194,7 +198,7 @@ class _ClassPlan:
                 continue
             wrapper = _mro_lookup(owner_type, name)
             data = wrapper is not _ABSENT and _is_data_descriptor(wrapper)
-            entries.append((name, member, wrapper, data))
+            entries.append((name, member, wrapper, data, _may_resolve(member, wrapper)))
         self.entries = tuple(entries)
         self.names = frozenset(members)
         # The data-descriptor verdicts depend on the descriptors' own classes
@@ -202,12 +206,14 @@ class _ClassPlan:
         # ``property``, ...) can never gain ``__set__``/``__delete__``, so they
         # are left out; they were most of the check's cost.
         mros = list(self.mros)
-        for _name, _member, wrapper, _data in entries:
+        for _name, _member, wrapper, _data, _maybe in entries:
             if wrapper is _ABSENT:
                 continue
             kind = type(wrapper)
             if kind.__flags__ & _IMMUTABLE_TYPE or kind in classes:
                 continue
+            if tags:
+                tags += version_tags((kind,)) or (0,)
             mros.append((kind, kind.__mro__))
             for cls in kind.__mro__:
                 if cls not in classes and not cls.__flags__ & _IMMUTABLE_TYPE:
@@ -215,8 +221,25 @@ class _ClassPlan:
                     snapshot.append(_dict_snapshot(cls))
         self.mros = tuple(mros)
         self.snapshot = tuple(snapshot)
+        self.tags = tags if all(tags) else ()
 
     def fresh(self) -> bool:
+        from ._class_snapshot import version_tags
+
+        # Fast path (#4400): unchanged version tags of every class whose MRO
+        # the plan holds mean unchanged dictionaries all the way up.
+        if self.tags:
+            tags = version_tags(cls for cls, _ in self.mros)
+            if tags == self.tags:
+                return True
+            if not self._dicts_unchanged():
+                return False
+            if tags:
+                self.tags = tags  # unchanged under new tags: compare with those next
+            return True
+        return self._dicts_unchanged()
+
+    def _dicts_unchanged(self) -> bool:
         for cls, mro in self.mros:
             # By identity: ``!=`` on the tuples would ask a metaclass's ``__eq__``.
             now = cls.__mro__
@@ -268,6 +291,24 @@ def _class_plan(owner_type: type, declaration_type: type, bound_component: bool)
     return plan
 
 
+def _may_resolve(member: Any, wrapper: Any) -> bool:
+    """Whether the class-level value ``_event_methods`` resolves for this name
+    (``wrapper`` when present, else ``member``) can ever be a handler.
+
+    Only a method type whose function carries djust decorator metadata, or a
+    bound method, can (``_resolve_method``); any other class attribute never
+    is. Read when the plan is built: like the plan, it does not see a
+    ``_djust_decorators`` attribute added to a function after that.
+    """
+    value = member if wrapper is _ABSENT else wrapper
+    if type(value) is types.MethodType:
+        return True
+    if type(value) not in _METHOD_TYPES:
+        return False
+    function = value.__func__ if type(value) in (staticmethod, classmethod) else value
+    return hasattr(function, "_djust_decorators")
+
+
 def _resolve_method(
     owner: Any, name: str, member: Any, in_storage: bool, binding_class: type
 ) -> Any:
@@ -296,12 +337,16 @@ def _event_methods(owner: Any) -> dict[str, Any]:
     plan = _class_plan(owner_type, declaration_type, bound_component)
 
     methods = {}
-    for name, member, wrapper, wrapper_is_data in plan.entries:
+    for name, member, wrapper, wrapper_is_data, maybe in plan.entries:
         # Dispatch resolves real wrapper attributes before forwarding to the
         # descriptor. This includes None and instance-assigned callables.
         # Same precedence as ``inspect.getattr_static(owner, name)``: a data
         # descriptor on the class, then the instance storage, then the class.
         in_storage = name in storage
+        if not maybe and (wrapper_is_data or not in_storage):
+            # Resolved from the class alone, and nothing there can be a
+            # handler (#4400): most of a view's public names.
+            continue
         if in_storage and not wrapper_is_data:
             wrapper = storage[name]
         if wrapper is _ABSENT:
@@ -371,12 +416,20 @@ def published_handlers(view: Any) -> dict[str, Any]:
     server functions and other decorated methods come from the same
     class-level discovery. No property or other descriptor is evaluated.
     """
+    from ._class_snapshot import class_fact
+
     methods = dict(_event_methods(view))
     storage = _instance_dict(view)
-    for handler in declared_handlers(type(view), view_stop, server_functions=True, decorated=True):
+    # The class-level discovery, kept per class while its dictionaries are
+    # unchanged (#4400): every page load published the same list.
+    for handler in class_fact(type(view), "published_declared_handlers", _published_declared):
         if handler.name not in methods and handler.name not in storage:
             methods[handler.name] = handler.member.__get__(view, type(view))
     return {name: methods[name] for name in sorted(methods)}
+
+
+def _published_declared(cls: type) -> tuple[DeclaredHandler, ...]:
+    return tuple(declared_handlers(cls, view_stop, server_functions=True, decorated=True))
 
 
 def _handlers(owner: Any) -> dict[str, Any]:

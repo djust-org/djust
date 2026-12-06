@@ -19,6 +19,7 @@ mod deferred_children;
 mod fingerprint;
 mod provenance_edits;
 mod render_shape;
+mod type_version;
 use dashmap::DashMap;
 use djust_core::html_whitespace::is_html_whitespace_only;
 use djust_core::{Context, RenderEnv, Value};
@@ -8571,6 +8572,8 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Native plain-data content digest for change detection (#4325).
     m.add_function(wrap_pyfunction!(fingerprint::plain_digest, m)?)?;
     m.add_function(wrap_pyfunction!(render_shape::render_shape_walk, m)?)?;
+    // CPython's per-class version tag, for ClassSnapshot.fresh (#4400).
+    m.add_function(wrap_pyfunction!(type_version::type_version_tag, m)?)?;
     m.add_function(wrap_pyfunction!(fingerprint::digest_rows_changed, m)?)?;
     m.add_function(wrap_pyfunction!(
         fingerprint::_set_plain_digest_sabotage,

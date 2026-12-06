@@ -75,6 +75,47 @@ def attribute_names(obj: Any) -> List[str]:
 # ``Py_TPFLAGS_IMMUTABLETYPE``: a class whose dictionary can never change
 # (``object``, ``type``, the builtins), so it needs no re-check.
 _IMMUTABLE_TYPE = 1 << 8
+# ``Py_TPFLAGS_HEAPTYPE``: only an instance of a heap type can have its
+# ``__class__`` reassigned, so only those values need their type re-checked
+# on the version-tag fast path.
+_HEAP_TYPE = 1 << 9
+
+
+def _version_tag_reader() -> Any:
+    """``djust._rust.type_version_tag``, or None (no extension: always the full check)."""
+    try:
+        from ._rust import type_version_tag
+    except ImportError:  # pragma: no cover — the extension is optional at import time
+        return None
+    return type_version_tag
+
+
+_type_version_tag = _version_tag_reader()
+
+
+def version_tags(classes: Any) -> tuple:
+    """The version tags of ``classes``, in order; ``()`` when any has none.
+
+    Equal tuples taken at two moments mean no class in ``classes``, nor any of
+    their bases, had an attribute set or deleted or its ``__bases__`` changed
+    in between (CPython resets a tag on each and never reuses one). An
+    immutable class can never change and counts as ``-1``.
+    """
+    reader = _type_version_tag
+    if reader is None:
+        return ()
+    tags = tuple(-1 if cls.__flags__ & _IMMUTABLE_TYPE else reader(cls) for cls in classes)
+    return tags if all(tags) else ()
+
+
+def _tags(cls: type, meta: type) -> tuple:
+    """The version tags of ``cls`` and its metaclass; ``()`` when either has none."""
+    reader = _type_version_tag
+    if reader is None:
+        return ()
+    # An immutable metaclass (``type`` itself) can never change: no tag needed.
+    tags = (reader(cls), -1 if meta.__flags__ & _IMMUTABLE_TYPE else reader(meta))
+    return tags if all(tags) else ()
 
 
 class ClassSnapshot:
@@ -109,7 +150,7 @@ class ClassSnapshot:
     fact is being derived fails the next :meth:`fresh` instead of never.
     """
 
-    __slots__ = ("cls", "meta", "mro", "meta_mro", "names", "dicts")
+    __slots__ = ("cls", "meta", "mro", "meta_mro", "names", "dicts", "tags", "held")
 
     def __init__(self, cls: type) -> None:
         self.cls = cls
@@ -117,16 +158,25 @@ class ClassSnapshot:
         self.mro = cls.__mro__
         self.meta_mro = self.meta.__mro__
         self.names = (cls.__name__, cls.__qualname__)
+        # Read before the dictionaries: a change made while they are copied
+        # moves the tag, and the next check takes the full comparison.
+        self.tags = _tags(cls, self.meta)
         classes = dict.fromkeys(self.mro + self.meta_mro)
         dicts = []
+        held = []
         for klass in classes:
             if klass.__flags__ & _IMMUTABLE_TYPE:
                 continue
             # One atomic copy, so keys and values come from the same instant (#3151).
             current = namespace(klass)
             values = tuple(current.values())
-            dicts.append((klass, tuple(current), values, tuple(map(type, values))))
+            kinds = tuple(map(type, values))
+            dicts.append((klass, tuple(current), values, kinds))
+            held.extend(
+                (value, kind) for value, kind in zip(values, kinds) if kind.__flags__ & _HEAP_TYPE
+            )
         self.dicts = tuple(dicts)
+        self.held = tuple(held)
 
     def is_for(self, cls: Any) -> bool:
         """Whether this is the snapshot of *cls* itself, by identity."""
@@ -147,6 +197,28 @@ class ClassSnapshot:
             return False
         if (cls.__name__, cls.__qualname__) != self.names:
             return False
+        # Fast path (#4400): CPython moves a class's version tag, and those of
+        # its subclasses, on every attribute set or delete and on a
+        # ``__bases__`` change, and never reuses one. The same tags as when the
+        # dictionaries were copied therefore mean the same dictionaries; what a
+        # tag cannot see is a held object's ``__class__`` reassigned.
+        tags = _tags(cls, self.meta) if self.tags else ()
+        if tags and tags == self.tags:
+            for value, kind in self.held:
+                if type(value) is not kind:
+                    return False
+            return True
+        if not self._dicts_unchanged():
+            return False
+        if tags:
+            # Unchanged under a new tag (a value set back to itself): later
+            # checks compare against the tag that now says so. Read before the
+            # comparison, so a change during it moves the tag again.
+            self.tags = tags
+        return True
+
+    def _dicts_unchanged(self) -> bool:
+        """The full comparison: every class dictionary, keys in order, values by identity and type."""
         for klass, keys, values, kinds in self.dicts:
             current = namespace(klass)
             if len(current) != len(values) or tuple(current) != keys:
@@ -155,3 +227,32 @@ class ClassSnapshot:
                 if now is not then or type(now) is not kind:
                     return False
         return True
+
+
+#: ``class_fact`` entries: ``(id(cls), name) -> (snapshot, value)``. Keyed by
+#: ``id()`` with an ``is_for`` check on every hit (see ``ClassSnapshot``); the
+#: entry holds the class, so the id cannot be reused while it lives. Bounded the
+#: ``_exposure._FACTS`` way: past the limit it is emptied, which costs a
+#: recompute and never a wrong answer.
+_CLASS_FACTS_LIMIT = 2048
+_CLASS_FACTS: Dict[Any, Any] = {}
+
+
+def class_fact(cls: type, name: str, compute: Any) -> Any:
+    """``compute(cls)``, kept per class until :meth:`ClassSnapshot.fresh` fails (#4400).
+
+    For a fact read from the class dictionaries alone (no instance, no
+    setting): page loads and mounts asked the same question of the same class
+    every time. ``compute`` raising keeps nothing.
+    """
+    key = (id(cls), name)
+    entry = _CLASS_FACTS.get(key)
+    if entry is not None and entry[0].is_for(cls) and entry[0].fresh():
+        return entry[1]
+    # Before computing: a class changed meanwhile fails the next check (see ``ClassSnapshot``).
+    snapshot = ClassSnapshot(cls)
+    value = compute(cls)
+    if len(_CLASS_FACTS) >= _CLASS_FACTS_LIMIT:
+        _CLASS_FACTS.clear()
+    _CLASS_FACTS[key] = (snapshot, value)
+    return value

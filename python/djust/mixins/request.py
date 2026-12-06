@@ -938,6 +938,12 @@ class RequestMixin:
             _saved_state.report_unsaved_page(
                 self, bool(getattr(getattr(request, "session", None), "modified", False))
             )
+        else:
+            # The session is stored as of now: the response's save writes only
+            # what changes from here on, not the same row again (#4398).
+            from .._session_merge import skip_unchanged_response_save
+
+            skip_unchanged_response_save(request.session)
         t_save_components = (time.perf_counter() - t0_sc) * 1000
 
         # IMPORTANT: Always call get_template() on GET requests to set _full_template

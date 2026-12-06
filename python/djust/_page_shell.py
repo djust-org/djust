@@ -261,11 +261,11 @@ def shell_fingerprint(*sources: Optional[str]) -> Optional[str]:
     return fingerprint
 
 
-def _origin(template_name: str) -> str:
+def _origin(template_name: str, request: Any = None) -> str:
     """The file ``template_name`` currently resolves to."""
-    from django.template import loader
+    from ._render_caches import request_template
 
-    template = loader.get_template(template_name)
+    template = request_template(request, template_name)
     origin = getattr(getattr(template, "template", template), "origin", None)
     return str(getattr(origin, "name", "") or "")
 
@@ -292,7 +292,13 @@ def page_shell(view: Any) -> Optional[str]:
         cacheable = bool(name) and not settings.DEBUG
         key = None
         if cacheable:
-            key = (name, wrapper, _origin(name), _origin(wrapper) if wrapper else None)
+            request = getattr(view, "request", None)
+            key = (
+                name,
+                wrapper,
+                _origin(name, request),
+                _origin(wrapper, request) if wrapper else None,
+            )
             if key in _CACHE:
                 return _CACHE[key]
 

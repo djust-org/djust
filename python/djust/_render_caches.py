@@ -86,3 +86,25 @@ def _on_setting_changed(**kwargs: Any) -> None:
 
 
 setting_changed.connect(_on_setting_changed)
+
+
+def request_template(request: Any, name: str) -> Any:
+    """``django.template.loader.get_template(name)``, once per request (#4400).
+
+    A page load looked the view's template up three times (the template
+    build, the Rust view's initialization and the page-shell fingerprint).
+    The answer is kept on ``request`` for the rest of it; with no request the
+    loader is asked as before.
+    """
+    from django.template import loader
+
+    if request is None:
+        return loader.get_template(name)
+    try:
+        memo = request.__dict__.setdefault("_djust_templates", {})
+    except AttributeError:  # no instance dict: ask the loader every time
+        return loader.get_template(name)
+    template = memo.get(name)
+    if template is None:
+        template = memo[name] = loader.get_template(name)
+    return template
