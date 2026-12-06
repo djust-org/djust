@@ -4001,6 +4001,17 @@ class ViewRuntime(RuntimeTurnPort):
                 from ._state_flush_request import request_flush
 
                 await request_flush(view_instance, request, page_serial)
+            if (
+                page_serial is None
+                and not slot_target
+                and data.get("reconnect") is not True
+                and not getattr(self.transport, "mount_is_reconnect", False)
+            ):
+                # The page's first connection: its holder record may ride on
+                # its first save instead of a write now (#4401).
+                from ._automatic_state import FIRST_PAGE_MOUNT
+
+                view_instance.__dict__[FIRST_PAGE_MOUNT] = True
             restored = await sync_to_async(_load_and_name_flush_group)(
                 load_server_state, view_instance, request
             )
