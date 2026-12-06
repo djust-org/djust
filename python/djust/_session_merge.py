@@ -99,7 +99,7 @@ from typing import Any, Callable, Dict, Iterator, NamedTuple, Optional, Set, Tup
 
 from asgiref.sync import sync_to_async
 
-from ._late_save import _stored_session, check_session
+from ._late_save import _auth_user, _stored_session, check_session
 
 logger = logging.getLogger(__name__)
 
@@ -647,6 +647,15 @@ def _merge_and_save(
         )
         raise _Unreadable from None
     check_session(session, expected_key, stored=stored)
+    if getattr(session, "_djust_recheck_window", False) and (
+        stored is None or _auth_user(stored) != _auth_user(data)
+    ):
+        # A socket's session reused within its recheck window (#4399): the
+        # store no longer holds it for this user (a logout, flush or expiry
+        # elsewhere). Writing it would bring the session back.
+        from ._exposure import SessionRevoked
+
+        raise SessionRevoked("Explicit event session is no longer valid")
     if stored is None:
         snap = data.snapshot()
         session.save()  # the row is gone and this is no pool save: the backend answers

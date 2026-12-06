@@ -40,6 +40,14 @@ from djust.tests._frames import effects_of
 
 pytestmark = [pytest.mark.django_db(transaction=True)]
 
+
+@pytest.fixture(autouse=True)
+def _session_read_every_event(monkeypatch):
+    """These tests pin the revocation of the very next event: the socket's
+    session is read on every event (``session_recheck_interval`` 0, #4399)."""
+    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+
+
 RAN: list = []
 ALLOW: dict = {"value": True}
 GATE: dict = {"gate": None}

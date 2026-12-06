@@ -6760,7 +6760,7 @@ class ViewRuntime(RuntimeTurnPort):
         lands while the save waits for its thread stores nothing; the turn
         then returns False without a frame or an error.
         """
-        from ._exposure import ExposureError
+        from ._exposure import ExposureError, SessionRevoked
         from ._exposure_sessions import StateLimitExceeded
         from .state_store import StateStoreError
 
@@ -6800,6 +6800,12 @@ class ViewRuntime(RuntimeTurnPort):
                 deferred.work if deferred.work is not None else _SAVE_NEVER_STARTED
             )
             await self._explicit_save_deferred(view, extra, child=False, waited=deferred.waited)
+            return False
+        except SessionRevoked:
+            # The session this socket reused within its recheck window (#4399)
+            # was logged out, flushed or expired elsewhere: refused as the
+            # next event's fresh read would have refused it. Nothing was saved.
+            await self.deny_explicit_turn()
             return False
         except LateSaveDropped:
             # Another request logged the session out while this save ran: the

@@ -23,6 +23,13 @@ from djust.tests.test_runtime_state_save_tt_1894 import MockTransport
 pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
 
 
+@pytest.fixture(autouse=True)
+def _session_read_every_event(monkeypatch):
+    """These tests pin the revocation of the very next event: the socket's
+    session is read on every event (``session_recheck_interval`` 0, #4399)."""
+    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+
+
 class RuntimeView(LiveView):
     exposure_policy = "explicit"
     template = "<div dj-root><span>{{ count }}</span></div>"

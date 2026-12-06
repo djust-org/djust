@@ -42,6 +42,11 @@ class ExposureError(ValueError):
     """Invalid declaration or payload; messages deliberately omit input values."""
 
 
+class SessionRevoked(ExposureError):
+    """A socket's session was deleted, flushed or given to another user since
+    the socket last read it (#4399): the turn is refused and nothing is saved."""
+
+
 class StateLimitError(ExposureError):
     """A projection is over its :class:`StateLimits` (#4095).
 

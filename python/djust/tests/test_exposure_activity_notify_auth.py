@@ -22,6 +22,14 @@ from djust.websocket import LiveViewConsumer
 from ._ws_frames import drain_extra, has_type, receive_until
 from .test_exposure_runtime import make_request
 
+
+@pytest.fixture(autouse=True)
+def _session_read_every_event(monkeypatch):
+    """These tests pin the revocation of the very next event: the socket's
+    session is read on every event (``session_recheck_interval`` 0, #4399)."""
+    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+
+
 BUMPS = []
 
 

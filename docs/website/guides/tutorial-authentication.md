@@ -335,6 +335,17 @@ A member removed from the team entirely is handled by Step 2 instead:
 `has_object_permission()` re-runs before their next event and denies
 it with a `permission_denied` error frame.
 
+How quickly a change reaches an open socket: the session and the user an
+event is authorized with are read from the store at most once every
+`LIVEVIEW_CONFIG["session_recheck_interval"]` seconds per socket (5 by
+default). A logout elsewhere, a deactivated account, a changed password or
+a site-wide permission change therefore stops a live socket within that
+window, not necessarily on its very next event. An event whose save finds
+the session deleted is refused with `permission_denied` and the socket is
+closed with 4403. Set the interval to `0` to read the store on every event.
+Your own checks that query the database, such as `has_object_permission()`,
+run on every event either way.
+
 ---
 
 ## What just happened, end to end

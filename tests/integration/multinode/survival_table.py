@@ -539,9 +539,11 @@ COST_ROWS = (
 )
 
 COST_CELLS: Dict[Tuple[str, str], Entry] = {
-    ("ws_event", "loads"): Cell("1", _T + "session_cost_per_event"),
+    # #4399: the event reuses the session its socket read within the last
+    # ``session_recheck_interval`` seconds; the save's own read remains.
+    ("ws_event", "loads"): Cell("0", _T + "session_cost_per_event"),
     ("ws_event", "saves"): Cell("1", _T + "session_cost_per_event"),
-    ("ws_event", "selects"): Cell("2", _T + "session_cost_per_event"),
+    ("ws_event", "selects"): Cell("1", _T + "session_cost_per_event"),
     ("ws_event", "updates"): Cell("1", _T + "session_cost_per_event"),
     ("http_event", "loads"): Cell("1", _T + "session_cost_per_event"),
     ("http_event", "saves"): Cell("2", _T + "session_cost_per_event"),

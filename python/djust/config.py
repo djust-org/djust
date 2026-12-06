@@ -179,6 +179,13 @@ class LiveViewConfig:
         # How many views one WebSocket may host besides the page view: the
         # ``dj-lazy`` and ``mount_batch`` views, each a view of its own (#3252).
         "max_views_per_connection": 64,
+        # Seconds an explicit view's socket reuses the session (and user) it
+        # last read from the store for its events' authorization (#4399). Each
+        # event reread it before: one session SELECT per event on the default
+        # backend. A logout, flush or expiry elsewhere therefore stops a live
+        # socket within this window, not on its very next event. 0 = reread on
+        # every event.
+        "session_recheck_interval": 5,
         # Bytes of outbound frames one connection may have waiting while the
         # client reads slowly (#3658). Past it a WebSocket is closed with 1013
         # and an SSE stream is ended, and the client reconnects and resyncs.

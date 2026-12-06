@@ -86,13 +86,62 @@ def establish_mount_session(
     return key
 
 
+#: Where a socket keeps the request its last session read built (#4399):
+#: ``(mounted request, monotonic time of the read, request)``.
+_RECHECKED = "_djust_session_rechecked"
+
+
+def session_recheck_interval() -> float:
+    """``LIVEVIEW_CONFIG["session_recheck_interval"]`` in seconds; 0 when unset or invalid."""
+    from .config import config
+
+    value = config.get("session_recheck_interval", 0)
+    if type(value) not in (int, float) or not value > 0:
+        return 0.0
+    return float(value)
+
+
+def forget_session_recheck(view: Any) -> None:
+    """Drop the request a socket reuses for its events (#4399): the next event reads the store."""
+    view.__dict__.pop(_RECHECKED, None)
+
+
 def fresh_socket_request(view: Any) -> Any:
-    """Reload server session/auth instead of reusing socket-scope caches."""
+    """Reload server session/auth instead of reusing socket-scope caches.
+
+    Read from the store at most once per ``session_recheck_interval`` seconds
+    per socket (#4399): within it an event reuses the request the last read
+    built, session object and user included. So a session deleted, flushed or
+    expired elsewhere stops this socket within that window. With the interval
+    at 0 every event reads the store.
+    """
+    import time
+
     mounted = view._djust_mount_request
     session = mounted.session
     if not session_store_supported(type(session)) or not session.session_key:
         raise ExposureError("Explicit events require a supported live server session")
-    return reload_request_session(mounted)
+    interval = session_recheck_interval()
+    if interval:
+        kept = view.__dict__.get(_RECHECKED)
+        if (
+            kept is not None
+            and kept[0] is mounted
+            and kept[2].session.session_key == session.session_key
+            and 0 <= time.monotonic() - kept[1] < interval
+        ):
+            return kept[2]
+    read_at = time.monotonic()
+    request = reload_request_session(mounted)
+    if interval:
+        # Its later saves check the stored row: one deleted or given to
+        # another user meanwhile refuses the save (``SessionRevoked``) instead
+        # of writing the session back (``_session_merge``).
+        request.session._djust_recheck_window = True
+        view.__dict__[_RECHECKED] = (mounted, read_at, request)
+    else:
+        view.__dict__.pop(_RECHECKED, None)
+    return request
 
 
 def reload_request_session(mounted: Any) -> Any:
