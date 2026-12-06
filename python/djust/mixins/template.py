@@ -1145,9 +1145,8 @@ class TemplateMixin:
         with active_parent_view(self), library_render_scope():
             from .._render_provenance import render_html
 
-            html = render_html(
-                self._rust_view, self.get_template(), page_root=_page_root_render(self)
-            )
+            page_root = _page_root_render(self)
+            html = render_html(self._rust_view, self.get_template(), page_root=page_root)
 
         # Record the dj-model auto-allowlist (CWE-915 mass-assignment guard):
         # the template's dj-model bindings (template text only) that this
@@ -2160,8 +2159,9 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
             with library_render_scope():
                 from .._render_provenance import render_html
 
+                page_root = _page_root_render(self)
                 liveview_html = render_html(
-                    self._rust_view, self._full_template, page_root=_page_root_render(self)
+                    self._rust_view, self._full_template, page_root=page_root
                 )
             # Record the dj-model auto-allowlist (CWE-915 mass-assignment
             # guard): the template's dj-model bindings (template text only)

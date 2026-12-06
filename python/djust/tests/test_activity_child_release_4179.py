@@ -28,6 +28,13 @@ BUMPS: list = []
 CHANNEL = "child_activity_4179"
 
 
+@pytest.fixture(autouse=True)
+def _session_read_every_event(monkeypatch):
+    """A revoked session closes the very next event: the socket's session is
+    read on every event here (``session_recheck_interval`` 0, #4399)."""
+    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+
+
 class Kid(LiveView):
     exposure_policy = "explicit"
     open = state(False)

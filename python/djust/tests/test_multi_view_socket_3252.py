@@ -27,6 +27,14 @@ from djust.presence import PresenceManager, PresenceMixin
 from djust.push import apush_to_view, view_group_name
 from djust.tests._frames import frame_matches, legacy_type
 
+
+@pytest.fixture(autouse=True)
+def _session_read_every_event(monkeypatch):
+    """Revocation reaches the very next event here: the socket's session is
+    read on every event (``session_recheck_interval`` 0, #4399)."""
+    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+
+
 pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
 
 MOD = __name__
