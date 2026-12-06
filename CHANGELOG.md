@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.6] - 2026-12-06
+
+### Fixed
+
+- **Page loads and socket mounts no longer re-parse the template tree on every request
+  (#4363).** 1.3.5's dj-model gate remembered its answer per view instance, and every
+  GET and mount builds a new view, so each one re-parsed the page and every literal
+  `{% include %}` site, running the `{% load %}` hook for each. With render caches on
+  (`DEBUG` off) the gate now shares the walk through the dj-model split cache, and an
+  already-bridged library's `{% load %}` answers from the registry generation instead
+  of probing every tag.
+
+### Security
+
+- `truncatechars_html` escapes the text it returns whole when the input is exactly the limit long, as Django 5.2.20 / 6.0.11 / 6.1.4 now do. Before, a quote or `&` in marked-safe input at exactly the limit reached the page unescaped.
+
 ## [1.3.5] - 2026-11-27
 
 ### Security
