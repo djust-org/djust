@@ -106,7 +106,8 @@ logger = logging.getLogger(__name__)
 #: djust's own session keys: written explicitly by a save, never compared.
 _OWN_PREFIXES = ("liveview_", "_djust_")
 #: Instance attributes of a session that are not carried to the writer.
-_NOT_COPIED = frozenset({"_session_cache", "_SessionBase__session_key"})
+#: ``save`` is the one-shot response-save shim (#4398), never the writer's.
+_NOT_COPIED = frozenset({"_session_cache", "_SessionBase__session_key", "save"})
 #: A value ``copy.deepcopy`` could not copy: assumed changed when it is read.
 #: The same goes for a value whose ``==`` is identity (an object without
 #: ``__eq__``, only possible with a pickle-based ``SESSION_SERIALIZER``): its
@@ -449,6 +450,48 @@ def save_session_writes(session: Any) -> bool:
         return False
     save_merged(session, session.session_key)
     return True
+
+
+def skip_unchanged_response_save(session: Any) -> None:
+    """Make the response's session save a no-op when nothing changed since the
+    save djust just made (#4398).
+
+    A page load saves its state (:func:`save_merged`), which leaves the session
+    flagged ``modified``. Django's ``SessionMiddleware`` then saves the whole
+    session a second time at the response, writing the same row again. The flag
+    has to stay set: the middleware only sends (and renews) the session cookie
+    for a modified session. So the next ``save()`` on this object is answered
+    here instead, once:
+
+    * nothing written or removed since (the snapshot is empty): no write;
+    * a change since, on the same key and data: the merged save, as djust's own;
+    * anything else (a new key from ``cycle_key()``/``flush()``, replaced data,
+      ``must_create``): the backend's own ``save()``, as before.
+
+    An untracked session (``signed_cookies``, a non-Django session) is left
+    alone: its save is what delivers it.
+    """
+    data = getattr(session, "_session_cache", None)
+    if type(data) is not TrackedSessionData or "save" in vars(session):
+        return
+    key = session.session_key
+    backend_save = session.save
+
+    def save(must_create: bool = False) -> None:
+        vars(session).pop("save", None)  # one call only; later saves are the backend's
+        if (
+            must_create
+            or session.session_key != key
+            or getattr(session, "_session_cache", None) is not data
+        ):
+            backend_save(must_create=must_create)
+            return
+        snap = data.snapshot()
+        if not snap.changed and not snap.removed:
+            return
+        save_merged(session, key)
+
+    session.save = save
 
 
 def _own(key: Any) -> bool:
