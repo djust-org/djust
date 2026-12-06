@@ -35,7 +35,7 @@ descriptors, mixins, rust handlers, gallery).
     python manage.py component_gallery
 """
 
-__version__ = "2.0.0rc7"
+__version__ = "2.0.0rc8"
 
 # ---------------------------------------------------------------------------
 # Core component classes (original djust.components)

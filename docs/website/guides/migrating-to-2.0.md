@@ -23,7 +23,7 @@ its row says "(2.0 only)". You can migrate one view and one handler at a time,
 deploy between steps, and install 2.0 once nothing in the app still depends on
 the old behaviour.
 
-> **Where 2.0 is today.** 2.0.0rc7 is a release candidate. Install it with
+> **Where 2.0 is today.** 2.0.0rc8 is a release candidate. Install it with
 > `pip install --pre djust` (a plain `pip install djust` still installs 1.3.x).
 > Since rc6 explicit exposure is the default (a view that states no policy is
 > explicit) and strict event parameters are the default
@@ -1604,4 +1604,4 @@ removed setting at startup, and `exposure_policy = "legacy"`,
 module that states it is imported. `djust_exposure_inventory` lists any view
 still on `[policy: legacy]`; run `--fix` on it.
 
-<!-- generated-doc prose-sha256: e59866a2e399 -->
+<!-- generated-doc prose-sha256: a569d007012b -->
