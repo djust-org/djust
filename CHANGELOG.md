@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A page load writes the session row once, not twice (#4398).** Django's `SessionMiddleware` no longer saves the same session again after djust's state save when nothing changed since; a write made after it is still stored (merged), and the session cookie is still sent.
 
+### Documentation
+
+- **"Why djust 2.0", a page on what 2.0 gives an application (`docs/website/releases/2.0.md`).** It summarizes the 2.0.0rc1 to rc8 changelog by benefit (secure by default, measured performance, transport parity, state that survives, tooling), cites the benchmark and the issue behind each number, and ends with an upgrade section that links the migration guide.
+
 ## [2.0.0rc8] - 2026-12-06
 
 > **Upgrading from rc7.** No required changes. Three additions: browser-local
