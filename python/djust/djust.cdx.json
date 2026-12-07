@@ -1271,16 +1271,16 @@
       "version": "0.14.0"
     },
     {
-      "bom-ref": "rust:pkg:cargo/pin-project-lite@0.2.17",
+      "bom-ref": "rust:pkg:cargo/pin-project-lite@0.2.19",
       "licenses": [
         {
           "expression": "Apache-2.0 OR MIT"
         }
       ],
       "name": "pin-project-lite",
-      "purl": "pkg:cargo/pin-project-lite@0.2.17",
+      "purl": "pkg:cargo/pin-project-lite@0.2.19",
       "type": "library",
-      "version": "0.2.17"
+      "version": "0.2.19"
     },
     {
       "bom-ref": "rust:pkg:cargo/portable-atomic-util@0.2.8",
@@ -1595,16 +1595,16 @@
       "version": "1.0.229"
     },
     {
-      "bom-ref": "rust:pkg:cargo/serde_json@1.0.154",
+      "bom-ref": "rust:pkg:cargo/serde_json@1.0.157",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
         }
       ],
       "name": "serde_json",
-      "purl": "pkg:cargo/serde_json@1.0.154",
+      "purl": "pkg:cargo/serde_json@1.0.157",
       "type": "library",
-      "version": "1.0.154"
+      "version": "1.0.157"
     },
     {
       "bom-ref": "rust:pkg:cargo/siphasher@1.0.2",
