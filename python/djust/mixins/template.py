@@ -11,7 +11,7 @@ import re
 import secrets
 import threading
 from html import escape as _html_escape
-from typing import Any, Callable, Dict, List, Optional, Tuple, TYPE_CHECKING, cast
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple, TYPE_CHECKING, cast
 
 from .._held_rows import recorded_render
 from .._child_rendering import reconcile_child_render
@@ -735,6 +735,7 @@ _GET_TEMPLATE_ATTRS = (
     "_authenticated_partial_root_origin",
     "_authenticated_template_source",
     "_named_partial_jit_source",
+    "_shell_child_source",
 )
 #: Methods the ``template_name`` build calls; overriding one opts out of the kept copy.
 _GET_TEMPLATE_HELPERS = (
@@ -782,6 +783,83 @@ def _shell_without_root(source: str) -> Optional[str]:
         _SHELL_SOURCES.clear()
     _SHELL_SOURCES[source] = shell
     return shell
+
+
+#: A tag in the root region that changes the source around it once cut out.
+_CHILD_ROOT_REGION_TAG_RE = re.compile(
+    r"{%-?\s*(?:extends|block|endblock|partialdef|endpartialdef|partial|load)\b"
+)
+#: A path an ``{% extends %}`` or ``{% include %}`` resolves against its template's own name.
+_RELATIVE_TEMPLATE_PATH_RE = re.compile(r"{%-?\s*(?:extends|include)\s+[\"']\.\.?/")
+_EXTENDS_STUB_RE = re.compile(r"^\s*\{%\s*extends\s+[^%]*%\}\s*$")
+
+
+def _child_shell_without_root(child_source: str) -> Optional[str]:
+    """The child template of an ``{% extends %}`` page with its root element
+    replaced by the shell marker (#4408), or None.
+
+    The page keeps ``{% extends %}``: the parent chain, block scopes and
+    ``block.super`` are resolved at render time exactly as for the whole page,
+    only the root's markup is not in the child's block any more. Refused (the
+    shell renders the whole page, as before) when the root region holds a tag
+    that shapes the source around it (a block boundary, ``load``, a partial)
+    or when the child names a template relative to its own path, which the
+    shell, rendered from a source string, could not resolve the same way. The
+    root in a branch not taken or in a loop is caught where the shell is
+    rendered: the marker is not there exactly once, and the whole page renders.
+    """
+    key = "child:" + child_source
+    if key in _SHELL_SOURCES:
+        return _SHELL_SOURCES[key]
+    shell: Optional[str] = None
+    if not _RELATIVE_TEMPLATE_PATH_RE.search(child_source):
+        masked = _mask_template_comments(child_source)
+        opening = _search_dj_root_open(masked, _DJ_ROOT_RE, _DJ_VIEW_RE)
+        if opening is not None:
+            end = _find_root_close(masked, opening)[1]
+            if end is not None and not _CHILD_ROOT_REGION_TAG_RE.search(
+                masked, opening.start(), end
+            ):
+                shell = child_source[: opening.start()] + _SHELL_ROOT_MARKER + child_source[end:]
+    if len(_SHELL_SOURCES) >= 64:
+        _SHELL_SOURCES.clear()
+    _SHELL_SOURCES[key] = shell
+    return shell
+
+
+def _shell_reads(
+    shell_source: str, template_name: Optional[str] = None
+) -> Optional[FrozenSet[str]]:
+    """The context names the root-less page shell reads, or None for "any" (#4408).
+
+    From the Rust engine's dependency walk, the one the partial renderer trusts
+    to skip a node, over every template of the ``{% extends %}`` chain (a
+    parent's blocks and ``block.super`` bodies included): an ``{% include %}``,
+    a block or assignment tag, or a tag handler that did not declare
+    ``READS_ONLY_ARGS`` reads any name, and the shell then gets the whole
+    context as before. ``csrf_token`` is added: the engine's
+    ``{% csrf_token %}`` reads it without naming it.
+    """
+    from .. import _rust
+
+    extract = getattr(_rust, "extract_context_reads", None)
+    if extract is None:
+        return None
+    try:
+        names = extract(shell_source, get_template_dirs(), template_name)
+    except Exception as exc:  # noqa: BLE001 - not a reason to fail the page
+        from .._exposure_diagnostics import log_failure_for
+
+        # The shell then gets every name, as before #4408.
+        log_failure_for(logger, (), exc, "page-shell reads could not be listed", level="debug")
+        return None
+    if names is None:
+        return None
+    return frozenset(names) | _SHELL_ALWAYS_READS
+
+
+#: Names the page shell is given even when its source does not name them (#4408).
+_SHELL_ALWAYS_READS = frozenset({"csrf_token"})
 
 
 def _page_root_render(view: Any) -> bool:
@@ -953,6 +1031,7 @@ class TemplateMixin:
             self._named_partial_jit_source = extraction_source
             return extraction_source
         self._named_partial_jit_source = None
+        self._shell_child_source = None
         template_source = template.template.source
 
         # A root reached through a partial needs its caller's actual control
@@ -1042,6 +1121,9 @@ class TemplateMixin:
             vdom_source = (
                 template_source if _search_template_root_open(template_source) else resolved
             )
+            # The page shell can be rendered around a root in the child (#4408).
+            if vdom_source is template_source:
+                self._shell_child_source = template_source
             vdom_template = self._extract_liveview_root_with_wrapper(vdom_source)
 
             # CRITICAL: Strip comments and whitespace from template BEFORE Rust VDOM sees it
@@ -2187,35 +2269,33 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
             template_dirs = get_template_dirs()
             # #4397: the shell renders without the root where the template
             # allows it (``_shell_without_root``); the root goes in at the marker.
-            shell_source = (
-                None
-                if self._rust_view.authenticated_partial_root()
-                else _shell_without_root(self._full_template)
-            )
+            shell_source = None
+            if not self._rust_view.authenticated_partial_root():
+                shell_source = _shell_without_root(self._full_template)
+                child_source = getattr(self, "_shell_child_source", None)
+                if (
+                    shell_source is None
+                    and child_source
+                    and _EXTENDS_STUB_RE.match(self._full_template)
+                ):
+                    # #4408: an ``{% extends %}`` page; its root is in the child.
+                    shell_source = _child_shell_without_root(child_source)
             temp_rust = RustLiveView(shell_source or self._full_template, template_dirs)
             if self._rust_view.authenticated_partial_root():
                 temp_rust.set_template_origin(
                     getattr(self, "_authenticated_partial_root_origin", None)
                 )
 
-            safe_keys = []
+            from ..serialization import normalize_django_value, without_form_values
+            from ..mixins.rust_bridge import _collect_safe_keys
+
             context_for_sidecar: Optional[Dict[str, Any]] = None
             if serialized_context is not None:
-                from ..serialization import normalize_django_value, without_form_values
-                from ..mixins.rust_bridge import _collect_safe_keys
-
                 # #3061: the HTTP GET passes the context WITH processor output
                 # applied. Keep the non-serializable request-scoped values
                 # out of the normalizer, as ``_sync_state_to_rust`` does for
                 # the dj-root (#1786); they reach the shell via the sidecar.
-                #
-                # #3767: a form (or a container holding one) is not state; the
-                # sidecar built from the same context below answers for it.
-                json_compatible_context = normalize_django_value(
-                    without_form_values(_drop_request_scoped_values(self, serialized_context))
-                )
-                for key, value in json_compatible_context.items():
-                    safe_keys.extend(_collect_safe_keys(value, key))
+                shell_context = _drop_request_scoped_values(self, serialized_context)
             else:
                 # Same decision as the dj-root render above (#3725): a cached
                 # context is read, not evaluated a second time.
@@ -2249,43 +2329,64 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
                 # `_set_shell_sidecar`) on BOTH branches — a miss on the
                 # eager dict falls through to the #2501 attribute walk, as it
                 # does on the dj-root / WS render.
-                rendered_context = {
+                shell_context = {
                     key: value
                     for key, value in _drop_request_scoped_values(self, context).items()
                     if not isinstance(value, HttpRequest)
                 }
                 context_for_sidecar = context
 
-                from ..serialization import normalize_django_value, without_form_values
-                from ..mixins.rust_bridge import _collect_safe_keys
+            def prepare_shell_state(names: Optional[FrozenSet[str]]) -> None:
+                """Give ``temp_rust`` the state and sidecar for ``names`` (None: every name).
 
-                json_compatible_context = normalize_django_value(
-                    without_form_values(rendered_context)
+                #3767: a form (or a container holding one) is not state; the
+                sidecar built from the same context answers for it.
+                """
+                current = (
+                    shell_context
+                    if names is None
+                    else {key: value for key, value in shell_context.items() if key in names}
                 )
+                json_compatible_context = normalize_django_value(without_form_values(current))
+                safe_keys: List[str] = []
                 for key, value in json_compatible_context.items():
                     safe_keys.extend(_collect_safe_keys(value, key))
+                # #3294: the shell needs the same ``csrf_token`` the dj-root gets in
+                # ``_sync_state_to_rust`` (#696); no ``RequestContext`` supplies it
+                # to the Rust engine, so a logout form outside the root rendered
+                # without a token.
+                if "csrf_token" not in json_compatible_context:
+                    csrf_token = self._csrf_token_for_render(request)
+                    if csrf_token is not None:
+                        json_compatible_context["csrf_token"] = csrf_token
+                temp_rust.update_state(json_compatible_context)
+                if safe_keys:
+                    temp_rust.mark_safe_keys(safe_keys)
+                # #2589: the page shell gets the SAME raw-Python sidecar the
+                # dj-root / WS render gets (``_sync_state_to_rust``), so
+                # ``{% querystring %}`` sees ``request`` and ``{{ obj.prop }}``
+                # resolves through the #2501 attribute walk here too (#1646).
+                # ``build_render_sidecar`` is the shared builder the three
+                # non-LiveView entries use; it protects models behind the
+                # serialization floor. ``request`` is request-scoped: it rides
+                # the sidecar only and never enters ``update_state``.
+                self._set_shell_sidecar(
+                    temp_rust, request, serialized_context, context_for_sidecar, names
+                )
 
-            # #3294: the shell needs the same ``csrf_token`` the dj-root gets in
-            # ``_sync_state_to_rust`` (#696); no ``RequestContext`` supplies it
-            # to the Rust engine, so a logout form outside the root rendered
-            # without a token.
-            if "csrf_token" not in json_compatible_context:
-                csrf_token = self._csrf_token_for_render(request)
-                if csrf_token is not None:
-                    json_compatible_context["csrf_token"] = csrf_token
-
-            temp_rust.update_state(json_compatible_context)
-            if safe_keys:
-                temp_rust.mark_safe_keys(safe_keys)
-            # #2589: the page shell gets the SAME raw-Python sidecar the
-            # dj-root / WS render gets (``_sync_state_to_rust``), so
-            # ``{% querystring %}`` sees ``request`` and ``{{ obj.prop }}``
-            # resolves through the #2501 attribute walk here too (#1646).
-            # ``build_render_sidecar`` is the shared builder the three
-            # non-LiveView entries use; it protects models behind the
-            # serialization floor. ``request`` is request-scoped: it rides
-            # the sidecar only and never enters ``update_state``.
-            self._set_shell_sidecar(temp_rust, request, serialized_context, context_for_sidecar)
+            # #4408: the root-less shell is given only the names its source
+            # reads. The root's values (its rows) are not prepared a second
+            # time for a shell that never renders them. None when the shell
+            # may read any name, or renders the whole template.
+            shell_names = (
+                _shell_reads(
+                    shell_source,
+                    self.template_name if isinstance(self.template_name, str) else None,
+                )
+                if shell_source is not None
+                else None
+            )
+            prepare_shell_state(shell_names)
             shell_html: str
             with library_render_scope():
                 if self._rust_view.authenticated_partial_root():
@@ -2301,6 +2402,8 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
                         # The root sits in a branch not taken or in a loop:
                         # render the whole template and locate the root in it.
                         shell_source = None
+                        if shell_names is not None:
+                            prepare_shell_state(None)  # the whole template reads anything
                         temp_rust.update_template(self._full_template)
                         shell_html = render_html(temp_rust, self._full_template)
 
@@ -2481,6 +2584,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         request: Optional["HttpRequest"],
         serialized_context: Optional[Dict[str, Any]],
         raw_context: Optional[Dict[str, Any]],
+        names: Optional[FrozenSet[str]] = None,
     ) -> None:
         """Wire the raw-Python sidecar onto the page-shell renderer (#2589).
 
@@ -2488,6 +2592,8 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         context (``_cached_context`` — the HTTP-GET entry normalizes models to
         dicts BEFORE passing ``serialized_context``, so the raw models live
         only there), then whatever the caller passed, then ``request``.
+        ``names``, when given, are the only context names the shell reads
+        (#4408); ``request`` rides along either way.
         """
         if not hasattr(temp_rust, "set_raw_py_values"):
             return
@@ -2499,6 +2605,8 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         cached = getattr(self, "_cached_context", None)
         if cached:
             source.update(cached)
+        if names is not None:
+            source = {key: value for key, value in source.items() if key in names}
         if request is not None:
             source["request"] = request
         try:

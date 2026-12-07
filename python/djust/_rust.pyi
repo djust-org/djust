@@ -534,6 +534,15 @@ def extract_template_variables(template: str) -> Dict[str, List[str]]:
     """
     ...
 
+def extract_context_reads(
+    template: str, template_dirs: List[str] = ..., template_name: Optional[str] = None
+) -> Optional[List[str]]:
+    """The context names ``template`` may read over its whole ``{% extends %}``
+    chain (loaded from ``template_dirs``), or ``None`` when part of it may read
+    any name: an include, a block or assignment tag, or a tag handler without
+    ``READS_ONLY_ARGS`` (#4408). The page shell's state is prepared from it."""
+    ...
+
 def extract_item_key_only_reads(template: str) -> Dict[str, List[str]]:
     """The ``dictsort`` / ``regroup`` key paths nothing else in the template reads (#3919)."""
     ...

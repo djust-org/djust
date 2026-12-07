@@ -1673,6 +1673,43 @@ pub fn resolve_template_inheritance_from_source(
     resolve_inheritance_with_loader(source.to_owned(), &loader, template_name)
 }
 
+/// The context names a page may read, or `None` when some part of it may read
+/// any name (#4408).
+///
+/// `source` is parsed and its `{% extends %}` chain loaded exactly as for
+/// [`resolve_template_inheritance_from_source`]; the answer is the union, over
+/// EVERY layer of the chain, of [`crate::parser::extract_per_node_deps`]: the
+/// dependency walk the partial renderer trusts to skip a node. Whole layers
+/// are walked, overridden blocks included, so a parent body reached through
+/// `{{ block.super }}` is never missed: the set can only be larger than what a
+/// render reads. An `{% include %}`, a block or assignment tag, a partial, or
+/// an inline tag handler that did not declare `READS_ONLY_ARGS` is a `"*"`
+/// dependency and answers `None`. A loop or `with` variable is listed too.
+/// The page shell is given only these names instead of the whole view context.
+pub fn extract_context_reads(
+    source: &str,
+    template_dirs: &[std::path::PathBuf],
+    template_name: Option<&str>,
+) -> Result<Option<Vec<String>>> {
+    let tokens = crate::lexer::tokenize(source)?;
+    let nodes = crate::parser::parse_with_source(&tokens, source)
+        .map_err(DjangoRustError::into_template_syntax)?;
+    let loader = FilesystemTemplateLoader::new(template_dirs.to_vec());
+    let chain = build_inheritance_chain_from(nodes, &loader, 10, template_name, None)?;
+    let mut names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for layer in &chain.layers {
+        for deps in crate::parser::extract_per_node_deps(&layer.nodes) {
+            if deps.contains("*") {
+                return Ok(None);
+            }
+            names.extend(deps);
+        }
+    }
+    let mut names: Vec<String> = names.into_iter().collect();
+    names.sort();
+    Ok(Some(names))
+}
+
 fn resolve_inheritance_with_loader(
     source: String,
     loader: &FilesystemTemplateLoader,

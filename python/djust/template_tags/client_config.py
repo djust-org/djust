@@ -47,6 +47,14 @@ class ClientConfigTagHandler(TagHandler):
     cannot break out of the ``<script>``.
     """
 
+    # Its output is the URLconf's prefixes and routes plus the nonce of the
+    # request, which it reads from ``request`` or the ``view``'s request; no
+    # other context name (#4408, the #4315 contract). The URLconf is process
+    # state, taken as fixed for a connection, as for ``{% url %}``. Declared so
+    # a page shell holding it can be given only the names it reads.
+    READS_ONLY_ARGS = True
+    ALSO_READS = frozenset({"request", "view"})
+
     def render(self, args: List[str], context: Dict[str, Any]) -> str:  # noqa: ARG002
         # ``args`` is unused (this tag takes no positional arguments). The
         # ``context`` dict is read for ``request`` so the auto-emitted

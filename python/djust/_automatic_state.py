@@ -242,28 +242,41 @@ def _unsaved_prefixes(view_class: type) -> Tuple[str, ...]:
     return tuple(prefixes)
 
 
+def _class_names(view_class: type) -> Tuple[Tuple[str, ...], frozenset]:
+    """The class half of :class:`_Names`: unsaved prefixes and unsaved attributes."""
+    return _unsaved_prefixes(view_class), _unsaved_attrs(view_class)
+
+
+def _reserved_names(_live_view: type) -> frozenset:
+    """Every name automatic state never saves for being reserved."""
+    from .change_detection import CHANGE_DETECTION_IGNORED
+
+    return reserved_state_names() | CHANGE_DETECTION_IGNORED | _UNSAFE_KEYS | _NOT_STATE
+
+
 class _Names:
     """The name rule for one view: built once per save, asked per attribute."""
 
     __slots__ = ("view_class", "framework", "reserved", "floor", "skipped", "ephemeral")
 
     def __init__(self, view: Any) -> None:
-        from .change_detection import CHANGE_DETECTION_IGNORED
+        from ._class_snapshot import class_fact
+        from .live_view import LiveView
         from .serialization import _resolve_sensitive_fields
 
         self.view_class = type(view)
-        self.ephemeral = _unsaved_prefixes(self.view_class)
+        # The class halves are kept per class while its dictionaries are
+        # unchanged (#4409): every page load and mount built them again, three
+        # times per mount, copying each class dictionary of the MRO.
+        self.ephemeral, unsaved = class_fact(self.view_class, "automatic_state_names", _class_names)
         self.framework = getattr(view, "_framework_attrs", frozenset())
-        self.reserved = (
-            reserved_state_names() | CHANGE_DETECTION_IGNORED | _UNSAFE_KEYS | _NOT_STATE
-        )
-        self.floor = _resolve_sensitive_fields()
+        # ``reserved_state_names()`` reads the ``LiveView`` class namespaces.
+        self.reserved = class_fact(LiveView, "automatic_state_reserved", _reserved_names)
+        self.floor = _resolve_sensitive_fields()  # memoized, invalidated by ``setting_changed``
         # Reset every render by design, declared never to change, or rebuilt
         # by a framework mixin (``_djust_unsaved_attrs``).
         self.skipped = (
-            _assign_keys(view, "temporary_assigns")
-            | _assign_keys(view, "static_assigns")
-            | _unsaved_attrs(self.view_class)
+            _assign_keys(view, "temporary_assigns") | _assign_keys(view, "static_assigns") | unsaved
         )
 
     def sensitive(self, name: str) -> bool:

@@ -174,13 +174,28 @@ class _ClassPlan:
     rebuilds the plan instead of serving a stale one.
     """
 
-    __slots__ = ("entries", "mros", "names", "relevant", "snapshot", "types", "tags")
+    __slots__ = (
+        "entries",
+        "mros",
+        "names",
+        "relevant",
+        "snapshot",
+        "types",
+        "tags",
+        "handlers",
+        "root_manifest",
+    )
 
     def __init__(self, owner_type: type, declaration_type: type, bound_component: bool) -> None:
         from ._class_snapshot import version_tags
 
         # The class OBJECTS this plan was built for; see ``_class_plan``.
         self.types = (owner_type, declaration_type)
+        # Per-class results for an owner whose instance holds nothing the
+        # handler lookup reads (#4409); see ``_class_level``. They live and
+        # die with the plan, which is rebuilt whenever a class it covers changes.
+        self.handlers: dict[str, Any] | None = None
+        self.root_manifest: tuple[dict[str, Any] | None] | None = None
         # Snapshot BEFORE resolving: a class changed while the plan is being
         # built then fails the very next ``fresh()`` rather than never. The
         # version tags (#4400) are read before the dictionaries for the same reason.
@@ -459,13 +474,34 @@ def _handler_inputs(owner: Any) -> tuple[Any, ...]:
     plan = _class_plan(type(owner), type(declaration), bound_component)
     relevant = plan.relevant
     method_types = _METHOD_TYPES + (types.MethodType,)
-    held = tuple(
-        (name, _held(value))
+    read = [
+        (name, value)
         for name, value in storage.items()
         if name in relevant or type(value) in method_types
+    ]
+    held = tuple((name, _held(value)) for name, value in read)
+    # Whether the table depends on the classes alone (#4409): the owner is its
+    # own declaration and nothing it holds changes what ``_event_methods``
+    # resolves. A held value is inert when the lookup skips its name (not a
+    # ``str``, or ``_private``), or when the name is not one the class plan
+    # resolves and the value is no event handler, so the instance-only pass
+    # resolves it to nothing. Django's ``View.setup()`` (``self.head =
+    # self.get``) is the common case. Anything else keeps the per-instance path.
+    names = plan.names
+    class_level = declaration is owner and all(
+        type(name) is not str
+        or name.startswith("_")
+        or (name not in names and not _may_be_handler(value))
+        for name, value in read
     )
     # The cache must not keep its owner alive: a view is its own declaration.
-    return (plan, None if declaration is owner else declaration, held)
+    return (plan, None if declaration is owner else declaration, held, class_level)
+
+
+def _may_be_handler(value: Any) -> bool:
+    """Whether a held function or method could resolve to an event handler.
+    Asked of the value and of the function it wraps, so it errs towards yes."""
+    return is_event_handler(value) or is_event_handler(getattr(value, "__func__", None))
 
 
 def _held(value: Any) -> Any:
@@ -502,14 +538,32 @@ def _detached(value: Any) -> Any:
     return value
 
 
-def _handlers(owner: Any) -> dict[str, Any]:
+def _class_level(inputs: tuple[Any, ...]) -> bool:
+    """Whether a handler table depends on the classes alone (#4409): then it
+    is a function of the class plan, the same for every instance of the class.
+    Decided by ``_handler_inputs``."""
+    return bool(inputs[3])
+
+
+def _handlers(owner: Any, inputs: tuple[Any, ...] | None = None) -> dict[str, Any]:
     """The manifest's handler table for one owner.
 
     Built again only when ``_handler_inputs`` changed: the manifest goes out
     with every render frame, and its tables were rebuilt from the class plan
-    on each one (#4402).
+    on each one (#4402). When the table depends on the classes alone it is
+    kept on the class plan, so a new instance of the class (every page load
+    and every mount) does not build it again (#4409).
     """
-    inputs = _handler_inputs(owner)
+    if inputs is None:
+        inputs = _handler_inputs(owner)
+    if _class_level(inputs):
+        plan = inputs[0]
+        table = plan.handlers
+        if table is None:
+            table = _build_handlers(owner)
+            plan.handlers = _detached(table)
+            return table
+        return _detached(table)
     try:
         cached = _HANDLER_TABLES.get(owner)
     except TypeError:  # not weakly referenceable or not hashable
@@ -576,6 +630,26 @@ def parameter_contract_manifest(root: Any) -> dict[str, Any] | None:
     root_id = storage.get("_view_id")
 
     inputs = _manifest_inputs(registered, root_id)
+    if inputs is not None and len(registered) == 1:
+        # A root alone, whose handler table depends on its classes alone: the
+        # encoded manifest is the same for every instance of the class, so it
+        # is kept on the class plan (#4409). The per-root cache below missed on
+        # the first frame of every page load and mount, each a new instance.
+        root_inputs = inputs[1][0][3]
+        if _class_level(root_inputs):
+            plan = root_inputs[0]
+            kept = plan.root_manifest
+            if kept is None:
+                handlers = _handlers(root, root_inputs)
+                manifest = (
+                    _encode_manifest(
+                        [{"view_id": None, "component_id": None, "handlers": handlers}]
+                    )
+                    if handlers
+                    else None
+                )
+                plan.root_manifest = kept = (_detached(manifest),)
+            return _detached(kept[0])
     if inputs is not None:
         try:
             cached = _MANIFESTS.get(root)
