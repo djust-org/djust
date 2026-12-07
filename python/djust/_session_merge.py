@@ -774,7 +774,7 @@ def create_on_first_save(session: Any) -> None:
     session.modified = True
     backend_save = session.save
 
-    def save(must_create: bool = False) -> None:
+    def first_save(must_create: bool = False) -> None:
         # One call; later saves are the backend's. A ``cycle_key()`` or ``flush()``
         # since ends in ``create()``, whose own save is this ``must_create`` one.
         vars(session).pop("save", None)
@@ -783,7 +783,7 @@ def create_on_first_save(session: Any) -> None:
         except CreateError:
             session.create()
 
-    session.save = save
+    session.save = first_save
 
 
 async def asave_merged(session: Any) -> None:
