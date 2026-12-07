@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0rc9] - 2026-12-07
+
+> **Upgrading from rc8.** A performance release. A page load renders its root
+> template once instead of three times (the table benchmark GET: about 64 to
+> 41 ms) and writes the session once, the first socket mount no longer writes
+> the session, and per-class metadata and the parameter-contract manifest are
+> cached. One behaviour to know: socket events now reread the session at most
+> every 5 seconds (`LIVEVIEW_CONFIG["session_recheck_interval"]`, `0` restores a
+> read per event), so a logout elsewhere stops a live socket within that window.
+> Of two first connections of one page (a duplicated browser tab), the first to
+> save now holds the tab.
+
+### Changed
+
+- A page load evaluates its root template once instead of three times (#4397). The VDOM baseline reuses the page render's per-node output and re-renders only what the state sync in between names as changed, and the page shell renders around the root instead of rendering it again to cut it out. A template using `{% extends %}`, `{% block %}` or partials still renders its shell whole, and a view with `temporary_assigns` keeps a full baseline render. The table benchmark page's GET went from about 64 ms to 41 ms.
+- **Socket events reread the session at most every 5 seconds (#4399).** An explicit view's events reread the session from the store for authorization on every event (one `django_session` `SELECT` each on the default backend). A socket now reuses the session and user it read within the last `LIVEVIEW_CONFIG["session_recheck_interval"]` seconds (default `5`; `0` restores a read per event). A logout, flush or expiry elsewhere therefore stops a live socket within that window; a turn that would save a session deleted or given to another user meanwhile is refused (`permission_denied`, socket closed 4403) and the session is never written back.
+- **Page loads and socket mounts stop recomputing per-class metadata (#4400).** The class-freshness check behind djust's per-class caches (`ClassSnapshot.fresh`, the handler class plan) now compares CPython's type version tags instead of copying every class dictionary in the MRO (about 34 µs to 1 µs per check, 14 checks per mount); the public decorator scan, the removed-configuration class-body check and the published handler discovery are kept per class (317 µs → 14 µs, 176 µs → 13 µs, 177 µs → 55 µs for a small view); handler discovery skips class names that can never be handlers; the client bundle's 17 static URLs are resolved once while `DEBUG` is off; a page load looks its template up once instead of three times; and the page's CSRF meta tag reuses the token the render already masked.
+- **A page's first socket mount no longer writes the session (#4401).** With deferred saves (the default), a restoring socket mount wrote its tab's holder record at once: one locked session read and write per mount. The page's first connection (not a reconnect, no turn serial sent back) now leaves that record to its first save while no connection has recorded a holder of the tab; the holder rule still checks that save. Of two first connections of one page (a duplicated browser tab), the first to save holds the tab and the other is refused, where the later one to connect used to hold it. A reconnect, or any mount once a record is stored, still writes its record at mount.
+- The parameter-contract manifest that every render frame carries is kept per view, weakly, with the owners and handler inputs it was built from, and is resolved and encoded again only when one of those changes (#4402). It cost about 0.1 ms of each WebSocket event on a three-owner view and now costs about 0.035 ms. Each caller still gets its own copy.
+
+### Fixed
+
+- **A page load writes the session row once, not twice (#4398).** Django's `SessionMiddleware` no longer saves the same session again after djust's state save when nothing changed since; a write made after it is still stored (merged), and the session cookie is still sent.
+
 ## [2.0.0rc8] - 2026-12-06
 
 > **Upgrading from rc7.** No required changes. Three additions: browser-local

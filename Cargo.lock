@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "djust_base"
-version = "2.0.0-rc.8"
+version = "2.0.0-rc.9"
 dependencies = [
  "pyo3",
  "thiserror",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "djust_core"
-version = "2.0.0-rc.8"
+version = "2.0.0-rc.9"
 dependencies = [
  "ahash",
  "criterion",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "djust_live"
-version = "2.0.0-rc.8"
+version = "2.0.0-rc.9"
 dependencies = [
  "criterion",
  "dashmap",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "djust_templates"
-version = "2.0.0-rc.8"
+version = "2.0.0-rc.9"
 dependencies = [
  "ahash",
  "criterion",
@@ -389,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "djust_vdom"
-version = "2.0.0-rc.8"
+version = "2.0.0-rc.9"
 dependencies = [
  "ahash",
  "criterion",
