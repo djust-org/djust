@@ -826,6 +826,7 @@ String::from(text.clone()),
 String::from(djust_id),
 PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Template parsing error: {e}"))
 Ok(py_dict.into())
+PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Template parsing error: {e}"))
 .map_err(|e| djust_core::DjangoRustError::TemplateError(e.to_string()))
 let mut out = html.to_string();
 out.push_str(&format!("{:?}", node.text.as_deref().unwrap_or("")));

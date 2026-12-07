@@ -255,9 +255,10 @@ class TestEveryRootLocatorUsesTheMaskedSearch:
         src = self._source()
         calls = src.count("_search_dj_root_open(") - src.count("def _search_dj_root_open(")
         # Template SOURCE only: get_template's source pick, the two template
-        # extraction helpers and the page shell's root cut (#4397). Rendered
-        # HTML is located by Rust (#3031).
-        assert calls == 4, calls
+        # extraction helpers, the page shell's root cut (#4397) and its cut
+        # out of an ``{% extends %}`` child (#4408). Rendered HTML is located
+        # by Rust (#3031).
+        assert calls == 5, calls
         rust = {
             name: src.count("%s(" % name)
             for name in ("root_content_range", "root_element_span", "dj_root_stamp_offsets")

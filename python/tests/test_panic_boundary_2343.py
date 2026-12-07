@@ -176,6 +176,7 @@ class TestGuardCoversTheRenderSurface:
             "resolve_relative_template_includes",
             "serialize_queryset_py",
             "serialize_context_py",
+            "extract_context_reads_py",
             "extract_template_variables_py",
             "extract_item_key_only_reads_py",
             "extract_printed_item_key_reads_py",

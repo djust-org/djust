@@ -8389,6 +8389,27 @@ fn extract_template_variables_py(py: Python, template: String) -> PyResult<Py<Py
     })
 }
 
+/// The context names a page may read, or `None` when part of it may read any
+/// name (#4408). See `djust_templates::inheritance::extract_context_reads`.
+#[pyfunction(name = "extract_context_reads", signature = (template, template_dirs=Vec::new(), template_name=None))]
+fn extract_context_reads_py(
+    template: String,
+    template_dirs: Vec<String>,
+    template_name: Option<String>,
+) -> PyResult<Option<Vec<String>>> {
+    guard_panic("extract_context_reads_py", move || {
+        let dirs: Vec<PathBuf> = template_dirs.iter().map(PathBuf::from).collect();
+        djust_templates::inheritance::extract_context_reads(
+            &template,
+            &dirs,
+            template_name.as_deref(),
+        )
+        .map_err(|e| {
+            PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Template parsing error: {e}"))
+        })
+    })
+}
+
 /// The item-key reads (`dictsort:'k'`, `regroup ... by k`) nothing else in the
 /// template reads, per root (#3919). See
 /// `djust_templates::parser::extract_item_key_only_reads`.
@@ -8659,6 +8680,7 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     // JIT auto-serialization
     m.add_function(wrap_pyfunction!(extract_template_variables_py, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_context_reads_py, m)?)?;
     m.add_function(wrap_pyfunction!(extract_item_key_only_reads_py, m)?)?;
     m.add_function(wrap_pyfunction!(extract_printed_item_key_reads_py, m)?)?;
     m.add_function(wrap_pyfunction!(extract_own_reads_py, m)?)?;
