@@ -1599,6 +1599,7 @@ __all__ = [
     "resolve_relative_template_includes",
     # Serialization
     "fast_json_dumps",
+    "extract_context_reads",
     "extract_template_variables",
     "extract_item_key_only_reads",
     "extract_printed_item_key_reads",
