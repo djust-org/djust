@@ -764,6 +764,12 @@ _shell_children_cache: Dict[Tuple[str, Tuple[str, ...], Tuple[str, ...]], bool] 
 _SHELL_CHILDREN_CACHE_MAX = 256
 
 
+#: The context names a root-less page shell reads (``template._shell_reads``,
+#: #4417), by shell source, template name and dirs; None means "any name".
+_shell_reads_cache: Dict[Tuple[str, Optional[str], Tuple[str, ...]], Optional[FrozenSet[str]]] = {}
+_SHELL_READS_CACHE_MAX = 256
+
+
 #: ``TemplateMixin.get_template()``'s result and the attributes it sets, by view
 #: class, ``template_name``, dirs and template text (#4299):
 #: ``(result, ((attr, value), ...))``.
@@ -782,6 +788,15 @@ def _remember_shell_children(
     _shell_children_cache[key] = answer
 
 
+def _remember_shell_reads(
+    key: Tuple[str, Optional[str], Tuple[str, ...]], reads: Optional[FrozenSet[str]]
+) -> None:
+    """Keep a page shell's context reads, emptying the cache once it holds the cap."""
+    if len(_shell_reads_cache) >= _SHELL_READS_CACHE_MAX:
+        _shell_reads_cache.clear()
+    _shell_reads_cache[key] = reads
+
+
 def _remember_get_template(
     key: Tuple[Any, str, Tuple[str, ...], str],
     entry: Tuple[str, Tuple[Tuple[str, Any], ...]],
@@ -797,6 +812,7 @@ def clear_template_source_caches() -> None:
     _template_source_cache.clear()
     _get_template_cache.clear()
     _shell_children_cache.clear()
+    _shell_reads_cache.clear()
     _template_hash_cache.clear()
     _variable_extraction_cache.clear()
     _item_key_only_cache.clear()
