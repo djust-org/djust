@@ -754,6 +754,12 @@ PAGE_ROOT_RENDER = "_djust_page_root_render"
 #: per process, so no template or value can produce it.
 _SHELL_ROOT_MARKER = "<!--djust-root-%s-->" % secrets.token_hex(8)
 _SHELL_SOURCES: Dict[str, Optional[str]] = {}
+#: ``_child_shell_without_root`` results, kept apart from ``_SHELL_SOURCES`` so
+#: one kind of page does not evict the other's entries (#4419).
+_CHILD_SHELL_SOURCES: Dict[str, Optional[str]] = {}
+_SHELL_SOURCES_MAX = 64
+#: A cache miss, told apart from a cached ``None`` in a single lookup.
+_MISSING: Any = object()
 _INHERITANCE_TAG_RE = re.compile(r"{%-?\s*(?:extends|block|partialdef)\b")
 
 
@@ -769,8 +775,11 @@ def _shell_without_root(source: str) -> Optional[str]:
     without changing block scopes or the template's identity, and for one
     without a balanced root.
     """
-    if source in _SHELL_SOURCES:
-        return _SHELL_SOURCES[source]
+    # One lookup, not ``in`` then ``[]``: on the free-threaded build another
+    # thread may ``.clear()`` the cache between the two (#4419).
+    cached = _SHELL_SOURCES.get(source, _MISSING)
+    if cached is not _MISSING:
+        return cast(Optional[str], cached)
     shell: Optional[str] = None
     if not _INHERITANCE_TAG_RE.search(source):
         masked = _mask_template_comments(source)
@@ -779,7 +788,7 @@ def _shell_without_root(source: str) -> Optional[str]:
             end = _find_root_close(masked, opening)[1]
             if end is not None:
                 shell = source[: opening.start()] + _SHELL_ROOT_MARKER + source[end:]
-    if len(_SHELL_SOURCES) >= 64:
+    if len(_SHELL_SOURCES) >= _SHELL_SOURCES_MAX:
         _SHELL_SOURCES.clear()
     _SHELL_SOURCES[source] = shell
     return shell
@@ -808,9 +817,10 @@ def _child_shell_without_root(child_source: str) -> Optional[str]:
     root in a branch not taken or in a loop is caught where the shell is
     rendered: the marker is not there exactly once, and the whole page renders.
     """
-    key = "child:" + child_source
-    if key in _SHELL_SOURCES:
-        return _SHELL_SOURCES[key]
+    # A single lookup, as in ``_shell_without_root`` (#4419).
+    cached = _CHILD_SHELL_SOURCES.get(child_source, _MISSING)
+    if cached is not _MISSING:
+        return cast(Optional[str], cached)
     shell: Optional[str] = None
     if not _RELATIVE_TEMPLATE_PATH_RE.search(child_source):
         masked = _mask_template_comments(child_source)
@@ -821,9 +831,9 @@ def _child_shell_without_root(child_source: str) -> Optional[str]:
                 masked, opening.start(), end
             ):
                 shell = child_source[: opening.start()] + _SHELL_ROOT_MARKER + child_source[end:]
-    if len(_SHELL_SOURCES) >= 64:
-        _SHELL_SOURCES.clear()
-    _SHELL_SOURCES[key] = shell
+    if len(_CHILD_SHELL_SOURCES) >= _SHELL_SOURCES_MAX:
+        _CHILD_SHELL_SOURCES.clear()
+    _CHILD_SHELL_SOURCES[child_source] = shell
     return shell
 
 
@@ -841,21 +851,35 @@ def _shell_reads(
     ``{% csrf_token %}`` reads it without naming it.
     """
     from .. import _rust
+    from .._render_caches import render_caches_enabled
+    from .jit import _remember_shell_reads, _shell_reads_cache
 
     extract = getattr(_rust, "extract_context_reads", None)
     if extract is None:
         return None
+    template_dirs = get_template_dirs()
+    # Kept per shell source, template name and dirs while ``DEBUG`` is off
+    # (#4417): every page load parsed the child and walked its chain again.
+    # ``clear_template_source_caches`` forgets it with the other template caches.
+    key = None
+    if render_caches_enabled():
+        key = (shell_source, template_name, tuple(template_dirs))
+        cached = _shell_reads_cache.get(key, _MISSING)
+        if cached is not _MISSING:
+            return cast(Optional[FrozenSet[str]], cached)
     try:
-        names = extract(shell_source, get_template_dirs(), template_name)
+        names = extract(shell_source, template_dirs, template_name)
     except Exception as exc:  # noqa: BLE001 - not a reason to fail the page
         from .._exposure_diagnostics import log_failure_for
 
-        # The shell then gets every name, as before #4408.
+        # The shell then gets every name, as before #4408. Not kept: a
+        # template fixed on disk is read again on the next page load.
         log_failure_for(logger, (), exc, "page-shell reads could not be listed", level="debug")
         return None
-    if names is None:
-        return None
-    return frozenset(names) | _SHELL_ALWAYS_READS
+    reads = None if names is None else frozenset(names) | _SHELL_ALWAYS_READS
+    if key is not None:
+        _remember_shell_reads(key, reads)
+    return reads
 
 
 #: Names the page shell is given even when its source does not name them (#4408).
@@ -1010,6 +1034,10 @@ class TemplateMixin:
         from django.template import loader
 
         template = loader.get_template(template_name)
+        # Set on every path, the named-partial early return included, so a
+        # value from an earlier build never reaches the page shell (#4418).
+        self._named_partial_jit_source = None
+        self._shell_child_source = None
         # Django's named-partial source is empty when template debugging is
         # off. Validate the requested partial first, then use the owning
         # backend's base source for extraction and the native include loader
@@ -1030,8 +1058,6 @@ class TemplateMixin:
             self._authenticated_template_source = include
             self._named_partial_jit_source = extraction_source
             return extraction_source
-        self._named_partial_jit_source = None
-        self._shell_child_source = None
         template_source = template.template.source
 
         # A root reached through a partial needs its caller's actual control
