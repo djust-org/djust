@@ -72,9 +72,9 @@ def register_lazy_containers(parent: Any, request: Any, html: str) -> str:
         return html
     # A page with only deferred children may have no parent handlers or form
     # token. Its first lazy POST still needs the normal CSRF cookie/session.
-    from django.middleware.csrf import get_token
+    from .security.csrf import csrf_token_for
 
-    get_token(request)
+    csrf_token_for(request)
     path = scoped_path(parent, request.path)
     if path is None:
         return html

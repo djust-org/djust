@@ -739,6 +739,53 @@ def _cache_write(writer: Any) -> None:
         )
 
 
+def _inserts_on_create(backend: type) -> bool:
+    """A store whose ``save(must_create=True)`` inserts the session and raises
+    ``CreateError`` for a key already taken: Django's ``db`` (and ``cached_db``),
+    ``cache`` and ``file`` engines and their subclasses."""
+    from django.contrib.sessions.backends import cache, db, file
+
+    return issubclass(backend, (db.SessionStore, cache.SessionStore, file.SessionStore))
+
+
+def create_on_first_save(session: Any) -> None:
+    """Give a session without a key its key now, and store it at its first save.
+
+    ``SessionBase.create()`` looks the new key up, inserts an empty session and
+    leaves the page's own save to write it again: for a new visitor's page load,
+    a lookup and two writes in two transactions (#4414). Here the key is drawn as
+    ``create()`` draws it, and the session's next ``save()``, whoever makes it
+    (the page's state save or ``SessionMiddleware``), is the ``must_create``
+    save ``create()`` would have made, with the page's data in it: one insert.
+
+    A key already taken is answered as ``create()`` answers it: a new key. A
+    store this does not know is created as before.
+    """
+    if session.session_key:
+        return
+    if not _inserts_on_create(type(session)) or "save" in vars(session):
+        session.create()
+        return
+    from django.contrib.sessions.backends.base import VALID_KEY_CHARS, CreateError
+    from django.utils.crypto import get_random_string
+
+    session._get_session(no_load=True)  # an empty session, as create() leaves it
+    session._session_key = get_random_string(32, VALID_KEY_CHARS)
+    session.modified = True
+    backend_save = session.save
+
+    def first_save(must_create: bool = False) -> None:
+        # One call; later saves are the backend's. A ``cycle_key()`` or ``flush()``
+        # since ends in ``create()``, whose own save is this ``must_create`` one.
+        vars(session).pop("save", None)
+        try:
+            backend_save(must_create=True)
+        except CreateError:
+            session.create()
+
+    session.save = first_save
+
+
 async def asave_merged(session: Any) -> None:
     """:func:`save_merged` from async code (the read and write share one thread)."""
     await sync_to_async(save_merged)(session)
@@ -748,6 +795,7 @@ __all__ = [
     "TrackedSessionData",
     "asave_merged",
     "carry_session_writes",
+    "create_on_first_save",
     "is_tracked",
     "save_merged",
     "save_session_writes",
