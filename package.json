@@ -17,7 +17,7 @@
     "@vitest/istanbul-lib-instrument": "^2.1.1",
     "@vitest/istanbul-lib-source-maps": "^2.1.1",
     "@vitest/ui": "^5.1.2",
-    "chart.js": "4.6.2",
+    "chart.js": "4.6.3",
     "eslint": "^10.16.0",
     "eslint-plugin-security": "^4.2.1",
     "happy-dom": "^21.0.4",
