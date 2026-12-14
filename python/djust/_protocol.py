@@ -20,7 +20,9 @@ SSE message POST. A missing or different value is an outdated (cached) bundle:
 * HTTP POST and SSE message POST: status 409 with :func:`mismatch_envelope`.
 
 Old clients already obey ``{"type": "reload"}`` (the hot-reload frame), so the
-check needs no code in the old bundle.
+check needs no code in the old bundle. If a legacy WebSocket keeps returning
+without a protocol after the reload breaker trips, subsequent unmarked
+handshakes for this session are refused before accept (#4426).
 
 **Reload breaker.** A service worker or a cache that keeps serving the old page
 shell would make the reload loop: the reloaded page runs the same old bundle and
@@ -75,6 +77,10 @@ MISMATCH_CODE = "protocol_mismatch"
 
 #: The window of the reload-loop breaker, in seconds.
 RELOAD_BREAKER_SECONDS = 30
+
+# 1.0.0rc3 retries ten times, with at most 1+2+4+8+16+5*30 = 181 s of
+# backoff. A 30 s pause would let the client open and reset the counter.
+LEGACY_WS_COOLDOWN_SECONDS = 210
 
 #: How many refusals of one session within the window still send ``reload``;
 #: the next one does not (the reload-loop breaker).
@@ -175,7 +181,7 @@ def note_refusal(session_key: Optional[str]) -> bool:
         return _breaker_note_failed(exc)
 
 
-async def anote_refusal(session_key: Optional[str]) -> bool:
+async def anote_refusal(session_key: Optional[str], *, legacy_ws: bool = False) -> bool:
     """:func:`note_refusal` for an async caller."""
     key = _refusal_key(session_key)
     if key is None:
@@ -184,9 +190,35 @@ async def anote_refusal(session_key: Optional[str]) -> bool:
         from django.core.cache import cache
 
         await cache.aadd(key, 0, timeout=RELOAD_BREAKER_SECONDS)
-        return int(await cache.aincr(key)) <= RELOAD_BREAKER_LIMIT
+        reload = int(await cache.aincr(key)) <= RELOAD_BREAKER_LIMIT
+        if not reload and legacy_ws:
+            # Only an unversioned WebSocket should trigger the handshake
+            # cooldown. SSE and clients that understand 4409 share the count.
+            await cache.aadd(key + ":legacy-ws", True, timeout=LEGACY_WS_COOLDOWN_SECONDS)
+        return reload
     except Exception as exc:  # noqa: BLE001 - a broken cache must not stop the reload
         return _breaker_note_failed(exc)
+
+
+async def legacy_ws_cooldown(scope: Mapping[str, Any]) -> bool:
+    """Refuse a looping legacy handshake before open resets its retry budget (#4426).
+
+    A current bundle advertises its version in the URL so a manual refresh
+    can connect immediately. This hint never authorizes a mount.
+    """
+    hint = b"%s=%d" % (PROTOCOL_QUERY_PARAM.encode("ascii"), PROTOCOL_VERSION)
+    if hint in scope.get("query_string", b"").split(b"&") or _allow_missing():
+        return False
+    key = _refusal_key(session_key_of(scope.get("session")))
+    if key is None:
+        return False
+    try:
+        from django.core.cache import cache
+
+        return bool(await cache.aget(key + ":legacy-ws"))
+    except Exception as exc:  # noqa: BLE001 - a broken cache must not block handshakes
+        _breaker_note_failed(exc)
+        return False
 
 
 def session_key_of(session: Any) -> Optional[str]:

@@ -104,6 +104,21 @@ class TestProtocolModule:
         # No session: nothing to key on (never a client IP), so it never trips.
         assert [note_refusal(None) for _ in range(5)] == [True] * 5
 
+    async def test_only_legacy_ws_trips_handshake_cooldown_for_its_session(self, strict):
+        from types import SimpleNamespace
+        from djust._protocol import legacy_ws_cooldown
+
+        scope = {"session": SimpleNamespace(session_key="one")}
+        for _ in range(3):
+            await anote_refusal("one")
+        assert not await legacy_ws_cooldown(scope)
+        assert not await anote_refusal("one", legacy_ws=True)
+        assert await legacy_ws_cooldown(scope)
+        assert not await legacy_ws_cooldown({"session": SimpleNamespace(session_key="two")})
+        assert not await legacy_ws_cooldown({})
+        strict.DJUST_ALLOW_MISSING_PROTOCOL = True
+        assert not await legacy_ws_cooldown(scope)
+
     async def test_the_async_breaker_shares_the_count(self):
         assert note_refusal("abc") is True
         assert await anote_refusal("abc") is True
@@ -257,6 +272,49 @@ class TestWebSocket:
         # ... its third is a cached shell looping: a bare 4409.
         _, frames = await self._refused(monkeypatch, first, client=same_ip)
         assert frames == [{"type": "websocket.close", "code": PROTOCOL_CLOSE_CODE}]
+
+    async def test_legacy_retry_is_refused_before_open_but_refresh_can_mount(
+        self, monkeypatch, strict
+    ):
+        # #4426: 1.0.0rc3 resets backoff on every open, even if the next
+        # frame closes 4409. Exercise the *next handshake* after the breaker.
+        key, _ = await self._refused(monkeypatch)
+        for _ in range(2):
+            await self._refused(monkeypatch, key)
+        request = await sync_to_async(make_request)(key)
+
+        async def handshake(path):
+            socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), path)
+            socket.scope.update(session=request.session, user=request.user, tenant=None)
+            return socket, await socket.connect()
+
+        socket, result = await handshake("/ws/")
+        try:
+            assert result == (False, PROTOCOL_CLOSE_CODE)
+        finally:
+            await socket.disconnect()
+
+        # A fresh bundle can immediately use the same session.
+        socket, result = await handshake(f"/ws/?protocol={PROTOCOL_VERSION}")
+        try:
+            assert result[0]
+            await socket.receive_json_from()
+            with override_settings(LIVEVIEW_ALLOWED_MODULES=[MOD], DJUST_TENANTS=None):
+                await socket.send_json_to({**LEGACY_MOUNT, "protocol": PROTOCOL_VERSION})
+                assert (await socket.receive_json_from())["type"] == "mount"
+        finally:
+            await socket.disconnect()
+
+        # The handshake hint does not bypass the mount protocol check.
+        socket, result = await handshake(f"/ws/?protocol={PROTOCOL_VERSION}")
+        try:
+            assert result[0]
+            assert (await socket.receive_json_from())["type"] == "connect"
+            await socket.send_json_to(LEGACY_MOUNT)
+            frames = await receive_until(socket, _closed, what="the 4409 close")
+            assert frames[-1]["code"] == PROTOCOL_CLOSE_CODE
+        finally:
+            await socket.disconnect()
 
     async def test_a_matching_client_mounts_and_the_mount_names_the_protocol(
         self, monkeypatch, strict

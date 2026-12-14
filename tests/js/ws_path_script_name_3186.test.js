@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
+import { PROTOCOL } from './_helpers.js';
 
 const clientCode = fs.readFileSync('./python/djust/static/djust/client.js', 'utf-8');
 
@@ -62,19 +63,19 @@ describe('#3186 WebSocket path follows the script prefix', () => {
     it('connects to the path emitted by {% djust_client_config %}', () => {
         const { window, opened } = mountPage({ meta: '/app/ws/live/' });
         expect(window.djust.wsPath).toBe('/app/ws/live/');
-        expect(opened).toContain('ws://localhost:8000/app/ws/live/');
-        expect(opened).not.toContain('ws://localhost:8000/ws/live/');
+        expect(opened).toContain(`ws://localhost:8000/app/ws/live/?protocol=${PROTOCOL}`);
+        expect(opened).not.toContain(`ws://localhost:8000/ws/live/?protocol=${PROTOCOL}`);
     });
 
     it('uses wss: on an https page', () => {
         const { opened } = mountPage({ meta: '/app/ws/live/', url: 'https://example.com/app/' });
-        expect(opened).toContain('wss://example.com/app/ws/live/');
+        expect(opened).toContain(`wss://example.com/app/ws/live/?protocol=${PROTOCOL}`);
     });
 
     it('falls back to /ws/live/ when the meta tag is absent', () => {
         const { window, opened } = mountPage();
         expect(window.djust.wsPath).toBe('/ws/live/');
-        expect(opened).toContain('ws://localhost:8000/ws/live/');
+        expect(opened).toContain(`ws://localhost:8000/ws/live/?protocol=${PROTOCOL}`);
     });
 
     it('an explicit window.djust.wsPath set before the bundle wins over the meta', () => {
@@ -82,14 +83,14 @@ describe('#3186 WebSocket path follows the script prefix', () => {
             meta: '/from-meta/ws/live/',
             preInit: (w) => { w.djust = { wsPath: '/custom/ws/live/' }; },
         });
-        expect(opened).toContain('ws://localhost:8000/custom/ws/live/');
+        expect(opened).toContain(`ws://localhost:8000/custom/ws/live/?protocol=${PROTOCOL}`);
     });
 
     it('never leaves the page host: a protocol-relative or absolute value falls back', () => {
         const a = mountPage({ meta: '//evil.example/ws/live/' });
-        expect(a.opened).toContain('ws://localhost:8000/ws/live/');
+        expect(a.opened).toContain(`ws://localhost:8000/ws/live/?protocol=${PROTOCOL}`);
         const b = mountPage({ meta: 'wss://evil.example/ws/live/' });
-        expect(b.opened).toContain('ws://localhost:8000/ws/live/');
+        expect(b.opened).toContain(`ws://localhost:8000/ws/live/?protocol=${PROTOCOL}`);
     });
 
     it('an explicit connect(url) argument still wins', () => {
@@ -101,8 +102,8 @@ describe('#3186 WebSocket path follows the script prefix', () => {
 });
 
 describe('#3186 upgrade path: a provisional fallback to /ws/live/', () => {
-    const P = 'ws://localhost:8000/app/ws/live/';
-    const R = 'ws://localhost:8000/ws/live/';
+    const P = `ws://localhost:8000/app/ws/live/?protocol=${PROTOCOL}`;
+    const R = `ws://localhost:8000/ws/live/?protocol=${PROTOCOL}`;
     // A socket that never opened and closed: the handshake failed.
     const failHandshake = (ws) => { ws.readyState = 3; ws.onclose({ code: 1006 }); };
     const last = (sockets) => sockets[sockets.length - 1];
@@ -118,7 +119,7 @@ describe('#3186 upgrade path: a provisional fallback to /ws/live/', () => {
         const warn = warnings.find((w) => String(w[0]).includes('failed before opening'));
         expect(warn).toBeTruthy();
         expect(warn[0]).toContain('%s'); // parameterized, not interpolated
-        expect(warn[1]).toBe(P);
+        expect(warn[1]).toBe('ws://localhost:8000/app/ws/live/');
         expect(warn[0]).toContain('DJUST_WS_PATH');
     });
 

@@ -128,6 +128,15 @@ of reloading forever. A request with no session is never counted and always
 reloads; the count is never keyed on a client IP, which every user behind one
 proxy shares. POST refusals (`409`) are not counted.
 
+Older clients may reset their retry count on every successful WebSocket open.
+If a mount lacks a protocol after the breaker trips, the server refuses
+unmarked WebSocket handshakes for that session before accepting the socket
+for 210 seconds. This allows the old client's ten retries to run out.
+Refresh the page to load the current bundle. Automatically constructed
+WebSocket URLs include `?protocol=2` so the refreshed tab can connect
+immediately. Explicit URLs passed to `connect(url)` are preserved. The server
+still checks the protocol on every mount.
+
 The remedy is on the client: unregister the service worker (or have its next
 version skip caching the page shell and the djust bundle), or clear the site's
 data in the browser. With a `DummyCache` as the default cache the breaker never

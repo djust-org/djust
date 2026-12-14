@@ -42,6 +42,14 @@ class ExposureError(ValueError):
     """Invalid declaration or payload; messages deliberately omit input values."""
 
 
+class InheritedExposureError(ExposureError):
+    """A concrete class must explicitly opt in to each inherited grant."""
+
+    def __init__(self, field_name: str) -> None:
+        self.field_name = field_name
+        super().__init__("Inherited exposure grants require explicit field redeclaration")
+
+
 class SessionRevoked(ExposureError):
     """A socket's session was deleted, flushed or given to another user since
     the socket last read it (#4399): the turn is refused and nothing is saved."""
@@ -640,9 +648,7 @@ class ExposureContract:
                 if owner is not view_class and (
                     policy.client or policy.persist not in (None, False)
                 ):
-                    raise ExposureError(
-                        "Inherited exposure grants require explicit field redeclaration"
-                    )
+                    raise InheritedExposureError(name)
                 fields[name] = policy
                 exposures.append((descriptor, policy))
         if version is None:

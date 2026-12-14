@@ -410,6 +410,7 @@ class LiveViewWebSocket {
         // Clear reconnect attempts so we don't auto-reconnect
         this.reconnectAttempts = this.maxReconnectAttempts;
 
+        this._finishPageMount(false);
         // Close WebSocket if open. For CONNECTING state, just null the
         // reference — calling close() on a CONNECTING socket triggers a
         // noisy "closed before established" error in the console (#732).
@@ -474,7 +475,16 @@ class LiveViewWebSocket {
         }
 
         if (globalThis.djustDebug) console.log('[LiveView] Connecting to WebSocket:', url);
-        this.ws = new WebSocket(url);
+        // #4426: an old tab resets its retry budget on every successful
+        // handshake. A refreshed client can bypass the legacy cooldown.
+        // Preserve caller-supplied URLs (which may be signed) verbatim.
+        let socketUrl = url;
+        if (derivedUrl) {
+            const endpoint = new URL(url);
+            endpoint.searchParams.set('protocol', window.djust.PROTOCOL);
+            socketUrl = endpoint.href;
+        }
+        this.ws = new WebSocket(socketUrl);
         const socket = this.ws;
 
         this.ws.onopen = (_event) => {
@@ -492,6 +502,7 @@ class LiveViewWebSocket {
             }
             this.reconnectAttempts = 0;
             this._intentionalDisconnect = false;
+            if (findPageViewContainer()?.getAttribute('dj-view')) this._beginPageMount();
 
             // Connection state CSS classes
             document.body.classList.add('dj-connected');
@@ -534,6 +545,9 @@ class LiveViewWebSocket {
             // Disable before notifying hooks: a refused session must not retry
             // the socket, host-root path, or SSE transport (#3265).
             if (authRefused) this.enabled = false;
+            // An ordinary connection failure can still use HTTP: no held
+            // event was sent. Never replay on auth refusal or navigation.
+            this._finishPageMount(!authRefused && !this._intentionalDisconnect);
 
             // Connection state CSS classes
             document.body.classList.add('dj-disconnected');
@@ -809,6 +823,7 @@ class LiveViewWebSocket {
                     && typeof window.djust._captureFormRecovery === 'function'
                     ? window.djust._captureFormRecovery() : null;
                 this.viewMounted = true;
+                if (!inSlot && data.view === this.primaryViewPath) this._finishPageMount(true);
                 if (globalThis.djustDebug) console.log('[LiveView] View mounted: %s', String(data.view));
                 // #2966: the server's answer to a reconnect's track_static.
                 if (data.stale_static && data.view === this.primaryViewPath &&
@@ -1162,6 +1177,7 @@ class LiveViewWebSocket {
             }
 
             case 'error':
+                if (!inSlot) this._finishPageMount(false);
                 // codeql[js/log-injection] -- data.error and data.traceback are server-provided error messages, not user input
                 console.error('[LiveView] Server error:', data.error);
                 if (data.traceback) {
@@ -1434,6 +1450,7 @@ class LiveViewWebSocket {
      * never come through here, so they stay additive (#2721).
      */
     liveRedirectMount(outgoing) {
+        this._finishPageMount(false);
         cancelPendingRateLimits();
         // The server tears down every view on the socket (the views hydrated
         // beside the page view too, #3252); the destination page's own lazy
@@ -1448,7 +1465,10 @@ class LiveViewWebSocket {
             return false;
         }
 
-        if (options.primary) this.primaryViewPath = viewPath;
+        if (options.primary) {
+            this.primaryViewPath = viewPath;
+            this._beginPageMount();
+        }
 
         if (globalThis.djustDebug) console.log('[LiveView] Mounting view:', viewPath);
         // Detect browser timezone for server-side local time rendering
@@ -1587,6 +1607,20 @@ class LiveViewWebSocket {
         if (!this.enabled || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
         this.sendMessage({ type: 'unmount', target_id: targetId });
         return true;
+    }
+
+    // #4425: between opening the socket and applying its page mount, an
+    // HTTP write can be overwritten on screen by the older mount HTML.
+    _beginPageMount() {
+        if (!this.pendingPageMount) {
+            this.pendingPageMount = new Promise(resolve => { this._resolvePageMount = resolve; });
+        }
+    }
+
+    _finishPageMount(deliver) {
+        this._resolvePageMount?.(deliver);
+        this._resolvePageMount = null;
+        this.pendingPageMount = null;
     }
 
     autoMount() {

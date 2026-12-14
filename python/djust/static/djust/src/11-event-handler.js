@@ -319,6 +319,12 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         djLog(`[LiveView] Handling event: ${eventName}`, params);
     }
 
+    // Wait before loading indicators, optimistic updates or HTTP fallback.
+    // Navigation cancels pending page actions. Teardown has its own transport.
+    if (!teardown && !params._slotId && liveViewWS?.pendingPageMount) {
+        if (!await liveViewWS.pendingPageMount) return;
+    }
+
     // @debounce / @throttle: collapse or cap the outbound send. Runs before
     // anything else so a deferred event costs no loading state, no cache
     // lookup and no DOM work.

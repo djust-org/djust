@@ -508,6 +508,17 @@ class TestS004DebugAllowedHosts:
         assert len(s004) == 1
         assert "example.com" in s004[0].msg
 
+    def test_bracketed_ipv6_loopback_and_remote_host(self, settings):
+        from djust.checks import check_configuration
+
+        settings.DEBUG = True
+        settings.ALLOWED_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]"]
+        assert not any(e.id == "djust.S004" for e in check_configuration(None))
+        settings.ALLOWED_HOSTS = ["[::1]", "[2001:db8::1]"]
+        warnings = [e for e in check_configuration(None) if e.id == "djust.S004"]
+        assert len(warnings) == 1
+        assert "[2001:db8::1]" in warnings[0].msg and "[::1]" not in warnings[0].msg
+
     def test_s004_debug_with_only_localhost(self, settings):
         """S004 should not fire with localhost-only ALLOWED_HOSTS."""
         settings.DEBUG = True

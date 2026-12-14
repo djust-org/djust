@@ -520,6 +520,14 @@ Retired in 2.0 (#4199). Nothing reports it; djust refuses the keys at startup. D
 
 **Fix**: With more than one process (several uvicorn or gunicorn workers, several hosts), use a shared channel layer such as `channels_redis.core.RedisChannelLayer`. With one process, suppress the check. To save every turn before its reply instead, set `DJUST_STATE_SAVE_INTERVAL = 0`.
 
+### C047 — Persisted state needs a request user
+
+**Severity**: Warning
+
+Add `django.contrib.auth.middleware.AuthenticationMiddleware` after `django.contrib.sessions.middleware.SessionMiddleware` in `MIDDLEWARE`. Public views still allow anonymous visitors. If you provide your own authentication middleware, verify that it sets `request.user` with a boolean `is_authenticated` and a primary key for authenticated users before silencing the warning.
+
+---
+
 ### C301: Invalid VDOM cache TTL
 
 **Severity**: Error
@@ -1027,6 +1035,14 @@ Retired in 2.0 (#4199). Nothing reports it; the class or decorator is refused. S
 **What causes it**: A view opts its page into service-worker caching with `sw_cacheable = True`, but it reads the user, the session or persisted state, so its HTML differs per visitor. Message: '<view> sets sw_cacheable = True, but its code reads request.user; the service worker would keep this page's HTML for anyone who opens the URL in that browser.'
 
 **Fix**: Remove `sw_cacheable = True`, or render the same HTML for every visitor. Suppress with `DJUST_CONFIG = {"suppress_checks": ["V037"]}` if the read cannot change the HTML.
+
+### V038 — Inherited exposure grant
+
+**Severity**: Error
+
+A routed view inherited permissions from another class. Declare the named field again on the concrete view. Use `selection = state("")` to render a selection, or `selection = state("", persist="server")` if it must survive reconnects. Review any client access separately. Silencing this check leaves the runtime refusal in place.
+
+---
 
 <!-- END GENERATED check-sections:V -->
 
