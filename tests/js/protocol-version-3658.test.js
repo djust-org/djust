@@ -280,7 +280,9 @@ describe('initial WebSocket mount (#4425)', () => {
         await Promise.resolve();
         expect(window.fetch).not.toHaveBeenCalled();
         expect(sent.filter(f => f.type === 'event')).toHaveLength(0);
-        await lv.handleMessage({type: 'mount', view: 'test.V', protocol: PROTOCOL, version: 1});
+        await lv.handleMessage({ type: 'mount', view: 'test.Sidebar', protocol: PROTOCOL, version: 1 });
+        expect(sent.filter(f => f.type === 'event')).toHaveLength(0);
+        await lv.handleMessage({ type: 'mount', view: 'test.V', protocol: PROTOCOL, version: 1 });
         const events = sent.filter(f => f.type === 'event');
         expect(events).toHaveLength(1);
         expect(events[0]).toMatchObject({event: 'submit_form', params: {quantity: '4'}});

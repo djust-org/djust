@@ -502,8 +502,7 @@ class LiveViewWebSocket {
             }
             this.reconnectAttempts = 0;
             this._intentionalDisconnect = false;
-            const page = findPageViewContainer()?.getAttribute('dj-view');
-            if (page) this._beginPageMount(page);
+            if (findPageViewContainer()?.getAttribute('dj-view')) this._beginPageMount();
 
             // Connection state CSS classes
             document.body.classList.add('dj-connected');
@@ -824,7 +823,11 @@ class LiveViewWebSocket {
                     && typeof window.djust._captureFormRecovery === 'function'
                     ? window.djust._captureFormRecovery() : null;
                 this.viewMounted = true;
-                if (!inSlot && data.view === this.primaryViewPath) this._finishPageMount(true);
+                // Direct mounts may arrive without a preceding autoMount.
+                // Only a requested primary mount has a path to match (#2721).
+                if (!inSlot && (!this.primaryViewPath || data.view === this.primaryViewPath)) {
+                    this._finishPageMount(true);
+                }
                 if (globalThis.djustDebug) console.log('[LiveView] View mounted: %s', String(data.view));
                 // #2966: the server's answer to a reconnect's track_static.
                 if (data.stale_static && data.view === this.primaryViewPath &&
@@ -1466,7 +1469,10 @@ class LiveViewWebSocket {
             return false;
         }
 
-        if (options.primary) this._beginPageMount(viewPath);
+        if (options.primary) {
+            this.primaryViewPath = viewPath;
+            this._beginPageMount();
+        }
 
         if (globalThis.djustDebug) console.log('[LiveView] Mounting view:', viewPath);
         // Detect browser timezone for server-side local time rendering
@@ -1609,8 +1615,7 @@ class LiveViewWebSocket {
 
     // #4425: between opening the socket and applying its page mount, an
     // HTTP write can be overwritten on screen by the older mount HTML.
-    _beginPageMount(viewPath) {
-        this.primaryViewPath = viewPath;
+    _beginPageMount() {
         if (!this.pendingPageMount) {
             this.pendingPageMount = new Promise(resolve => { this._resolvePageMount = resolve; });
         }
