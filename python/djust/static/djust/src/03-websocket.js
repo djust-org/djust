@@ -502,7 +502,8 @@ class LiveViewWebSocket {
             }
             this.reconnectAttempts = 0;
             this._intentionalDisconnect = false;
-            if (findPageViewContainer()?.getAttribute('dj-view')) this._beginPageMount();
+            const page = findPageViewContainer()?.getAttribute('dj-view');
+            if (page) this._beginPageMount(page);
 
             // Connection state CSS classes
             document.body.classList.add('dj-connected');
@@ -1465,10 +1466,7 @@ class LiveViewWebSocket {
             return false;
         }
 
-        if (options.primary) {
-            this.primaryViewPath = viewPath;
-            this._beginPageMount();
-        }
+        if (options.primary) this._beginPageMount(viewPath);
 
         if (globalThis.djustDebug) console.log('[LiveView] Mounting view:', viewPath);
         // Detect browser timezone for server-side local time rendering
@@ -1611,7 +1609,8 @@ class LiveViewWebSocket {
 
     // #4425: between opening the socket and applying its page mount, an
     // HTTP write can be overwritten on screen by the older mount HTML.
-    _beginPageMount() {
+    _beginPageMount(viewPath) {
+        this.primaryViewPath = viewPath;
         if (!this.pendingPageMount) {
             this.pendingPageMount = new Promise(resolve => { this._resolvePageMount = resolve; });
         }
