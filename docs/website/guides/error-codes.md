@@ -520,7 +520,7 @@ Retired in 2.0 (#4199). Nothing reports it; djust refuses the keys at startup. D
 
 **Fix**: With more than one process (several uvicorn or gunicorn workers, several hosts), use a shared channel layer such as `channels_redis.core.RedisChannelLayer`. With one process, suppress the check. To save every turn before its reply instead, set `DJUST_STATE_SAVE_INTERVAL = 0`.
 
-### C047 — Persisted state needs a request user
+### C047: Persisted state needs a request user
 
 **Severity**: Warning
 
@@ -1036,13 +1036,11 @@ Retired in 2.0 (#4199). Nothing reports it; the class or decorator is refused. S
 
 **Fix**: Remove `sw_cacheable = True`, or render the same HTML for every visitor. Suppress with `DJUST_CONFIG = {"suppress_checks": ["V037"]}` if the read cannot change the HTML.
 
-### V038 — Inherited exposure grant
+### V038: Inherited exposure grant
 
 **Severity**: Error
 
 A routed view inherited permissions from another class. Declare the named field again on the concrete view. Use `selection = state("")` to render a selection, or `selection = state("", persist="server")` if it must survive reconnects. Review any client access separately. Silencing this check leaves the runtime refusal in place.
-
----
 
 <!-- END GENERATED check-sections:V -->
 
