@@ -8575,18 +8575,18 @@ const globalLoadingManager = {
     },
 
     stopLoading(eventName, triggerElement) {
+        // Each completion ends its own action's entry: the trigger it started
+        // with, or none. A trigger-less completion must not wait on, or
+        // clear, a pending action that named a trigger (#4438).
+        const trigger = triggerElement || null;
         for (const batch of _pendingAsyncBatches.values()) {
-            if (batch.eventName === eventName && (triggerElement
-                ? batch.trigger === triggerElement
-                : this.scopeFor(batch.trigger) === null)) return;
+            if (batch.eventName === eventName && (batch.trigger || null) === trigger) return;
         }
         // Loading scopes coalesce DOM triggers; the request registry is the
         // authority for overlapping sends from the same trigger.
         for (const ref of _pendingEventRefs) {
-            const pendingTrigger = _pendingTriggerEls.get(ref);
-            if (_pendingEventNames.get(ref) === eventName && (triggerElement
-                ? pendingTrigger === triggerElement
-                : this.scopeFor(pendingTrigger) === null)) return;
+            if (_pendingEventNames.get(ref) === eventName &&
+                (_pendingTriggerEls.get(ref) || null) === trigger) return;
         }
         const scopes = this.pendingScopes.get(eventName);
         if (!scopes) return;
@@ -8600,11 +8600,11 @@ const globalLoadingManager = {
                     break;
                 }
             }
-        } else if (scopes.has(null)) {
-            // Legacy page-level background completion has no trigger. It may
-            // finish page work, but never clear an embedded component's work.
+        } else if (scopes.get(null)?.delete(null)) {
+            // A completion without a trigger ends the page-level, trigger-less
+            // entry only: never an embedded component's work, and never a
+            // page control's action still in flight (#4438).
             owner = null;
-            scopes.get(null).clear();
         }
         if (owner === undefined) return;
         this.syncPending();
@@ -8973,6 +8973,9 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
     }
 }
 
+/** A held action reached its one page-mount limit (#4437): send it now. */
+const HOLD_EXPIRED = Symbol('expired');
+
 // Main Event Handler
 //
 // `_rateBypass` (#2656) is the re-entry flag for the @debounce / @throttle
@@ -9001,16 +9004,31 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         const holdTrigger = params._targetElement;
         if (holdLoading) globalLoadingManager.startLoading(eventName, holdTrigger);
         let deliver = false;
+        // One limit per action, from when it is first held (#4437). The first
+        // hold's own bound, armed by its first waiter, already ends by then;
+        // a hold the action is handed over to arms a fresh one, so from the
+        // first handover the action's own remaining time is armed too. At
+        // that limit it goes over HTTP once, as a hold's own bound releases
+        // it. Every wait goes through the same race, so held actions resume
+        // in the order they were taken.
+        const deadline = Date.now() + PAGE_MOUNT_HOLD_MS;
+        let expire;
+        const expired = new Promise(resolve => { expire = resolve; });
+        let timer = null;
         try {
             // A released hold can hand over to a new one: a WebSocket that
             // fails over to SSE, or an SSE fresh-id retry, starts its own
             // mount, and an action sent over HTTP now would race it (#4434).
             while (pageMount) {
-                deliver = await pageMount;
-                if (!deliver) break;
+                deliver = await Promise.race([pageMount, expired]);
+                if (!deliver || deliver === HOLD_EXPIRED) break;
                 pageMount = liveViewWS?.waitForPageMount?.();
+                if (pageMount && timer === null) {
+                    timer = setTimeout(() => expire(HOLD_EXPIRED), Math.max(0, deadline - Date.now()));
+                }
             }
         } finally {
+            clearTimeout(timer);
             // Balanced here; the send path below starts its own loading state.
             if (holdLoading) globalLoadingManager.stopLoading(eventName, holdTrigger);
         }

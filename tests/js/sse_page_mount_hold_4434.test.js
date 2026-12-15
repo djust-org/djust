@@ -106,6 +106,9 @@ async function page({ failover = false, holds = null } = {}) {
         ws.reconnectAttempts = ws.maxReconnectAttempts;
         sockets[0].readyState = MockWebSocket.CLOSED;
         sockets[0].onclose({ code: 1006 });
+        // The user's next action is a later task: let the held action move
+        // to the SSE hold first, as it does in a browser (#4437).
+        for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
     }
     const sse = window.djust.liveViewInstance;
     expect(sse.transportName).toBe('sse');
