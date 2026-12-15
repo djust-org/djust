@@ -11,6 +11,53 @@
 const PAGE_MOUNT_HOLD_MS = 10000;
 
 /**
+ * The page-mount hold, shared by both socket transports (#4425, #4434): the
+ * WebSocket and the SSE stream hold page actions from the moment they start
+ * connecting until their page mount is applied, so an HTTP write cannot be
+ * overwritten on screen by the older mount HTML. One implementation, mixed
+ * into both classes, so the two cannot drift (#1646).
+ */
+const _pageMountHold = {
+    /** Start holding page actions; a no-op while a hold is already pending. */
+    _beginPageMount() {
+        if (!this.pendingPageMount) {
+            this.pendingPageMount = new Promise(resolve => { this._resolvePageMount = resolve; });
+        }
+    },
+
+    /**
+     * The promise a page action awaits before it is sent, or null when no
+     * page mount is pending. It resolves true to send (over the transport, or
+     * HTTP when it cannot carry it) and false to drop the action. The first
+     * waiter arms a PAGE_MOUNT_HOLD_MS bound: a mount that never answers
+     * releases every held action to the HTTP fallback once (#4425).
+     */
+    waitForPageMount() {
+        if (!this.pendingPageMount) return null;
+        if (!this._pageMountTimer) {
+            this._pageMountTimer = setTimeout(() => {
+                this._pageMountTimer = null;
+                this._finishPageMount(true);
+            }, PAGE_MOUNT_HOLD_MS);
+        }
+        return this.pendingPageMount;
+    },
+
+    /** Release held actions: `deliver` true sends them, false drops them. */
+    _finishPageMount(deliver) {
+        if (this._pageMountTimer) {
+            clearTimeout(this._pageMountTimer);
+            this._pageMountTimer = null;
+        }
+        // Resolving twice is impossible: the resolver is dropped here, so a
+        // late mount after a timeout or close cannot send an action again.
+        this._resolvePageMount?.(deliver);
+        this._resolvePageMount = null;
+        this.pendingPageMount = null;
+    },
+};
+
+/**
  * #2632: the PAGE-LEVEL LiveView container.
  *
  * `{% live_render %}` emits a VALUELESS `dj-view` on sticky roots
@@ -1627,44 +1674,6 @@ class LiveViewWebSocket {
         return true;
     }
 
-    // #4425: between opening the socket and applying its page mount, an
-    // HTTP write can be overwritten on screen by the older mount HTML.
-    _beginPageMount() {
-        if (!this.pendingPageMount) {
-            this.pendingPageMount = new Promise(resolve => { this._resolvePageMount = resolve; });
-        }
-    }
-
-    /**
-     * The promise a page action awaits before it is sent, or null when no
-     * page mount is pending. It resolves true to send (over the socket, or
-     * HTTP when there is none) and false to drop the action. The first
-     * waiter arms a PAGE_MOUNT_HOLD_MS bound: a mount that never answers
-     * releases every held action to the HTTP fallback once (#4425).
-     */
-    waitForPageMount() {
-        if (!this.pendingPageMount) return null;
-        if (!this._pageMountTimer) {
-            this._pageMountTimer = setTimeout(() => {
-                this._pageMountTimer = null;
-                this._finishPageMount(true);
-            }, PAGE_MOUNT_HOLD_MS);
-        }
-        return this.pendingPageMount;
-    }
-
-    _finishPageMount(deliver) {
-        if (this._pageMountTimer) {
-            clearTimeout(this._pageMountTimer);
-            this._pageMountTimer = null;
-        }
-        // Resolving twice is impossible: the resolver is dropped here, so a
-        // late mount after a timeout or close cannot send an action again.
-        this._resolvePageMount?.(deliver);
-        this._resolvePageMount = null;
-        this.pendingPageMount = null;
-    }
-
     autoMount() {
         // The page-level container (#2632). The former
         // `[dj-root][dj-view]` fallback was dead code — `[dj-view]` is a
@@ -1833,6 +1842,8 @@ class LiveViewWebSocket {
         if (globalThis.djustDebug) console.log('[LiveView] Heartbeat started (interval:', interval, 'ms)');
     }
 }
+
+Object.assign(LiveViewWebSocket.prototype, _pageMountHold);
 
 // Expose LiveViewWebSocket to window for client-dev.js to wrap
 window.djust.LiveViewWebSocket = LiveViewWebSocket;

@@ -1167,6 +1167,11 @@ async function applyRenderDom(transport, data, event) {
 
 /** After the DOM part: the effects, then what the WebSocket held back. */
 async function finishRenderFrame(transport, data) {
+    // A refused or redirecting page mount navigates away: page actions held
+    // for that mount must not then go out over HTTP (#4434).
+    if (Array.isArray(data.effects) && data.effects.some(e => e && e.kind === 'navigate')) {
+        transport?._finishPageMount?.(false);
+    }
     applyEffects(data.effects);
     if (!hasPendingEventRequests(transport) && _tickBuffer.length > 0) {
         if (globalThis.djustDebug) djLog('[LiveView] Flushing %d buffered frames', _tickBuffer.length);
@@ -1314,6 +1319,53 @@ async function dispatchCommonFrame(transport, data) {
  * short enough that a mount that never answers does not swallow a submit.
  */
 const PAGE_MOUNT_HOLD_MS = 10000;
+
+/**
+ * The page-mount hold, shared by both socket transports (#4425, #4434): the
+ * WebSocket and the SSE stream hold page actions from the moment they start
+ * connecting until their page mount is applied, so an HTTP write cannot be
+ * overwritten on screen by the older mount HTML. One implementation, mixed
+ * into both classes, so the two cannot drift (#1646).
+ */
+const _pageMountHold = {
+    /** Start holding page actions; a no-op while a hold is already pending. */
+    _beginPageMount() {
+        if (!this.pendingPageMount) {
+            this.pendingPageMount = new Promise(resolve => { this._resolvePageMount = resolve; });
+        }
+    },
+
+    /**
+     * The promise a page action awaits before it is sent, or null when no
+     * page mount is pending. It resolves true to send (over the transport, or
+     * HTTP when it cannot carry it) and false to drop the action. The first
+     * waiter arms a PAGE_MOUNT_HOLD_MS bound: a mount that never answers
+     * releases every held action to the HTTP fallback once (#4425).
+     */
+    waitForPageMount() {
+        if (!this.pendingPageMount) return null;
+        if (!this._pageMountTimer) {
+            this._pageMountTimer = setTimeout(() => {
+                this._pageMountTimer = null;
+                this._finishPageMount(true);
+            }, PAGE_MOUNT_HOLD_MS);
+        }
+        return this.pendingPageMount;
+    },
+
+    /** Release held actions: `deliver` true sends them, false drops them. */
+    _finishPageMount(deliver) {
+        if (this._pageMountTimer) {
+            clearTimeout(this._pageMountTimer);
+            this._pageMountTimer = null;
+        }
+        // Resolving twice is impossible: the resolver is dropped here, so a
+        // late mount after a timeout or close cannot send an action again.
+        this._resolvePageMount?.(deliver);
+        this._resolvePageMount = null;
+        this.pendingPageMount = null;
+    },
+};
 
 /**
  * #2632: the PAGE-LEVEL LiveView container.
@@ -2932,44 +2984,6 @@ class LiveViewWebSocket {
         return true;
     }
 
-    // #4425: between opening the socket and applying its page mount, an
-    // HTTP write can be overwritten on screen by the older mount HTML.
-    _beginPageMount() {
-        if (!this.pendingPageMount) {
-            this.pendingPageMount = new Promise(resolve => { this._resolvePageMount = resolve; });
-        }
-    }
-
-    /**
-     * The promise a page action awaits before it is sent, or null when no
-     * page mount is pending. It resolves true to send (over the socket, or
-     * HTTP when there is none) and false to drop the action. The first
-     * waiter arms a PAGE_MOUNT_HOLD_MS bound: a mount that never answers
-     * releases every held action to the HTTP fallback once (#4425).
-     */
-    waitForPageMount() {
-        if (!this.pendingPageMount) return null;
-        if (!this._pageMountTimer) {
-            this._pageMountTimer = setTimeout(() => {
-                this._pageMountTimer = null;
-                this._finishPageMount(true);
-            }, PAGE_MOUNT_HOLD_MS);
-        }
-        return this.pendingPageMount;
-    }
-
-    _finishPageMount(deliver) {
-        if (this._pageMountTimer) {
-            clearTimeout(this._pageMountTimer);
-            this._pageMountTimer = null;
-        }
-        // Resolving twice is impossible: the resolver is dropped here, so a
-        // late mount after a timeout or close cannot send an action again.
-        this._resolvePageMount?.(deliver);
-        this._resolvePageMount = null;
-        this.pendingPageMount = null;
-    }
-
     autoMount() {
         // The page-level container (#2632). The former
         // `[dj-root][dj-view]` fallback was dead code — `[dj-view]` is a
@@ -3139,6 +3153,8 @@ class LiveViewWebSocket {
     }
 }
 
+Object.assign(LiveViewWebSocket.prototype, _pageMountHold);
+
 // Expose LiveViewWebSocket to window for client-dev.js to wrap
 window.djust.LiveViewWebSocket = LiveViewWebSocket;
 // #1848: exposed so the mount handler (and tests) can re-execute classic
@@ -3302,6 +3318,10 @@ class LiveViewSSE {
         // is the conventional opt-in that avoids any browser-version
         // ambiguity (some older browsers treat default as "omit").
         this.eventSource = new EventSource(streamUrl, { withCredentials: true });
+        // #4434: hold page actions from stream start until this stream's page
+        // mount, as the WebSocket does (#4425): an action sent over HTTP now
+        // races the mount, whose older HTML then replaces the page.
+        this._beginPageMount();
 
         // Stash these so onopen can post the mount frame.
         this._pendingViewPath = viewPath;
@@ -3363,10 +3383,16 @@ class LiveViewSSE {
             // URL names the previous page; open a fresh owner-bound stream for
             // the current route instead of remounting the wrong view.
             if (this.eventSource && pageUrl !== window.location.pathname + window.location.search) {
+                // disconnect() drops held actions: they belong to the page
+                // the user left (#4434).
                 this.disconnect({status: 'disconnected'});
                 this.connect(this.primaryViewPath, djustQueryParams(window.location.search));
                 return;
             }
+            // #4434: a stream failure before the page mount sends held actions
+            // over HTTP once. A fresh-id retry below starts a new hold, which
+            // the held actions then wait for instead (11-event-handler.js).
+            this._finishPageMount(true);
             // #3164: the server refuses (409) a session id that is live under
             // another owner, e.g. after a login or logout in another tab
             // rotated the session. EventSource never retries a non-200, so
@@ -3417,6 +3443,9 @@ class LiveViewSSE {
         this._parameterContractFrames = new WeakMap();
         this._parameterContractSequence = 0;
         cancelEventRequests(this, null, why);
+        // Held page actions belong to this stream's page: drop them (#4434).
+        // A stream failure that should send them releases them first.
+        this._finishPageMount(false);
         // TurboNav may already have replaced the URL/DOM. Cancel immediately,
         // before a delayed close callback could send old-view edits to the new URL.
         cancelPendingRateLimits();
@@ -3569,6 +3598,9 @@ class LiveViewSSE {
                         window.djust._processAutoRecover();
                     }
                 }
+                // #4434: the page now shows this mount; held actions go out
+                // over the message POST, once.
+                if (!inSlot) this._finishPageMount(true);
                 break;
             }
 
@@ -3578,6 +3610,9 @@ class LiveViewSSE {
                 break;
 
             case 'error':
+                // A failed page mount leaves no view to run a held action:
+                // release it to the HTTP fallback, as the WebSocket does (#4434).
+                if (!inSlot) this._finishPageMount(true);
                 console.error('[SSE] Server error:', data.error);
                 // The view that frame names is not mounted on the server (its
                 // session was replaced, or it was refused): drop the client's
@@ -3869,6 +3904,9 @@ class LiveViewSSE {
         throw new Error('djust: Web Crypto API is required but not available in this environment.');
     }
 }
+
+// The page-mount hold, shared with the WebSocket (03-websocket.js, #4434).
+Object.assign(LiveViewSSE.prototype, _pageMountHold);
 
 // Expose to window for 14-init.js transport negotiation
 window.djust.LiveViewSSE = LiveViewSSE;
@@ -8957,14 +8995,21 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // shows its loading state while held. Navigation and access refusal
     // cancel the action; a failed or silent mount releases it to HTTP.
     // Teardown has its own transport.
-    const pageMount = !teardown && !params._slotId && liveViewWS?.waitForPageMount?.();
+    let pageMount = !teardown && !params._slotId && liveViewWS?.waitForPageMount?.();
     if (pageMount) {
         const holdLoading = !params._skipLoading;
         const holdTrigger = params._targetElement;
         if (holdLoading) globalLoadingManager.startLoading(eventName, holdTrigger);
-        let deliver;
+        let deliver = false;
         try {
-            deliver = await pageMount;
+            // A released hold can hand over to a new one: a WebSocket that
+            // fails over to SSE, or an SSE fresh-id retry, starts its own
+            // mount, and an action sent over HTTP now would race it (#4434).
+            while (pageMount) {
+                deliver = await pageMount;
+                if (!deliver) break;
+                pageMount = liveViewWS?.waitForPageMount?.();
+            }
         } finally {
             // Balanced here; the send path below starts its own loading state.
             if (holdLoading) globalLoadingManager.stopLoading(eventName, holdTrigger);
