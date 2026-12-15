@@ -29,9 +29,11 @@ const safeNavSrc = readScript(resolve(SRC, '02b-safe-nav.js'));
 const navSrc = readScript(resolve(SRC, '18-navigation.js'));
 const sseSrc = readScript(resolve(SRC, '03b-sse.js'));
 const frameDispatchSrc = readScript(resolve(SRC, '02c-frame-dispatch.js'));
-const wsSrc = readScript(resolve(SRC, '03-websocket.js'));
 // The page-mount hold both transports share (#4434): 03b-sse.js mixes in the
-// one defined in 03-websocket.js, so an isolated SSE scope needs it too.
+// one defined in 03-websocket.js, so an isolated SSE scope needs it too. The
+// fragment is cut from the RAW file: under coverage readScript returns
+// instrumented code, where these text markers no longer exist (#4416).
+const wsSrc = readFileSync(resolve(SRC, '03-websocket.js'), 'utf8');
 const pageMountHoldSrc = wsSrc.slice(
     wsSrc.indexOf('const PAGE_MOUNT_HOLD_MS'), wsSrc.indexOf('\n};\n', wsSrc.indexOf('const _pageMountHold')) + 4,
 );
