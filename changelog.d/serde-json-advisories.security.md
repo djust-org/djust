@@ -1,1 +1,0 @@
-- Bump the vendored Rust dependency `serde_json` from 1.0.154 to 1.0.157, which fixes RUSTSEC-2026-0649 (deserializing `RawValue` from a map skipped JSON validation), RUSTSEC-2026-0650 (parsing a `Value` from untrusted input could overflow the stack) and RUSTSEC-2026-0659 (a non-UTF-8 error message for a `bool` map key). The SBOM (`python/djust/djust.cdx.json`) is regenerated.

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.7] - 2026-12-15
+
+### Security
+
+- **djust no longer uses orjson (#4416).** Every orjson release through 3.13.0 carries unpatched advisories (PYSEC-2026-4403, -4404, -4405, -4406), including an `orjson.loads()` object-key cache that can return the wrong key on a hash collision, across requests. djust's only use was `orjson.loads()` on VDOM patch JSON, whose object keys include attribute names a template may take from data. `fast_json_loads` now always uses the standard library's `json`, and orjson is dropped from the `performance` and `dev` extras and from `uv.lock`; `djust health` no longer reports it. An application that installs orjson itself is unaffected by djust either way; it should track the upstream fix.
+- Bump the vendored Rust dependency `serde_json` from 1.0.154 to 1.0.157, which fixes RUSTSEC-2026-0649 (deserializing `RawValue` from a map skipped JSON validation), RUSTSEC-2026-0650 (parsing a `Value` from untrusted input could overflow the stack) and RUSTSEC-2026-0659 (a non-UTF-8 error message for a `bool` map key). The SBOM (`python/djust/djust.cdx.json`) is regenerated.
+
 ## [1.3.6] - 2026-12-06
 
 ### Fixed
