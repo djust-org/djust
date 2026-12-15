@@ -81,7 +81,6 @@ compression = [
     "zstandard>=0.22.0,<1",  # zstd compression for state backend
 ]
 performance = [
-    "orjson>=3.11.6,<4",
     "zstandard>=0.22.0,<1",
 ]
 # ADR-007 Phase 4 — consolidated packages. Each extra is `pip install
@@ -151,7 +150,6 @@ dev = [
     "channels-redis>=4.2,<5",
     "watchdog>=3.0.0,<8",  # File system monitoring for hot reload
     "zstandard>=0.22.0,<1",  # Compression support
-    "orjson>=3.11.6,<4",
     "click>=8.0,<9",  # Deploy CLI
     "requests>=2.28,<3",  # Deploy CLI
     "requests-mock>=1.11,<2",  # HTTP mocking for deploy CLI tests

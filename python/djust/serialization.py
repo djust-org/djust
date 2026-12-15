@@ -6,7 +6,6 @@ Extracted from live_view.py for modularity.
 
 import copy
 import functools
-import importlib.util
 import inspect
 import json
 import math
@@ -30,9 +29,6 @@ from ._mapping import mapping_items, mapping_values
 from ._class_snapshot import attribute_names, namespace
 
 logger = logging.getLogger(__name__)
-
-# Try to use orjson for faster JSON operations (2-3x faster than stdlib)
-HAS_ORJSON = importlib.util.find_spec("orjson") is not None
 
 # Sensitive-field denylist (finding #19 / CWE-200 / CWE-359).
 #
@@ -435,11 +431,15 @@ def _resolve_sensitive_fields_uncached() -> FrozenSet[str]:
 
 
 def fast_json_loads(s: Union[str, bytes]) -> Any:
-    """Parse JSON string using orjson if available, stdlib json otherwise."""
-    if HAS_ORJSON:
-        import orjson
+    """Parse a JSON string with the standard library's ``json``.
 
-        return orjson.loads(s)
+    This used ``orjson`` when it was installed. Every orjson release through
+    3.13.0 carries unpatched advisories (PYSEC-2026-4403..4406, #4416), one of
+    them in ``orjson.loads()`` itself: its object-key cache can hand back the
+    wrong key on a hash collision, across requests. The patch JSON parsed here
+    carries attribute names a template may take from data, so djust no longer
+    calls orjson at all.
+    """
     return json.loads(s)
 
 

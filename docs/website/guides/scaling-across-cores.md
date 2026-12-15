@@ -73,7 +73,6 @@ Each piece removes one ceiling. The sections below explain them.
 
 - **What it is.** CPython 3.14's free-threaded build (`python3.14t`) has no GIL, so threads run Python in parallel.
 - **djust support.** djust publishes `cp314t` wheels from 1.3. Its Rust extension declares that it does not need the GIL, so importing djust keeps the GIL off. The check is below.
-- **What not to install.** Leave out `orjson`, from djust's `performance` extra: it has no free-threaded build. djust falls back to the standard library's `json`.
 - **Check your other extensions too.** An extension that does not declare free-threading support makes CPython re-enable the GIL, and prints a warning when it does. Run this check in production, after your app's imports:
 
 ```python
