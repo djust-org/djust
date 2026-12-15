@@ -745,7 +745,24 @@ def _inserts_on_create(backend: type) -> bool:
     ``cache`` and ``file`` engines and their subclasses."""
     from django.contrib.sessions.backends import cache, db, file
 
-    return issubclass(backend, (db.SessionStore, cache.SessionStore, file.SessionStore))
+    if not issubclass(backend, (db.SessionStore, cache.SessionStore, file.SessionStore)):
+        return False
+    # A project store that draws its own keys or does its own work in create()
+    # (a key prefix, a shard, an extra field) keeps that behaviour: only a
+    # store whose create() and key drawing are Django's own takes the one-insert
+    # path (#4414 review).
+    return _defined_by_django(backend, "create") and _defined_by_django(
+        backend, "_get_new_session_key"
+    )
+
+
+def _defined_by_django(backend: type, name: str) -> bool:
+    """The class in ``backend``'s MRO that defines ``name`` is one of Django's
+    own session classes."""
+    for klass in backend.__mro__:
+        if name in vars(klass):
+            return klass.__module__.startswith("django.contrib.sessions.")
+    return False
 
 
 def create_on_first_save(session: Any) -> None:

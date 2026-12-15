@@ -160,6 +160,36 @@ def test_a_store_without_rows_is_created_as_before(monkeypatch):
     assert created == [session] and "save" not in vars(session)
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("override", ["create", "_get_new_session_key"])
+def test_a_project_store_with_its_own_create_or_keys_keeps_them(override):
+    """A db store subclass that draws its own keys, or does its own work in
+    ``create()``, is created through its own ``create()`` as before."""
+    from django.contrib.sessions.backends import db
+
+    calls = []
+
+    class ProjectStore(db.SessionStore):
+        if override == "create":
+
+            def create(self):
+                calls.append("create")
+                super().create()
+
+        else:
+
+            def _get_new_session_key(self):
+                calls.append("key")
+                return "tenant1" + super()._get_new_session_key()[7:]
+
+    session = ProjectStore()
+    create_on_first_save(session)
+    assert calls, "the project's own create()/key drawing must run"
+    assert "save" not in vars(session)
+    if override == "_get_new_session_key":
+        assert session.session_key.startswith("tenant1")
+
+
 @override_settings(SESSION_ENGINE=DB, LIVEVIEW_ALLOWED_MODULES=[_MOD])
 def test_gate_off_create_is_what_made_the_extra_queries(monkeypatch):
     """With ``create()`` back, the same page load makes the old round trips."""
