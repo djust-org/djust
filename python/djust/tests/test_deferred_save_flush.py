@@ -408,7 +408,26 @@ async def test_a_flush_that_is_not_authorized_writes_nothing(runtimes, monkeypat
             await comm.disconnect()
 
 
-async def test_a_refusal_at_a_close_or_shutdown_is_final_at_once(runtimes, monkeypatch):
+@pytest.fixture
+def runtimes_registry():
+    """An empty process-wide unsaved registry for the test, and after it.
+
+    ``flush_unsaved_states`` flushes EVERY runtime of the process that owes a
+    save, and returns how many it wrote. An earlier test in the same worker can
+    leave runtimes it never closed in the registry until the cyclic GC collects
+    them (``test_background_parameter_contracts`` leaves one per case); the
+    shutdown flush then writes those and counts them (#4416: ``assert 2 == 0``
+    on Python 3.14 and 3.15, whose collector runs later). Same isolation as
+    ``test_deferred_save_sse_shutdown.runtimes_registry``.
+    """
+    runtime._UNSAVED_RUNTIMES.clear()
+    yield
+    runtime._UNSAVED_RUNTIMES.clear()
+
+
+async def test_a_refusal_at_a_close_or_shutdown_is_final_at_once(
+    runtimes, runtimes_registry, monkeypatch
+):
     """A flush that cannot try again (a close, the shutdown flush) forgets on
     the first refusal: nothing is written into a session that refuses the
     turn, and the runtime does not stay registered as owing a save."""
@@ -422,7 +441,7 @@ async def test_a_refusal_at_a_close_or_shutdown_is_final_at_once(runtimes, monke
                 raise ExposureError("Explicit event session is no longer valid")
 
             monkeypatch.setattr(rt, "authorize_explicit_turn", refused)
-            assert rt in runtime._UNSAVED_RUNTIMES
+            assert list(runtime._UNSAVED_RUNTIMES) == [rt]
             assert await runtime.flush_unsaved_states("shutdown") == 0
             assert not rt.state_unsaved and rt not in runtime._UNSAVED_RUNTIMES
         finally:
