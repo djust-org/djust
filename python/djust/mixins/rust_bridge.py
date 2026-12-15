@@ -1324,9 +1324,9 @@ class RustBridgeMixin:
         if request is None:
             return None
         try:
-            from django.middleware.csrf import get_token
+            from ..security.csrf import csrf_token_for
 
-            token: str = get_token(request)
+            token: str = csrf_token_for(request)
         except Exception:
             logging.getLogger("djust.rust_bridge").warning(
                 "Failed to inject csrf_token into Rust context",

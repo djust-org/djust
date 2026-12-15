@@ -16,6 +16,7 @@ value, unmasks legacy 64-character cookies, and reads the session instead when
 
 from __future__ import annotations
 
+import functools
 import logging
 from typing import Any, Mapping, Optional
 
@@ -92,3 +93,63 @@ async def abind_csrf_cookie(request: Any, scope: Optional[Mapping[str, Any]] = N
         await sync_to_async(bind_csrf_cookie)(request, scope)
     else:
         bind_csrf_cookie(request, scope)
+
+
+#: The request attribute holding ``(secret, masked token)`` from this request's
+#: last :func:`csrf_token_for` call.
+_HELD_ATTR = "_djust_csrf_token"
+
+
+def csrf_token_for(request: Any) -> str:
+    """``get_token(request)``, masked once per request (#4414).
+
+    Each ``get_token()`` masks the secret with 32 new random characters. A
+    page load asked for it twice (``ensure_csrf_cookie``, then the render),
+    and the mask is most of what the token costs. The masked token is kept on
+    the request with the secret it masks and handed back while that secret is
+    unchanged; ``rotate_token()`` (a login) changes the secret, and the next
+    call masks the new one. One token in several places on one page is what
+    Django's own ``{% csrf_token %}`` does for a ``RequestContext``.
+    """
+    from django.middleware.csrf import get_token
+
+    secret = request.META.get("CSRF_COOKIE")
+    held = getattr(request, _HELD_ATTR, None)
+    if secret is not None and held is not None and held[0] == secret:
+        request.META["CSRF_COOKIE_NEEDS_UPDATE"] = True  # get_token()'s side effect
+        return str(held[1])
+    token: str = get_token(request)
+    setattr(request, _HELD_ATTR, (request.META.get("CSRF_COOKIE"), token))
+    return token
+
+
+@functools.lru_cache(maxsize=None)
+def _ensure_csrf_cookie_decorator() -> Any:
+    from django.utils.decorators import decorator_from_middleware
+
+    return decorator_from_middleware(_ensure_csrf_cookie_middleware())
+
+
+def _ensure_csrf_cookie_middleware() -> Any:
+    from django.middleware.csrf import CsrfViewMiddleware
+
+    class _EnsureCsrfCookie(CsrfViewMiddleware):
+        """Django's ``ensure_csrf_cookie``, keeping the token it masks."""
+
+        def _reject(self, request: Any, reason: str) -> None:  # noqa: dead-method-allowed (CsrfViewMiddleware calls it)
+            return None
+
+        def process_view(
+            self, request: Any, callback: Any, callback_args: Any, callback_kwargs: Any
+        ) -> Any:
+            retval = super().process_view(request, callback, callback_args, callback_kwargs)
+            csrf_token_for(request)  # sends the cookie, as get_token() does
+            return retval
+
+    return _EnsureCsrfCookie
+
+
+def ensure_csrf_cookie(view_func: Any) -> Any:
+    """Django's ``ensure_csrf_cookie``; the token it masks is the one
+    :func:`csrf_token_for` hands back for the rest of the request."""
+    return _ensure_csrf_cookie_decorator()(view_func)

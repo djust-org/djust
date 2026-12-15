@@ -37,7 +37,6 @@ from django.http import (
 )
 from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.csrf import ensure_csrf_cookie
 from django.db import models
 
 from ..serialization import normalize_django_value
@@ -47,6 +46,7 @@ from ..validation import (
     validated_call_arguments,
 )
 from ..security import safe_setattr, sanitize_for_log
+from ..security.csrf import ensure_csrf_cookie
 from ..security.event_guard import is_safe_event_name
 from ..decorators import is_push_only
 from ..hooks import run_on_mount_hooks
@@ -762,7 +762,7 @@ class RequestMixin:
                 except AttributeError:
                     pass
 
-    @method_decorator(ensure_csrf_cookie)
+    @method_decorator(ensure_csrf_cookie)  # djust.security.csrf: masks once (#4414)
     def get(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> HttpResponse:
         """Handle GET requests - initial page load, as one ``mount`` turn (ADR-044).
 
@@ -878,9 +878,11 @@ class RequestMixin:
         self._assign_component_ids()
         t_assign = (time.perf_counter() - t0) * 1000
 
-        # Ensure session exists
+        # Ensure the session has its key; it is stored at its first save (#4414).
         if not request.session.session_key:
-            request.session.create()
+            from .._session_merge import create_on_first_save
+
+            create_on_first_save(request.session)
 
         # A page load is a fresh mount() and a new tab (#4106): its state is
         # saved as mount() left it, under an id the page carries and its client

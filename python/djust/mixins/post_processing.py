@@ -309,7 +309,6 @@ class PostProcessingMixin:
         csrf_meta = ""
         request = getattr(self, "request", None)
         if request is not None:
-            from django.middleware.csrf import get_token
             from django.utils.html import escape
 
             # The token the render already masked, when it has one: each
@@ -319,7 +318,9 @@ class PostProcessingMixin:
             if for_render is not None:
                 token = for_render(request)
             if token is None:
-                token = get_token(request)
+                from ..security.csrf import csrf_token_for
+
+                token = csrf_token_for(request)
             csrf_meta = (
                 f'<meta name="djust-csrf-cookie" content="{escape(settings.CSRF_COOKIE_NAME)}">'
                 f'<meta name="djust-csrf-token" content="{escape(token)}">'
