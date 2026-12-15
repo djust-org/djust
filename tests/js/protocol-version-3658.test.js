@@ -12,12 +12,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import fs from 'fs';
+import { packManifest } from './_parameter_manifest.js';
 import { PROTOCOL } from './_helpers.js';
 
 const clientCode = fs.readFileSync('./python/djust/static/djust/client.js', 'utf-8');
 
 /** A page with the full bundle; `reloads` counts location.reload() calls. */
-function page({ storage = true, websocket = true } = {}) {
+function page({ storage = true, websocket = true, contracts, connecting = false, body } = {}) {
     const virtualConsole = new VirtualConsole();
     const reloads = [];
     virtualConsole.on('jsdomError', (e) => {
@@ -25,7 +26,8 @@ function page({ storage = true, websocket = true } = {}) {
     });
     const dom = new JSDOM(
         '<!DOCTYPE html><html><head></head><body>'
-        + '<div dj-view="test.V" dj-root><button id="btn" dj-click="save">go</button></div>'
+        + (body || '<div dj-view="test.V" dj-root><button id="btn" dj-click="save">go</button></div>')
+        + (contracts ? `<script type="application/json" data-djust-parameter-contracts>${JSON.stringify({view: 'test.V', contracts})}</script>` : '')
         + '</body></html>',
         { runScripts: 'dangerously', url: 'http://localhost/', pretendToBeVisual: true, virtualConsole }
     );
@@ -39,7 +41,7 @@ function page({ storage = true, websocket = true } = {}) {
         static CLOSED = 3;
         constructor(url) {
             this.url = url;
-            this.readyState = MockWebSocket.OPEN;
+            this.readyState = connecting ? MockWebSocket.CONNECTING : MockWebSocket.OPEN;
             sockets.push(this);
         }
         send(message) { sent.push(JSON.parse(message)); }
@@ -257,4 +259,204 @@ describe('close code 4409', () => {
         expect(reloads).toHaveLength(1);
         expect(errors).toHaveLength(0);
     });
+});
+
+describe('initial WebSocket mount (#4425)', () => {
+    async function mounting(contracts) {
+        const ctx = page({ contracts });
+        const lv = ctx.window.djust.liveViewInstance;
+        ctx.window.fetch = vi.fn(async () => ({
+            ok: true, status: 200, headers: { get: () => null },
+            json: async () => ({ type: 'render', effects: [] }),
+        }));
+        await lv.handleMessage({type: 'connect', protocol: PROTOCOL, session_id: 's'});
+        expect(ctx.sent.filter(f => f.type === 'mount')).toHaveLength(1);
+        return { ...ctx, lv };
+    }
+
+    it('waits for the page mount and submits once, without an HTTP write', async () => {
+        const { dom, window, sent, lv } = await mounting();
+        const save = window.djust.handleEvent('submit_form', { quantity: '4' });
+        await Promise.resolve();
+        expect(window.fetch).not.toHaveBeenCalled();
+        expect(sent.filter(f => f.type === 'event')).toHaveLength(0);
+        await lv.handleMessage({ type: 'mount', view: 'test.Sidebar', protocol: PROTOCOL, version: 1 });
+        expect(sent.filter(f => f.type === 'event')).toHaveLength(0);
+        await lv.handleMessage({ type: 'mount', view: 'test.V', protocol: PROTOCOL, version: 1 });
+        const events = sent.filter(f => f.type === 'event');
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({event: 'submit_form', params: {quantity: '4'}});
+        await lv.handleMessage({type: 'render', ref: events[0].ref, effects: []});
+        await save;
+        expect(window.fetch).not.toHaveBeenCalled();
+        dom.window.close();
+    });
+
+    it('preserves the submitted form values across a delayed mount', async () => {
+        const contracts = packManifest({ version: 1, owners: [{
+            view_id: null, component_id: null,
+            handlers: { save: { policy: 'strict', coerce_types: true, parameters: [
+                { name: 'amount', type: 'str', kind: 'positional_or_keyword', required: true, reduced_checking: false },
+            ] } },
+        }] });
+        const { dom, window, sent, lv } = await mounting(contracts);
+        const root = window.document.querySelector('[dj-root]');
+        root.innerHTML = '<form dj-submit="save"><input name="amount" value="6"></form>';
+        root.querySelector('input').value = '4';
+        root.querySelector('form').requestSubmit();
+        expect(window.fetch).not.toHaveBeenCalled();
+        await lv.handleMessage({ type: 'mount', view: 'test.V', protocol: PROTOCOL, version: 1, parameter_contracts: contracts });
+        const events = sent.filter(f => f.type === 'event');
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ event: 'save', params: { amount: '4' } });
+        await lv.handleMessage({ type: 'render', ref: events[0].ref, effects: [] });
+        expect(window.fetch).not.toHaveBeenCalled();
+        dom.window.close();
+    });
+
+    it('falls back once if the socket drops before any event was sent', async () => {
+        const { dom, window, sent, lv } = await mounting();
+        const save = window.djust.handleEvent('save', {});
+        expect(window.fetch).not.toHaveBeenCalled();
+        lv.ws.close();
+        lv.ws.onclose({code: 1006});
+        await save;
+        expect(window.fetch).toHaveBeenCalledTimes(1);
+        expect(sent.some(f => f.type === 'event')).toBe(false);
+        dom.window.close();
+    });
+
+    it('cancels a held edit when the server refuses access', async () => {
+        const { dom, window, sent, lv } = await mounting();
+        const save = window.djust.handleEvent('save', {});
+        lv.ws.close();
+        lv.ws.onclose({ code: 4403 });
+        await save;
+        expect(window.fetch).not.toHaveBeenCalled();
+        expect(sent.some(f => f.type === 'event')).toBe(false);
+        dom.window.close();
+    });
+
+    it('does not submit an outgoing page edit after intentional disconnect', async () => {
+        const { dom, window, sent, lv } = await mounting();
+        const save = window.djust.handleEvent('save', {});
+        lv.disconnect();
+        await save;
+        expect(window.fetch).not.toHaveBeenCalled();
+        expect(sent.some(f => f.type === 'event')).toBe(false);
+        dom.window.close();
+    });
+});
+
+describe('a page action before the mount answers (#4425 follow-up)', () => {
+    const okFetch = () => vi.fn(async () => ({
+        ok: true, status: 200, headers: { get: () => null },
+        json: async () => ({ type: 'render', effects: [] }),
+    }));
+    const events = (sent) => sent.filter(f => f.type === 'event');
+
+    it('holds an action while the socket is still connecting, then sends it once over the socket', async () => {
+        const ctx = page({ connecting: true });
+        const { window, sent, sockets } = ctx;
+        const lv = window.djust.liveViewInstance;
+        window.fetch = okFetch();
+        const save = window.djust.handleEvent('save', { n: '4' });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(window.fetch).not.toHaveBeenCalled();
+        sockets[0].readyState = 1;
+        sockets[0].onopen({});
+        await lv.handleMessage({ type: 'connect', protocol: PROTOCOL, session_id: 's' });
+        await lv.handleMessage({ type: 'mount', view: 'test.V', protocol: PROTOCOL, version: 1 });
+        expect(events(sent)).toHaveLength(1);
+        await lv.handleMessage({ type: 'render', ref: events(sent)[0].ref, effects: [] });
+        await save;
+        expect(window.fetch).not.toHaveBeenCalled();
+        ctx.dom.window.close();
+    });
+
+    it('falls back to HTTP once when a connecting socket fails', async () => {
+        const ctx = page({ connecting: true });
+        const { window, sent, sockets } = ctx;
+        window.fetch = okFetch();
+        const save = window.djust.handleEvent('save', {});
+        await Promise.resolve();
+        expect(window.fetch).not.toHaveBeenCalled();
+        sockets[0].readyState = 3;
+        sockets[0].onclose({ code: 1006 });
+        await save;
+        expect(window.fetch).toHaveBeenCalledTimes(1);
+        expect(events(sent)).toHaveLength(0);
+        ctx.dom.window.close();
+    });
+
+    async function mounted() {
+        const ctx = page();
+        const lv = ctx.window.djust.liveViewInstance;
+        ctx.window.fetch = okFetch();
+        await lv.handleMessage({ type: 'connect', protocol: PROTOCOL, session_id: 's' });
+        return { ...ctx, lv };
+    }
+
+    it('falls back to HTTP once when the mount answers with an error', async () => {
+        const { dom, window, sent, lv } = await mounted();
+        const save = window.djust.handleEvent('save', {});
+        await Promise.resolve();
+        expect(window.fetch).not.toHaveBeenCalled();
+        await lv.handleMessage({ type: 'error', error: 'View not found' });
+        await save;
+        expect(window.fetch).toHaveBeenCalledTimes(1);
+        expect(events(sent)).toHaveLength(0);
+        dom.window.close();
+    });
+
+    it('stops waiting for a mount that never answers, and never sends the action twice', async () => {
+        const { dom, window, sent, lv } = await mounted();
+        const holds = [];
+        const realSetTimeout = window.setTimeout;
+        window.setTimeout = (fn, ms, ...rest) => {
+            if (ms === 10000) { holds.push(fn); return 0; }
+            return realSetTimeout(fn, ms, ...rest);
+        };
+        const save = window.djust.handleEvent('save', {});
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(window.fetch).not.toHaveBeenCalled();
+        expect(holds).toHaveLength(1);
+        holds[0]();
+        await save;
+        expect(window.fetch).toHaveBeenCalledTimes(1);
+        // The late mount must not deliver the action a second time.
+        await lv.handleMessage({ type: 'mount', view: 'test.V', protocol: PROTOCOL, version: 1 });
+        await Promise.resolve();
+        expect(events(sent)).toHaveLength(0);
+        expect(window.fetch).toHaveBeenCalledTimes(1);
+        dom.window.close();
+    });
+
+    it('shows loading state while an action is held', async () => {
+        const ctx = page({ body: '<div dj-view="test.V" dj-root><button id="btn" dj-click="save" dj-loading.disable>go</button></div>' });
+        const { window, sent } = ctx;
+        const lv = window.djust.liveViewInstance;
+        window.fetch = okFetch();
+        await lv.handleMessage({ type: 'connect', protocol: PROTOCOL, session_id: 's' });
+        const btn = window.document.getElementById('btn');
+        const save = window.djust.handleEvent('save', { _targetElement: btn });
+        await Promise.resolve();
+        expect(btn.disabled).toBe(true);
+        expect(btn.classList.contains('djust-loading')).toBe(true);
+        lv.disconnect();
+        await save;
+        expect(btn.disabled).toBe(false);
+        expect(btn.classList.contains('djust-loading')).toBe(false);
+        expect(events(sent)).toHaveLength(0);
+        expect(window.fetch).not.toHaveBeenCalled();
+        ctx.dom.window.close();
+    });
+});
+
+it('advertises the current protocol before accept on automatic connections (#4426)', () => {
+    const { dom, sockets } = page();
+    expect(new URL(sockets[0].url).searchParams.get('protocol')).toBe(String(PROTOCOL));
+    dom.window.close();
 });

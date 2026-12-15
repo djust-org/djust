@@ -12,6 +12,12 @@ export const DIGEST_HEADER = 'X-Djust-Render-Digest';
 
 /** The once-per-session notice that events are going over HTTP (#1674). */
 const FALLBACK_NOTICE = /falling back to full-page HTTP re-renders/;
+/**
+ * jsdom's socket to this page's /ws/live/ fails: that failure is how the page
+ * reaches the fallback. An event now waits for it (#4425), so its error log
+ * lands before the event's answer rather than after the test.
+ */
+const SOCKET_FAILURE = /^\[LiveView\] WebSocket error:/;
 
 /** Resolves once the client initialised (it does so on DOMContentLoaded). */
 export async function loadPage(documentHtml, path = '/', {hooks = {}, before = null} = {}) {
@@ -78,7 +84,8 @@ export async function loadPage(documentHtml, path = '/', {hooks = {}, before = n
         /** The shape of the page's DOM, as the client computes it. */
         shape: () => win.djust.domShape(win.document.querySelector('[dj-root]')),
         reloads: () => reloaded + navigations.length,
-        problems: () => logs.filter(l => !FALLBACK_NOTICE.test(l[1])).map(l => l[1].slice(0, 300)),
+        problems: () => logs.filter(l => !FALLBACK_NOTICE.test(l[1]) && !SOCKET_FAILURE.test(l[1]))
+            .map(l => l[1].slice(0, 300)),
         close: () => win.close(),
     };
 }

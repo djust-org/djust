@@ -48,6 +48,7 @@ from ._protocol import (
     PROTOCOL_FIELD,
     PROTOCOL_VERSION,
     frame_protocol_ok,
+    legacy_ws_cooldown,
     reload_frame,
 )
 from ._render_operation import settle_render_operation
@@ -2555,7 +2556,9 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         """
         from ._protocol import anote_refusal, session_key_of
 
-        reload = await anote_refusal(session_key_of(self.scope.get("session")))
+        reload = await anote_refusal(
+            session_key_of(self.scope.get("session")), legacy_ws=data.get(PROTOCOL_FIELD) is None
+        )
         logger.info(
             "WebSocket %s from a client speaking protocol %s (server speaks %s): %s",
             sanitize_for_log(str(data.get("type"))),
@@ -2618,6 +2621,10 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 sanitize_for_log(rejection),
             )
             await self.close(code=4403)
+            return
+
+        if await legacy_ws_cooldown(self.scope):
+            await self.close(code=PROTOCOL_CLOSE_CODE)
             return
 
         await self.accept()

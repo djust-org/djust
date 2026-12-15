@@ -2,7 +2,7 @@
 
 <!-- BEGIN GENERATED check-count: do not edit by hand; edit docs/checks/<ID>.md and run make generated-docs -->
 
-Quick reference for all 134 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
+Quick reference for all 136 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
 
 <!-- END GENERATED check-count -->
 
@@ -57,6 +57,7 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | C044 | Config | Warning | "`inclusion_tag` in a tag library marked `djust_childless` (#4302)" |
 | C045 | Config | Retired | Retired in 2.0 when the keys were refused (#4199): `event_parameter_policy`, `reauth_on_event` or `reauth_server_turn_interval` was set. Never emitted; the ID is not reused |
 | C046 | Config | Info | The state save interval is on and the channel layer reaches only one process |
+| C047 | Config | Warning | A routed LiveView declares persistent state without Django authentication middleware |
 | C301 | Config | Error | Invalid VDOM cache TTL |
 | C302 | Config | Error | Invalid VDOM cache size |
 | C303 | Config | Info | VDOM cache disabled |
@@ -101,6 +102,7 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | V035 | LiveView | Warning | An explicit-exposure view overrides `_on_sticky_update`, which djust never calls on it |
 | V036 | LiveView | Retired | Retired in 2.0 when the spellings were refused (#4199): `parameter_policy="legacy"` or `cancel_async_on_disconnect`. Never emitted; the ID is not reused |
 | V037 | LiveView | Warning | A view that sets `sw_cacheable = True` reads the user, the session or persisted state |
+| V038 | LiveView | Error | A routed LiveView inherits a state field with a persistence or client grant |
 | S001 | Security | Error | mark_safe() with f-string (XSS risk) |
 | S002 | Security | Warning | @csrf_exempt without justification comment |
 | S003 | Security | Warning | Bare except: pass swallows all exceptions |
@@ -439,6 +441,12 @@ console.log("debug info"); // noqa: Q003
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["C046"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.C046"]`
 - **False positives**: A site that runs one process. The number of processes cannot be read from settings, so this is information only.
 
+### C047 — Persisted state needs a request user
+- **Severity**: Warning
+- **Method**: Inspect the exposure contracts of concrete URL-routed views and the configured middleware.
+- **What it detects**: A view declares server or client persistence and `MIDDLEWARE` holds neither Django's `AuthenticationMiddleware` nor a subclass of it. Binding saved state to a visitor requires `request.user` even on a public page.
+- **False positives**: Custom authentication middleware that does not subclass `AuthenticationMiddleware` may already supply the required user. After verifying that it handles both authenticated and anonymous requests, silence `djust.C047`.
+
 ### C501 — Retired
 - **Retired in**: 2.0 (time-travel debugging was removed, #4184)
 - **What it did**: noted, under `DEBUG`, that `LIVEVIEW_CONFIG['time_travel_enabled']` was on
@@ -739,6 +747,12 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 - **What it detects**: a view whose class sets `sw_cacheable = True` (#4176) and whose own code reads `request.user` or `request.session`, whose template reads `request.user`, `request.session`, `user.is_authenticated`, `user.is_anonymous` or `perms.`, that declares a `state()` field with `persist="server"` or `persist="client"`, or that sets `login_required` / `permission_required`. The opt-in service worker would keep that page's HTML in its VDOM and shell caches, and serve it to whoever opens the URL in that browser. It also reports a value other than `True` or `False` (`sw_cacheable = "yes"`): only `True` opts a page in, so the page stays uncacheable. Reads made through a helper, a mixin outside the project or a context processor are not seen.
 - **Fix**: remove `sw_cacheable = True`, or stop reading the user, the session and persisted state in this view.
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["V037"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.V037"]` if the read cannot change the HTML.
+
+### V038 — Inherited exposure grant
+- **Severity**: Error
+- **Method**: Compile the exposure contract of each concrete URL-routed LiveView.
+- **What it detects**: A base class or mixin grants persistence or client access to a state field. The concrete view must declare its own permissions. Render-only fields can be inherited.
+- **Fix**: Redeclare the named field on the concrete view with only the permissions it needs.
 
 <!-- END GENERATED check-sections:V -->
 

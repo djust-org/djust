@@ -2383,7 +2383,7 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
         non_local = [
             h
             for h in allowed
-            if h not in ("localhost", "127.0.0.1", "::1", "", "*", ".localhost")
+            if h not in ("localhost", "127.0.0.1", "::1", "[::1]", "", "*", ".localhost")
             and not h.startswith("192.168.")
             and not h.startswith("10.")
         ]

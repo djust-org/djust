@@ -115,6 +115,81 @@ def _routed_liveview_classes() -> Iterator[type]:
         return
 
 
+def _has_authentication_middleware(middleware: Any) -> bool:
+    """True when MIDDLEWARE holds AuthenticationMiddleware or a subclass of it.
+
+    A project's own subclass (for example one that also loads a profile)
+    still supplies ``request.user``. An entry that cannot be imported is not
+    this check's concern -- Django reports it when it builds the handler --
+    so it is skipped rather than raised (#4428).
+    """
+    from django.contrib.auth.middleware import AuthenticationMiddleware
+    from django.utils.module_loading import import_string
+
+    for entry in middleware or ():
+        try:
+            cls = import_string(entry)
+        except Exception:  # noqa: BLE001 -- any import failure means "not ours"
+            logger.debug("djust.C047: skipped middleware %s that could not be imported", entry)
+            continue
+        if isinstance(cls, type) and issubclass(cls, AuthenticationMiddleware):
+            return True
+    return False
+
+
+@register("djust")
+def check_routed_exposure(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
+    """Validate concrete HTTP views using the same exposure contract as a request."""
+    from django.conf import settings
+    from djust._exposure import ExposureContract, ExposureError, InheritedExposureError
+
+    messages: list[CheckMessage] = []
+    check_grants = not _is_check_suppressed("djust.V038")
+    check_user = not _is_check_suppressed("djust.C047") and not _has_authentication_middleware(
+        settings.MIDDLEWARE
+    )
+    if not (check_grants or check_user):
+        return messages
+    persisted = []
+    for cls in sorted(
+        set(_routed_liveview_classes()), key=lambda c: (c.__module__, c.__qualname__)
+    ):
+        if _is_framework_internal_class(cls) or cls.__dict__.get("abstract") is True:
+            continue
+        label = "%s.%s" % (cls.__module__, cls.__qualname__)
+        try:
+            fields = ExposureContract.from_view_class(cls).fields
+        except InheritedExposureError as exc:
+            if check_grants:
+                messages.append(
+                    DjustError(
+                        "%s inherits an exposure grant for field %r." % (label, exc.field_name),
+                        hint="Redeclare the field with state() on the concrete view, explicitly "
+                        "choosing its persistence and client permissions.",
+                        obj=cls,
+                        id="djust.V038",
+                    )
+                )
+            continue
+        except ExposureError:
+            # Other invalid declarations do not establish a persistence requirement.
+            continue
+        if check_user and any(f.persist in ("client", "server") for f in fields.values()):
+            persisted.append(label)
+    if persisted:
+        messages.append(
+            DjustWarning(
+                "Explicit persistence on %s requires authentication middleware, even for "
+                "anonymous visitors." % ", ".join(persisted),
+                hint="Add django.contrib.auth.middleware.AuthenticationMiddleware after "
+                "SessionMiddleware. If custom middleware supplies request.user with a "
+                "boolean is_authenticated, you can silence this check.",
+                id="djust.C047",
+            )
+        )
+    return messages
+
+
 def _check_routed_djust_views_allowlisted(errors: list, routed: "set[type]") -> None:
     """V015 -- djust's own URL-routed LiveViews blocked by an explicit allowlist (#2889).
 

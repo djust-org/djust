@@ -83,6 +83,8 @@ describe('WebSocket send-count dedup after N server responses (#315)', () => {
         // viewMounted is normally set by the WS onopen handler. In tests the mock
         // WS is immediately OPEN but onopen is never invoked, so set it manually.
         liveViewWS.viewMounted = true;
+        // Likewise no mount frame releases the actions held for it (#4425).
+        liveViewWS._finishPageMount(true);
         liveViewWS.enabled = true;
 
         // Spy on sendMessage — the single choke-point all WS sends go through.
