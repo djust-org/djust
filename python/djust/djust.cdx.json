@@ -797,16 +797,16 @@
       "version": "6.0.0"
     },
     {
-      "bom-ref": "rust:pkg:cargo/ahash@0.8.15",
+      "bom-ref": "rust:pkg:cargo/ahash@0.8.17",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
         }
       ],
       "name": "ahash",
-      "purl": "pkg:cargo/ahash@0.8.15",
+      "purl": "pkg:cargo/ahash@0.8.17",
       "type": "library",
-      "version": "0.8.15"
+      "version": "0.8.17"
     },
     {
       "bom-ref": "rust:pkg:cargo/aho-corasick@1.1.4",
