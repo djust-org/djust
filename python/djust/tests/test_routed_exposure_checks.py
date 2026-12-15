@@ -6,6 +6,8 @@ from django.core.checks import Error, Warning
 from django.urls import path
 
 from djust import LiveView, state
+from django.contrib.auth.middleware import AuthenticationMiddleware
+
 from djust.checks import components
 
 SESSION = "django.contrib.sessions.middleware.SessionMiddleware"
@@ -75,3 +77,20 @@ def test_custom_stack_can_suppress_the_warning_independently(settings, monkeypat
     settings.DJUST_CONFIG = {"suppress_checks": ["C047"]}
     messages = check_views(settings, monkeypatch, InheritedView, RedeclaredView)
     assert [m.id for m in messages] == ["djust.V038"]
+
+
+class ProfileAuthenticationMiddleware(AuthenticationMiddleware):
+    """A project subclass: it still supplies request.user."""
+
+
+def test_authentication_middleware_subclass_satisfies_the_check(settings, monkeypatch):
+    settings.MIDDLEWARE = [SESSION, f"{__name__}.ProfileAuthenticationMiddleware"]
+    assert not check_views(settings, monkeypatch, RedeclaredView)
+
+
+def test_unimportable_middleware_is_skipped_not_raised(settings, monkeypatch):
+    settings.MIDDLEWARE = [SESSION, "project.missing.Middleware"]
+    messages = check_views(settings, monkeypatch, RedeclaredView)
+    assert [m.id for m in messages] == ["djust.C047"]
+    settings.MIDDLEWARE = [SESSION, "project.missing.Middleware", AUTH]
+    assert not check_views(settings, monkeypatch, RedeclaredView)

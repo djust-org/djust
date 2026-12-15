@@ -115,6 +115,28 @@ def _routed_liveview_classes() -> Iterator[type]:
         return
 
 
+def _has_authentication_middleware(middleware: Any) -> bool:
+    """True when MIDDLEWARE holds AuthenticationMiddleware or a subclass of it.
+
+    A project's own subclass (for example one that also loads a profile)
+    still supplies ``request.user``. An entry that cannot be imported is not
+    this check's concern -- Django reports it when it builds the handler --
+    so it is skipped rather than raised (#4428).
+    """
+    from django.contrib.auth.middleware import AuthenticationMiddleware
+    from django.utils.module_loading import import_string
+
+    for entry in middleware or ():
+        try:
+            cls = import_string(entry)
+        except Exception:  # noqa: BLE001 -- any import failure means "not ours"
+            logger.debug("djust.C047: skipped middleware %s that could not be imported", entry)
+            continue
+        if isinstance(cls, type) and issubclass(cls, AuthenticationMiddleware):
+            return True
+    return False
+
+
 @register("djust")
 def check_routed_exposure(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     """Validate concrete HTTP views using the same exposure contract as a request."""
@@ -123,9 +145,8 @@ def check_routed_exposure(app_configs: Any, **kwargs: Any) -> list[CheckMessage]
 
     messages: list[CheckMessage] = []
     check_grants = not _is_check_suppressed("djust.V038")
-    check_user = (
-        "django.contrib.auth.middleware.AuthenticationMiddleware" not in settings.MIDDLEWARE
-        and not _is_check_suppressed("djust.C047")
+    check_user = not _is_check_suppressed("djust.C047") and not _has_authentication_middleware(
+        settings.MIDDLEWARE
     )
     if not (check_grants or check_user):
         return messages

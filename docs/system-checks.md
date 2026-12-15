@@ -444,8 +444,8 @@ console.log("debug info"); // noqa: Q003
 ### C047 — Persisted state needs a request user
 - **Severity**: Warning
 - **Method**: Inspect the exposure contracts of concrete URL-routed views and the configured middleware.
-- **What it detects**: A view declares server or client persistence and `MIDDLEWARE` omits Django's `AuthenticationMiddleware`. Binding saved state to a visitor requires `request.user` even on a public page.
-- **False positives**: Custom authentication middleware may already supply the required user. After verifying that it handles both authenticated and anonymous requests, silence `djust.C047`.
+- **What it detects**: A view declares server or client persistence and `MIDDLEWARE` holds neither Django's `AuthenticationMiddleware` nor a subclass of it. Binding saved state to a visitor requires `request.user` even on a public page.
+- **False positives**: Custom authentication middleware that does not subclass `AuthenticationMiddleware` may already supply the required user. After verifying that it handles both authenticated and anonymous requests, silence `djust.C047`.
 
 ### C501 — Retired
 - **Retired in**: 2.0 (time-travel debugging was removed, #4184)
