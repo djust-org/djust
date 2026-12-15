@@ -98,6 +98,10 @@ class LiveViewSSE {
         // is the conventional opt-in that avoids any browser-version
         // ambiguity (some older browsers treat default as "omit").
         this.eventSource = new EventSource(streamUrl, { withCredentials: true });
+        // #4434: hold page actions from stream start until this stream's page
+        // mount, as the WebSocket does (#4425): an action sent over HTTP now
+        // races the mount, whose older HTML then replaces the page.
+        this._beginPageMount();
 
         // Stash these so onopen can post the mount frame.
         this._pendingViewPath = viewPath;
@@ -159,10 +163,16 @@ class LiveViewSSE {
             // URL names the previous page; open a fresh owner-bound stream for
             // the current route instead of remounting the wrong view.
             if (this.eventSource && pageUrl !== window.location.pathname + window.location.search) {
+                // disconnect() drops held actions: they belong to the page
+                // the user left (#4434).
                 this.disconnect({status: 'disconnected'});
                 this.connect(this.primaryViewPath, djustQueryParams(window.location.search));
                 return;
             }
+            // #4434: a stream failure before the page mount sends held actions
+            // over HTTP once. A fresh-id retry below starts a new hold, which
+            // the held actions then wait for instead (11-event-handler.js).
+            this._finishPageMount(true);
             // #3164: the server refuses (409) a session id that is live under
             // another owner, e.g. after a login or logout in another tab
             // rotated the session. EventSource never retries a non-200, so
@@ -213,6 +223,9 @@ class LiveViewSSE {
         this._parameterContractFrames = new WeakMap();
         this._parameterContractSequence = 0;
         cancelEventRequests(this, null, why);
+        // Held page actions belong to this stream's page: drop them (#4434).
+        // A stream failure that should send them releases them first.
+        this._finishPageMount(false);
         // TurboNav may already have replaced the URL/DOM. Cancel immediately,
         // before a delayed close callback could send old-view edits to the new URL.
         cancelPendingRateLimits();
@@ -365,6 +378,9 @@ class LiveViewSSE {
                         window.djust._processAutoRecover();
                     }
                 }
+                // #4434: the page now shows this mount; held actions go out
+                // over the message POST, once.
+                if (!inSlot) this._finishPageMount(true);
                 break;
             }
 
@@ -374,6 +390,9 @@ class LiveViewSSE {
                 break;
 
             case 'error':
+                // A failed page mount leaves no view to run a held action:
+                // release it to the HTTP fallback, as the WebSocket does (#4434).
+                if (!inSlot) this._finishPageMount(true);
                 console.error('[SSE] Server error:', data.error);
                 // The view that frame names is not mounted on the server (its
                 // session was replaced, or it was refused): drop the client's
@@ -665,6 +684,9 @@ class LiveViewSSE {
         throw new Error('djust: Web Crypto API is required but not available in this environment.');
     }
 }
+
+// The page-mount hold, shared with the WebSocket (03-websocket.js, #4434).
+Object.assign(LiveViewSSE.prototype, _pageMountHold);
 
 // Expose to window for 14-init.js transport negotiation
 window.djust.LiveViewSSE = LiveViewSSE;

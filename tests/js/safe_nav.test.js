@@ -30,6 +30,11 @@ const navSrc = readScript(resolve(SRC, '18-navigation.js'));
 const sseSrc = readScript(resolve(SRC, '03b-sse.js'));
 const frameDispatchSrc = readScript(resolve(SRC, '02c-frame-dispatch.js'));
 const wsSrc = readScript(resolve(SRC, '03-websocket.js'));
+// The page-mount hold both transports share (#4434): 03b-sse.js mixes in the
+// one defined in 03-websocket.js, so an isolated SSE scope needs it too.
+const pageMountHoldSrc = wsSrc.slice(
+    wsSrc.indexOf('const PAGE_MOUNT_HOLD_MS'), wsSrc.indexOf('\n};\n', wsSrc.indexOf('const _pageMountHold')) + 4,
+);
 
 const ORIGIN = 'https://app.example.com';
 
@@ -225,7 +230,7 @@ describe('SSE navigate handler — scheme guard (finding #16)', () => {
         runModule(safeNavSrc, scope);
         // SSE's `navigate` is in the frame handling it shares with the
         // WebSocket transport; both run in one scope, as in the bundle.
-        runModule(frameDispatchSrc + '\n' + sseSrc, scope);
+        runModule(frameDispatchSrc + '\n' + pageMountHoldSrc + '\n' + sseSrc, scope);
 
         const SSE = window.djust.LiveViewSSE;
         const sse = new SSE();

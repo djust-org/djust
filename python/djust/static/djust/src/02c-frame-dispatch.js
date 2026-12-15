@@ -165,6 +165,11 @@ async function applyRenderDom(transport, data, event) {
 
 /** After the DOM part: the effects, then what the WebSocket held back. */
 async function finishRenderFrame(transport, data) {
+    // A refused or redirecting page mount navigates away: page actions held
+    // for that mount must not then go out over HTTP (#4434).
+    if (Array.isArray(data.effects) && data.effects.some(e => e && e.kind === 'navigate')) {
+        transport?._finishPageMount?.(false);
+    }
     applyEffects(data.effects);
     if (!hasPendingEventRequests(transport) && _tickBuffer.length > 0) {
         if (globalThis.djustDebug) djLog('[LiveView] Flushing %d buffered frames', _tickBuffer.length);

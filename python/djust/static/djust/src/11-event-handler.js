@@ -323,14 +323,21 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // shows its loading state while held. Navigation and access refusal
     // cancel the action; a failed or silent mount releases it to HTTP.
     // Teardown has its own transport.
-    const pageMount = !teardown && !params._slotId && liveViewWS?.waitForPageMount?.();
+    let pageMount = !teardown && !params._slotId && liveViewWS?.waitForPageMount?.();
     if (pageMount) {
         const holdLoading = !params._skipLoading;
         const holdTrigger = params._targetElement;
         if (holdLoading) globalLoadingManager.startLoading(eventName, holdTrigger);
-        let deliver;
+        let deliver = false;
         try {
-            deliver = await pageMount;
+            // A released hold can hand over to a new one: a WebSocket that
+            // fails over to SSE, or an SSE fresh-id retry, starts its own
+            // mount, and an action sent over HTTP now would race it (#4434).
+            while (pageMount) {
+                deliver = await pageMount;
+                if (!deliver) break;
+                pageMount = liveViewWS?.waitForPageMount?.();
+            }
         } finally {
             // Balanced here; the send path below starts its own loading state.
             if (holdLoading) globalLoadingManager.stopLoading(eventName, holdTrigger);

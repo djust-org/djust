@@ -91,9 +91,18 @@ const queryParamsStart = namespaceSource.indexOf('function djustQueryParams(');
 const queryParamsSource = namespaceSource.slice(
     queryParamsStart, namespaceSource.indexOf('\n}\n', queryParamsStart) + 3,
 );
+// The page-mount hold both transports share (#4434), from 03-websocket.js.
+const wsSource = readFileSync(
+    resolve(__dirname, '../../python/djust/static/djust/src/03-websocket.js'), 'utf8'
+);
+const pageMountHoldSource = wsSource.slice(
+    wsSource.indexOf('const PAGE_MOUNT_HOLD_MS'),
+    wsSource.indexOf('\n};\n', wsSource.indexOf('const _pageMountHold')) + 4,
+);
 // Use the real shared registry rather than mocking acknowledgement semantics.
 eval(tabIdSource + '\n' + queryParamsSource + '\n' + requestSource.slice(requestSource.indexOf('// Event sequencing'),
-    requestSource.indexOf('// State management')) + '\n' + frameDispatchSource + '\n' + src); // eslint-disable-line no-eval
+    requestSource.indexOf('// State management')) + '\n' + frameDispatchSource + '\n'
+    + pageMountHoldSource + '\n' + src); // eslint-disable-line no-eval
 
 const { LiveViewSSE } = global.window.djust;
 
