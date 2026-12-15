@@ -1799,16 +1799,16 @@
       "version": "1.0.229"
     },
     {
-      "bom-ref": "rust:pkg:cargo/serde_json@1.0.154",
+      "bom-ref": "rust:pkg:cargo/serde_json@1.0.157",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
         }
       ],
       "name": "serde_json",
-      "purl": "pkg:cargo/serde_json@1.0.154",
+      "purl": "pkg:cargo/serde_json@1.0.157",
       "type": "library",
-      "version": "1.0.154"
+      "version": "1.0.157"
     },
     {
       "bom-ref": "rust:pkg:cargo/signal-hook-registry@1.4.8",
