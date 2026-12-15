@@ -22,7 +22,7 @@ ruff>=0.1
 mypy>=1.0
 
 # Documentation
-sphinx>=9.0.4
+sphinx>=9.1.1
 sphinx-rtd-theme>=3.1.0
 
 # Benchmarking
