@@ -8575,18 +8575,18 @@ const globalLoadingManager = {
     },
 
     stopLoading(eventName, triggerElement) {
+        // Each completion ends its own action's entry: the trigger it started
+        // with, or none. A trigger-less completion must not wait on, or
+        // clear, a pending action that named a trigger (#4438).
+        const trigger = triggerElement || null;
         for (const batch of _pendingAsyncBatches.values()) {
-            if (batch.eventName === eventName && (triggerElement
-                ? batch.trigger === triggerElement
-                : this.scopeFor(batch.trigger) === null)) return;
+            if (batch.eventName === eventName && (batch.trigger || null) === trigger) return;
         }
         // Loading scopes coalesce DOM triggers; the request registry is the
         // authority for overlapping sends from the same trigger.
         for (const ref of _pendingEventRefs) {
-            const pendingTrigger = _pendingTriggerEls.get(ref);
-            if (_pendingEventNames.get(ref) === eventName && (triggerElement
-                ? pendingTrigger === triggerElement
-                : this.scopeFor(pendingTrigger) === null)) return;
+            if (_pendingEventNames.get(ref) === eventName &&
+                (_pendingTriggerEls.get(ref) || null) === trigger) return;
         }
         const scopes = this.pendingScopes.get(eventName);
         if (!scopes) return;
@@ -8600,11 +8600,11 @@ const globalLoadingManager = {
                     break;
                 }
             }
-        } else if (scopes.has(null)) {
-            // Legacy page-level background completion has no trigger. It may
-            // finish page work, but never clear an embedded component's work.
+        } else if (scopes.get(null)?.delete(null)) {
+            // A completion without a trigger ends the page-level, trigger-less
+            // entry only: never an embedded component's work, and never a
+            // page control's action still in flight (#4438).
             owner = null;
-            scopes.get(null).clear();
         }
         if (owner === undefined) return;
         this.syncPending();
