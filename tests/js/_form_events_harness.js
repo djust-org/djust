@@ -75,13 +75,19 @@ export function setup(body, handlers = {}, respond = () => ({patches: []}), opti
     win.console.error = () => {};
     win.eval(source);
     win.document.dispatchEvent(new win.Event('DOMContentLoaded'));
-    const ready = ws ? win.djust.liveViewInstance.handleMessage({
+    // jsdom fires its own DOMContentLoaded after the manual one and the client
+    // initialises again: once the page has loaded, mount the socket that is live
+    // then. Otherwise events wait on (#4425), or bypass as HTTP, an unmounted one.
+    const loaded = win.document.readyState === 'complete'
+        ? Promise.resolve()
+        : new Promise(resolve => win.addEventListener('load', resolve));
+    const ready = ws ? loaded.then(() => win.djust.liveViewInstance.handleMessage({
         // The socket's contracts arrive on its mount frame (the page block is
         // the HTTP fallback's); the html is the page as it is, so the morph is a no-op.
         type: 'mount', view: 'app.Page', version: 1,
         html: win.document.querySelector('[dj-view]').outerHTML,
         parameter_contracts: contracts,
-    }) : Promise.resolve();
+    })) : Promise.resolve();
     const $ = selector => win.document.querySelector(selector);
     const settle = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
     return {dom, win, $, settle, ready, sent: () => win._sent, raw: () => win._raw, errors: () => win._errors};

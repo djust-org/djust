@@ -125,6 +125,9 @@ function createHarness(handlerConfig) {
         sent.push({ eventName, params });
         return Promise.resolve(null);
     };
+    // The recorder stands for a mounted page: no mount frame will release the
+    // actions the client holds until its first mount answers (#4425).
+    ws._finishPageMount(true);
 
     if (handlerConfig) window.djust.setHandlerConfig(handlerConfig);
 

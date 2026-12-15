@@ -319,10 +319,23 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         djLog(`[LiveView] Handling event: ${eventName}`, params);
     }
 
-    // Wait before loading indicators, optimistic updates or HTTP fallback.
-    // Navigation cancels pending page actions. Teardown has its own transport.
-    if (!teardown && !params._slotId && liveViewWS?.pendingPageMount) {
-        if (!await liveViewWS.pendingPageMount) return;
+    // Wait before optimistic updates or HTTP fallback (#4425). The trigger
+    // shows its loading state while held. Navigation and access refusal
+    // cancel the action; a failed or silent mount releases it to HTTP.
+    // Teardown has its own transport.
+    const pageMount = !teardown && !params._slotId && liveViewWS?.waitForPageMount?.();
+    if (pageMount) {
+        const holdLoading = !params._skipLoading;
+        const holdTrigger = params._targetElement;
+        if (holdLoading) globalLoadingManager.startLoading(eventName, holdTrigger);
+        let deliver;
+        try {
+            deliver = await pageMount;
+        } finally {
+            // Balanced here; the send path below starts its own loading state.
+            if (holdLoading) globalLoadingManager.stopLoading(eventName, holdTrigger);
+        }
+        if (!deliver) return;
     }
 
     // @debounce / @throttle: collapse or cap the outbound send. Runs before

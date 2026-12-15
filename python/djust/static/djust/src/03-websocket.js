@@ -4,6 +4,13 @@
 // ============================================================================
 
 /**
+ * #4425: the longest a page action waits for the first mount reply before it
+ * falls back to HTTP. Long enough for a slow mount over a working socket;
+ * short enough that a mount that never answers does not swallow a submit.
+ */
+const PAGE_MOUNT_HOLD_MS = 10000;
+
+/**
  * #2632: the PAGE-LEVEL LiveView container.
  *
  * `{% live_render %}` emits a VALUELESS `dj-view` on sticky roots
@@ -486,6 +493,11 @@ class LiveViewWebSocket {
         }
         this.ws = new WebSocket(socketUrl);
         const socket = this.ws;
+        // #4425: hold page actions from the first connection attempt, not only
+        // once the socket opens. An action sent over HTTP while the socket is
+        // still connecting races the mount that follows. `onclose` releases
+        // the hold to the HTTP fallback if this attempt fails.
+        if (findPageViewContainer()?.getAttribute('dj-view')) this._beginPageMount();
 
         this.ws.onopen = (_event) => {
             if (globalThis.djustDebug) console.log('[LiveView] WebSocket connected');
@@ -502,7 +514,6 @@ class LiveViewWebSocket {
             }
             this.reconnectAttempts = 0;
             this._intentionalDisconnect = false;
-            if (findPageViewContainer()?.getAttribute('dj-view')) this._beginPageMount();
 
             // Connection state CSS classes
             document.body.classList.add('dj-connected');
@@ -1181,7 +1192,10 @@ class LiveViewWebSocket {
             }
 
             case 'error':
-                if (!inSlot) this._finishPageMount(false);
+                // A failed page mount (e.g. "View not found") leaves no view to
+                // run a held action: release it to the HTTP fallback, as before
+                // the hold existed (#4425).
+                if (!inSlot) this._finishPageMount(true);
                 // codeql[js/log-injection] -- data.error and data.traceback are server-provided error messages, not user input
                 console.error('[LiveView] Server error:', data.error);
                 if (data.traceback) {
@@ -1621,7 +1635,31 @@ class LiveViewWebSocket {
         }
     }
 
+    /**
+     * The promise a page action awaits before it is sent, or null when no
+     * page mount is pending. It resolves true to send (over the socket, or
+     * HTTP when there is none) and false to drop the action. The first
+     * waiter arms a PAGE_MOUNT_HOLD_MS bound: a mount that never answers
+     * releases every held action to the HTTP fallback once (#4425).
+     */
+    waitForPageMount() {
+        if (!this.pendingPageMount) return null;
+        if (!this._pageMountTimer) {
+            this._pageMountTimer = setTimeout(() => {
+                this._pageMountTimer = null;
+                this._finishPageMount(true);
+            }, PAGE_MOUNT_HOLD_MS);
+        }
+        return this.pendingPageMount;
+    }
+
     _finishPageMount(deliver) {
+        if (this._pageMountTimer) {
+            clearTimeout(this._pageMountTimer);
+            this._pageMountTimer = null;
+        }
+        // Resolving twice is impossible: the resolver is dropped here, so a
+        // late mount after a timeout or close cannot send an action again.
         this._resolvePageMount?.(deliver);
         this._resolvePageMount = null;
         this.pendingPageMount = null;

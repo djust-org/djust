@@ -55,6 +55,9 @@ function createDom(bodyHtml = '') {
     try {
         dom.window.document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
     } catch (_) { /* noop */ }
+    // The mock socket stands for a mounted page: no mount frame will release
+    // the actions the client holds until its first mount answers (#4425).
+    dom.window.djust.liveViewInstance?._finishPageMount?.(true);
     return dom;
 }
 
