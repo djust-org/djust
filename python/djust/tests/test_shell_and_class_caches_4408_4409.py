@@ -131,7 +131,24 @@ def _norm(html: str) -> str:
 # --- #4408: the shell of an {% extends %} page -------------------------------
 
 
+def _prepared_in_one_pass() -> bool:
+    """Whether this page skips the separate shell render altogether.
+
+    On Django 6 an ``{% extends %}`` page is planned conservatively as a possible
+    authored partial root (``_needs_authenticated_partial_root``): the whole page
+    is prepared in ONE evaluation from the state ``_sync_state_to_rust`` already
+    synced (``prepare_authenticated_page``), so there is no second, shell-only
+    pass over the context for #4408 to narrow. Derived from the planner itself,
+    not from ``django.VERSION`` (#4416).
+    """
+    with _Templates(**{"base_4408.html": BASE, "child_4408.html": CHILD}):
+        return template_mod.TemplateMixin._needs_authenticated_partial_root(
+            CHILD, "child_4408.html"
+        )
+
+
 def test_the_shell_renders_the_same_page_without_walking_the_rows(monkeypatch):
+    one_pass = _prepared_in_one_pass()
     calls = _counting_holds_form(monkeypatch)
     page = _render()
     narrowed = len(calls)
@@ -141,8 +158,14 @@ def test_the_shell_renders_the_same_page_without_walking_the_rows(monkeypatch):
     whole = _render()
 
     assert _norm(page) == _norm(whole)
-    # The rows are the root's: the shell no longer form-checks each of them.
-    assert len(calls) - narrowed >= ROWS, (narrowed, len(calls))
+    if one_pass:
+        # No shell pass at all: nothing prepares the context a second time, so
+        # neither render form-checks a row (#4416: on Django 6 the measurement
+        # below has no shell walk to measure).
+        assert (narrowed, len(calls)) == (0, 0)
+    else:
+        # The rows are the root's: the shell no longer form-checks each of them.
+        assert len(calls) - narrowed >= ROWS, (narrowed, len(calls))
 
 
 def test_the_page_reads_names_from_the_parent_and_through_block_super():
