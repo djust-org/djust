@@ -162,13 +162,6 @@ def cmd_health(args: argparse.Namespace) -> int:
         except ImportError:
             print("[ ] zstd compression: Not installed (pip install zstandard)")
 
-        try:
-            import orjson  # noqa: F401
-
-            print("[+] orjson: Available (faster JSON)")
-        except ImportError:
-            print("[ ] orjson: Not installed (pip install orjson)")
-
         print()
 
         return 0 if status == "healthy" else 1

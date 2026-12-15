@@ -59,8 +59,7 @@ def test_djust_imports_and_serialises_without_orjson():
         "settings.configure(INSTALLED_APPS=['django.contrib.contenttypes'])\n"
         "django.setup()\n"
         "import djust, djust.serialization, djust.push\n"
-        "from djust.serialization import HAS_ORJSON, fast_json_loads\n"
-        "assert HAS_ORJSON is False\n"
+        "from djust.serialization import fast_json_loads\n"
         "assert fast_json_loads('{\"a\": [1, 2]}') == {'a': [1, 2]}\n"
         "print('ok')\n"
     )
