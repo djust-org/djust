@@ -21,7 +21,7 @@
     "eslint": "^10.16.0",
     "eslint-plugin-security": "^4.2.1",
     "happy-dom": "^21.0.4",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "magic-string": "^1.4.5",
     "terser": "^5.51.2",
     "vitest": "^5.1.2"
