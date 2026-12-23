@@ -1329,6 +1329,28 @@ BEST_PRACTICES = {
             "self._items = list(Item.objects.all())  # never convert to list — disables JIT",
         ],
     },
+    "islands": {
+        "description": (
+            "Give a slow or busy region of a page its own queries with @island: the method "
+            "returns the context of the region's template, and the page places it by name. It "
+            "loads again when a view value it reads changes, when a table it read is written, "
+            "on self.<name>.refresh() and on poll, without rendering the rest of the page. "
+            "lazy=True loads it when it scrolls into view."
+        ),
+        "example": (
+            "from djust import LiveView, state\n"
+            "from djust.islands import island\n"
+            "\n"
+            "class DashboardView(LiveView):\n"
+            '    template_name = "shop/dashboard.html"  # places it with {{ revenue }}\n'
+            "    login_required = True\n"
+            '    period = state("week")\n'
+            "\n"
+            '    @island("shop/_revenue.html", lazy=True, poll=30)\n'
+            "    def revenue(self):\n"
+            '        return {"rows": Order.objects.for_period(self.period)}'
+        ),
+    },
     "forms": {
         "description": (
             "FormMixin validates a Django form in real time. To edit one existing "

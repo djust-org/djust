@@ -2681,6 +2681,13 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         )
         logger.debug("[LiveView] _rust_view before init: %s", self._rust_view)
 
+        if not extract_liveview_root and preloaded_context is None:
+            from ..islands import render_alone
+
+            alone = render_alone(self)
+            if alone is not None:
+                return alone
+
         self._initialize_rust_view(request)
 
         # If template is a property (dynamic), update the template

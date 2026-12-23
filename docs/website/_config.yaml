@@ -167,6 +167,11 @@ navigation:
         file: guides/loading-states.md
         order: 4
         level: beginner
+      - title: Islands
+        slug: islands
+        file: guides/islands.md
+        order: 4.1
+        level: intermediate
       - title: Navigation
         slug: navigation
         file: guides/navigation.md

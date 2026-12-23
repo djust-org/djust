@@ -1442,8 +1442,13 @@ class RustBridgeMixin:
             A server-originated render (an async result) may skip its render
             on ``False``; an event turn already decided with its own snapshot.
         """
+        from ..islands import sync_answer
         from ..sync_turn import run_sync_step
 
+        # A turn that only has islands to render does not build the page's context.
+        answer = sync_answer(self)
+        if answer is not None:
+            return answer
         return bool(run_sync_step(self, "render", self._sync_state_to_rust_body, preloaded_context))
 
     def _sync_state_to_rust_body(self, preloaded_context: Optional[Dict[str, Any]] = None) -> bool:
