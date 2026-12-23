@@ -381,3 +381,48 @@ class TestT018AbstractAndSuppression:
         finally:
             del T018NoqaView
             _force_gc()
+
+
+class TestT018ContextProviderNames:
+    """A name a framework mixin's context provider renders is defined, for every mixin."""
+
+    def test_provider_names_resolve_and_a_typo_still_fires(self):
+        from djust.checks.templates import check_undefined_template_vars
+        from djust.drafts import DraftModeMixin
+        from djust.live_tasks import LiveTaskMixin
+        from djust.live_view import LiveView
+
+        class T018ProviderView(LiveTaskMixin, DraftModeMixin, LiveView):
+            exposure_policy = "explicit"
+            template = "<div>{{ live_tasks.export }}{{ draft_key }}{{ live_taskz }}</div>"
+
+        class T018NoMixinView(LiveView):
+            exposure_policy = "explicit"
+            template = "<div>{{ live_tasks.export }}</div>"
+
+        try:
+            errors = _t018(check_undefined_template_vars(None))
+            hits = [e.msg for e in errors if "T018ProviderView" in e.msg]
+            assert len(hits) == 1
+            assert "'live_taskz'" in hits[0]
+            # Without the mixin nothing supplies the name.
+            assert any("T018NoMixinView" in e.msg and "'live_tasks'" in e.msg for e in errors)
+        finally:
+            del T018ProviderView, T018NoMixinView
+            _force_gc()
+
+    def test_an_invalid_provider_manifest_does_not_break_the_check(self):
+        from djust.live_view import LiveView
+        from djust.management.commands.djust_typecheck import _check_view_source
+
+        class T018BadManifestView(LiveView):
+            exposure_policy = "explicit"
+            _djust_context_providers = ["not a tuple"]
+
+        try:
+            report = _check_view_source(T018BadManifestView, None, "{{ nope }}")
+            assert report is not None
+            assert [m["name"] for m in report["missing"]] == ["nope"]
+        finally:
+            del T018BadManifestView
+            _force_gc()
