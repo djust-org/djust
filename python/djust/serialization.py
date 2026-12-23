@@ -27,6 +27,7 @@ from django.utils.safestring import SafeData
 
 from ._mapping import mapping_items, mapping_values
 from ._class_snapshot import attribute_names, namespace
+from .config import config as _live_config
 
 logger = logging.getLogger(__name__)
 
@@ -93,10 +94,10 @@ def _sensitive_field_types() -> frozenset:
     class names (matched anywhere in a field's MRO). Empty by default.
     """
     try:
-        from .config import get_config
-
-        vals = get_config().get("sensitive_field_types", None)
-    except Exception:  # pragma: no cover - config not loaded
+        # Read on every call (never memoized: a stale answer here fails OPEN), so it must be cheap:
+        # the module-level instance, and `peek`, which does not copy the value it is about to freeze.
+        vals = _live_config.peek("sensitive_field_types")
+    except Exception:  # pragma: no cover - misconfigured
         return frozenset()
     if not vals:
         return frozenset()
@@ -165,8 +166,6 @@ def _field_type_is_excluded(field: Any) -> bool:
     ``FileField``/``ImageField`` are explicitly NOT excluded — they serialize a
     URL, the intended client payload.
     """
-    from django.db import models as _m
-
     configured = _sensitive_field_types()
     memo_key = (type(field), configured)
     hit = _FIELD_TYPE_EXCLUSION_MEMO.get(memo_key)
@@ -174,9 +173,9 @@ def _field_type_is_excluded(field: Any) -> bool:
         return hit
 
     # FileField (and its ImageField subclass) serialize a URL — never dropped.
-    if isinstance(field, _m.FileField):
+    if isinstance(field, models.FileField):
         result = False
-    elif isinstance(field, _m.BinaryField):
+    elif isinstance(field, models.BinaryField):
         result = True
     else:
         mro_names = [k.__name__ for k in type(field).__mro__]
@@ -4429,13 +4428,13 @@ def _protect_sidecar_walk(value: Any) -> Any:
       Any other ``BoundField`` is itself: it holds no floor value, and ``.form`` leads back to a
       form that this function proxies.
     """
+    if type(value) in _WALK_SETTLED:
+        return value
     if isinstance(value, _FORM_PROXIES):
         return value
     protected = _protect_sidecar_value(value)
     if protected is not value:
         return protected
-    if value is None or type(value) in _WALK_SCALARS:
-        return value
     bound_field, model_form, formset, _ = _form_classes()
     if isinstance(value, model_form):
         floor = _model_form_floor(value)
@@ -4454,8 +4453,25 @@ def _protect_sidecar_walk(value: Any) -> Any:
 #: The three form proxies (defined above): a template path's view of a form, a formset, a floor field.
 _FORM_PROXIES = (_SidecarFormProxy, _SidecarFormSetProxy, _SidecarBoundFieldProxy)
 
-#: Types a walk cannot get a form out of; answered before the ``isinstance`` probes above.
-_WALK_SCALARS = frozenset({str, int, float, bool, list, dict, tuple, set, frozenset, bytes})
+#: EXACT types the walk hands back as they are, answered before any ``isinstance`` probe: plain data and
+#: containers (no floor to apply, no form to find) and what the floor itself already made. Asking a
+#: floor proxy ``isinstance`` is not free: each question it is not an instance of reads its
+#: ``__class__`` through the Python-level ``__getattribute__`` that refuses every other name, and a
+#: 200-row table of model objects asked about 11,000 of them per render. ``type()`` cannot be answered
+#: by the object, so nothing can claim to be settled; a subclass takes the long way round.
+_WALK_SETTLED = _PLAIN_TYPES | {
+    list,
+    dict,
+    tuple,
+    set,
+    frozenset,
+    _FloorSafeText,
+    _FlooredCall,
+    _FlooredObject,
+    _SidecarModelProxy,
+    _SidecarQuerySetProxy,
+    *_FORM_PROXIES,
+}
 
 
 def render_form_value(value: Any) -> Any:
