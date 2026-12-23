@@ -212,6 +212,37 @@ describe('core bundle: chunks load only when used (#4007)', () => {
     });
 });
 
+describe('minified bundles read the same names as their sources', () => {
+    // A name that is free in the minified file but bound in the source is a
+    // ReferenceError waiting in production only: the readable bundle, which
+    // DEBUG serves and most tests load, is fine.
+    const freeNames = (file) => new Set(new Linter().verify(fs.readFileSync(path.join(STATIC, file), 'utf-8'), {
+        languageOptions: { ecmaVersion: 2022, sourceType: 'script' },
+        linterOptions: { reportUnusedDisableDirectives: 'off' },
+        rules: { 'no-undef': 'error' },
+    }).filter((m) => m.ruleId === 'no-undef').map((m) => m.message.match(/'(.+?)'/)[1]));
+
+    for (const base of ['client', 'client-core', ...CHUNKS.map((c) => `chunks/${c}`)]) {
+        it(`${base}.min.js`, () => {
+            const source = freeNames(`${base}.js`);
+            expect(source.has('window')).toBe(true);
+            expect([...freeNames(`${base}.min.js`)].filter((n) => !source.has(n))).toEqual([]);
+        }, 30000);
+    }
+
+    it('the minified core hands the chunks working bindings', async () => {
+        const { window } = page('<div dj-view="app.V"><input type="file" dj-upload="avatar"></div>', {
+            bundle: 'client-core.min.js',
+        });
+        await until(() => window.djustInitialized, 'init');
+        const scope = window.djust._chunkScope;
+        expect(scope.liveViewWS).toBe(window.djust.liveViewInstance);
+        expect(scope.liveViewWS).toBeTruthy();
+        expect(scope.isWSConnected()).toBeFalsy();
+        expect(scope._djustOutsideFocus).toBe(null);
+    });
+});
+
 describe('core bundle: features a patch renders after init (#4007)', () => {
     // reinitAfterDOMUpdate() is what every patch, html_update and
     // live_redirect mount runs over the updated subtree.
