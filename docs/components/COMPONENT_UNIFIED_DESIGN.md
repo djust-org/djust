@@ -653,7 +653,7 @@ class DashboardView(LiveView):
 **Python side** (`python/djust/components/ui/badge.py`):
 
 > **Removed in #4002:** the `djust._rust.Rust*` component classes and the `djust_components`
-> crate no longer exist; the snippet below cannot run. See `docs/components/RUST_COMPONENTS.md`.
+> crate no longer exist; the snippet below cannot run.
 
 ```python
 from djust.components.base import Component
@@ -1098,7 +1098,7 @@ Create Rust implementations:
 Link them in Python wrappers:
 
 > **Removed in #4002:** the `djust._rust.Rust*` component classes and the `djust_components`
-> crate no longer exist; the snippet below cannot run. See `docs/components/RUST_COMPONENTS.md`.
+> crate no longer exist; the snippet below cannot run.
 
 ```python
 from djust._rust import RustBadge

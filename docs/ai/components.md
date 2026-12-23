@@ -107,12 +107,11 @@ from djust.components.forms import ForeignKeySelect, ManyToManySelect
 
 ### Stateless Components (fast)
 ```python
-from djust.components.ui import Badge, Button, Card, Alert, Modal
-from djust.components.ui import Accordion, Avatar, Breadcrumb, Checkbox, Divider
-from djust.components.ui import Dropdown, Icon, Input, ListGroup, NavBar
-from djust.components.ui import Offcanvas, Pagination, Progress, Radio, Range
-from djust.components.ui import Select, Spinner, Switch, Table, Tabs
-from djust.components.ui import TextArea, Toast, Tooltip
+from djust.components.components import Alert, Badge, Button, Card, Modal, Progress
+from djust.components.components import Accordion, Avatar, Breadcrumb, Dropdown, Icon
+from djust.components.components import Pagination, Spinner, Switch, Tabs, Toast, Tooltip
+from djust.components.ui import ButtonGroup, Checkbox, Divider, Input, ListGroup, NavBar
+from djust.components.ui import Offcanvas, Radio, Range, Select, Table, TextArea
 ```
 
 ## Interactive components (djust 1.3+)

@@ -113,10 +113,10 @@ Python fallback. Template rendering tries djust's Rust template engine and
 can fall back to Django templates. These are implementation details, not
 component-wide performance guarantees. The
 compiled extension may not expose every Rust class mentioned in older design
-documents; see [Rust Components](RUST_COMPONENTS.md) for current availability.
+documents; the ones for the simple components were removed (#4002).
 
 ```python
-from djust.components.ui import Button
+from djust.components.components import Button
 
 button = Button("Save", variant="primary")
 html = button.render()
@@ -207,9 +207,10 @@ this component; it is not a guarantee for every component in the package.
 
 ## Available Components
 
-The `djust.components.ui` package exports stateless widgets such as `Button`,
-`Badge`, `Radio`, `NavBar`, `Table`, and `Pagination`, along with selected
-stateful `*Component` variants. The exact export list is maintained in
+The `djust.components.ui` package exports stateless widgets for forms and page
+structure, such as `Input`, `Radio`, `NavBar` and `Table`, along with selected
+stateful `*Component` variants. `Button`, `Badge`, `Pagination` and the rest are in
+`djust.components.components`. The exact export list is maintained in
 [`python/djust/components/ui/__init__.py`](../../python/djust/components/ui/__init__.py).
 Layout components such as `NavbarComponent` and `TabsComponent` are exported
 from `djust.components.layout`. See the per-component pages for constructor

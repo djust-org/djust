@@ -910,7 +910,7 @@ which go together with installing 2.0.
 | `djust.state_backend` | `djust.state_backends` |
 | `djust._view_resolution.is_view_import_allowed` | `djust.security.mount.is_view_path_allowed` |
 | `djust.simple_live_view.LiveView` | `djust.simple_live_view.SimpleLiveView` |
-| `djust.rust_components`, and `<RustButton/>`-style tags in templates | `djust.components.ui.Button` and the other `djust.components.ui` components |
+| `djust.rust_components`, and `<RustButton/>`-style tags in templates | `djust.components.components.Button` and the other components there |
 | `StreamingMixin.stream_insert(self, ...)` and `StreamingMixin.stream_delete(self, ...)` (the async pair) | `await self.astream_insert(...)` and `await self.astream_delete(...)`. `self.stream_insert` and `self.stream_delete` are the synchronous collection streams. |
 | `djust.sse.DjustSSEEventView` and the `sse/<session_id>/event/` route | `DjustSSEMessageView` at `sse/<session_id>/message/`, which the bundled client already uses |
 | `self._async_pending = (fn, args, kwargs)` in a handler | `self.start_async(fn, *args, **kwargs)`, or `@background` on the handler. Assigning the tuple raises `ImproperlyConfigured` when the handler runs, on every transport ([#4031](https://github.com/djust-org/djust/issues/4031)); search your code for `_async_pending` to find them before then. |
@@ -930,8 +930,9 @@ which go together with installing 2.0.
 | the `djust startproject` command | `djust new <name>` (or `uvx djust@latest init` beside an existing `manage.py`); `djust startapp` stays ([#4207](https://github.com/djust-org/djust/issues/4207)) |
 | the back-compat re-exports in `djust.theming.manager` (`COOKIE_NAMESPACE_RE`, `DEFAULT_CONFIG`, `_validate_cookie_namespace`), `djust.theming.presets` (`ColorScale`, `SurfaceTreatment`, `ThemeTokens`, `BLUE_THEME`, `GREEN_THEME`, `ORANGE_THEME`, `PURPLE_THEME`, `ROSE_THEME`, `SHADCN_THEME`, `NATURAL20_THEME`, `CATPPUCCIN_THEME`, `ROSE_PINE_THEME`, `TOKYO_NIGHT_THEME`, `NORD_THEME`, `SYNTHWAVE_THEME`, `CYBERPUNK_THEME`, `OUTRUN_THEME`, `FOREST_THEME`, `AMBER_THEME`, `SLATE_THEME`, `NEBULA_THEME`, `DJUST_THEME`, `DRACULA_THEME`, `GRUVBOX_THEME`, `SOLARIZED_THEME`, `HIGH_CONTRAST_THEME`, `MONO_THEME`, `EMBER_THEME`, `AURORA_THEME`, `INK_THEME`, `SOLARPUNK_THEME`, `BAUHAUS_THEME`, `CYBERDECK_THEME`, `PAPER_THEME`, `NEON_NOIR_THEME`, `OCEAN_THEME`, `STRIPE_THEME`, `LINEAR_THEME`, `NOTION_THEME`, `VERCEL_THEME`, `GITHUB_THEME`, `ART_DECO_THEME`, `HANDCRAFT_THEME`, `TERMINAL_THEME`, `MAGAZINE_THEME`, `DOCS_THEME`, `SWISS_THEME`, `CANDY_THEME`, `RETRO_COMPUTING_THEME`, `MEDICAL_THEME`, `LEGAL_THEME`, `MIDNIGHT_THEME`, `SUNRISE_THEME`, `FOREST_FLOOR_THEME`, `DASHBOARD_THEME`, `ONE_DARK_THEME`, `MONOKAI_THEME`, `AYU_THEME`, `KANAGAWA_THEME`, `EVERFOREST_THEME`, `POIMANDRES_THEME`, `TAILWIND_THEME`, `SUPABASE_THEME`, `RAYCAST_THEME`, `ADAPTIVE_THEME`, `SAKURA_THEME`, `OBSIDIAN_THEME`, `DUNE_THEME`, `MISSION_CONTROL_THEME`, `ART_NOUVEAU_THEME`), `djust.theming.theme_packs` (`AnimationStyle`, `IconStyle`, `IllustrationStyle`, `InteractionStyle`, `PatternStyle`, `PATTERN_GLASS`) | import the types from `djust.theming` and the rest from the module that defines it (`djust.theming._config`, `_constants`, `_builtin_presets`) ([#4207](https://github.com/djust-org/djust/issues/4207)) |
 | `LiveViewConsumer.handle_event`, `LiveViewConsumer.handle_url_change`, `LiveViewConsumer.handle_mount` (now the private `_mount_page`) and `PushEventMixin._flush_pending_push_events` | events and URL changes reach a view through the runtime (`_dispatch_runtime_owned`); call `flush_push_events` instead of `_flush_pending_push_events`. A `LiveViewConsumer` subclass overriding one of these is not called ([#4207](https://github.com/djust-org/djust/issues/4207)) |
-| `djust._rust.RustAlert`, `RustAvatar`, `RustBadge`, `RustButton`, `RustCard`, `RustDivider`, `RustIcon`, `RustModal`, `RustProgress`, `RustRange`, `RustSpinner`, `RustSwitch`, `RustTextArea`, `RustToast`, `RustTooltip` (the `djust_components` crate) | `djust.components.ui.Alert` ... `Tooltip`, which draw the same markup through `render()` ([#4002](https://github.com/djust-org/djust/issues/4002)) |
+| `djust._rust.RustAlert`, `RustAvatar`, `RustBadge`, `RustButton`, `RustCard`, `RustDivider`, `RustIcon`, `RustModal`, `RustProgress`, `RustRange`, `RustSpinner`, `RustSwitch`, `RustTextArea`, `RustToast`, `RustTooltip` (the `djust_components` crate) | The class of the same name in `djust.components.components`; `Divider`, `Range` and `TextArea` are in `djust.components.ui` ([#4002](https://github.com/djust-org/djust/issues/4002)) |
 | `tick_interval` on a view, in milliseconds | `tick_every`, in seconds like every other interval in the Python API: `tick_interval = 2000` becomes `tick_every = 2`. Refused with `ImproperlyConfigured` when the class is created and on the mount path. |
+| The 17 classes of `djust.components.ui` whose names also exist in `djust.components.components`: `Accordion`, `Alert`, `Avatar`, `Badge`, `Breadcrumb`, `Button`, `Card`, `Dropdown`, `Icon`, `Modal`, `Pagination`, `Progress`, `Spinner`, `Switch`, `Tabs`, `Toast`, `Tooltip` | The class of the same name in `djust.components.components`. Several arguments differ: see [One class per component name](#one-class-per-component-name). Importing an old name raises `ImportError` with the arguments to change. |
 
 <!-- END GENERATED removed-table:python -->
 
@@ -1202,36 +1203,61 @@ state the old value.
   view ([#4164](https://github.com/djust-org/djust/issues/4164); see
   [How often view state is saved](../state/save-frequency.md)).
 
-### Markup that changed: the ui simple components
+### One class per component name
 
-Eight of the stateless classes in `djust.components.ui` now render through their
-ui `*Component` twin, so each widget has one renderer
-([#4002](https://github.com/djust-org/djust/issues/4002)). Their arguments still
-work; the class docstring gives each mapping. What a page sees:
+Seventeen classes existed twice, once in `djust.components.ui` and once in
+`djust.components.components`, with different arguments and different markup. The
+`djust.components.ui` versions are gone. Importing one raises `ImportError` with
+the arguments to change.
 
-| Class | Draws | What changed |
-|---|---|---|
-| all eight | the twin's markup | An `id` on the outer element: the class's `id` (`alert`, `badge`, ..., or the explicit `id=` of `Modal` / `Dropdown`). The markup follows `css_framework` (Tailwind and plain variants), and the line breaks and indentation inside it changed. Text is still escaped whatever it is marked as. |
-| `Alert` | `AlertComponent` | The close button stays Bootstrap's `data-bs-dismiss="alert"` (the class renders the twin `standalone`); under Tailwind and plain, where nothing would receive its click, there is no close button. A variant other than info / success / warning / danger / error draws `alert-info` and warns. |
-| `Badge` | `BadgeComponent` | No size class: the default `md` badge loses `fs-6`, `lg` loses `fs-5`, and `size` other than `md` warns. An unknown variant draws `bg-primary` and warns. |
-| `Button` | `ButtonComponent` | An unknown variant (including `link`) draws `btn-primary` and warns. |
-| `Card` | `CardComponent` | `header` draws as `<h5 class="card-title">` inside `.card-body`, not a `.card-header`; the body is a `<p class="card-text">`; the footer gains `text-muted`. An empty header or footer draws no section. `variant` (`border` / `shadow`) is not drawn and warns. |
-| `Dropdown` | `DropdownComponent` | Items are `DropdownItem`s; `url` (checked and escaped, `javascript:` becomes `#`) and `disabled` (`disabled` class, `aria-disabled="true"`) carry over, and `action` / `icon` / `variant` / `data` now work too (a `data` value is escaped text; one with a `javascript:`, `vbscript:` or `data:` scheme becomes `#`). The markup is on one line. |
-| `Modal` | `ModalComponent` | Under Bootstrap `show=False`, the default, still draws the hidden `modal fade` (no backdrop) for `data-bs-toggle` to open, and both close buttons are `data-bs-dismiss="modal"` (the class renders the twin `standalone`); under Tailwind and plain a hidden modal renders nothing and raises a `UserWarning`, and a shown one has no close controls (nothing would receive them). A shown Bootstrap modal is `modal fade show d-block` followed by a `.modal-backdrop`. It always has a header with a close button (`dismissable=False` warns) and, without a `footer`, a "Close" button. `centered` is not drawn and warns; `aria-labelledby` is gone. |
-| `Progress` | `ProgressComponent` | The `.progress` element always carries a height (`1rem` by default), the inline width is a whole percent (`40%`, not `40.0%`) and the fill class truncates (`42.5` is `dj-progress-w-42`). An empty `label` counts as none. |
-| `Spinner` | `SpinnerComponent` | Wrapped in `<div id="spinner">`; `lg` / `xl` draw a size; the classes are single-spaced; an unknown `animation` draws `spinner-grow`. The screen-reader text is always "Loading...": `sr_text` warns. |
+```python
+# Before
+from djust.components.ui import Alert
+notice = Alert("Saved", variant="success", dismissable=True)
 
-`AlertComponent` and `ModalComponent` take `standalone=True` for this: their
-Bootstrap close controls become `data-bs-dismiss`, a hidden `ModalComponent` is
-drawn hidden instead of as nothing, and under Tailwind and plain they draw no close
-controls. A component registered with a view keeps the
-default, `dj-click="dismiss"` and an empty hidden modal. `DropdownItem` gained `url`
-and `disabled`. A deprecated argument warns from the constructor and from `update()`.
+# After
+from djust.components.components import Alert
+notice = Alert("Saved", variant="success", dismissible=True, action="hide_notice")
+```
 
-The other simple classes (`Accordion`, `Avatar`, `Breadcrumb`, `ButtonGroup`,
-`Checkbox`, `Divider`, `Icon`, `Input`, `ListGroup`, `NavBar`, `Offcanvas`,
-`Pagination`, `Radio`, `Range`, `Select`, `Switch`, `Table`, `Tabs`, `TextArea`,
-`Toast`, `Tooltip`) have no twin in `djust.components.ui` and draw what they drew.
+Two things differ beyond the arguments:
+
+- **Styling.** These classes draw `dj-*` classes in the theme's colors, not Bootstrap
+  or Tailwind classes. The page needs `djust_components/components.css` and
+  `djust_components/components-classes.css`.
+- **Opening and closing.** The old ones relied on Bootstrap's JavaScript. The new ones
+  call an event handler of your view, which builds the component again with its new
+  state. The third column names the handler.
+
+To keep the Bootstrap or Tailwind markup, use the class in the last column. It is
+in `djust.components.ui` and draws exactly what the removed class drew in the 2.0
+release candidates.
+
+| Class | Arguments that changed | Handler | Same markup as before |
+|---|---|---|---|
+| `Accordion` | give each item an `id`; `active="<id>"` for `active_index`; `flush` and `always_open` are gone | `accordion_toggle` | none |
+| `Alert` | `message` for `text`; `dismissible` for `dismissable` | the one named by `action` | `AlertComponent(message=..., type=..., standalone=True)` |
+| `Avatar` | `shape` is gone (always round) | none | none |
+| `Badge` | `label` for `text`; the default `variant` is `default`; `pill` is gone | none | `BadgeComponent(text=..., variant=...)` |
+| `Breadcrumb` | `separator` and `show_home` are gone | none | none |
+| `Button` | `label` for `text`; `outline` is gone | the one named by `action` | `ButtonComponent(label=..., variant=...)` |
+| `Card` | `content` for `body` | the one named by `action` | `CardComponent(title=..., body=..., footer=...)` |
+| `Dropdown` | `content` (HTML) for `items`; `is_open` says if the menu shows; `size`, `split` and `direction` are gone | `toggle_dropdown` | `DropdownComponent(label=..., items=[DropdownItem(...)])` |
+| `Icon` | `icon_set` for `library`; `color` and `label` are gone. For Bootstrap Icons or Font Awesome write the `<i>` element in the template | none | none |
+| `Modal` | `content` for `body`; `is_open` for `show`; `id`, `footer`, `centered` and `dismissable` are gone | `close_modal` | `ModalComponent(title=..., body=..., show=..., standalone=True)` |
+| `Pagination` | `page` for `current_page`; `size`, `show_first_last` and `max_visible_pages` are gone | `page_prev`, `page_next` | none |
+| `Progress` | `max` for `max_value`; `show_value` for `show_label`; `striped`, `animated`, `height` and `min_value` are gone | none | `ProgressComponent(value=..., variant=...)` |
+| `Spinner` | `size` comes before `variant`; `label` for `sr_text`; `animation` is gone | none | `SpinnerComponent(variant=..., size=..., type=...)` |
+| `Switch` | `checked` comes before `label`; `id`, `help_text`, `value` and `inline` are gone | the one named by `action` | none |
+| `Tabs` | give each tab an `id` and a `label` (for `title`); `active="<id>"` for `active_index`; `content` is the open tab's HTML; `style` is gone | `set_tab` | none |
+| `Toast` | `message` comes first; `type` for `variant` (`error` for `danger`); `dismissible` for `dismissable`; `duration` in milliseconds for `auto_hide` (0 keeps it); `title` and `show_icon` are gone | the one named by `action` | none |
+| `Tooltip` | `text` comes before `content`; `position` for `placement`; `trigger` and `arrow` are gone | none | none |
+
+These stay in `djust.components.ui`, unchanged: `ButtonGroup`, `Checkbox`, `Divider`,
+`Input`, `ListGroup`, `NavBar`, `Offcanvas`, `Radio`, `Range`, `Select`, `Table` and
+`TextArea`, and the `*Component` classes. `AlertComponent` and `ModalComponent` gained
+`standalone=True`, for one rendered outside a view: its close controls are Bootstrap's
+own. `DropdownItem` gained `url` and `disabled`.
 
 ### Markup that changed: one renderer per component tag
 
@@ -1648,4 +1674,4 @@ removed setting at startup, and `exposure_policy = "legacy"`,
 module that states it is imported. `djust_exposure_inventory` lists any view
 still on `[policy: legacy]`; run `--fix` on it.
 
-<!-- generated-doc prose-sha256: 29324fc59105 -->
+<!-- generated-doc prose-sha256: e029d67fa6f2 -->

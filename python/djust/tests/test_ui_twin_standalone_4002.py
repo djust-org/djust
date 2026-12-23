@@ -1,8 +1,6 @@
-"""The ui twins draw what the simple classes need (#4002, slice 3 follow-up).
+"""``AlertComponent``, ``ModalComponent`` and ``DropdownComponent`` outside a view (#4002).
 
-The simple ``Alert``, ``Modal`` and ``Dropdown`` render through ``AlertComponent``,
-``ModalComponent`` and ``DropdownComponent``. Three things the simple classes drew were lost on
-that path and are now in the twins:
+They replace the stateless ``Alert``, ``Modal`` and ``Dropdown`` ``djust.components.ui`` had:
 
 * ``DropdownItem`` takes an optional ``url`` (checked and escaped like any URL) and ``disabled``.
 * ``ModalComponent(standalone=True, show=False)`` draws the hidden Bootstrap modal, so
@@ -24,12 +22,9 @@ from typing import Iterator
 import pytest
 
 from djust.components.ui import (
-    Alert,
     AlertComponent,
-    Dropdown,
     DropdownComponent,
     DropdownItem,
-    Modal,
     ModalComponent,
 )
 from djust.config import config
@@ -107,16 +102,6 @@ def test_to_dict_carries_url_and_disabled_only_when_set() -> None:
     }
 
 
-def test_simple_dropdown_item_url_and_disabled_map_onto_the_item() -> None:
-    html = str(
-        Dropdown(
-            "M", items=[{"label": "A", "url": "/a"}, {"label": "B", "disabled": True}]
-        ).render()
-    )
-    assert '<a class="dropdown-item" href="/a">A</a>' in html
-    assert '<a class="dropdown-item disabled" href="#" aria-disabled="true">B</a>' in html
-
-
 # --- ModalComponent standalone ------------------------------------------------------------------
 
 
@@ -187,13 +172,6 @@ def test_a_registered_shown_modal_closes_through_dismiss() -> None:
     assert html.count('dj-click="dismiss" data-component-id="m"') == 2
 
 
-def test_simple_modal_is_standalone() -> None:
-    hidden = str(Modal("B", id="m").render())
-    assert 'class="modal fade" id="m"' in hidden and 'data-bs-dismiss="modal"' in hidden
-    shown = str(Modal("B", id="m", show=True).render())
-    assert "show d-block" in shown and "dj-click" not in shown
-
-
 # --- AlertComponent standalone ------------------------------------------------------------------
 
 
@@ -210,11 +188,6 @@ def test_a_standalone_alert_closes_with_bootstrap() -> None:
         in html
     )
     assert "dj-click" not in html
-
-
-def test_simple_alert_is_standalone() -> None:
-    html = str(Alert("m", dismissable=True).render())
-    assert 'data-bs-dismiss="alert"' in html and "dj-click" not in html
 
 
 @pytest.mark.parametrize("framework", ["tailwind", "plain"], indirect=True)

@@ -40,7 +40,7 @@ from django.utils.safestring import SafeString, mark_safe
 import djust.components as components_package
 from djust.components import _hybrid_attrs as hybrid
 from djust.components.base import Component
-from djust.components.ui.avatar_simple import Avatar
+from djust.components.components import Avatar
 from djust.components.ui.button_group_simple import ButtonGroup
 from djust.components.ui.input_simple import Input
 from djust.tests.hybrid_template_standins_4002 import TemplateAvatar
@@ -933,12 +933,12 @@ class TestEveryHybridTemplate:
         real = importlib.import_module
 
         def broken(name, *args, **kwargs):
-            if name.endswith("avatar_simple"):
+            if name.endswith("divider_simple"):
                 raise ImportError("an optional dependency is missing")
             return real(name, *args, **kwargs)
 
         monkeypatch.setattr(importlib, "import_module", broken)
-        with pytest.raises(ImportError, match="avatar_simple"):
+        with pytest.raises(ImportError, match="divider_simple"):
             _component_classes()
 
     @pytest.mark.parametrize("key", sorted(TEMPLATE_CLASSES))

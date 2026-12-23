@@ -44,20 +44,14 @@ This directory contains comprehensive documentation for djust organized by topic
 - **[Migration Guide](components/COMPONENT_MIGRATION_GUIDE.md)** - Upgrade existing components
 - **[Performance Optimization](components/COMPONENT_PERFORMANCE_OPTIMIZATION.md)** - Make components faster
 - **[Unified Design](components/COMPONENT_UNIFIED_DESIGN.md)** - Automatic Rust optimization
-- **[Rust Components](components/RUST_COMPONENTS.md)** - the removed Rust simple-component crate and the benchmark behind its removal (#4002)
 
 **Component Library**:
-- [Breadcrumb](components/BREADCRUMB_COMPONENT_SUMMARY.md)
 - [Divider](components/DIVIDER_COMPONENT_SUMMARY.md)
-- [Icon](components/ICON_COMPONENT_IMPLEMENTATION.md)
 - [List Group](components/LIST_GROUP_COMPONENT.md) | [Implementation](components/LISTGROUP_IMPLEMENTATION_SUMMARY.md)
 - [Navbar](components/NAVBAR_COMPONENT_REPORT.md) | [Quick Start](components/NAVBAR_QUICK_START.md)
-- [Pagination](components/PAGINATION_COMPONENT_SUMMARY.md)
 - [Radio](components/RADIO_COMPONENT_SUMMARY.md) | [Visual Examples](components/RADIO_VISUAL_EXAMPLES.md)
 - [Range](components/RANGE_COMPONENT_SUMMARY.md)
 - [Textarea](components/TEXTAREA_COMPONENT_SUMMARY.md)
-- [Toast](components/TOAST_COMPONENT_REPORT.md)
-- [Tooltip](components/TOOLTIP_COMPONENT_REPORT.md)
 
 ### 📝 Forms
 - **[Ready-made views](website/guides/generic-views.md)** - List, detail, create, update and form pages

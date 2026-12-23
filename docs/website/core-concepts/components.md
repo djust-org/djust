@@ -273,13 +273,14 @@ self.author = ForeignKeySelect(
 ### Stateless (UI)
 
 ```python
+from djust.components.components import (
+    Accordion, Alert, Avatar, Badge, Breadcrumb, Button, Card,
+    Dropdown, Icon, Modal, Pagination, Progress, Spinner,
+    Switch, Tabs, Toast, Tooltip,
+)
 from djust.components.ui import (
-    Badge, Button, Card, Alert, Modal,
-    Accordion, Avatar, Breadcrumb, Checkbox, Divider,
-    Dropdown, Icon, Input, ListGroup, NavBar,
-    Pagination, Progress, Radio, Range,
-    Select, Spinner, Switch, Table, Tabs,
-    TextArea, Toast, Tooltip,
+    ButtonGroup, Checkbox, Divider, Input, ListGroup, NavBar,
+    Offcanvas, Radio, Range, Select, Table, TextArea,
 )
 ```
 
