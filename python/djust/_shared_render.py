@@ -348,11 +348,11 @@ def _content(value: Any, evaluated: bool = False, depth: int = 0) -> Any:
             if evaluated
             else tuple(
                 (name, _content(related, evaluated, depth + 1))
-                for name, related in sorted(value._state.fields_cache.items())
+                for name, related in sorted(list(value._state.fields_cache.items()))
             ),
             tuple(
                 (name, _content(held, evaluated, depth + 1))
-                for name, held in value.__dict__.items()
+                for name, held in list(value.__dict__.items())
                 if name != "_state"
             ),
         )
