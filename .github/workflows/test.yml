@@ -1044,6 +1044,8 @@ jobs:
           .venv/bin/python tests/playwright/test_draft_mode.py
           echo "Running nav + dj-hook regression guard (#1742)..."
           .venv/bin/python tests/playwright/test_nav_hooks.py
+          echo "Running the two-browser live query demo..."
+          .venv/bin/python tests/playwright/test_live_query_demo.py
           # NOTE: the browser-smoke canary (#1849/#1848) was promoted OUT of
           # this non-blocking leg into its own BLOCKING `browser-smoke` job
           # (#1869 / Action Tracker #314) — see below. This `playwright-tests`
