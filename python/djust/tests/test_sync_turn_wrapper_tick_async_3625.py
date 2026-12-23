@@ -746,13 +746,11 @@ EXPECTED_HOOK_REFERENCES = {
         "LiveViewConsumer._run_async_work_body.complete_error",
         "handle_async_result",
     ): ("call_async_result"),
-    # Consumer: the worker-pool tick enters the "tick" step with run_sync_step;
-    # the stock tick goes through call_tick below.
-    (
-        "websocket.py",
-        "LiveViewConsumer._run_tick_turn_offloaded.tick_turn",
-        "handle_tick",
-    ): "run_sync_step",
+    # A tick, on every transport: ``call_tick`` below makes the call from the
+    # loop, and ``ServerWork.run_sync`` makes it with ``run_sync_step`` in the
+    # worker pool's hop. ``hooks`` only looks at it, to choose between them.
+    ("_server_turn.py", "TickWork.calls", "handle_tick"): "HookCall",
+    ("_server_turn.py", "TickWork.hooks", "handle_tick"): None,
     ("_view_hooks.py", "call_tick", "handle_tick"): "sync_step",
     # Runtime: the result turns of a start_async task.
     ("runtime.py", "ViewRuntime._execute_explicit_async_task.complete", "handle_async_result"): (

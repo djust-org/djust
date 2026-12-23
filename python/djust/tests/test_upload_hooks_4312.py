@@ -239,7 +239,9 @@ async def test_a_raising_hook_is_logged_and_the_upload_goes_on(site, caplog):
     await socket.receive_nothing(("patch", "html_update"), within=0.2)
     assert [c[0] for c in CALLS] == ["started", "finished"]
     # Logged once per raising hook (value-free for an explicit view, ADR-038).
-    errors = [r for r in caplog.records if r.name == "djust.websocket" and r.levelname == "ERROR"]
+    errors = [
+        r for r in caplog.records if r.name == "djust._server_turn" and r.levelname == "ERROR"
+    ]
     assert len(errors) == 2
 
     # The view still works: its next upload's hooks run and render.

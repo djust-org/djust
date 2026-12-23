@@ -70,8 +70,8 @@ def test_render_send_paths_route_through_arm_recovery():
     runtime path it now owns (keeping the #1645 invariant covered, not deleted).
     """
     # WS-only render-send paths still on the consumer (tick / broadcast / async).
-    # server_push renders in _run_server_push_turn_body, shared with the #3001 drain.
-    for name in ("_run_server_push_turn_body", "_run_async_work_body"):
+    # A push, NOTIFY, tick or upload hook sends through _send_background_render.
+    for name in ("_send_background_render", "_run_async_work_body"):
         method_src = inspect.getsource(getattr(LiveViewConsumer, name))
         arms = "_arm_recovery(" in method_src or "_next_version_armed(" in method_src
         assert arms, (

@@ -397,9 +397,8 @@ SHARED = {"_check_event_security", "_validate_event_security"}
 #: it has to run the shared check rather than a gate of its own.
 CALLERS = {
     ("websocket_utils.py", "_validate_event_security"): "WebSocket/SSE/runtime chokepoint",
-    ("websocket.py", "LiveViewConsumer._dispatch_single_event_body"): "WebSocket consumer",
     ("runtime.py", "ViewRuntime._dispatch_event_render"): "runtime (WebSocket, SSE)",
-    ("runtime.py", "ViewRuntime._dispatch_single_event_body"): "runtime batch events",
+    ("runtime.py", "ViewRuntime._dispatch_single_event_body"): "released events (WebSocket, SSE)",
     ("runtime.py", "ViewRuntime._run_child_event"): "sticky child views",
     ("runtime.py", "ViewRuntime._dispatch_component_event"): "component events",
     ("mixins/request.py", "RequestMixin._post_turn_body"): "page-POST fallback",

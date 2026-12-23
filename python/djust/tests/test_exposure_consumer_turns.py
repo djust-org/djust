@@ -130,29 +130,19 @@ def pool(request, monkeypatch):
 
     monkeypatch.setattr(worker_pool, "_pool", [])
     paths = _PushPaths(request.param)
-    real = LiveViewConsumer._run_server_push_turn_offloaded
+    real = LiveViewConsumer._run_offloaded_turn
+    counters = {
+        "push": "offloaded",
+        "tick": "offloaded_tick",
+        "db_notify": "offloaded_notify",
+    }
 
-    async def offloaded(self, *args, **kwargs):
-        paths.offloaded += 1
-        return await real(self, *args, **kwargs)
+    async def offloaded(self, view, work):
+        counter = counters[work.source]
+        setattr(paths, counter, getattr(paths, counter) + 1)
+        return await real(self, view, work)
 
-    monkeypatch.setattr(LiveViewConsumer, "_run_server_push_turn_offloaded", offloaded)
-    for name, counter in (
-        ("_run_tick_turn_offloaded", "offloaded_tick"),
-        ("_run_db_notify_turn_offloaded", "offloaded_notify"),
-    ):
-        real_turn = getattr(LiveViewConsumer, name, None)
-        if real_turn is None:
-            continue  # not offloaded at all: the count stays 0
-
-        def counted(real_turn=real_turn, counter=counter):
-            async def turn(self, *args, **kwargs):
-                setattr(paths, counter, getattr(paths, counter) + 1)
-                return await real_turn(self, *args, **kwargs)
-
-            return turn
-
-        monkeypatch.setattr(LiveViewConsumer, name, counted())
+    monkeypatch.setattr(LiveViewConsumer, "_run_offloaded_turn", offloaded)
     real_push = LiveViewConsumer.server_push
 
     async def server_push(self, *args, **kwargs):

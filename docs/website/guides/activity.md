@@ -153,11 +153,11 @@ slips past the client-side gate (e.g. a mid-morph race), the server:
 1. Drops the event into a per-activity FIFO queue (capped at 100 by
    default; override via `activity_event_queue_cap`).
 2. Replies with a no-op so the client's loading state clears.
-3. On the next handler that flips the activity to `visible=True`,
-   drains the queue in FIFO order. Each deferred event is dispatched
-   via the WebSocket consumer's `_dispatch_single_event` helper and
+3. When a handler, a server push, a database notification or a tick
+   flips the activity to `visible=True`, drains the queue in FIFO order.
+   Each deferred event is dispatched the way a live event is and
    awaited inline, so every queued event completes inside the SAME
-   WebSocket round-trip as the handler that flipped the panel visible
+   turn as the code that flipped the panel visible
    — never as a delayed fire-and-forget task.
 
 ## Comparison with nearby features
@@ -226,7 +226,7 @@ Auth runs in **two phases** and it's important to keep them distinct:
   step. The cap is what bounds the queue.
 - **Real auth gates always run at dispatch time, regardless of
   activity state.** When the activity becomes visible, each queued
-  event is dispatched through `_dispatch_single_event`, which runs the
+  event is dispatched through the same code as a live event, which runs the
   FULL auth stack: `_validate_event_security`, `@permission_required`
   decorators, and the rate limiter (CSRF was already validated on the
   originating frame). A queued event **cannot**

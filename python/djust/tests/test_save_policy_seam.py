@@ -42,9 +42,7 @@ COMMIT_CALL_SITES = frozenset(
         ("runtime.py", "ViewRuntime._dispatch_url_change_inner"),
         ("runtime.py", "ViewRuntime._schedule_explicit_catch_up.catch_up.complete"),
         ("runtime.py", "ViewRuntime._execute_explicit_async_task.complete"),
-        ("runtime.py", "ViewRuntime._server_push_body"),
-        ("runtime.py", "ViewRuntime._tick_body"),
-        ("websocket.py", "LiveViewConsumer._dispatch_single_event_body"),
+        ("runtime.py", "ViewRuntime._send_server_turn"),
         # The commit of a consumer-owned background turn (tick, NOTIFY, a
         # push), shared by ``_render_background`` and the worker pool's
         # one-hop push turn (#4152).
