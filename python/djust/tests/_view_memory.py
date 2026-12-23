@@ -13,6 +13,9 @@ depends on the allocator, the machine and what else ran in the process:
 * The Rust side is ``RustLiveView.retained_bytes()``: capacities and
   ``size_of``, the same on every machine.
 
+An instance's attributes are sized as an ordinary dict of as many entries
+(:func:`_plain_copy`), so a number does not depend on what ran before it.
+
 Both are lower bounds on what the allocators hold (block rounding, free lists)
 and neither is a clock or a resident-set reading, so a test can assert on the
 numbers and :func:`fit` can state how they grow.
@@ -120,6 +123,22 @@ def reference_sizeof(obj: Any) -> int:
     return sys.getsizeof(obj) - _EXTRA.get(type(obj), _EXTRA_OBJECT)
 
 
+def _plain_copy(attrs: Dict[Any, Any]) -> Dict[Any, Any]:
+    """*attrs* as an ordinary dict grown one key at a time.
+
+    An instance's ``__dict__`` may share its key table with the class's other
+    instances, and what ``sys.getsizeof`` then reports follows how many
+    instances the process made before and in which order they set their
+    attributes: the same request read 280 bytes in one test order and 248 in
+    another. Grown this way, the size follows the number of attributes alone.
+    ``dict(attrs)`` would not do: it can copy an oversized table as it is.
+    """
+    plain: Dict[Any, Any] = {}
+    for key, value in attrs.items():
+        plain[key] = value
+    return plain
+
+
 def _is_process_wide(obj: Any) -> bool:
     """Is *obj* something every socket shares (a class, a module, a function)?"""
     if isinstance(obj, _SHARED_TYPES):
@@ -182,8 +201,11 @@ def deep_bytes(
             stack.extend(obj)
             continue
         attrs = getattr(obj, "__dict__", None)
-        if isinstance(attrs, dict):
-            stack.append(attrs)
+        if isinstance(attrs, dict) and id(attrs) not in seen:
+            seen.add(id(attrs))
+            total += sizeof(_plain_copy(attrs))
+            stack.extend(attrs.keys())
+            stack.extend(attrs.values())
         for klass in type(obj).__mro__:
             for name in getattr(klass, "__slots__", ()) or ():
                 if isinstance(name, str) and name not in ("__dict__", "__weakref__"):

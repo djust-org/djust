@@ -23,6 +23,7 @@ from djust.checks.utils import (
     _has_noqa,
     _is_check_suppressed,
     _is_framework_internal_class,
+    _is_lazy_object,
     _iter_python_files,
     _parse_python_file,
     _walk_subclasses,
@@ -1499,10 +1500,12 @@ def check_push_handler_overrides(app_configs: Any, **kwargs: Any) -> list[CheckM
         marked: dict[str, list[type]] = {}
         for klass in cls.__mro__:
             for name, member in klass.__dict__.copy().items():
-                if is_push_handler(member):
+                if not _is_lazy_object(member) and is_push_handler(member):
                     marked.setdefault(name, []).append(klass)
         for name, markers in sorted(marked.items()):
             owner = next(k for k in cls.__mro__ if name in k.__dict__)
+            if _is_lazy_object(owner.__dict__[name]):
+                continue
             function = getattr(owner.__dict__[name], "__func__", owner.__dict__[name])
             if not callable(function) or is_push_handler(function):
                 continue
@@ -1633,6 +1636,8 @@ def check_reserved_view_attributes(app_configs: Any, **kwargs: Any) -> list[Chec
             if klass is not cls and klass in candidates:
                 continue
             for name, member in klass.__dict__.copy().items():
+                if _is_lazy_object(member):
+                    continue
                 function = getattr(member, "__func__", member)
                 if not inspect.isfunction(function):
                     continue
@@ -1703,6 +1708,8 @@ def _framework_view_members() -> dict[str, str]:
 
 def _assigns_plain_value(member: Any) -> bool:
     """Whether a class-body ``member`` is a plain value rather than an override."""
+    if _is_lazy_object(member):
+        return True
     if isinstance(member, (property, staticmethod, classmethod)):
         return False
     if callable(member) or hasattr(member, "__get__"):
@@ -1747,7 +1754,9 @@ def check_shadowed_view_methods(app_configs: Any, **kwargs: Any) -> list[CheckMe
             for name in _PUBLIC_VIEW_METHODS:
                 if name in klass.__dict__:
                     member = klass.__dict__[name]
-                    function = getattr(member, "__func__", member)
+                    function = (
+                        None if _is_lazy_object(member) else getattr(member, "__func__", member)
+                    )
                     line = None
                     if inspect.isfunction(function):
                         try:
@@ -1764,6 +1773,8 @@ def check_shadowed_view_methods(app_configs: Any, **kwargs: Any) -> list[CheckMe
                     found.append(
                         (member_name, "sets %s in its class body" % member_name, None, None)
                     )
+                    continue
+                if _is_lazy_object(member):
                     continue
                 function = getattr(member, "__func__", member)
                 if not inspect.isfunction(function):
@@ -2310,6 +2321,8 @@ def check_undeclared_handler_state(app_configs: Any, **kwargs: Any) -> list[Chec
         for klass in user_classes:
             for name, member in vars(klass).copy().items():
                 if name in handlers or name in readers:
+                    continue
+                if _is_lazy_object(member):
                     continue
                 function = getattr(member, "__func__", member)
                 if not inspect.isfunction(function):

@@ -140,7 +140,7 @@ The model below is measured, not estimated. `python/djust/tests/test_view_memory
 **The formula** (djust 2.0 on CPython 3.12, bytes one connected view holds after an event):
 
 ```text
-view ≈ 45 KB + P × page_bytes + S × state_bytes
+view ≈ 48 KB + P × page_bytes + S × state_bytes
 ```
 
 - `page_bytes` is the HTML of the view's `dj-root`.
@@ -149,10 +149,10 @@ view ≈ 45 KB + P × page_bytes + S × state_bytes
 
 Two shortcuts that follow from it:
 
-- a page of static markup with a few values: **45 KB + 8.3 × page_bytes**. A 50 KB page is about 0.49 MB per view;
+- a page of static markup with a few values: **48 KB + 8.3 × page_bytes**. A 50 KB page is about 0.49 MB per view;
 - a table whose rows are all in state: **about 2.9 KB per row**. 500 rows (a 56 KB page) is about 1.5 MB per view, 1,000 rows about 3.0 MB.
 
-<!-- view-memory: base_kb=45 static_page=8.3 table_page=15.5 state=3.1 row_kb=2.9 static_total=8.3 -->
+<!-- view-memory: base_kb=48 static_page=8.3 table_page=15.5 state=3.1 row_kb=2.9 static_total=8.3 -->
 
 **By page size** (bytes one view holds after one event, all owners; KB and MB are 1,000 and 1,000,000 bytes here, as in the rest of this section):
 
@@ -164,7 +164,7 @@ Two shortcuts that follow from it:
 | Static markup | 106 KB | 1.49 MB | 1.49 MB | 0.93 MB | 0.04 MB |
 | Table, 500 rows in state | 56 KB | 2.62 MB | 2.44 MB | 1.52 MB | 0.24 MB |
 | Table, 880 rows in state | 99 KB | 4.47 MB | 4.19 MB | 2.59 MB | 0.39 MB |
-| Table, 1,000 rows in state | 113 KB | 5.20 MB | 4.80 MB | 2.99 MB | 0.44 MB |
+| Table, 1,000 rows in state | 113 KB | 5.20 MB | 4.80 MB | 3.00 MB | 0.44 MB |
 
 #3998 changed what Python keeps; #4319 changed what Rust keeps. Since 2.0.0rc7 a WebSocket event turn that sends patches no longer keeps a copy of the page as recovery HTML: the page is serialized from the committed tree only when a client asks for it after a failed patch, which takes one page's size off every view (0.05 MB of a 50 KB page, 0.11 MB of a 1,000-row table) and the serialization off every patch turn. A table's rows used to be held a fourth and fifth time, as the two fingerprint trees change detection kept (the dirty-tracking baseline and the last render's); both are now a 16-byte digest per attribute, which takes 0.18 MB off a 500-row view and 0.37 MB off a 1,000-row one. #4319 then took about 30% off every page with markup and 35% off a table, with nothing sent to the browser changed: an element's attributes are a sorted vector rather than a hash table (a hash table for one to three attributes was about 210 bytes of buckets), a node's text, key, id and cached HTML are boxed strings rather than `String`s (8 bytes smaller each, and no spare capacity), a value and a dict key in the Rust copy of the state are 40 and 32 bytes rather than 80 and 48 (the large, rare variants are boxed), and the text-node index keeps positions only, reading each node's text from the tree. The Rust copy of the state is kept on purpose: rebuilding it from the Python rows on each turn would cost about 3.7 ms for 1,000 rows (`RustLiveView.update_state` alone), against the one row a list-item delta converts now.
 
@@ -178,7 +178,7 @@ What it costs in time: one digest per container attribute the sync compares, so 
 
 The same change measured on the Python heap alone (`tracemalloc`, five open pages after three turns, the method of `scripts/bench_turn_transports.py`): a 1,000-row table page went from 929 KB to 561 KB per page in this section's view, and from 3,089 KB to 2,752 KB (with the session save) and 1,452 KB to 1,116 KB (without) in that benchmark's table; small pages (a form, a dashboard, an editor) moved by 1–7 KB. The save's share of the first figure is the encoded state the session keeps, not change detection.
 
-**Who holds it** (bytes, one view, after one event; the Python rows as CPython 3.12 sizes them):
+**Who holds it** (bytes, one view, after one event; the Python rows as CPython 3.12 sizes them, with an object's attributes counted as an ordinary dict):
 
 | Owner | Counter | 50 KB static page | 1,000-row table (113 KB page) | 20 components | Form |
 |---|---:|---:|---:|---:|---:|
@@ -186,12 +186,12 @@ The same change measured on the Python heap alone (`tracemalloc`, five open page
 | Rust: copy of the state | 1,170 | 1,170 | 797,914 | 5,689 | 3,127 |
 | Rust: text-node index | 80 | 21,880 | 156,040 | 1,840 | 88 |
 | Rust: last HTML, per-node HTML cache, loop cache, fragment map | 464 | 100,464 | 316,744 | 3,232 | 1,030 |
-| Python: the view's state | 11,769 | 11,665 | 398,387 | 29,377 | 18,675 |
+| Python: the view's state | 13,162 | 13,162 | 399,988 | 34,410 | 21,364 |
 | Python: change-detection fingerprints | 1,298 | 1,298 | 1,563 | 7,489 | 3,350 |
 | Python: recovery HTML | 0 | 0 | 0 | 1,992 | 0 |
-| Python: view and consumer, everything else | 27,448 | 27,236 | 37,050 | 31,536 | 28,072 |
-| Rust: everything else | 3,514 | 3,514 | 3,514 | 5,752 | 3,514 |
-| **Total** | **47 KB** | **0.49 MB** | **2.99 MB** | **106 KB** | **60 KB** |
+| Python: view and consumer, everything else | 28,763 | 28,795 | 38,865 | 30,592 | 27,264 |
+| Rust: everything else | 3,522 | 3,522 | 3,522 | 5,760 | 3,522 |
+| **Total** | **49 KB** | **0.49 MB** | **3.00 MB** | **110 KB** | **62 KB** |
 
 The table's rows each hold a nested `{% for %}` over their tags. Since #4325 the per-item loop store keeps such a row's HTML whole, and the loop nested in it no longer fills the content cache with one entry per tag, so the loop cache of the 1,000-row table is about 60 KB smaller than before (377,033 bytes then).
 
