@@ -32,6 +32,11 @@ class OrderBoard(LiveView):
 
 Any `Order` saved anywhere in the project now reaches every open `OrderBoard`.
 
+To watch it work, run the
+[demo project](https://github.com/djust-org/djust/tree/main/examples/demo_project),
+open `/demos/live-query/` in one window and the Django admin in another, and edit
+a maintenance request in the admin.
+
 ## How it works
 
 djust records which tables a view's renders read. With the setting on, it also
