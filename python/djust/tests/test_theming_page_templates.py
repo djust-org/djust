@@ -62,7 +62,7 @@ def _render_page_tag(tag_fn, **kwargs):
     """Call a theme_pages tag function with a mocked context."""
     request = _make_request()
     ctx = {"request": request}
-    with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+    with patch.object(settings, "DJUST_CONFIG", {}):
         return str(tag_fn(ctx, **kwargs))
 
 
@@ -91,7 +91,7 @@ class TestPageResolver:
         request = factory.get("/")
         request.session = {}
         request.COOKIES = {}
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             template = resolve_page_template(request, "login")
         assert "pages/login.html" in template.origin.name
 
@@ -633,7 +633,7 @@ class TestPagesCSSPrefix:
         request = _make_request()
         ctx = {"request": request}
         config = {"theme": {"css_prefix": "dj-"}}
-        with patch.object(settings, "DJUST_CONFIG", config, create=True):
+        with patch.object(settings, "DJUST_CONFIG", config):
             html = str(theme_login_page(ctx))
         assert "dj-card" in html or "dj-btn" in html or "dj-input" in html
 
@@ -643,7 +643,7 @@ class TestPagesCSSPrefix:
         request = _make_request()
         ctx = {"request": request}
         config = {"theme": {"css_prefix": "dj-"}}
-        with patch.object(settings, "DJUST_CONFIG", config, create=True):
+        with patch.object(settings, "DJUST_CONFIG", config):
             html = str(theme_404_page(ctx))
         assert "dj-" in html
 
@@ -707,7 +707,7 @@ class TestCSRFTokenInAuthForms:
         request.session = {}
         request.COOKIES = {}
         ctx = {"request": request}
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             html = str(tag_fn(ctx))
         assert 'name="csrfmiddlewaretoken"' in html
 
@@ -718,7 +718,7 @@ class TestCSRFTokenInAuthForms:
         tag_fn = getattr(mod, tag_name)
         request = _make_request()
         ctx = {"request": request}
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             html = str(tag_fn(ctx))
         # MagicMock request won't produce a real token, so gracefully absent
         assert "csrfmiddlewaretoken" in html or len(html) > 0

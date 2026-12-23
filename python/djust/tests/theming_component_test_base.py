@@ -156,7 +156,7 @@ class ComponentTestCase(unittest.TestCase):
             request.path = request_path
         ctx = {"request": request}
 
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             result = tag_fn(ctx, **kwargs)
 
         return str(result)

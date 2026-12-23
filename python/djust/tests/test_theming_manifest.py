@@ -23,7 +23,7 @@ def ensure_registry_populated():
     """Ensure the registry has built-in presets/themes for validate() tests."""
     registry = get_registry()
     if not registry._discovered:
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             registry.discover()
     yield
 

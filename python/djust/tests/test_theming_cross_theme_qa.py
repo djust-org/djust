@@ -176,7 +176,7 @@ def theme_combo(request):
 @pytest.fixture(scope="module")
 def all_generated_css():
     """Pre-generate CSS for all combos once per test session."""
-    with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+    with patch.object(settings, "DJUST_CONFIG", {}):
         return {(p, ds): generate_theme_css(p, ds) for p, ds in THEME_COMBOS}
 
 
@@ -390,7 +390,7 @@ class TestComponentRendering:
         tag_fn = TAG_MAP[component_name]
         ctx = {"request": _make_request(preset, design_system)}
 
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             result = str(tag_fn(ctx, **args))
 
         assert result is not None, (
@@ -404,7 +404,7 @@ class TestComponentRendering:
         tag_fn = TAG_MAP[component_name]
         ctx = {"request": _make_request(preset, design_system)}
 
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             result = str(tag_fn(ctx, **args))
 
         assert result.strip(), f"{preset}+{design_system}/{component_name}: rendered empty HTML"
@@ -417,7 +417,7 @@ class TestComponentRendering:
         tag_fn = TAG_MAP[component_name]
         ctx = {"request": _make_request(preset, design_system)}
 
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             result = str(tag_fn(ctx, **args))
 
         assert "<" in result, (
