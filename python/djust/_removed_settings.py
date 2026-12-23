@@ -216,11 +216,6 @@ REMOVED_VIEW_ATTRIBUTES: dict[str, str] = {
         "it was in milliseconds; use tick_every, in seconds (tick_interval = 2000 becomes "
         "tick_every = 2)"
     ),
-    # Milliseconds, where every other interval of the Python API is in seconds.
-    "tick_interval": (
-        "it was in milliseconds; use tick_every, in seconds (tick_interval = 2000 becomes "
-        "tick_every = 2)"
-    ),
     # #4199: an explicit view's background work is always cancelled on disconnect.
     "cancel_async_on_disconnect": (
         "a view's background work is always cancelled when its connection closes; delete the "
