@@ -144,7 +144,7 @@ def _setup(settings, monkeypatch):
     settings.ROOT_URLCONF = __name__
     settings.ALLOWED_HOSTS = ["*"]
     settings.LIVEVIEW_ALLOWED_MODULES = [__name__]
-    settings.DJUST_LIVE_QUERIES = True
+    settings.DJUST_CONFIG = {**settings.DJUST_CONFIG, "live_queries": True}
     monkeypatch.setattr(sse, "_SESSION_LINGER_S", 0)
     monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
     ALLOW["value"] = True
@@ -297,7 +297,7 @@ async def test_a_closed_page_is_forgotten(transport):
 
 @pytest.mark.asyncio
 async def test_off_by_default(settings):
-    del settings.DJUST_LIVE_QUERIES
+    settings.DJUST_CONFIG = {k: v for k, v in settings.DJUST_CONFIG.items() if k != "live_queries"}
     live = await _open("/live/", "ws")
     await add_group("unseen")
     await live.receive_nothing(within=0.2)
@@ -471,7 +471,7 @@ def _v039():
 
 def test_the_check_names_the_views_that_ask_while_the_setting_is_off(settings):
     assert _v039() == []
-    settings.DJUST_LIVE_QUERIES = False
+    settings.DJUST_CONFIG = {**settings.DJUST_CONFIG, "live_queries": False}
     (message,) = _v039()
     assert message.id == "djust.V039"
     assert "test_live_queries.Live," in message.msg and "NotLive" not in message.msg

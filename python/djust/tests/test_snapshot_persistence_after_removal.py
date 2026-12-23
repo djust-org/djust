@@ -79,9 +79,7 @@ class ServerKept(LiveView):
 @pytest.fixture(autouse=True)
 def setup(monkeypatch):
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[MOD], DEBUG=False, DJUST_CONFIG={}, DJUST_TENANTS={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[MOD], DEBUG=False, DJUST_CONFIG={}):
         yield
 
 

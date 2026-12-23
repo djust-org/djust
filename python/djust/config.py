@@ -16,6 +16,8 @@ import threading
 from collections.abc import Mapping
 from typing import Any, ClassVar, Dict, Optional, Tuple
 
+from ._config_keys import SUBSYSTEM_KEYS
+
 logger = logging.getLogger(__name__)
 
 #: Django's ``DATA_UPLOAD_MAX_NUMBER_FIELDS`` / ``DATA_UPLOAD_MAX_MEMORY_SIZE`` defaults, the defaults of
@@ -59,10 +61,6 @@ def valid_http_status_map(value: Any) -> bool:
         and 100 <= status <= 599  # also refuses True / False (== 1 / 0)
         for state, status in value.items()
     )
-
-
-#: Flat ``DJUST_*`` settings aliasing keys of the ``service_worker`` dict.
-_SERVICE_WORKER_ALIASES = (("DJUST_STATE_SNAPSHOT_ENABLED", "state_snapshot_enabled", bool),)
 
 
 def _detached(value: Any) -> Any:
@@ -109,10 +107,9 @@ class LiveViewConfig:
 
     Usage:
         # In settings.py
-        LIVEVIEW_CONFIG = {
+        DJUST_CONFIG = {
             'css_framework': 'bootstrap5',
-            'field_class': 'form-control',
-            'error_class': 'invalid-feedback',
+            'form_classes': {'input': 'form-control', 'error': 'invalid-feedback'},
         }
 
         # Or programmatically
@@ -212,17 +209,6 @@ class LiveViewConfig:
         # page uses them (at load or when a patch renders them). "full":
         # client.js, every module up front, nothing loaded later.
         "client_bundle": "core",
-        # WebSocket per-message compression advisory flag (v0.6.0).
-        # permessage-deflate negotiation actually happens in the ASGI
-        # server — Uvicorn/Daphne both support it by default. This flag
-        # is the declarative "we want compression" signal that
-        # djust_audit / debug-panel introspection surface, and that
-        # application code can branch on (e.g. to skip a manual
-        # JSON.stringify optimization that only helps without the
-        # wire-level compress). Costs ~64 KB of zlib context per open
-        # connection — disable on extreme-connection-density
-        # deployments (100k+/worker).
-        "websocket_compression": True,
         # Debug settings
         "debug_vdom": False,  # Enable detailed VDOM patching debug logs
         # DEBUG-only browser debug panel (debug-panel.js/.css, its toolbar
@@ -253,7 +239,7 @@ class LiveViewConfig:
         # map (external, non-LiveView, etc.) full-reload exactly as before, and
         # the opt-out matrix still applies (modifier/middle-click, target/
         # download, hash-only, data-no-navigate). Opt OUT with
-        # ``LIVEVIEW_CONFIG["auto_navigate"] = False`` (e.g. apps that wire their
+        # ``DJUST_CONFIG["auto_navigate"] = False`` (e.g. apps that wire their
         # own external TurboNav). On 1.0.x this defaulted OFF (opt-in).
         "auto_navigate": True,
         # Output for a strict Content-Security-Policy (#3979, #4146): a
@@ -262,16 +248,12 @@ class LiveViewConfig:
         # ``style`` for a checked width, colour or height (there at first paint,
         # and with JavaScript off) and an inline ``onclick`` on NavBar's menu
         # toggle and the theme alert's and toast's close button (no script
-        # needed). ON (``LIVEVIEW_CONFIG["csp_strict"] = True``): free-form
+        # needed). ON (``DJUST_CONFIG["csp_strict"] = True``): free-form
         # values are ``data-dj-style-*`` attributes the client applies through
         # the CSSOM (the page head carries ``<meta name="djust-styles"
         # content="attrs">``), and those handlers are markers that static
         # modules handle from a delegated listener.
         "csp_strict": False,
-        # The same switch under the name it shipped with (#3979): either on means
-        # strict (``components.utils.csp_strict``). Setting both to different
-        # values is reported by the system check ``djust.C039``.
-        "csp_strict_styles": False,
         # Hot Reload (Development)
         "hot_reload": True,  # Enable hot reload in development (requires DEBUG=True)
         "hot_reload_watch_dirs": None,  # Directories to watch (None = auto-detect BASE_DIR)
@@ -297,7 +279,7 @@ class LiveViewConfig:
         "hvr_enabled": True,
         # Field names the debug panel's State tab removes from both states
         # before it encodes a bug capture with its Share button (#4184), e.g.
-        # ``LIVEVIEW_CONFIG['bug_capture_default_scrub'] = ["password"]``.
+        # ``DJUST_CONFIG['bug_capture_default_scrub'] = ["password"]``.
         "bug_capture_default_scrub": [],
         # JIT Serialization (Phase 5)
         "jit_serialization": True,  # False skips JIT auto-serialization (#2984)
@@ -492,32 +474,6 @@ class LiveViewConfig:
         "render_help_text": True,
         "render_errors": True,
         "auto_validate_on_change": True,
-        # Service worker (v0.5.0 P3) — opt-in instant shell + reconnection bridge.
-        # These values are informational for tooling / system checks; the
-        # actual runtime knobs live in the client-side registration call
-        # (``djust.registerServiceWorker({...})``) and in the SW itself.
-        "service_worker": {
-            "main_selector": "main",  # element whose innerHTML is the "main" swap target
-            "shell_cache_name": "djust-shell-v1",  # Cache API bucket key for the cached shell
-            "reconnect_buffer_cap": 50,  # max buffered WS messages per connection id
-            # VDOM patch cache (v0.6.0) — per-URL HTML snapshots served
-            # instantly on popstate, then reconciled against the live
-            # WebSocket mount reply.
-            "vdom_cache_enabled": True,
-            "vdom_cache_ttl_seconds": 1800,  # 30 minutes
-            "vdom_cache_max_entries": 50,
-            # Signed client snapshot of ``state(persist="client")`` fields.
-            # Mirrors ``DJUST_STATE_SNAPSHOT_ENABLED``, its master switch.
-            "state_snapshot_enabled": True,
-        },
-        # @loading attribute configuration (Phase 5)
-        "loading_grouping_classes": [
-            "d-flex",  # Bootstrap flex container
-            "btn-group",  # Bootstrap button group
-            "input-group",  # Bootstrap input group
-            "form-group",  # Bootstrap form group
-            "btn-toolbar",  # Bootstrap button toolbar
-        ],
     }
 
     def __init__(self) -> None:
@@ -541,7 +497,7 @@ class LiveViewConfig:
         # it sets ``DJANGO_SETTINGS_MODULE`` gets ``ImproperlyConfigured`` from
         # the ``getattr`` below, which the broad ``except`` then swallows. The
         # singleton would keep pure defaults FOREVER, silently, so every
-        # ``LIVEVIEW_CONFIG`` key a reader consults is wrong in that process.
+        # ``DJUST_CONFIG`` key a reader consults is wrong in that process.
         # Record whether the load actually happened so ``ready()`` can recover.
         self._settings_loaded = False
         self._load_from_settings()
@@ -564,49 +520,19 @@ class LiveViewConfig:
         """Apply the Django settings the config reads onto ``target``.
 
         Returns whether the settings could be read, and what they contributed
-        as ``{path: value}`` (dotted paths for the nested aliases).
+        as ``{key: value}``.
         """
         contrib: Dict[str, Any] = {}
         try:
             from django.conf import settings
 
-            live_cfg = getattr(settings, "LIVEVIEW_CONFIG", None) or {}
-            if live_cfg:
-                # Copied: the aliases below write into nested dicts, which
-                # must not be the settings module's own objects (#3218).
-                target.update(_detached(live_cfg))
-                contrib.update(live_cfg)
-            # #1993: also honor LiveView runtime keys set in the similarly-named
-            # ``DJUST_CONFIG`` dict as a fallback. The two dicts are defined in
-            # the same module and easy to confuse — ``DJUST_CONFIG`` already
-            # backs tenancy/presence/state-backend/suppress_checks — so a
-            # ``max_message_size`` / ``rate_limit`` set
-            # there was a SILENT no-op (this method only read ``LIVEVIEW_CONFIG``).
-            # Adopt only keys that are genuine LiveView config keys (present in
-            # the defaults) so unrelated tenancy/presence keys aren't pulled in;
-            # ``LIVEVIEW_CONFIG`` WINS on a collision (it is the documented home),
-            # and each adopted key logs a debug breadcrumb naming where it came
-            # from, surfacing the ambiguity rather than resolving it silently.
-            djust_cfg = getattr(settings, "DJUST_CONFIG", None)
-            if isinstance(djust_cfg, dict):
-                for key, value in djust_cfg.items():
-                    if key in self._defaults and key not in live_cfg:
-                        target[key] = _detached(value)
-                        contrib[key] = value
-                        logger.debug(
-                            "djust: applied LiveView config key %r from "
-                            "DJUST_CONFIG (its documented home is LIVEVIEW_CONFIG)",
-                            key,
-                        )
-            # ``DJUST_STATE_SNAPSHOT_ENABLED``, a top-level alias for the
-            # ``service_worker`` dict's ``state_snapshot_enabled``. The other
-            # flat ``DJUST_*`` aliases were removed in 2.0
-            # (``djust._removed_settings``).
-            sw_cfg = target.setdefault("service_worker", {})
-            for setting_name, key, cast in _SERVICE_WORKER_ALIASES:
-                if hasattr(settings, setting_name):
-                    sw_cfg[key] = cast(getattr(settings, setting_name))
-                    contrib["service_worker." + key] = sw_cfg[key]
+            for key, value in (getattr(settings, "DJUST_CONFIG", None) or {}).items():
+                if key in SUBSYSTEM_KEYS:
+                    # Read by its subsystem through ``get_djust_config()``. Left out
+                    # here so a Redis URL with a password is not in ``as_dict()``.
+                    continue
+                target[key] = _detached(value)
+                contrib[key] = value
             # Reached only if every settings read above succeeded.
             return True, contrib
         except ImportError:
@@ -890,7 +816,7 @@ class LiveViewConfig:
         if self._settings_loaded:
             logger.warning(
                 "djust: Django settings were unreadable when djust.config was "
-                "imported, so LIVEVIEW_CONFIG was ignored; recovered at app "
+                "imported, so DJUST_CONFIG was ignored; recovered at app "
                 "startup. This happens when asgi.py/wsgi.py imports djust "
                 "BEFORE setting DJANGO_SETTINGS_MODULE — move the "
                 "os.environ.setdefault('DJANGO_SETTINGS_MODULE', ...) above "
@@ -944,17 +870,37 @@ config = LiveViewConfig()
 #: reloads the config. Pinned against every settings read in this module,
 #: helpers included (#3218), by ``test_config_follows_override_settings_3217``,
 #: which lists the reads that deliberately do not reload (``DEBUG``).
-_CONFIG_SETTINGS = frozenset(
-    {"LIVEVIEW_CONFIG", "DJUST_CONFIG"}
-    | {setting_name for setting_name, _, _ in _SERVICE_WORKER_ALIASES}
-)
+_CONFIG_SETTINGS = frozenset({"DJUST_CONFIG"})
+
+
+def _refuse_unread(setting: str, value: Any) -> None:
+    """Refuse what ``override_settings`` sets that djust would not read.
+
+    Startup refuses these once, from the settings module. A test that overrides
+    ``LIVEVIEW_CONFIG`` after the move to ``DJUST_CONFIG``, or misspells a key,
+    would otherwise pass or fail for the wrong reason.
+    """
+    from django.core.exceptions import ImproperlyConfigured
+
+    from ._config_keys import unknown_key_problems
+    from ._removed_settings import REMOVED_FLAT_SETTINGS
+
+    if setting == "DJUST_CONFIG":
+        problems = unknown_key_problems(value)
+        if problems:
+            raise ImproperlyConfigured(" ".join(problems))
+    elif setting in ("LIVEVIEW_CONFIG", "DJUST_TENANTS") and value is not None:
+        raise ImproperlyConfigured(
+            "settings.%s was removed in djust 2.0; use %s."
+            % (setting, REMOVED_FLAT_SETTINGS[setting])
+        )
 
 
 def _reload_on_setting_change(*, setting: str, **kwargs: Any) -> None:
     """Follow ``override_settings`` for the settings the config reads (#3217).
 
-    The singleton reads ``LIVEVIEW_CONFIG`` once and caches it. An
-    ``override_settings(LIVEVIEW_CONFIG=...)`` therefore did not take effect
+    The singleton reads ``DJUST_CONFIG`` once and caches it. An
+    ``override_settings(DJUST_CONFIG=...)`` therefore did not take effect
     until something called ``config.reset()``. Worse, a reset done inside the
     override outlived it: ``reauth_on_event=True`` leaked into every later
     test on the worker. ``setting_changed`` fires on both entry and exit, so
@@ -962,7 +908,11 @@ def _reload_on_setting_change(*, setting: str, **kwargs: Any) -> None:
     djust's other setting-derived caches already do.
     """
     if setting in _CONFIG_SETTINGS:
+        if kwargs.get("enter"):
+            _refuse_unread(setting, kwargs.get("value"))
         config.reload_from_settings()
+    elif kwargs.get("enter"):
+        _refuse_unread(setting, kwargs.get("value"))
 
 
 try:
@@ -982,8 +932,8 @@ def get_djust_config() -> Dict[str, Any]:
     """
     Get the DJUST_CONFIG dictionary from Django settings.
 
-    This provides centralized access to the ``DJUST_CONFIG`` dict used by
-    state backends, presence backends, tenants, PWA, and other subsystems.
+    What state backends, presence backends, tenants, PWA and the other
+    subsystems read. Not cached, so ``override_settings`` applies at once.
     Falls back to an empty dict when Django settings are unavailable.
 
     Returns:
@@ -992,10 +942,25 @@ def get_djust_config() -> Dict[str, Any]:
     try:
         from django.conf import settings
 
-        result: Dict[str, Any] = getattr(settings, "DJUST_CONFIG", {})
-        return result
+        result = getattr(settings, "DJUST_CONFIG", None)
+        return result if isinstance(result, dict) else {}
     except Exception:
         return {}
+
+
+def tenancy_configured() -> bool:
+    """Whether the project set up tenancy: any ``TENANT_*`` key in ``DJUST_CONFIG``.
+
+    ``TenantMiddleware``, the socket mount and explicit session state all ask
+    this one question, so a project cannot be multi-tenant for one of them and
+    single-tenant for another.
+    """
+    return any(isinstance(key, str) and key.startswith("TENANT_") for key in get_djust_config())
+
+
+def tenant_required_by_settings() -> bool:
+    """``DJUST_CONFIG["TENANT_REQUIRED"]``, off when it is not set."""
+    return bool(get_djust_config().get("TENANT_REQUIRED", False))
 
 
 def valid_http_fallback_background_timeout(value: Any) -> bool:
@@ -1021,8 +986,8 @@ def valid_http_fallback_background_timeout(value: Any) -> bool:
 def http_fallback_background_timeout() -> Optional[float]:
     """The deadline, in seconds, for background work on the page-POST fallback.
 
-    The single reader of ``LIVEVIEW_CONFIG['http_fallback_background_timeout']``
-    (also read from ``DJUST_CONFIG``). ``None`` means no deadline, which is also
+    The single reader of ``DJUST_CONFIG['http_fallback_background_timeout']``.
+    ``None`` means no deadline, which is also
     what any value that is not a number from above 0 up to
     ``threading.TIMEOUT_MAX`` means; system check ``djust.C028`` reports such a
     value. A config read that raises means no deadline.
@@ -1038,8 +1003,7 @@ def http_fallback_background_timeout() -> Optional[float]:
 def debug_panel_enabled() -> bool:
     """Whether the browser debug panel is served on this request's pages.
 
-    The single reader of ``LIVEVIEW_CONFIG['debug_panel']`` (also read from
-    ``DJUST_CONFIG``). The panel needs ``settings.DEBUG``; with DEBUG on, only
+    The single reader of ``DJUST_CONFIG['debug_panel']``. The panel needs ``settings.DEBUG``; with DEBUG on, only
     ``False`` turns it off, so the default keeps the panel. Every panel entry
     point consults this: the ``debug-panel.js`` / ``debug-panel.css`` /
     ``window.DJUST_DEBUG_INFO`` injection (``mixins/post_processing.py``), the

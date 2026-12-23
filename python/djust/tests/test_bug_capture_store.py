@@ -156,74 +156,74 @@ class _SpyStore(SnapshotStore):
 
 class TestStoreConfigResolution:
     def test_default_is_no_store(self):
-        with override_settings(LIVEVIEW_CONFIG={}):
+        with override_settings(DJUST_CONFIG={}):
             assert get_store() is None
 
     def test_explicit_none_is_no_store(self):
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": None}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": None}):
             assert get_store() is None
 
     def test_memory_shorthand(self):
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": "memory"}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": "memory"}):
             assert isinstance(get_store(), InMemorySnapshotStore)
 
     def test_memory_dict_form_accepts_ttl(self):
         cfg = {"bug_capture_store": {"backend": "memory", "ttl": 90}}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             store = get_store()
         assert isinstance(store, InMemorySnapshotStore)
         assert store.default_ttl == 90
 
     def test_instance_is_used_as_is(self):
         spy = _SpyStore()
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": spy}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": spy}):
             assert get_store() is spy
 
     def test_store_is_cached_between_calls(self):
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": "memory"}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": "memory"}):
             assert get_store() is get_store()
 
     def test_cache_invalidates_when_config_changes(self):
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": "memory"}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": "memory"}):
             first = get_store()
-        with override_settings(LIVEVIEW_CONFIG={}):
+        with override_settings(DJUST_CONFIG={}):
             assert get_store() is None
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": "memory"}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": "memory"}):
             assert get_store() is not first
 
     def test_redis_backend_without_url_is_a_loud_error(self):
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": {"backend": "redis"}}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": {"backend": "redis"}}):
             with pytest.raises(ValueError, match="requires a 'url' key"):
                 get_store()
 
     def test_bare_redis_string_is_a_loud_error(self):
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": "redis"}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": "redis"}):
             with pytest.raises(ValueError, match="needs a URL"):
                 get_store()
 
     def test_unknown_type_is_a_loud_error(self):
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": 42}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": 42}):
             with pytest.raises(ValueError, match="must be None"):
                 get_store()
 
     def test_unimportable_dotted_path_is_a_loud_error(self):
         cfg = {"bug_capture_store": "djust.nope.NoSuchStore"}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             with pytest.raises(ValueError, match="could not be"):
                 get_store()
 
     def test_dotted_path_producing_a_non_store_is_a_loud_error(self):
         cfg = {"bug_capture_store": "djust.bug_capture.BugCapture"}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             with pytest.raises((ValueError, TypeError)):
                 get_store()
 
     def test_inline_limit_is_configurable(self):
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_inline_limit": 10}):
+        with override_settings(DJUST_CONFIG={"bug_capture_inline_limit": 10}):
             assert inline_limit() == 10
 
     def test_inline_limit_falls_back_on_garbage(self):
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_inline_limit": "big"}):
+        with override_settings(DJUST_CONFIG={"bug_capture_inline_limit": "big"}):
             assert inline_limit() == DEFAULT_INLINE_LIMIT
 
 
@@ -235,21 +235,21 @@ class TestEncodeDecodeWithStore:
 
     def test_no_store_configured_keeps_a_large_blob_inline(self):
         """The default must not change iter A's behaviour, however large."""
-        with override_settings(LIVEVIEW_CONFIG={}):
+        with override_settings(DJUST_CONFIG={}):
             encoded = _big_capture().encode()
             assert ".store." not in encoded
             assert BugCapture.decode(encoded).state_after == _big_capture().state_after
 
     def test_small_blob_stays_inline_even_with_a_store(self):
         spy = _SpyStore()
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": spy}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": spy}):
             encoded = _capture().encode()
         assert ".store." not in encoded
         assert not spy._data, "a sub-threshold payload must never reach the store"
 
     def test_large_blob_becomes_an_indirect_reference(self):
         cfg = {"bug_capture_store": "memory"}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             encoded = _big_capture().encode()
             assert encoded.startswith("djbug1.store.")
             assert is_valid_snapshot_id(encoded[len("djbug1.store.") :])
@@ -259,7 +259,7 @@ class TestEncodeDecodeWithStore:
     def test_round_trip_through_the_store(self):
         original = _big_capture()
         cfg = {"bug_capture_store": "memory"}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             decoded = BugCapture.decode(original.encode())
         assert decoded.state_before == original.state_before
         assert decoded.state_after == original.state_after
@@ -268,19 +268,19 @@ class TestEncodeDecodeWithStore:
 
     def test_lowering_the_inline_limit_pushes_a_small_blob_to_the_store(self):
         cfg = {"bug_capture_store": "memory", "bug_capture_inline_limit": 8}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             assert _capture().encode().startswith("djbug1.store.")
 
     def test_expired_snapshot_decodes_to_a_clear_error(self):
         cfg = {"bug_capture_store": {"backend": "memory", "ttl": 0}}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             encoded = _big_capture().encode()
             time.sleep(0.01)
             with pytest.raises(ValueError, match="unknown or its TTL has expired"):
                 BugCapture.decode(encoded)
 
     def test_indirect_blob_with_no_store_configured_is_a_clear_error(self):
-        with override_settings(LIVEVIEW_CONFIG={}):
+        with override_settings(DJUST_CONFIG={}):
             with pytest.raises(ValueError, match="no store is configured"):
                 BugCapture.decode("djbug1.store." + new_snapshot_id())
 
@@ -306,7 +306,7 @@ class TestEncodeDecodeWithStore:
         else lives in the same backend.
         """
         spy = _SpyStore()
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": spy}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": spy}):
             with pytest.raises(ValueError, match="malformed snapshot id"):
                 BugCapture.decode("djbug1.store." + hostile_id)
         assert spy.requested == [], (
@@ -317,7 +317,7 @@ class TestEncodeDecodeWithStore:
     def test_unknown_and_expired_ids_are_indistinguishable(self):
         """A probe must not learn that a guessed id was ever valid."""
         cfg = {"bug_capture_store": {"backend": "memory", "ttl": 0}}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             expired = _big_capture().encode()
             time.sleep(0.01)
             with pytest.raises(ValueError) as expired_exc:
@@ -504,7 +504,7 @@ class TestRedisAuthRefusal:
                 "ttl": 60,
             }
         }
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             encoded = original.encode()
             assert encoded.startswith("djbug1.store.")
             decoded = BugCapture.decode(encoded)
@@ -539,7 +539,7 @@ class TestReplayViewWithStore:
 
     def test_renders_a_store_backed_blob(self):
         original = _big_capture()
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": "memory"}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": "memory"}):
             blob = original.encode()
             assert blob.startswith("djbug1.store.")
             response = self._get(blob)
@@ -548,12 +548,12 @@ class TestReplayViewWithStore:
 
     def test_hostile_store_id_is_a_400_and_never_reaches_the_store(self):
         spy = _SpyStore()
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": spy}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": spy}):
             response = self._get("djbug1.store.djust:session:abc")
         assert response.status_code == 400
         assert spy.requested == []
 
     def test_unknown_store_id_is_a_400_not_a_crash(self):
-        with override_settings(LIVEVIEW_CONFIG={"bug_capture_store": "memory"}):
+        with override_settings(DJUST_CONFIG={"bug_capture_store": "memory"}):
             response = self._get("djbug1.store." + new_snapshot_id())
         assert response.status_code == 400

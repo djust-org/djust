@@ -448,7 +448,7 @@ def test_no_digest_means_one_render_and_the_whole_page_exactly_as_before(renders
 @pytest.mark.parametrize("where", ["setting", "view"])
 def test_switched_off_the_answer_is_the_whole_page_from_one_render(renders, where):
     url = "/p/opted-out/" if where == "view" else "/m/counter/"
-    overrides = {"LIVEVIEW_CONFIG": {"http_fallback_patches": False}} if where == "setting" else {}
+    overrides = {"DJUST_CONFIG": {"http_fallback_patches": False}} if where == "setting" else {}
     with override_settings(**overrides):
         from djust.config import config
 
@@ -477,7 +477,7 @@ def test_switched_off_no_render_token_is_computed(renders, where, monkeypatch):
 
     monkeypatch.setattr(_render_digest, "render_token", counting)
     url = "/p/opted-out/" if where == "view" else "/m/counter/"
-    overrides = {"LIVEVIEW_CONFIG": {"http_fallback_patches": False}} if where == "setting" else {}
+    overrides = {"DJUST_CONFIG": {"http_fallback_patches": False}} if where == "setting" else {}
     with override_settings(**overrides):
         client = Client()
         assert client.get(url).status_code == 200
@@ -1059,7 +1059,7 @@ def test_a_small_patch_answer_is_sent_as_it_is(renders, rf):
 
 def test_compression_can_be_left_to_the_deployment(renders):
     client, _digest = _open("/p/wide/")
-    with override_settings(LIVEVIEW_CONFIG={"http_fallback_compress": False}):
+    with override_settings(DJUST_CONFIG={"http_fallback_compress": False}):
         response = _post_accepting_gzip(client, "/p/wide/", "shift", None)
     assert not response.has_header("Content-Encoding")
     assert ">1149</li>" in json.loads(response.content)["html"]

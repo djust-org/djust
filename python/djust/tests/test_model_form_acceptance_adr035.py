@@ -229,7 +229,7 @@ def _levers():
     EVENTS.clear()
     REVOKED.clear()
     FAIL.clear()
-    with override_settings(ROOT_URLCONF=__name__, DJUST_TENANTS=None):
+    with override_settings(ROOT_URLCONF=__name__):
         yield
     EVENTS.clear()
     REVOKED.clear()
@@ -608,9 +608,7 @@ def test_failing_callback_fails_closed(sql, callback):
 
 
 def _allow():
-    return override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], ROOT_URLCONF=__name__, DJUST_TENANTS=None
-    )
+    return override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], ROOT_URLCONF=__name__)
 
 
 async def _connect(user, session):

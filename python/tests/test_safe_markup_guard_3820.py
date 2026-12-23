@@ -2660,8 +2660,8 @@ class TestCleanProjectOrigins:
             else re.compile(r'( style="[^"<>]*")?')
         )
         hostile = ('"><script>alert(1)</script>', "1px;color:red", "x' onclick='1", "}</style>")
-        before = config.get("csp_strict_styles", False)
-        config.set("csp_strict_styles", strict)
+        before = config.get("csp_strict", False)
+        config.set("csp_strict", strict)
         try:
             for prop in STYLE_PROPERTIES:
                 for v in (*hostile, *(mark_safe(h) for h in hostile), "10px", "#fff", 3):
@@ -2674,7 +2674,7 @@ class TestCleanProjectOrigins:
                 with pytest.raises(ValueError):
                     style_attrs({name: "1px"})
         finally:
-            config.set("csp_strict_styles", before)
+            config.set("csp_strict", before)
 
     def test_the_date_constructors_exist(self):
         import datetime

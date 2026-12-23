@@ -33,7 +33,7 @@ With `use_websocket: False`, the client opens the SSE stream when the browser ha
 Add to your `settings.py`:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'use_websocket': False,  # Disable WebSocket, use HTTP-only mode
 }
 ```
@@ -147,12 +147,12 @@ or for every view:
 
 <!-- doc-snippet-check: skip -->
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "http_fallback_patches": False,  # default True
 }
 ```
 
-**Compression.** A whole-page answer is the root's HTML as JSON, and many deployments do not compress `application/json` (nginx's default `gzip_types` is `text/html` only). djust therefore gzips a page-POST answer of 200 bytes or more itself, for a client that accepts gzip, using Django's `GZipMiddleware` rules (including its padding against BREACH). A 100-row table goes from about 29 KB to about 4 KB. A response that is already encoded is left alone, and a `GZipMiddleware` of your own does not compress it twice. `LIVEVIEW_CONFIG["http_fallback_compress"] = False` leaves compression to your proxy. An answer carries the page's parameter-contract manifest only when the browser does not already hold it; otherwise it names the one it holds, so a small patch answer stays small.
+**Compression.** A whole-page answer is the root's HTML as JSON, and many deployments do not compress `application/json` (nginx's default `gzip_types` is `text/html` only). djust therefore gzips a page-POST answer of 200 bytes or more itself, for a client that accepts gzip, using Django's `GZipMiddleware` rules (including its padding against BREACH). A 100-row table goes from about 29 KB to about 4 KB. A response that is already encoded is left alone, and a `GZipMiddleware` of your own does not compress it twice. `DJUST_CONFIG["http_fallback_compress"] = False` leaves compression to your proxy. An answer carries the page's parameter-contract manifest only when the browser does not already hold it; otherwise it names the one it holds, so a small patch answer stays small.
 
 ### Polling instead of server push
 
@@ -178,7 +178,7 @@ Whenever the fallback runs `mount()` it then runs `handle_params(params, uri)`, 
        indented, and the checker does not dedent before parsing. -->
   <!-- doc-snippet-check: skip -->
   ```python
-  LIVEVIEW_CONFIG = {
+  DJUST_CONFIG = {
       "http_fallback_background_timeout": 30,  # default None: no deadline
   }
   ```
@@ -199,7 +199,7 @@ A `live_redirect()` or `live_patch()` that a handler queues is returned as a `na
 
 ### What of the view is kept in the session
 
-The view's state is kept in the Django session under djust's own keys (`_djust_auto_...` for the view's state, `_djust_explicit_...` for fields declared `persist="server"`, including the fields of an explicit embedded child). It is bound to the session, the user, the tenant and the route, expires after `DJUST_SERVER_STATE_MAX_AGE` (one hour), and needs a server-side session engine; with signed-cookie sessions nothing is saved. The 1.x `liveview_<path>` keys are never read. The 1.x setting that switched this off, `LIVEVIEW_CONFIG["view_state_in_session"] = False`, is refused at startup: delete it.
+The view's state is kept in the Django session under djust's own keys (`_djust_auto_...` for the view's state, `_djust_explicit_...` for fields declared `persist="server"`, including the fields of an explicit embedded child). It is bound to the session, the user, the tenant and the route, expires after `DJUST_SERVER_STATE_MAX_AGE` (one hour), and needs a server-side session engine; with signed-cookie sessions nothing is saved. The 1.x `liveview_<path>` keys are never read. The 1.x setting that switched this off, `DJUST_CONFIG["view_state_in_session"] = False`, is refused at startup: delete it.
 
 What is not saved: a `state(..., persist=False)` field, names on the sensitive-field list, and values that cannot be saved (which make the next request run `mount()` again). Saved state past 512 KB per view is refused whole, never saved in part.
 
@@ -278,7 +278,7 @@ class CounterView(LiveView):
 <!-- doc-snippet-check: skip -->
    ```python
    # settings.py
-   LIVEVIEW_CONFIG = {
+   DJUST_CONFIG = {
        'use_websocket': False,
    }
    ```

@@ -69,19 +69,19 @@ class TestPresetAllowList:
         assert len(_names(_selector(layout="grid", presets=""))) > 20
 
     def test_the_setting_limits_it(self, settings):
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": ["legal", "default"]}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": ["legal", "default"]}}
         assert _names(_selector(layout="grid")) == ["legal", "default"]
 
     def test_the_setting_accepts_a_comma_separated_string(self, settings):
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": "default,legal"}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": "default,legal"}}
         assert _names(_selector(layout="grid")) == ["default", "legal"]
 
     def test_the_tag_argument_wins_over_the_setting(self, settings):
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": ["legal", "default"]}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": ["legal", "default"]}}
         assert _names(_selector(layout="grid", presets="medical")) == ["medical"]
 
     def test_an_empty_tag_argument_means_no_limit_even_with_a_setting(self, settings):
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": ["legal"]}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": ["legal"]}}
         assert len(_names(_selector(layout="grid", presets=""))) > 20
 
     def test_a_non_iterable_tag_argument_is_a_clear_error(self):
@@ -94,25 +94,25 @@ class TestABadSettingNeverTakesTheSiteDown:
     later release, so an unusable value is logged and ignored, never raised."""
 
     def test_unknown_names_are_dropped_with_a_warning(self, settings, caplog):
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": ["legal", "nope"]}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": ["legal", "nope"]}}
         with caplog.at_level("WARNING", logger="djust.theming.manager"):
             assert _names(_selector(layout="grid")) == ["legal"]
         assert "'nope'" in caplog.text and "selectable_presets" in caplog.text
 
     def test_nothing_usable_falls_back_to_every_preset(self, settings, caplog):
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": ["nope"]}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": ["nope"]}}
         with caplog.at_level("WARNING", logger="djust.theming.manager"):
             assert len(_names(_selector(layout="grid"))) > 20
         assert "'nope'" in caplog.text
 
     def test_a_non_iterable_setting_falls_back_with_a_warning(self, settings, caplog):
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": 5}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": 5}}
         with caplog.at_level("WARNING", logger="djust.theming.manager"):
             assert len(_names(_selector(layout="grid"))) > 20
         assert "comma-separated string or a list" in caplog.text
 
     def test_it_warns_once_not_per_request(self, settings, caplog):
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": ["nope"]}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": ["nope"]}}
         with caplog.at_level("WARNING", logger="djust.theming.manager"):
             for _ in range(3):
                 _selector(layout="grid")
@@ -123,14 +123,14 @@ class TestABadSettingNeverTakesTheSiteDown:
         request and every WebSocket event."""
         from djust.theming.context_processors import theme_context
 
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": ["nope"]}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": ["nope"]}}
         ctx = theme_context(_request())
         assert len(ctx["theme_presets"]) > 20
 
     def test_the_theme_mixin_mount_does_not_raise(self, settings):
         from djust.theming.mixins import ThemeMixin
 
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": ["nope"]}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": ["nope"]}}
         view = ThemeMixin()
         view.mount(_request())
         assert view.theme_head
@@ -140,7 +140,7 @@ class TestSelectablePresetsSystemCheck:
     def _run(self, settings, value):
         from djust.theming.checks import check_selectable_presets
 
-        settings.LIVEVIEW_CONFIG = {"theme": {"selectable_presets": value}}
+        settings.DJUST_CONFIG = {"theme": {"selectable_presets": value}}
         return check_selectable_presets(app_configs=None)
 
     def test_a_good_setting_is_clean(self, settings):

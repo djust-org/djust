@@ -28,10 +28,10 @@ python manage.py djust_setup_css none
 
 ## Configuring the CSS Framework
 
-Add `css_framework` to `LIVEVIEW_CONFIG` in `settings.py`:
+Add `css_framework` to `DJUST_CONFIG` in `settings.py`:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'css_framework': 'tailwind',   # 'tailwind', 'bootstrap5', or None
 }
 ```
@@ -130,7 +130,7 @@ Bootstrap does not require a build step if you use the CDN:
 Configure djust to use Bootstrap 5 styling:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'css_framework': 'bootstrap5',
 }
 ```
@@ -181,7 +181,7 @@ v0.5.0) renders form widgets with the BS4 class set instead of BS5.
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'css_framework': 'bootstrap4',
 }
 ```
@@ -202,7 +202,7 @@ bring your own Bootstrap 4 CSS via npm/CDN. djust does not bundle it.
 
 Radio inputs use their own config keys rather than reusing the
 checkbox classes (BS4 and BS5 style them differently). Override them in a
-custom adapter, or in `LIVEVIEW_CONFIG` under the framework key (see below):
+custom adapter, or in `DJUST_CONFIG` under the framework key (see below):
 
 | Key | Bootstrap 4 default | Bootstrap 5 default |
 |---|---|---|
@@ -214,17 +214,16 @@ If a radio key is not set, djust falls back to the corresponding
 checkbox key — so existing Bootstrap 5 projects don't need to define
 radio classes explicitly.
 
-To change a few classes, prefer `LIVEVIEW_CONFIG["form_classes"]`
+To change a few classes, prefer `DJUST_CONFIG["form_classes"]`
 ([Theme classes](#theme-classes-form_classes) below): it sets one slot and
 keeps every other default. The framework maps are the lower layer.
 
-Top-level keys such as `LIVEVIEW_CONFIG = {'radio_class': ...}` are ignored:
-classes are looked up as `<framework>.<key>`. `LIVEVIEW_CONFIG` is also merged
+A top-level `radio_class` key stops startup as an unknown key: classes are looked up as `<framework>.<key>`. `DJUST_CONFIG` is also merged
 shallowly, so setting `'bootstrap4': {...}` replaces the whole Bootstrap 4
 class map. Copy the full default map when you override one key:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "css_framework": "bootstrap4",
     "bootstrap4": {
         # The full default map, with radio_class changed:
@@ -368,7 +367,7 @@ framework's whole class map:
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "css_framework": "tailwind",
     "form_classes": {
         "wrapper": "field",
@@ -428,7 +427,7 @@ The group always carries the hook classes `dj-radio-group` (or
 ### Custom Adapter
 
 A subclass sets `css_classes` for the slots it changes; the rest come from
-`LIVEVIEW_CONFIG["form_classes"]`, then the framework it extends:
+`DJUST_CONFIG["form_classes"]`, then the framework it extends:
 
 ```python
 from djust.frameworks import Bootstrap5Adapter, register_adapter
@@ -441,7 +440,7 @@ class BrandAdapter(Bootstrap5Adapter):
 register_adapter("brand", BrandAdapter())
 
 # settings.py
-LIVEVIEW_CONFIG = {"css_framework": "brand"}
+DJUST_CONFIG = {"css_framework": "brand"}
 ```
 
 `css_classes` wins over `form_classes`, which wins over the framework map.
@@ -612,7 +611,7 @@ and the input CSS only when they are absent, so pre-create or edit those files
 to change content globs, theme, or plugins — the build respects them and
 prints the command it ran.
 
-**Form-field classes.** The simplest route is `LIVEVIEW_CONFIG["form_classes"]`
+**Form-field classes.** The simplest route is `DJUST_CONFIG["form_classes"]`
 ([Theme classes](#theme-classes-form_classes)), or a subclass that sets
 `css_classes`, as shown in [Custom Adapter](#custom-adapter) above. To take over rendering completely,
 subclass `djust.frameworks.FrameworkAdapter` and implement its three abstract

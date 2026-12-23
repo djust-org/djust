@@ -12,7 +12,7 @@
  *
  * Module is development-only in intent — nothing here runs unless the
  * server actually sends an hvr-applied frame, which only happens when
- * ``DEBUG=True`` + ``LIVEVIEW_CONFIG["hvr_enabled"]``.
+ * ``DEBUG=True`` + ``DJUST_CONFIG["hvr_enabled"]``.
  */
 (function () {
 

@@ -4,8 +4,7 @@ A ``Content-Security-Policy`` whose ``script-src`` lacks ``'unsafe-inline'`` ref
 ``on*=`` attribute, and no nonce can allow one. #4139's sweep
 (``python/djust/tests/test_csp_constant_styles_4139.py``) found four sites djust writes. By
 DEFAULT each stays the inline ``onclick`` it has always been, byte for byte, and needs no script.
-Under ``LIVEVIEW_CONFIG["csp_strict"]`` (one switch for styles and handlers; ``csp_strict_styles``
-is its earlier name, :class:`TestTheSwitch`) each is a marker a static module handles from a
+Under ``DJUST_CONFIG["csp_strict"]`` (one switch for styles and handlers) each is a marker a static module handles from a
 listener on ``document``:
 
 * ``NavBar``'s menu toggle, Tailwind (``classList.toggle('hidden')`` on ``<id>-mobile``) and plain
@@ -92,68 +91,17 @@ def _render(engine: Any, source: str, **context: Any) -> str:
 
 
 class TestTheSwitch:
-    @pytest.mark.parametrize(
-        "values,strict",
-        [
-            ({}, False),
-            ({"csp_strict": True}, True),
-            ({"csp_strict_styles": True}, True),
-            ({"csp_strict": True, "csp_strict_styles": True}, True),
-        ],
-    )
-    def test_one_helper_answers_for_both_names(self, values, strict):
+    @pytest.mark.parametrize("value", [False, True])
+    def test_one_helper_answers(self, value):
         from djust.components.utils import csp_strict, strict_styles
 
-        before = {k: config.get(k, False) for k in ("csp_strict", "csp_strict_styles")}
+        before = config.get("csp_strict", False)
         try:
-            for key in before:
-                config.set(key, values.get(key, False))
-            assert csp_strict() is strict
+            config.set("csp_strict", value)
+            assert csp_strict() is value
             assert strict_styles is csp_strict
         finally:
-            for key, value in before.items():
-                config.set(key, value)
-
-    @pytest.mark.parametrize(
-        "live,error",
-        [
-            ({"csp_strict": True, "csp_strict_styles": False}, True),
-            ({"csp_strict": False, "csp_strict_styles": True}, True),
-            ({"csp_strict": True, "csp_strict_styles": True}, False),
-            ({"csp_strict": True}, False),
-            ({"csp_strict_styles": True}, False),
-            ({}, False),
-        ],
-    )
-    def test_c039_reports_the_two_names_disagreeing(self, settings, live, error):
-        from djust.checks.configuration import _check_csp_strict_alias
-
-        settings.LIVEVIEW_CONFIG = live
-        errors: list = []
-        _check_csp_strict_alias(errors)
-        assert [e.id for e in errors] == (["djust.C039"] if error else [])
-
-    @pytest.mark.parametrize(
-        "live,djust_cfg,error",
-        [
-            ({"csp_strict": False}, {"csp_strict_styles": True}, True),
-            ({"csp_strict_styles": True}, {"csp_strict": False}, True),
-            ({}, {"csp_strict": True, "csp_strict_styles": False}, True),
-            ({"csp_strict": True}, {"csp_strict_styles": True}, False),
-            # LIVEVIEW_CONFIG wins a key, as the loader reads it: no disagreement left.
-            ({"csp_strict": True, "csp_strict_styles": True}, {"csp_strict_styles": False}, False),
-        ],
-    )
-    def test_c039_reads_both_sources_as_the_loader_does(self, settings, live, djust_cfg, error):
-        from djust.checks.configuration import _check_csp_strict_alias
-
-        settings.LIVEVIEW_CONFIG = live
-        settings.DJUST_CONFIG = djust_cfg
-        errors: list = []
-        _check_csp_strict_alias(errors)
-        assert [e.id for e in errors] == (["djust.C039"] if error else [])
-        if error:
-            assert "DJUST_CONFIG" in errors[0].msg
+            config.set("csp_strict", before)
 
 
 # ---------------------------------------------------------------------------

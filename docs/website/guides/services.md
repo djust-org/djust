@@ -258,7 +258,7 @@ Enable strict mode to catch these issues early during development:
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'strict_serialization': True,  # Raise TypeError instead of str() fallback
 }
 ```

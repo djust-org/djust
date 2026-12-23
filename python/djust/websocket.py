@@ -974,7 +974,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         then re-raise so the server still sees the failure. Cancellation
         (server shutdown) is not intercepted.
 
-        With ``LIVEVIEW_CONFIG["worker_threads"]`` on (#3074), the session is
+        With ``DJUST_CONFIG["worker_threads"]`` on (#3074), the session is
         pinned to one thread of the worker pool for its lifetime: every
         thread-sensitive ``sync_to_async`` this consumer (and every task it
         spawns) makes runs on that thread. See ``djust.worker_pool``.
@@ -2316,12 +2316,12 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         if ip_tracker.in_cooldown(client_ip):
             reason = (
                 "the address is in its reconnect cooldown after a rate-limit "
-                "disconnect (LIVEVIEW_CONFIG['rate_limit']['reconnect_cooldown'])"
+                "disconnect (DJUST_CONFIG['rate_limit']['reconnect_cooldown'])"
             )
         else:
             reason = (
                 "the address already has %d open WebSockets on this process "
-                "(LIVEVIEW_CONFIG['rate_limit']['max_connections_per_ip'])" % max_per_ip
+                "(DJUST_CONFIG['rate_limit']['max_connections_per_ip'])" % max_per_ip
             )
         headers = dict(self.scope.get("headers", []))
         proxy_note = ""
@@ -2562,7 +2562,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                     # clients (signature-pad.js); keep it.
                     f"Message too large ({raw_size} bytes); the server's max_message_size "
                     f"is {max_msg_size}. Send files with UploadMixin, or raise "
-                    "LIVEVIEW_CONFIG['max_message_size'].",
+                    "DJUST_CONFIG['max_message_size'].",
                     code="message_too_large",
                     limit=max_msg_size,
                 )
@@ -4060,7 +4060,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         drain task sends the socket's frames in order: on an idle socket this
         call returns once the frame is sent, as before; behind a backlog it
         hands the frame off, and a backlog over
-        ``LIVEVIEW_CONFIG["max_outbound_buffer_bytes"]`` closes the socket with
+        ``DJUST_CONFIG["max_outbound_buffer_bytes"]`` closes the socket with
         1013. See :meth:`_transmit_frame` for the send-after-close handling.
         """
         owner = _real_consumer(self)

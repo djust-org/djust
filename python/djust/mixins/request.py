@@ -59,7 +59,7 @@ logger = logging.getLogger(__name__)
 
 #: ``LiveView.http_status_of_state`` as the framework declares it (#3706): an empty read-only map. It is
 #: one object, so ``view.http_status_of_state is UNDECLARED_STATUS_MAP`` tells a view that declares
-#: nothing (read ``LIVEVIEW_CONFIG["http_status_of_state"]``) from one that declares ``{}`` (a map of
+#: nothing (read ``DJUST_CONFIG["http_status_of_state"]``) from one that declares ``{}`` (a map of
 #: its own, which is empty: it opts out of the project's). It compares equal to ``{}`` and is falsy.
 UNDECLARED_STATUS_MAP: Mapping[str, int] = MappingProxyType({})
 
@@ -344,7 +344,7 @@ def _run_http_background_work(view: Any, budget: Optional[_BackgroundBudget] = N
     :data:`_HTTP_BACKGROUND_MAX_ROUNDS`; whatever is still queued after that is
     dropped, with a warning.
 
-    With ``budget`` (``LIVEVIEW_CONFIG["http_fallback_background_timeout"]``, one
+    With ``budget`` (``DJUST_CONFIG["http_fallback_background_timeout"]``, one
     per request) each task runs on a worker thread and the request waits for it
     only while the budget lasts. A task still running when it is spent is
     abandoned: an ``async def`` callback is cancelled, a sync one keeps running
@@ -581,7 +581,7 @@ def _compress_fallback_answer(request: Any, response: Any) -> Any:
     padding that blunts BREACH. A response that already has a
     ``Content-Encoding`` is left alone, and one this function compressed is
     left alone by a ``GZipMiddleware`` the project installed.
-    ``LIVEVIEW_CONFIG["http_fallback_compress"] = False`` turns it off.
+    ``DJUST_CONFIG["http_fallback_compress"] = False`` turns it off.
     """
     try:
         from ..config import config
@@ -1196,7 +1196,7 @@ class RequestMixin:
                     self.state = "ready" if load(slug) else "not_found"
 
         A project that has several base views sets the map once, for all of
-        them, in ``LIVEVIEW_CONFIG["http_status_of_state"]``. The view's own
+        them, in ``DJUST_CONFIG["http_status_of_state"]``. The view's own
         ``http_status_of_state`` wins and the config is read only for a view
         that declares none, so the two are never merged: a view that declares a
         map answers by that map alone, and one that declares ``{}`` opts out of
@@ -2576,7 +2576,7 @@ class RequestMixin:
                 )
 
                 # The message and traceback reach the log only under
-                # ``LIVEVIEW_CONFIG["log_exception_detail"]`` (#4180), which
+                # ``DJUST_CONFIG["log_exception_detail"]`` (#4180), which
                 # also sends ``got_request_exception``; the answer stays generic.
                 log_failure_for(
                     logger,

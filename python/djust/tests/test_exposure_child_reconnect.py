@@ -26,9 +26,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
 
 MODULE = __name__
 PATH = "/shell-reconnect/"
-WS_SETTINGS = dict(
-    LIVEVIEW_ALLOWED_MODULES=[MODULE], DEBUG=False, DJUST_CONFIG={}, DJUST_TENANTS={}
-)
+WS_SETTINGS = dict(LIVEVIEW_ALLOWED_MODULES=[MODULE], DEBUG=False, DJUST_CONFIG={})
 
 
 class ShellWidget(LiveView):

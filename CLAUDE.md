@@ -235,7 +235,7 @@ The Rust template engine supports **all 57 Django built-in filters** in `crates/
   installed. Downstream consumers do NOT need to add
   `enable_hot_reload()` to their own `AppConfig.ready()`. Existing
   explicit calls keep working (idempotent). Opt out via
-  `LIVEVIEW_CONFIG['hot_reload_auto_enable']: False`. A pytest process
+  `DJUST_CONFIG['hot_reload_auto_enable']: False`. A pytest process
   skips the auto-enable (`djust.apps._running_under_pytest`: `pytest` is
   imported, or `PYTEST_CURRENT_TEST` is set — the latter alone misses
   pytest-django's `django.setup()`, #3157), so test sessions don't spawn

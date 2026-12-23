@@ -3,7 +3,7 @@
 A client that reads slowly makes the ASGI server's ``websocket.send`` wait
 (back-pressure). While one send of a connection waits, every other frame of
 that connection queues in the consumer's outbound buffer, bounded in bytes by
-``LIVEVIEW_CONFIG["max_outbound_buffer_bytes"]``. Past the bound the socket is
+``DJUST_CONFIG["max_outbound_buffer_bytes"]``. Past the bound the socket is
 closed with 1013 (decision D12) and the client reconnects and resyncs through
 the ordinary recovery path.
 
@@ -95,20 +95,20 @@ async def _start_leader(consumer: LiveViewConsumer, reader: SlowReader, n: int, 
 
 def test_default_limit_is_four_mib():
     assert DEFAULT_MAX_OUTBOUND_BUFFER_BYTES == 4 * 1024 * 1024
-    with override_settings(LIVEVIEW_CONFIG={}):
+    with override_settings(DJUST_CONFIG={}):
         assert outbound_buffer_limit() == DEFAULT_MAX_OUTBOUND_BUFFER_BYTES
 
 
 def test_limit_follows_liveview_config():
-    with override_settings(LIVEVIEW_CONFIG={"max_outbound_buffer_bytes": 1234}):
+    with override_settings(DJUST_CONFIG={"max_outbound_buffer_bytes": 1234}):
         assert outbound_buffer_limit() == 1234
-    with override_settings(LIVEVIEW_CONFIG={"max_outbound_buffer_bytes": 0}):
+    with override_settings(DJUST_CONFIG={"max_outbound_buffer_bytes": 0}):
         assert outbound_buffer_limit() == 0
 
 
 @pytest.mark.parametrize("bad", [-1, "abc", 2.5, True])
 def test_a_bad_limit_is_the_default_never_no_limit(bad):
-    with override_settings(LIVEVIEW_CONFIG={"max_outbound_buffer_bytes": bad}):
+    with override_settings(DJUST_CONFIG={"max_outbound_buffer_bytes": bad}):
         assert djust_config.get("max_outbound_buffer_bytes") == DEFAULT_MAX_OUTBOUND_BUFFER_BYTES
         assert outbound_buffer_limit() == DEFAULT_MAX_OUTBOUND_BUFFER_BYTES
 
@@ -493,9 +493,8 @@ async def test_overflow_closes_1013_and_the_client_can_reconnect_and_remount():
     holder: Dict[str, SlowReader] = {}
     settings = dict(
         DEBUG=False,
-        DJUST_TENANTS=None,
         LIVEVIEW_ALLOWED_MODULES=[__name__],
-        LIVEVIEW_CONFIG={"max_outbound_buffer_bytes": 1000},
+        DJUST_CONFIG={"max_outbound_buffer_bytes": 1000},
     )
     with override_settings(**settings):
         app = _app(holder)

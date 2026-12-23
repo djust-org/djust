@@ -47,7 +47,7 @@ class TestDefaultTemplateFallback:
 
     def test_resolve_component_returns_default_button(self):
         """resolve_component_template returns button.html (default or theme variant)."""
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             tmpl = resolve_component_template(self._make_request(), "button")
         # Default theme is "material", which now has a variant template.
         # Accept either default or theme-specific button.
@@ -55,28 +55,28 @@ class TestDefaultTemplateFallback:
 
     def test_resolve_component_returns_default_card(self):
         """resolve_component_template returns card.html (default or theme variant)."""
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             tmpl = resolve_component_template(self._make_request(), "card")
         assert tmpl.origin.name.endswith("card.html")
 
     def test_resolve_component_returns_default_badge(self):
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             tmpl = resolve_component_template(self._make_request(), "badge")
         assert tmpl.origin.name.endswith("djust_theming/components/badge.html")
 
     def test_resolve_component_returns_default_alert(self):
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             tmpl = resolve_component_template(self._make_request(), "alert")
         assert tmpl.origin.name.endswith("djust_theming/components/alert.html")
 
     def test_resolve_component_returns_default_input(self):
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             tmpl = resolve_component_template(self._make_request(), "input")
         assert tmpl.origin.name.endswith("djust_theming/components/input.html")
 
     def test_resolve_theme_template_returns_default_theme_switcher(self):
         """resolve_theme_template returns default theme_switcher.html."""
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             tmpl = resolve_theme_template(self._make_request(), "theme_switcher")
         assert tmpl.origin.name.endswith("djust_theming/theme_switcher.html")
 
@@ -96,7 +96,7 @@ class TestThemeSpecificOverride:
         request.session = {}
         request._djust_theme_manager = None  # Force fresh ThemeManager
 
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             with patch("djust.theming.template_resolver.select_template") as mock_select:
                 mock_select.return_value = MagicMock()
                 resolve_component_template(request, "button")
@@ -114,7 +114,7 @@ class TestThemeSpecificOverride:
         request._djust_theme_manager = None
 
         # Use a component that has no material-specific variant (alert)
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             tmpl = resolve_component_template(request, "alert")
         # Should fall back to default
         assert "djust_theming/components/alert.html" in tmpl.origin.name
@@ -170,7 +170,7 @@ class TestComponentTagsRenderHTML:
         from djust.theming.templatetags.theme_components import theme_button
 
         ctx = self._make_context()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             result = theme_button(ctx, "Click me")
         assert "<button" in result
         assert "Click me" in result
@@ -179,7 +179,7 @@ class TestComponentTagsRenderHTML:
         from djust.theming.templatetags.theme_components import theme_card
 
         ctx = self._make_context()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             result = theme_card(ctx, title="Test Card")
         assert "Test Card" in result
 
@@ -187,7 +187,7 @@ class TestComponentTagsRenderHTML:
         from djust.theming.templatetags.theme_components import theme_badge
 
         ctx = self._make_context()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             result = theme_badge(ctx, "New")
         assert "New" in result
 
@@ -195,7 +195,7 @@ class TestComponentTagsRenderHTML:
         from djust.theming.templatetags.theme_components import theme_alert
 
         ctx = self._make_context()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             result = theme_alert(ctx, "Error occurred")
         assert "Error occurred" in result
 
@@ -203,7 +203,7 @@ class TestComponentTagsRenderHTML:
         from djust.theming.templatetags.theme_components import theme_input
 
         ctx = self._make_context()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             result = theme_input(ctx, "email")
         assert "email" in result
 
@@ -225,7 +225,7 @@ class TestThemeSwitcherTagHTML:
         request._djust_theme_manager = None
         ctx = {"request": request}
 
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             result = theme_switcher(ctx)
         assert "theme-switcher" in result
         assert "data-theme-switcher" in result

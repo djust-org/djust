@@ -22,7 +22,7 @@ from djust.websocket import LiveViewConsumer
 
 from ._ws_frames import drain_extra, receive_until
 
-SETTINGS = dict(DEBUG=False, DJUST_TENANTS=None, DJUST_CONFIG={})
+SETTINGS = dict(DEBUG=False, DJUST_CONFIG={})
 
 
 class LegacyQueueView(LiveView):

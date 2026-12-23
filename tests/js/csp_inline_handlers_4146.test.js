@@ -4,7 +4,7 @@
  * A Content-Security-Policy whose script-src lacks 'unsafe-inline' refuses every
  * `on*=` attribute. By default NavBar's menu toggle (Tailwind and plain) and the
  * theme alert's and toast's close button stay inline handlers; under
- * LIVEVIEW_CONFIG["csp_strict"] they are markers handled from a listener on
+ * DJUST_CONFIG["csp_strict"] they are markers handled from a listener on
  * `document`:
  *
  *   navbar-toggle.js   [data-navbar-toggle] -> toggle data-navbar-toggle-class

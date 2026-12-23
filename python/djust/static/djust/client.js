@@ -2934,7 +2934,7 @@ class LiveViewWebSocket {
                     // large (N bytes)" prefix clients parse (signature-pad.js).
                     error: `Message too large (${size} bytes); the server's max_message_size is ${limit}. ` +
                         'Not sent. Send files with UploadMixin, or raise ' +
-                        "LIVEVIEW_CONFIG['max_message_size'].",
+                        "DJUST_CONFIG['max_message_size'].",
                     event: data.event || null,
                     ref: data.ref ?? null,
                 });
@@ -14046,7 +14046,7 @@ window.djust.viewSlots = {
 //                        .dj-accordion, .dj-dropdown, .dj-dropdown-menu
 //   error-overlay        window.DEBUG_MODE (Django DEBUG); never in production
 //   dj-style             <meta name="djust-styles" content="attrs"> in the
-//                        head (LIVEVIEW_CONFIG csp_strict_styles)
+//                        head (DJUST_CONFIG csp_strict)
 //   flip                 [dj-flip]
 //   transitions          [dj-transition], [dj-remove], [dj-transition-group]
 //   infinite-scroll      [dj-viewport-top], [dj-viewport-bottom]
@@ -14066,7 +14066,7 @@ window.djust.viewSlots = {
 // hashed under ManifestStaticFilesStorage) or, without one, sits next to the
 // client script under chunks/.
 //
-// The full bundle (client.js / client.min.js, or LIVEVIEW_CONFIG
+// The full bundle (client.js / client.min.js, or DJUST_CONFIG
 // ['client_bundle'] = 'full') contains every module and loads nothing.
 // window.djust._clientBundle says which one is running; it is set by the build
 // at the end of the bundle, so it is undefined while modules evaluate and
@@ -17039,7 +17039,7 @@ window.djust.getActiveStreams = getActiveStreams;
      * auto_navigate (#1734, ADR-021 Stage 2): opt-in Turbo-Drive-style link
      * interception. When enabled (server emits
      * ``<meta name="djust-auto-navigate" content="1">`` from
-     * ``LIVEVIEW_CONFIG['auto_navigate']``, default ON since v1.1), a SINGLE delegated
+     * ``DJUST_CONFIG['auto_navigate']``, default ON since v1.1), a SINGLE delegated
      * click listener on ``document`` SPA-navigates plain ``<a href>`` links —
      * but ONLY when the path resolves in the (auth-filtered, #1758) route map.
      * Everything else falls through to normal browser navigation, so non-djust
@@ -24131,7 +24131,7 @@ globalThis.djust.djTransitionGroup = {
  *
  * Module is development-only in intent — nothing here runs unless the
  * server actually sends an hvr-applied frame, which only happens when
- * ``DEBUG=True`` + ``LIVEVIEW_CONFIG["hvr_enabled"]``.
+ * ``DEBUG=True`` + ``DJUST_CONFIG["hvr_enabled"]``.
  */
 (function () {
 
@@ -26055,7 +26055,7 @@ globalThis.djust.djTransitionGroup = {
 // By default a component writes a free-form value (a column width, a custom
 // colour, an item height) as an inline `style`, and this module does nothing.
 // A `style-src` without 'unsafe-inline' refuses every `style="..."`, so with
-// LIVEVIEW_CONFIG["csp_strict_styles"] the server writes
+// DJUST_CONFIG["csp_strict"] the server writes
 // `data-dj-style-<property>="<value>"` (checked by
 // djust.components.utils.style_attrs), marks the element `data-dj-style` and
 // the page `<meta name="djust-styles" content="attrs">`. Only on such a page

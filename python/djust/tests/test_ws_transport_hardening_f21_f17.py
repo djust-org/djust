@@ -276,7 +276,7 @@ class TestUploadFrameRateLimit:
     dispatch so a flood trips the abuse-disconnect (close 4429)."""
 
     @pytest.mark.django_db
-    @override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], LIVEVIEW_CONFIG=_FLOOD_CONFIG)
+    @override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DJUST_CONFIG=_FLOOD_CONFIG)
     async def test_upload_frame_flood_disconnects_4429(self):
         config.reset()
         try:
@@ -310,7 +310,7 @@ class TestUploadFrameRateLimit:
             config.reset()
 
     @pytest.mark.django_db
-    @override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], LIVEVIEW_CONFIG=_FLOOD_CONFIG)
+    @override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DJUST_CONFIG=_FLOOD_CONFIG)
     async def test_small_number_of_upload_frames_not_throttled(self):
         """A legitimate small burst (within the upload bucket) must NOT be
         rate-limited or disconnected — the fix must not throttle real uploads

@@ -30,7 +30,7 @@ from djust import LiveView, event_handler
 from djust.websocket import LiveViewConsumer
 from djust import state as djust_state
 
-SETTINGS = dict(DEBUG=False, DJUST_TENANTS=None, DJUST_CONFIG={})
+SETTINGS = dict(DEBUG=False, DJUST_CONFIG={})
 CONSUMERS = []
 TICKS = []
 

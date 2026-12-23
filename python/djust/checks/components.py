@@ -194,9 +194,9 @@ def check_routed_exposure(app_configs: Any, **kwargs: Any) -> list[CheckMessage]
 @register("djust")
 def check_live_queries_setting(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     """V039 -- a view asks for live queries that the project has not turned on."""
-    from django.conf import settings
+    from djust.config import get_djust_config
 
-    if getattr(settings, "DJUST_LIVE_QUERIES", False) or _is_check_suppressed("djust.V039"):
+    if get_djust_config().get("live_queries", False) or _is_check_suppressed("djust.V039"):
         return []
     from djust.live_view import LiveView
 
@@ -211,9 +211,9 @@ def check_live_queries_setting(app_configs: Any, **kwargs: Any) -> list[CheckMes
         return []
     return [
         DjustWarning(
-            "live_queries is set on %s, but DJUST_LIVE_QUERIES is off, so these pages do not "
+            "live_queries is set on %s, but DJUST_CONFIG['live_queries'] is off, so these pages do not "
             "refresh when their data changes." % ", ".join(found),
-            hint="Set DJUST_LIVE_QUERIES = True in the settings of every process that writes "
+            hint="Set DJUST_CONFIG['live_queries'] = True in the settings of every process that writes "
             "the data (web, task workers, management commands), or remove live_queries.",
             id="djust.V039",
         )
@@ -1996,7 +1996,7 @@ def check_query_budget_declarations(app_configs: Any, **kwargs: Any) -> list[Che
 def check_get_http_status_overrides(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     """V025 (Warning): ``get_http_status()`` overridden while a project-wide map is configured (#3706).
 
-    ``LIVEVIEW_CONFIG["http_status_of_state"]`` exists so no view repeats the same
+    ``DJUST_CONFIG["http_status_of_state"]`` exists so no view repeats the same
     ``get_http_status()`` just to answer 404 for its not-found state (#3688). An
     override replaces the default and with it the map, so the copies the map was
     meant to remove would creep back one view at a time. This reports each class
@@ -2038,7 +2038,7 @@ def check_get_http_status_overrides(app_configs: Any, **kwargs: Any) -> list[Che
             pass  # Source introspection may fail for built-in or C-extension classes
         messages.append(
             DjustWarning(
-                "%s overrides get_http_status() while LIVEVIEW_CONFIG['http_status_of_state'] "
+                "%s overrides get_http_status() while DJUST_CONFIG['http_status_of_state'] "
                 "is configured; the override replaces the project-wide map for every view that "
                 "uses it." % label,
                 hint=(

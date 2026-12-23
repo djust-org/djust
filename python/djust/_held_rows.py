@@ -67,7 +67,7 @@ The recorder is one Django ``execute_wrapper`` at index 0 (the outermost) of
 every connection's ``execute_wrappers``, installed when the connection
 connects. It records after the statement returned, so a refused or failed
 statement records nothing. Outside a view's step or render it is a single
-context-variable read. With ``DJUST_LIVE_QUERIES`` on it also hands every write
+context-variable read. With ``DJUST_CONFIG["live_queries"]`` on it also hands every write
 to :mod:`djust._live_queries`, whoever ran it.
 """
 

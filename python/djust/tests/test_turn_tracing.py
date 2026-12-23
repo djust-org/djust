@@ -1,4 +1,4 @@
-"""``LIVEVIEW_CONFIG["tracing"]``: spans, histograms, ``Server-Timing`` and the endpoint split.
+"""``DJUST_CONFIG["tracing"]``: spans, histograms, ``Server-Timing`` and the endpoint split.
 
 Real transports are driven end to end; OpenTelemetry's in-memory exporters stand in
 for a collector. No assertion is about how long anything took.
@@ -116,7 +116,7 @@ def settings_for_tracing():
     with override_settings(
         ROOT_URLCONF=MOD,
         LIVEVIEW_ALLOWED_MODULES=[MOD],
-        LIVEVIEW_CONFIG={"tracing": True},
+        DJUST_CONFIG={"tracing": True},
         ALLOWED_HOSTS=["*"],
     ):
         yield
@@ -482,7 +482,7 @@ async def test_work_that_outlives_the_turn_does_not_write_to_it(monkeypatch):
 
 
 def test_off_by_default_and_records_nothing(otel):
-    with override_settings(LIVEVIEW_CONFIG={}, DEBUG=True):
+    with override_settings(DJUST_CONFIG={}, DEBUG=True):
         assert not tracing.enabled()
         response = Client().get("/traced/")
     assert "Server-Timing" not in response

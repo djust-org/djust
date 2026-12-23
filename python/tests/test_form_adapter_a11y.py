@@ -11,7 +11,7 @@ on to use them instead of hand-written markup:
   ``<input type="radio" dj-change="validate_field">`` per choice and valid, value-free ids, and it
   round-trips through ``validate_field`` and ``submit_form``;
 * a CheckboxSelectMultiple is a ``<fieldset>`` of checkboxes;
-* the classes come from ``LIVEVIEW_CONFIG["form_classes"]`` or a ``css_classes`` subclass.
+* the classes come from ``DJUST_CONFIG["form_classes"]`` or a ``css_classes`` subclass.
 """
 
 from __future__ import annotations
@@ -289,7 +289,7 @@ class TestThemeClasses:
 
     @pytest.mark.parametrize("adapter", ADAPTERS, ids=ADAPTER_IDS)
     def test_liveview_config_form_classes(self, adapter):
-        with override_settings(LIVEVIEW_CONFIG={"form_classes": THEME}):
+        with override_settings(DJUST_CONFIG={"form_classes": THEME}):
             text = _render(adapter, "name", errors=["Bad."])
             assert '<div class="t-field">' in text
             assert 'class="t-label"' in text
@@ -307,13 +307,13 @@ class TestThemeClasses:
             assert radios.count('class="t-option-label"') == 3
 
     def test_empty_string_removes_a_class(self):
-        with override_settings(LIVEVIEW_CONFIG={"form_classes": {"wrapper": "", "input": ""}}):
+        with override_settings(DJUST_CONFIG={"form_classes": {"wrapper": "", "input": ""}}):
             html = _render(Bootstrap5Adapter(), "name")
         assert html.startswith("<div><label")
         assert "class=" not in _tag(html, r"<input")
 
     def test_unset_slots_keep_the_framework_classes(self):
-        with override_settings(LIVEVIEW_CONFIG={"form_classes": {"label": "t-label"}}):
+        with override_settings(DJUST_CONFIG={"form_classes": {"label": "t-label"}}):
             html = _render(Bootstrap5Adapter(), "name")
         assert 'class="t-label"' in html and 'class="form-control"' in html
 
@@ -331,7 +331,7 @@ class TestThemeClasses:
         class BrandAdapter(Bootstrap5Adapter):
             css_classes = {"input": "brand-input"}
 
-        with override_settings(LIVEVIEW_CONFIG={"form_classes": {"input": "cfg-input"}}):
+        with override_settings(DJUST_CONFIG={"form_classes": {"input": "cfg-input"}}):
             assert 'class="brand-input"' in _tag(_render(BrandAdapter(), "name"), r"<input")
 
     def test_an_explicit_framework_reads_its_own_section(self):

@@ -109,7 +109,6 @@ class _Socket:
         self.settings = override_settings(
             LIVEVIEW_ALLOWED_MODULES=["djust", MOD],
             DEBUG=False,
-            DJUST_TENANTS=None,
             DJUST_CONFIG={},
         )
 

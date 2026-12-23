@@ -103,9 +103,7 @@ async def _open(user, session):
 async def test_ws_revoked_event_frame_carries_code(monkeypatch):
     RAN.clear()
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = await _open(request.user, request.session)
         try:
@@ -135,7 +133,7 @@ async def test_ws_handler_permission_denied_frame_carries_code(monkeypatch):
     )
     # Logged into the session: an explicit view re-reads its user from there.
     session = await sync_to_async(live_session)(user)
-    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_TENANTS=None):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False):
         socket = await _open(user, session)
         try:
             await socket.send_json_to(
@@ -160,7 +158,7 @@ async def test_ws_mount_permission_denied_frame_carries_code():
     )
     # Logged into the session: an explicit view re-reads its user from there.
     session = await sync_to_async(live_session)(user)
-    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_TENANTS=None):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False):
         socket = await _open(user, session)
         try:
             await socket.send_json_to(

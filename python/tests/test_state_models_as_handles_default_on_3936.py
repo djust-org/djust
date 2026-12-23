@@ -33,7 +33,7 @@ REBINDING = "{% with q=u|default:u %}{{ q.groups.count }}{% endwith %}"
 
 
 def _render_default(source: str, factory) -> str:
-    """No ``LIVEVIEW_CONFIG`` override: whatever the shipped default is."""
+    """No ``DJUST_CONFIG`` override: whatever the shipped default is."""
     client = LiveViewTestClient(_view(source, factory))
     client.mount()
     return _body(client.render())
@@ -41,7 +41,7 @@ def _render_default(source: str, factory) -> str:
 
 def test_the_default_config_turns_the_overlay_on():
     assert LiveViewConfig._defaults["state_models_as_handles"] is True
-    with override_settings(LIVEVIEW_CONFIG={}):
+    with override_settings(DJUST_CONFIG={}):
         assert state_models_as_handles_enabled() is True
 
 
@@ -72,7 +72,7 @@ def test_explicit_false_is_the_kill_switch(people):
     and a sync sends no overlay to a view that never had one."""
     import json
 
-    with override_settings(LIVEVIEW_CONFIG=FLAG_OFF):
+    with override_settings(DJUST_CONFIG=FLAG_OFF):
         assert _render_default(REBINDING, _ctx) == ""
         out = _render_default("{% load cc3949 %}{{ u|cc3949_filter }}", _ctx)
         assert json.loads(out)["type"] == "dict"
@@ -123,7 +123,7 @@ def test_the_kill_switch_is_read_strictly(value, expected, caplog):
     import logging
 
     with caplog.at_level(logging.WARNING, logger="djust.config"):
-        with override_settings(LIVEVIEW_CONFIG={"state_models_as_handles": value}):
+        with override_settings(DJUST_CONFIG={"state_models_as_handles": value}):
             assert state_models_as_handles_enabled() is expected
     assert any("state_models_as_handles" in r.getMessage() for r in caplog.records)
 

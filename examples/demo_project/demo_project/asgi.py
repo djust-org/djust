@@ -11,7 +11,7 @@ settings once, at import, and a read before the variable is set raises
 ``ImproperlyConfigured`` and leaves the config singleton on pure defaults for
 the life of the process — silently. This file previously imported
 ``demo_project.routing`` (-> ``djust.websocket`` -> ``djust.config``) three
-lines above the ``setdefault``, so every ``LIVEVIEW_CONFIG`` key in the demo
+lines above the ``setdefault``, so every ``DJUST_CONFIG`` key in the demo
 was ignored. Matches the order ``djust new`` scaffolds.
 """
 
@@ -37,13 +37,11 @@ import demo_project.routing  # noqa: E402
 # handshakes whose Origin header is not in settings.ALLOWED_HOSTS. Apps that
 # don't need django.contrib.auth should prefer djust.routing.DjustMiddlewareStack
 # which applies this wrap automatically.
-application = ProtocolTypeRouter({
-    "http": ASGIStaticFilesHandler(django_asgi_app),
-    "websocket": AllowedHostsOriginValidator(
-        AuthMiddlewareStack(
-            URLRouter(
-                demo_project.routing.websocket_urlpatterns
-            )
-        )
-    ),
-})
+application = ProtocolTypeRouter(
+    {
+        "http": ASGIStaticFilesHandler(django_asgi_app),
+        "websocket": AllowedHostsOriginValidator(
+            AuthMiddlewareStack(URLRouter(demo_project.routing.websocket_urlpatterns))
+        ),
+    }
+)

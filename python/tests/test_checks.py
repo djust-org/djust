@@ -4511,22 +4511,6 @@ class TestSuppressChecks:
         c003 = [e for e in errors if e.id == "djust.C003"]
         assert len(c003) == 0
 
-    def test_suppress_via_liveview_config(self, settings):
-        """suppress_checks works from LIVEVIEW_CONFIG as well."""
-        settings.ASGI_APPLICATION = "myproject.asgi.application"
-        settings.CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
-        settings.INSTALLED_APPS = ["django.contrib.staticfiles", "djust"]
-        settings.LIVEVIEW_CONFIG = {"suppress_checks": ["C003"]}
-        # Ensure DJUST_CONFIG is not set so LIVEVIEW_CONFIG is the source
-        if hasattr(settings, "DJUST_CONFIG"):
-            delattr(settings, "DJUST_CONFIG")
-
-        from djust.checks import check_configuration
-
-        errors = check_configuration(None)
-        c003 = [e for e in errors if e.id == "djust.C003"]
-        assert len(c003) == 0
-
     def test_suppress_v008(self, tmp_path, settings):
         """V008 is completely skipped when suppressed."""
         settings.DJUST_CONFIG = {"suppress_checks": ["V008"]}
@@ -4568,8 +4552,8 @@ class TestSuppressChecks:
         # Clear any existing suppress config
         if hasattr(settings, "DJUST_CONFIG"):
             delattr(settings, "DJUST_CONFIG")
-        if hasattr(settings, "LIVEVIEW_CONFIG"):
-            delattr(settings, "LIVEVIEW_CONFIG")
+        if hasattr(settings, "DJUST_CONFIG"):
+            delattr(settings, "DJUST_CONFIG")
 
         from djust import checks
         from djust.checks import check_configuration

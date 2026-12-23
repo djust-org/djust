@@ -154,10 +154,10 @@ async def test_default_mode_rejections_still_close_with_4429():
 @pytest.mark.asyncio
 @override_settings(
     LIVEVIEW_ALLOWED_MODULES=[__name__],
-    LIVEVIEW_CONFIG={"rate_limit": {"rate": 0.01, "burst": 3, "max_warnings": 2}},
+    DJUST_CONFIG={"rate_limit": {"rate": 0.01, "burst": 3, "max_warnings": 2}},
 )
 async def test_the_global_flood_limiter_still_closes_a_drop_mode_flood():
-    config.reset()  # read the overridden LIVEVIEW_CONFIG
+    config.reset()  # read the overridden DJUST_CONFIG
     assert config.get("rate_limit")["max_warnings"] == 2
     comm = await _connect()
     try:

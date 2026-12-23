@@ -37,7 +37,7 @@ toasts and the error overlay) without the panel, set `debug_panel` to `False`:
 ```python
 # settings.py
 DEBUG = True
-DJUST_CONFIG = {"debug_panel": False}  # or LIVEVIEW_CONFIG
+DJUST_CONFIG = {"debug_panel": False}
 ```
 
 The default is `True`, so the panel keeps loading whenever `DEBUG` is on. With

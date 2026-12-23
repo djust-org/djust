@@ -240,7 +240,7 @@ SearchView: event export ran 24 queries, over its query_budget of 20
 ```
 
 A view that declares no `query_budget` is not measured: no wrapper is installed on the
-database connection, and each sync step pays one class-attribute read (about 90 ns). `LIVEVIEW_CONFIG["query_budget"]` chooses what happens:
+database connection, and each sync step pays one class-attribute read (about 90 ns). `DJUST_CONFIG["query_budget"]` chooses what happens:
 
 | value | effect |
 |---|---|
@@ -287,7 +287,7 @@ judged there). Only the default database connection is counted, as in
 the smoke test.
 
 Two invalid-input rules are the same everywhere. An invalid `query_budget` is never measured
-(see above). An invalid `LIVEVIEW_CONFIG["query_budget"]` (`True`, `"WARN"`) is reported by
+(see above). An invalid `DJUST_CONFIG["query_budget"]` (`True`, `"WARN"`) is reported by
 `manage.py check` as C029; a request never fails over it, it reads the value as `"warn"` and logs
 that once.
 

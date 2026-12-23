@@ -21,7 +21,7 @@ history (the debug panel's **State** tab lists each event with the state after
 it and what changed), the Events tab's "Replay this event" button, and Share,
 which moved to the State tab and now builds the capture in the browser with
 the event's real patches, leaving out the names in
-`LIVEVIEW_CONFIG['bug_capture_default_scrub']`.
+`DJUST_CONFIG['bug_capture_default_scrub']`.
 
 A view that sets `time_travel_enabled` or `time_travel_excluded_fields` to a
 true value is refused with `ImproperlyConfigured` when the class is created,

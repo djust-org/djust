@@ -1,4 +1,4 @@
-"""``LIVEVIEW_CONFIG["sync_turn_wrapper"]``: a scope around each sync step.
+"""``DJUST_CONFIG["sync_turn_wrapper"]``: a scope around each sync step.
 
 A turn (``djust.turns``) runs a view's sync code in separate hops: the event
 handler, ``mount``, ``handle_params``, a ``start_async`` callback and its
@@ -20,7 +20,7 @@ ON THE THREAD that runs the step, immediately around the step, so whatever it
 opens is opened and closed inside one sync call and never spans an await::
 
     # settings.py
-    LIVEVIEW_CONFIG = {"sync_turn_wrapper": "myapp.db.caller_scope"}
+    DJUST_CONFIG = {"sync_turn_wrapper": "myapp.db.caller_scope"}
 
     # myapp/db.py
     from contextlib import nullcontext
@@ -153,7 +153,7 @@ def _wrapper() -> Optional[SyncTurnWrapper]:
     if not callable(wrapper):
         from django.core.exceptions import ImproperlyConfigured
 
-        raise ImproperlyConfigured("LIVEVIEW_CONFIG['sync_turn_wrapper'] must be callable")
+        raise ImproperlyConfigured("DJUST_CONFIG['sync_turn_wrapper'] must be callable")
     _resolved = (raw, wrapper)
     return wrapper
 

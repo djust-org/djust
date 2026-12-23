@@ -23,12 +23,12 @@ nothing else reads the attribute:
   fails when one is over; an invalid declaration is a ``ValueError``;
 * at run time, :func:`hop` meters each sync step djust runs for a view that
   declares a budget, in ``DEBUG`` or under pytest (or whenever
-  ``LIVEVIEW_CONFIG["query_budget"]`` is ``"warn"`` / ``"error"``), and reports a
+  ``DJUST_CONFIG["query_budget"]`` is ``"warn"`` / ``"error"``), and reports a
   phase over its number as a log warning, or raises
   :class:`QueryBudgetExceeded` in ``"error"`` mode; an invalid declaration is
   logged once and not measured;
 * ``manage.py check`` reports an invalid declaration as V024 and an invalid
-  ``LIVEVIEW_CONFIG["query_budget"]`` as C029, at startup;
+  ``DJUST_CONFIG["query_budget"]`` as C029, at startup;
 * ``djust_audit`` lists the declaration, or the reason it is invalid.
 
 The run-time meter hooks ``djust.sync_turn`` (``run_sync_step`` and the
@@ -68,12 +68,12 @@ BUDGET_KEYS = ("mount", "render", "event", "events")
 #: The ``sync_turn`` steps that belong to a phase. A step not listed is not metered.
 _STEP_PHASE = {"mount": "mount", "handle_params": "mount", "render": "render", "event": "event"}
 
-#: ``LIVEVIEW_CONFIG["query_budget"]`` values.
+#: ``DJUST_CONFIG["query_budget"]`` values.
 MODES = ("off", "warn", "error")
 
 
 class QueryBudgetExceeded(Exception):
-    """A phase ran more queries than its ``query_budget`` (``LIVEVIEW_CONFIG["query_budget"] = "error"``)."""
+    """A phase ran more queries than its ``query_budget`` (``DJUST_CONFIG["query_budget"] = "error"``)."""
 
 
 def _shown(value: Any) -> str:
@@ -224,7 +224,7 @@ def unmeasurable_handlers(cls: Any, parsed: Budget) -> List[Tuple[str, str]]:
 
 
 def valid_mode(value: Any) -> bool:
-    """Whether ``value`` is a legal ``LIVEVIEW_CONFIG["query_budget"]`` (``None`` is unset)."""
+    """Whether ``value`` is a legal ``DJUST_CONFIG["query_budget"]`` (``None`` is unset)."""
     return value is None or (isinstance(value, str) and value in MODES)
 
 
@@ -236,7 +236,7 @@ _logged_once: set = set()
 def mode() -> str:
     """Whether and how run-time metering reports: ``"off"``, ``"warn"`` or ``"error"``.
 
-    ``LIVEVIEW_CONFIG["query_budget"]`` unset means ``"warn"`` while ``DEBUG`` is on
+    ``DJUST_CONFIG["query_budget"]`` unset means ``"warn"`` while ``DEBUG`` is on
     or under pytest, and ``"off"`` otherwise. An explicit ``"warn"`` or ``"error"``
     meters regardless of ``DEBUG`` (an explicit ``"error"`` in production turns an
     over-budget page into an error, which is what asking for it means). Any other
@@ -256,7 +256,7 @@ def mode() -> str:
         if "mode" not in _logged_once:
             _logged_once.add("mode")
             logger.warning(
-                "LIVEVIEW_CONFIG['query_budget'] must be one of %s, got %s; using 'warn'.",
+                "DJUST_CONFIG['query_budget'] must be one of %s, got %s; using 'warn'.",
                 ", ".join(repr(m) for m in MODES),
                 _shown(configured),
             )

@@ -226,10 +226,7 @@ def test_c019_is_an_error_for_unknown_value():
 
 
 def test_c019_can_be_suppressed():
-    from django.test import override_settings
-
-    with override_settings(DJUST_CONFIG={"suppress_checks": ["C019"]}):
-        assert _c019({"PRESENCE_BACKEND": "rediss"}) == []
+    assert _c019({"PRESENCE_BACKEND": "rediss", "suppress_checks": ["C019"]}) == []
 
 
 def test_c019_flags_an_explicit_none_like_the_registry_does():

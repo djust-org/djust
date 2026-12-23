@@ -60,12 +60,9 @@ def test_every_python_block_is_executed_or_marked_before():
             continue
         namespace: dict = {"__name__": f"guide_L{lineno}"}
         exec(compile(textwrap.dedent(code), f"guide:L{lineno}", "exec"), namespace)  # noqa: S102
-        config = namespace.get("LIVEVIEW_CONFIG")
-        if config is not None:
-            from djust.config import LiveViewConfig
+        from djust._config_keys import unknown_key_problems
 
-            unknown = set(config) - set(LiveViewConfig._defaults)
-            assert not unknown, f"L{lineno}: LIVEVIEW_CONFIG keys djust does not know: {unknown}"
+        assert unknown_key_problems(namespace.get("DJUST_CONFIG")) == [], f"L{lineno}"
     assert seen > 10
 
 

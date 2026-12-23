@@ -137,7 +137,7 @@ class TestButtonComponent(ComponentTestCase):
         ctx = {"request": request}
         config = {"theme": {"css_prefix": "dj-"}}
 
-        with patch.object(settings, "LIVEVIEW_CONFIG", config, create=True):
+        with patch.object(settings, "DJUST_CONFIG", config, create=True):
             html = str(theme_button(ctx, text="Go"))
 
         self.assert_has_class(html, "dj-btn")
@@ -148,7 +148,7 @@ class TestButtonComponent(ComponentTestCase):
         from djust.theming.template_resolver import resolve_component_template
 
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             tmpl = resolve_component_template(request, "button")
             html = tmpl.render(
                 {
@@ -166,7 +166,7 @@ class TestButtonComponent(ComponentTestCase):
 
     def test_slot_content_overrides_text(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "button")
@@ -186,7 +186,7 @@ class TestButtonComponent(ComponentTestCase):
 
     def test_slot_loading_overrides_everything(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "button")
@@ -240,7 +240,7 @@ class TestCardComponent(ComponentTestCase):
 
     def test_slot_header_overrides_title(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "card")
@@ -260,7 +260,7 @@ class TestCardComponent(ComponentTestCase):
 
     def test_slot_body_overrides_content(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "card")
@@ -280,7 +280,7 @@ class TestCardComponent(ComponentTestCase):
 
     def test_slot_footer_overrides_footer(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "card")
@@ -338,7 +338,7 @@ class TestAlertComponent(ComponentTestCase):
 
     def test_slot_icon(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "alert")
@@ -359,7 +359,7 @@ class TestAlertComponent(ComponentTestCase):
 
     def test_slot_message_overrides_message(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "alert")
@@ -380,7 +380,7 @@ class TestAlertComponent(ComponentTestCase):
 
     def test_slot_actions(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "alert")
@@ -401,7 +401,7 @@ class TestAlertComponent(ComponentTestCase):
 
     def test_slot_dismiss_overrides_default(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "alert")
@@ -451,7 +451,7 @@ class TestBadgeComponent(ComponentTestCase):
 
     def test_slot_content_overrides_text(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "badge")
@@ -507,7 +507,7 @@ class TestInputComponent(ComponentTestCase):
 
     def test_slot_label_overrides_default(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "input")
@@ -531,7 +531,7 @@ class TestInputComponent(ComponentTestCase):
 
     def test_slot_input_overrides_default(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "input")
@@ -552,7 +552,7 @@ class TestInputComponent(ComponentTestCase):
 
     def test_slot_help_text(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "input")
@@ -573,7 +573,7 @@ class TestInputComponent(ComponentTestCase):
 
     def test_slot_error(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "input")

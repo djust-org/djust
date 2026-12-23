@@ -88,7 +88,7 @@ def run_discover(root: Path, labels: list[str], *, gate_off: bool) -> int:
         INSTALLED_APPS=[],
         TEMPLATES=[],
         DATABASES={},
-        LIVEVIEW_CONFIG={},
+        DJUST_CONFIG={},
     )
     django.setup()
     _install_unless_gate_off(gate_off)

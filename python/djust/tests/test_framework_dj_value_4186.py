@@ -845,7 +845,7 @@ async def test_data_table_events_over_websocket():
     from django.test import override_settings
 
     fixture = _elements()
-    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DJUST_TENANTS=None):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"]):
         socket, mounted = await _mount(f"{_MODULE}._TableView")
         try:
             contracts = mounted.get("parameter_contracts")

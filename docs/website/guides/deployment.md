@@ -443,10 +443,10 @@ Worker count formula:
 
 ### More than one core per process: `worker_threads`
 
-By default every WebSocket session's sync work (`mount`, event handlers, hooks, renders) runs on **one thread shared by all sessions** in the process, so one process does LiveView work on about one core, and one session's slow handler delays every other session's. `LIVEVIEW_CONFIG["worker_threads"]` (djust 1.3, opt-in) gives the WebSocket path a pool of threads instead, with each session pinned to one thread for its lifetime:
+By default every WebSocket session's sync work (`mount`, event handlers, hooks, renders) runs on **one thread shared by all sessions** in the process, so one process does LiveView work on about one core, and one session's slow handler delays every other session's. `DJUST_CONFIG["worker_threads"]` (djust 1.3, opt-in) gives the WebSocket path a pool of threads instead, with each session pinned to one thread for its lifetime:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "worker_threads": True,  # one thread per available CPU, max 32; or an int
 }
 ```
@@ -463,28 +463,11 @@ Once the pool spreads the sync work, the asyncio event loop is the next ceiling,
 
 VDOM patches are highly compressible — typical gzip ratios of **60-80% reduction in wire size** for repetitive HTML fragments and JSON patch structures. Both Uvicorn (with the `websockets` library) and Daphne support the `permessage-deflate` WebSocket extension out of the box and negotiate it with any modern browser client.
 
-**No code change needed in your djust app** — the compression is transparent. To verify it's active:
+**No code change needed in your djust app** — the compression is transparent.
 
-```python
-# Confirm the djust config reflects compression state
-from djust.config import config
-config.get("websocket_compression")  # True by default
-```
+**Memory tradeoff.** Each active connection holds a zlib compression context, roughly **~64 KB per connection**. For typical deployments (<10k concurrent WebSockets per worker) this is fine — the bandwidth savings dwarf the RSS cost. High-connection-density deployments (100k+ per worker) may want to turn it off in the ASGI server, for example with Uvicorn's `--ws-per-message-deflate false`. djust has no setting for it. See the [Deployment Checklist](#deployment-checklist) for the full set of ASGI-server flags.
 
-**Memory tradeoff.** Each active connection holds a zlib compression context, roughly **~64 KB per connection**. For typical deployments (<10k concurrent WebSockets per worker) this is fine — the bandwidth savings dwarf the RSS cost. High-connection-density deployments (100k+ per worker) may want to disable compression:
-
-```python
-# settings.py
-LIVEVIEW_CONFIG = {
-    "websocket_compression": False,  # disable permessage-deflate negotiation
-}
-```
-
-(The flat `DJUST_WS_COMPRESSION` setting was removed in 2.0; startup fails if it is still set.)
-
-Note that disabling compression in djust's config is **advisory** — the actual wire-level compression is negotiated by the ASGI server. To enforce the no-compression decision at the server level, pass the appropriate flag to Uvicorn / Daphne (e.g. Uvicorn's `--ws-per-message-deflate=false` when using `websockets`). See the [Deployment Checklist](#deployment-checklist) for the full set of ASGI-server flags.
-
-**Do not combine with a compressing CDN.** Cloudflare, AWS CloudFront, and similar CDNs will double-compress and burn CPU on both sides. Either turn off compression at the CDN for the `/ws/` path, or disable it in djust.
+**Do not combine with a compressing CDN.** Cloudflare, AWS CloudFront, and similar CDNs will double-compress and burn CPU on both sides. Either turn off compression at the CDN for the `/ws/` path, or disable it in the ASGI server.
 
 ## Nginx Configuration
 

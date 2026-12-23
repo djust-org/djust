@@ -713,7 +713,6 @@ URL = {cls: "/v/%d/" % i for i, cls in enumerate(ALL_VIEWS)}
 def _levers():
     with override_settings(
         ROOT_URLCONF=__name__,
-        DJUST_TENANTS=None,
         LIVEVIEW_ALLOWED_MODULES=[__name__],
         DJUST_LIVE_RENDER_ALLOWED_MODULES=[__name__],
         DEBUG=False,

@@ -244,7 +244,6 @@ WIRE_SETTINGS = {
     "LIVEVIEW_ALLOWED_MODULES": [__name__],
     "DEBUG": True,
     "DJUST_CONFIG": {},
-    "DJUST_TENANTS": {},
 }
 
 
@@ -598,9 +597,7 @@ async def _recheck_event(socket, ref, event, params):
 def recheck_urls():
     RECHECKS.clear()
     PREFETCH[0] = DEFER[0] = False
-    with override_settings(
-        ROOT_URLCONF=__name__, DJUST_TENANTS=None, LIVEVIEW_ALLOWED_MODULES=[__name__]
-    ):
+    with override_settings(ROOT_URLCONF=__name__, LIVEVIEW_ALLOWED_MODULES=[__name__]):
         yield
     RECHECKS.clear()
     PREFETCH[0] = DEFER[0] = False

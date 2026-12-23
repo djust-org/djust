@@ -113,15 +113,14 @@ class TestThreadLocalHelpers:
 
 
 class TestTenantMiddlewareShortCircuit:
-    """#1436: when neither DJUST_CONFIG['TENANT_RESOLVER'] nor
-    DJUST_TENANTS is configured, the middleware bypasses the resolver
+    """#1436: when DJUST_CONFIG has no TENANT_* key, the middleware bypasses the resolver
     entirely and just calls get_response. Saves per-request CPU for
     consumers who have djust[tenants] installed but never opted in.
     """
 
-    @override_settings(DJUST_CONFIG={}, DJUST_TENANTS={})
+    @override_settings(DJUST_CONFIG={})
     def test_short_circuits_when_unconfigured(self, rf):
-        """Both DJUST_CONFIG and DJUST_TENANTS empty → no-op path."""
+        """No tenancy key → no-op path."""
         called = []
 
         def get_response(request):
@@ -150,7 +149,6 @@ class TestTenantMiddlewareShortCircuit:
 
     @override_settings(
         DJUST_CONFIG={"TENANT_RESOLVER": "subdomain", "TENANT_MAIN_DOMAIN": "example.com"},
-        DJUST_TENANTS={},
     )
     def test_does_not_short_circuit_with_djust_config(self, rf):
         """DJUST_CONFIG['TENANT_RESOLVER'] set → full path runs."""
@@ -161,18 +159,17 @@ class TestTenantMiddlewareShortCircuit:
         assert middleware.resolver is not None
 
     @override_settings(
-        DJUST_CONFIG={},
-        DJUST_TENANTS={"RESOLVER": "subdomain"},
+        DJUST_CONFIG={"TENANT_REQUIRED": True},
     )
-    def test_does_not_short_circuit_with_djust_tenants(self, rf):
-        """DJUST_TENANTS set (legacy/standalone shape) → full path runs."""
+    def test_does_not_short_circuit_with_only_another_tenancy_key(self, rf):
+        """Required tenancy is never skipped for want of a resolver key."""
         from django.http import HttpResponse
 
         middleware = TenantMiddleware(lambda r: HttpResponse("OK"))
         assert middleware._enabled is True
         assert middleware.resolver is not None
 
-    @override_settings(DJUST_CONFIG={}, DJUST_TENANTS={})
+    @override_settings(DJUST_CONFIG={})
     def test_short_circuit_does_not_set_thread_local(self, rf):
         """The no-op path skips set/clear of the thread-local entirely —
         that's part of the savings."""

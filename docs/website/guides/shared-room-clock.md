@@ -163,7 +163,7 @@ Defaults cap each clock definition at 256 live keys and 64 per resolved tenant.
 Untenanted rooms use the global 256-key limit. Clocks refuse
 rather than queue excess keys, and reject intervals below 0.02 seconds. A lazy
 process-wide ten-thread pool is separate from session `worker_threads`.
-`LIVEVIEW_CONFIG["clock_workers"]` changes its size (integer at least two,
+`DJUST_CONFIG["clock_workers"]` changes its size (integer at least two,
 chosen before its first use). Each clock definition can occupy at most three
 quarters of the pool, with due-time ordering among eligible pending calls.
 A hung sync step retains its thread and scope until it returns. Allow a graceful

@@ -210,7 +210,6 @@ async def test_new_socket_mount_serves_the_edit(project):
     await sync_to_async(_edit_mixin)(project)
     with override_settings(
         DEBUG=False,
-        DJUST_TENANTS=None,
         DJUST_CONFIG={},
         LIVEVIEW_ALLOWED_MODULES=[project.names.views],
     ):

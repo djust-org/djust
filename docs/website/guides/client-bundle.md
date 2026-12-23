@@ -19,7 +19,7 @@ djust injects its client runtime into every LiveView page; you never add a
 | `component-behaviors` | a `djust.components` widget that needs client behaviour: `.rich-select`, `.combobox`, `.dj-theme-toggle`, `.popover-wrapper`, `.dj-popconfirm-wrapper`, `.collapsible`, `.ctx-wrapper`, `.code-block-copy`, `.dropzone`, `.kanban`, `.rte`, `.multi-select`, `.split-pane` |
 | `keyboard-nav` | `role="dialog"`, `role="tablist"`, `.dj-modal`, `.dj-accordion`, `.dj-dropdown` or `.dj-dropdown-menu` |
 | `error-overlay` | Django `DEBUG` (`window.DEBUG_MODE`); never loaded in production |
-| `dj-style` | strict CSP styles (`csp_strict_styles`: the `<meta name="djust-styles" content="attrs">` in the head) |
+| `dj-style` | strict CSP styles (`csp_strict`: the `<meta name="djust-styles" content="attrs">` in the head) |
 | `flip` | `dj-flip` |
 | `transitions` | `dj-transition`, `dj-remove` or `dj-transition-group` |
 | `infinite-scroll` | `dj-viewport-top` or `dj-viewport-bottom` |
@@ -159,7 +159,7 @@ when you want one file and no on-demand loading at all, for example with a
 hand-written service worker that precaches only the client:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "client_bundle": "full",  # inject client.min.js (client.js under DEBUG)
 }
 ```

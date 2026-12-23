@@ -43,7 +43,7 @@ def test_marker_stacks_above_the_doc_snippet_skip_line(tmp_path):
         <!-- djust-example: skip -- settings fragment -->
         <!-- doc-snippet-check: skip -->
         ```python
-        LIVEVIEW_CONFIG = {}
+        DJUST_CONFIG = {}
         ```
         """,
     )

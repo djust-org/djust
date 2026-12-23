@@ -508,7 +508,7 @@ def _check(handler_source: str, **liveview_config: Any) -> list:
     sys.modules[name] = module
     try:
         exec(compile(_VIEW % handler_source, "<4178>", "exec"), module.__dict__)  # noqa: S102
-        with override_settings(LIVEVIEW_CONFIG=liveview_config):
+        with override_settings(DJUST_CONFIG=liveview_config):
             messages = check_event_parameter_contracts(None)
     finally:
         del sys.modules[name]
@@ -549,7 +549,7 @@ def _check_module(source: str, monkeypatch, **liveview_config: Any) -> list:
     sys.modules[name] = module
     try:
         exec(compile(source, "<4178>", "exec"), module.__dict__)  # noqa: S102
-        with override_settings(LIVEVIEW_CONFIG=liveview_config):
+        with override_settings(DJUST_CONFIG=liveview_config):
             messages = check_event_parameter_contracts(None)
     finally:
         del sys.modules[name]
@@ -716,7 +716,7 @@ def test_a_recovery_target_keeps_its_own_policy():
     """R1 is gone: a dj-auto-recover target is not downgraded to legacy."""
     from djust._parameter_metadata import parameter_contract_manifest
 
-    with override_settings(LIVEVIEW_CONFIG={}):
+    with override_settings(DJUST_CONFIG={}):
         manifest = parameter_contract_manifest(StrictRecovery())
     root = next(
         o

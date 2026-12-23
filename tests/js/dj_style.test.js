@@ -2,7 +2,7 @@
  * Tests for dj-style (54-dj-style.js): free-form style values applied
  * through the CSSOM, in strict-CSP mode (#3979).
  *
- * With LIVEVIEW_CONFIG["csp_strict_styles"] the server writes
+ * With DJUST_CONFIG["csp_strict"] the server writes
  * `data-dj-style-<property>="<value>"` (and the bare `data-dj-style` marker)
  * instead of a `style=` attribute, and the page carries
  * `<meta name="djust-styles" content="attrs">`. The module sets each value

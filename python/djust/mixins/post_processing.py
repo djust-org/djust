@@ -79,7 +79,7 @@ def _find_html_close(masked: str) -> int:
 
 
 def bug_capture_scrub() -> List[str]:
-    """``LIVEVIEW_CONFIG['bug_capture_default_scrub']`` as a clean list of names.
+    """``DJUST_CONFIG['bug_capture_default_scrub']`` as a clean list of names.
 
     The debug panel's State tab removes these top-level keys from both states
     before it encodes a bug capture (#4184). Anything that is not a list or
@@ -91,8 +91,7 @@ def bug_capture_scrub() -> List[str]:
     names = config.get("bug_capture_default_scrub", []) or []
     if not isinstance(names, (list, tuple)) or not all(isinstance(n, str) for n in names):
         logger.warning(
-            "LIVEVIEW_CONFIG['bug_capture_default_scrub'] must be a list of field names; "
-            "ignoring it"
+            "DJUST_CONFIG['bug_capture_default_scrub'] must be a list of field names; ignoring it"
         )
         return []
     return list(names)
@@ -119,6 +118,7 @@ class PostProcessingMixin:
             "template": None,
             "config": {
                 "maxHistory": config.get("debug_panel_max_history", 50),
+                "autoOpenOnError": bool(config.get("debug_auto_open_on_error", False)),
                 "bugCaptureScrub": bug_capture_scrub(),
             },
         }

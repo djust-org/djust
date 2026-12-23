@@ -81,7 +81,7 @@ def _configure(args: argparse.Namespace) -> None:
             }
         ],
         LIVEVIEW_ALLOWED_MODULES=[VIEW_MODULE],
-        LIVEVIEW_CONFIG=liveview_config,
+        DJUST_CONFIG=liveview_config,
         USE_TZ=True,
         LOGGING_CONFIG=None,
     )
@@ -409,7 +409,7 @@ def main(argv: List[str] | None = None) -> int:
     parser.add_argument("--solo", type=int, default=5, help="single-page samples")
     parser.add_argument("--profile", action="store_true", help="count sync_to_async hops")
     parser.add_argument(
-        "--worker-threads", default="", help="LIVEVIEW_CONFIG['worker_threads'] (e.g. 4, auto)"
+        "--worker-threads", default="", help="DJUST_CONFIG['worker_threads'] (e.g. 4, auto)"
     )
     parser.add_argument(
         "--cprofile",

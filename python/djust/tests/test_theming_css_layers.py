@@ -56,7 +56,7 @@ class TestCSSLayersConfig:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"use_css_layers": False}},
             create=True,
         ):
@@ -100,7 +100,7 @@ class TestLayerOrderDeclaration:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"use_css_layers": False}},
             create=True,
         ):
@@ -208,7 +208,7 @@ class TestComponentCSSLayer:
         from djust.theming.component_css_generator import generate_component_css
 
         generate_component_css.cache_clear()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             css = generate_component_css("")
         assert "@layer components {" in css
 
@@ -216,7 +216,7 @@ class TestComponentCSSLayer:
         from djust.theming.component_css_generator import generate_component_css
 
         generate_component_css.cache_clear()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             css = generate_component_css("dj-")
         assert "@layer components {" in css
 
@@ -229,7 +229,7 @@ class TestComponentCSSLayer:
         generate_component_css.cache_clear()
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"use_css_layers": False}},
             create=True,
         ):

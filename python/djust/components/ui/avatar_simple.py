@@ -58,7 +58,7 @@ class Avatar(Component):
         shape: Shape (circle, square)
         status: Status indicator (online, offline, busy, away)
 
-    With ``LIVEVIEW_CONFIG["csp_strict"]`` the size is written as ``data-dj-style-*``
+    With ``DJUST_CONFIG["csp_strict"]`` the size is written as ``data-dj-style-*``
     attributes instead of an inline ``style`` (#3979).
     """
 

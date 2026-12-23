@@ -51,7 +51,6 @@ def staged(monkeypatch):
 
 TENANCY = dict(
     DJUST_CONFIG={"TENANT_RESOLVER": "header", "TENANT_REQUIRED": False},
-    DJUST_TENANTS=None,
     DEBUG=False,
 )
 

@@ -44,9 +44,7 @@ async def test_outer_ws_event_failure(monkeypatch, caplog, debug):
         raise ValueError("OUTER_TRANSPORT_SENTINEL")
 
     monkeypatch.setattr(WSConsumerTransport, "on_handler_timing", fail)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -113,7 +111,6 @@ async def test_outer_sse_http_failure(monkeypatch, caplog, debug):
         LIVEVIEW_ALLOWED_MODULES=["djust"],
         DEBUG=debug,
         ALLOWED_HOSTS=["testserver"],
-        DJUST_TENANTS=None,
         DJUST_CONFIG={},
     ):
         session, key = await start()

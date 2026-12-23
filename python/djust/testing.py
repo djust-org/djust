@@ -129,7 +129,7 @@ if "pytest" in __import__("sys").modules:
 def _run_step(view: Any, step: str, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
     """Call ``fn`` the way the consumer does, inside its ``sync_turn_wrapper`` step.
 
-    A sync callable runs inside ``LIVEVIEW_CONFIG["sync_turn_wrapper"]`` (a
+    A sync callable runs inside ``DJUST_CONFIG["sync_turn_wrapper"]`` (a
     no-op when none is configured); an ``async def`` one is called as is,
     because the consumer runs it on the loop, unwrapped (``djust.sync_turn``).
     Without this a test of a handler that reads rows runs without the scope the

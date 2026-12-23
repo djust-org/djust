@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 #: the model class and the configured sensitive type names are the inputs to the
 #: column-TYPE floor (``DjangoJSONEncoder._attr_is_readable``), which depends on
 #: what a column IS, not what it is called. Two models whose name sets are equal
-#: can still differ in a column's type, and ``LIVEVIEW_CONFIG['sensitive_field_types']``
+#: can still differ in a column's type, and ``DJUST_CONFIG['sensitive_field_types']``
 #: can change under a running process, so neither may be left out of the key. Any
 #: config change (``DJUST_SENSITIVE_FIELDS``, ``djust_exclude_fields``,
 #: ``djust_serializable_fields``, ``djust_serialize_sensitive_fields``, the
@@ -245,7 +245,7 @@ _NO_CAP_FROM = 2**62
 
 
 def all_row_cap() -> Optional[int]:
-    """``LIVEVIEW_CONFIG['queryset_all_row_cap']`` as the serializers' cap (#3788).
+    """``DJUST_CONFIG['queryset_all_row_cap']`` as the serializers' cap (#3788).
 
     ``0`` is no cap, and so is any value of 2**62 or more (no relation has that
     many rows, and the Rust side counts in a signed 64-bit slice bound: 10**30
@@ -261,7 +261,7 @@ def all_row_cap() -> Optional[int]:
         return None
     if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
         logger.warning(
-            "Invalid LIVEVIEW_CONFIG['queryset_all_row_cap']=%r (must be a non-negative integer)."
+            "Invalid DJUST_CONFIG['queryset_all_row_cap']=%r (must be a non-negative integer)."
             " Using %s.",
             cap,
             _DEFAULT_ALL_ROW_CAP,
@@ -297,7 +297,7 @@ def capped_all_rows(rows: Any) -> Any:
 def _warn_rows_capped(cap: int) -> None:
     logger.warning(
         "A related manager's .all read by the queryset serializer has more than %s rows; "
-        "only the first %s are sent. Raise LIVEVIEW_CONFIG['queryset_all_row_cap'] "
+        "only the first %s are sent. Raise DJUST_CONFIG['queryset_all_row_cap'] "
         "(0 disables it), read .count / .first / .exists, or paginate.",
         cap,
         cap,

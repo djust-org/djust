@@ -165,14 +165,14 @@ loop, a released view's teardown hooks) with awaits between them. With
 Django's database connection belongs to the thread. So a `transaction.atomic()`
 opened in a middleware would span awaits and take in other sessions' queries.
 
-`LIVEVIEW_CONFIG["sync_turn_wrapper"]` is the place for thread-bound state such
+`DJUST_CONFIG["sync_turn_wrapper"]` is the place for thread-bound state such
 as a transaction. It names a callable `wrapper(view, step, turn)` returning a
 context manager; djust enters it **on the thread that runs the step**, around
 the step, so what it opens closes inside one sync call:
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {"sync_turn_wrapper": "myapp.db.caller_scope"}
+DJUST_CONFIG = {"sync_turn_wrapper": "myapp.db.caller_scope"}
 
 # myapp/db.py
 from contextlib import contextmanager, nullcontext

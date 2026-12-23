@@ -141,16 +141,8 @@ CSRF_COOKIE_NAME = "djust_demo_csrftoken"
 # Channels configuration
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 
-# Views that set ``live_queries`` refresh when their tables are written (/demos/live-query/).
-DJUST_LIVE_QUERIES = True
-
 # LiveView WebSocket Security
 # List of module prefixes allowed for WebSocket view mounting
-# LiveView Configuration
-LIVEVIEW_CONFIG = {
-    "use_websocket": True,  # Use HTTP-only mode (disable WebSocket)
-    "debug_vdom": False,  # Enable detailed VDOM patch logging
-}
 # Security: Whitelist allowed modules for LiveView
 # Only views from these modules can be mounted via WebSocket
 LIVEVIEW_ALLOWED_MODULES = [
@@ -169,9 +161,12 @@ LIVEVIEW_ALLOWED_MODULES = [
     "djust",
 ]
 
-# djust State Backend Configuration
-# Controls where LiveView session state is stored
+# djust Configuration
 DJUST_CONFIG = {
+    "use_websocket": True,  # False is HTTP-only mode
+    "debug_vdom": False,  # Enable detailed VDOM patch logging
+    # Views that set ``live_queries`` refresh when their tables are written (/demos/live-query/).
+    "live_queries": True,
     # State backend: 'memory' (dev) or 'redis' (production)
     # - 'memory': Fast, simple, but no horizontal scaling (single server only)
     # - 'redis': Production-ready with horizontal scaling across multiple servers

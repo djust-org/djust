@@ -2,7 +2,7 @@
 
 A removed setting that is still set would otherwise be ignored without a word:
 a flat ``DJUST_STATE_BACKEND = "redis://..."`` would quietly fall back to the
-in-memory backend, and ``LIVEVIEW_CONFIG['template_auto_call'] = False`` would
+in-memory backend, and ``DJUST_CONFIG['template_auto_call'] = False`` would
 quietly stop opting out. ``DjustConfig.ready()`` calls
 :func:`reject_removed_settings`, which raises ``ImproperlyConfigured`` instead.
 It runs at startup rather than as a system check because ASGI servers do not
@@ -25,16 +25,37 @@ from typing import Any, Iterator, Optional
 #: What a developer uses instead of time-travel debugging (#4184).
 TIME_TRAVEL_REPLACEMENT = (
     "to follow state changes event by event, open the debug panel's State tab "
-    "(DEBUG = True, with LIVEVIEW_CONFIG['debug_panel'] left on), which lists each "
+    "(DEBUG = True, with DJUST_CONFIG['debug_panel'] left on), which lists each "
     "event with the state after it and what changed from the event before"
 )
 
-#: Top-level Django settings that were aliases of a nested key (#3500).
+_WS_COMPRESSION_REPLACEMENT = (
+    "nothing: djust never read it. The ASGI server negotiates WebSocket compression, so set it "
+    "there (uvicorn --ws-per-message-deflate false turns it off)"
+)
+_VDOM_CACHE_REPLACEMENT = (
+    "nothing: the value never reached the service worker, which keeps up to 50 pages for 30 "
+    "minutes. djust.registerServiceWorker({vdomCache: true}) in the page turns the cache on"
+)
+
+#: Top-level Django settings 2.0 removed: aliases of a nested key (#3500), and
+#: the dictionaries and flat settings merged into ``DJUST_CONFIG``.
 REMOVED_FLAT_SETTINGS: dict[str, str] = {
-    "DJUST_WS_COMPRESSION": "LIVEVIEW_CONFIG['websocket_compression']",
-    "DJUST_VDOM_CACHE_ENABLED": "LIVEVIEW_CONFIG['service_worker']['vdom_cache_enabled']",
-    "DJUST_VDOM_CACHE_TTL_SECONDS": "LIVEVIEW_CONFIG['service_worker']['vdom_cache_ttl_seconds']",
-    "DJUST_VDOM_CACHE_MAX_ENTRIES": "LIVEVIEW_CONFIG['service_worker']['vdom_cache_max_entries']",
+    "LIVEVIEW_CONFIG": "DJUST_CONFIG: move every entry into that one dictionary, under the same key",
+    "DJUST_TENANTS": (
+        "DJUST_CONFIG, with each key prefixed TENANT_: REQUIRED becomes TENANT_REQUIRED, "
+        "STRICT_MODE becomes TENANT_STRICT_MODE, and so on for RESOLVER, AUDIT_BACKEND, "
+        "AUDIT_CALLBACK, SECURITY_HEADERS and CSP_DEFAULT"
+    ),
+    "DJUST_PWA_NAME": "DJUST_CONFIG['PWA_NAME']",
+    "DJUST_PWA_SHORT_NAME": "DJUST_CONFIG['PWA_SHORT_NAME']",
+    "DJUST_PWA_DESCRIPTION": "DJUST_CONFIG['PWA_DESCRIPTION']",
+    "DJUST_PWA_BACKGROUND_COLOR": "DJUST_CONFIG['PWA_BACKGROUND_COLOR']",
+    "DJUST_PWA_THEME_COLOR": "DJUST_CONFIG['PWA_THEME_COLOR']",
+    "DJUST_WS_COMPRESSION": _WS_COMPRESSION_REPLACEMENT,
+    "DJUST_VDOM_CACHE_ENABLED": _VDOM_CACHE_REPLACEMENT,
+    "DJUST_VDOM_CACHE_TTL_SECONDS": _VDOM_CACHE_REPLACEMENT,
+    "DJUST_VDOM_CACHE_MAX_ENTRIES": _VDOM_CACHE_REPLACEMENT,
     "DJUST_STATE_BACKEND": (
         "DJUST_CONFIG['STATE_BACKEND'] ('memory' or 'redis'; put a redis:// URL "
         "in DJUST_CONFIG['REDIS_URL'])"
@@ -56,7 +77,7 @@ REMOVED_CONTEXT_PROCESSORS: dict[str, str] = {
     ),
 }
 
-#: ``LIVEVIEW_CONFIG`` / ``DJUST_CONFIG`` keys 2.0 removed: kill switches it
+#: ``DJUST_CONFIG`` keys 2.0 removed: kill switches it
 #: hard-wired on, and switches for behaviour it removed.
 REMOVED_CONFIG_KEYS: dict[str, str] = {
     "template_auto_call": "Django's nullary auto-call in templates is always on",
@@ -83,10 +104,31 @@ REMOVED_CONFIG_KEYS: dict[str, str] = {
         "the switch has nothing to turn on"
     ),
     "reauth_server_turn_interval": "every server turn is re-authorized, with no interval",
+    # Keys that nothing read. The first six are #2984's.
+    "jit_cache_backend": "djust never read it",
+    "jit_cache_dir": "djust never read it",
+    "jit_redis_url": "djust never read it",
+    "debug_components": "djust never read it",
+    "component_wrapper_class": "djust never read it",
+    "component_loading_class": "djust never read it",
+    "websocket_compression": "djust never read it; the ASGI server negotiates compression",
+    "loading_grouping_classes": "djust never read it",
+    "service_worker": (
+        "djust never used its keys. djust.registerServiceWorker({vdomCache: true}) in the page "
+        "turns the VDOM cache on, and DJUST_STATE_SNAPSHOT_ENABLED = False in settings "
+        "turns signed client snapshots off"
+    ),
+    "PWA_ENABLED": "djust never read it; the PWA tags work wherever a template uses them",
+    "PWA_SERVICE_WORKER_PATH": "djust never read it; the project's urls.py sets the path",
+    "PWA_CONNECTION_TIMEOUT": "djust never read it",
+    "PWA_MAX_OFFLINE_ACTIONS": "djust never read it",
+    "PWA_RETRY_INTERVAL": "djust never read it",
+    # A second name for one switch.
+    "csp_strict_styles": "it was a second name for csp_strict; set csp_strict instead",
 }
 
-#: Keys that are top-level Django settings, never keys of ``LIVEVIEW_CONFIG`` /
-#: ``DJUST_CONFIG``. Inside either dict they would be ignored without a word,
+#: Keys that are top-level Django settings, never keys of
+#: ``DJUST_CONFIG``. Inside it they would be ignored without a word,
 #: which for a switch that turns saving OFF means state is saved against the
 #: project's wish (#4128). Compared lower-case: key -> the setting to use.
 MISPLACED_CONFIG_KEYS: dict[str, str] = {
@@ -94,7 +136,7 @@ MISPLACED_CONFIG_KEYS: dict[str, str] = {
     "djust_automatic_state": "DJUST_AUTOMATIC_STATE",
 }
 
-#: ``LIVEVIEW_CONFIG`` / ``DJUST_CONFIG`` keys whose values 2.0 removed: key ->
+#: ``DJUST_CONFIG`` keys whose values 2.0 removed: key ->
 #: (the value still accepted, the removed values, the replacement). Values are
 #: compared as ``str(v).strip().lower()``. The accepted value does nothing and is
 #: silent; a removed value names the replacement; anything else is an unknown
@@ -167,7 +209,7 @@ REMOVED_VIEW_ATTRIBUTES: dict[str, str] = {
         "it named the fields the time-travel Share button left out, and that button "
         "read the time-travel buffer, which was removed; delete the attribute. The "
         "debug panel's State tab now has the Share button: list the fields it must "
-        "leave out in LIVEVIEW_CONFIG['bug_capture_default_scrub']"
+        "leave out in DJUST_CONFIG['bug_capture_default_scrub']"
     ),
     # Milliseconds, where every other interval of the Python API is in seconds.
     "tick_interval": (
@@ -554,7 +596,9 @@ def reject_removed_view_attributes(view: Any) -> None:
 
 
 def removed_settings_in_use(settings: Any) -> list[str]:
-    """One line per removed setting or key that ``settings`` still sets."""
+    """One line per removed setting or key that ``settings`` still sets, and per unknown key."""
+    from ._config_keys import unknown_key_problems
+
     problems = [
         "settings.%s was removed in djust 2.0; use %s." % (name, replacement)
         for name, replacement in REMOVED_FLAT_SETTINGS.items()
@@ -579,8 +623,11 @@ def removed_settings_in_use(settings: Any) -> list[str]:
                     for path in processors
                     if isinstance(path, str) and path in REMOVED_CONTEXT_PROCESSORS
                 )
+    # LIVEVIEW_CONFIG is refused above; its keys are read as well, so one start
+    # reports everything the move has to change.
     for setting in ("LIVEVIEW_CONFIG", "DJUST_CONFIG"):
         cfg = getattr(settings, setting, None)
+        problems.extend(unknown_key_problems(cfg, setting))
         if not isinstance(cfg, dict):
             continue
         problems.extend(
@@ -604,7 +651,7 @@ def removed_settings_in_use(settings: Any) -> list[str]:
 
 
 def reject_removed_settings() -> None:
-    """Raise ``ImproperlyConfigured`` listing every removed setting still set."""
+    """Raise ``ImproperlyConfigured`` listing every removed or unknown setting."""
     from django.conf import settings
     from django.core.exceptions import ImproperlyConfigured
 

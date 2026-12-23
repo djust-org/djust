@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 
 def _render_step(method: Callable[..., Any]) -> Callable[..., Any]:
-    """Run a render method's body inside ``LIVEVIEW_CONFIG["sync_turn_wrapper"]``'s
+    """Run a render method's body inside ``DJUST_CONFIG["sync_turn_wrapper"]``'s
     ``"render"`` step (#4276): the Rust render walks the sidecar's models (a
     relation the template reads is a query), which ran outside the wrapper.
 

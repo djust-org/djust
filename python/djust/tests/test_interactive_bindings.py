@@ -179,7 +179,7 @@ async def test_real_websocket_two_menus_and_unknown_target():
     from djust.websocket import LiveViewConsumer
 
     request = await sync_to_async(make_request)()
-    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DJUST_TENANTS=None):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"]):
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
         assert (await socket.connect())[0]

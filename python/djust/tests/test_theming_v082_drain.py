@@ -3,7 +3,7 @@
 Covers:
 - #1011 — `.card` / `.alert` overflow:hidden in components.css
 - #1012 — `{% theme_css_link %}` cache-busting tag
-- #1013 — `enable_client_override` flag in `LIVEVIEW_CONFIG['theme']`
+- #1013 — `enable_client_override` flag in `DJUST_CONFIG['theme']`
 - #1009 — `prose.css` shipped for `@tailwindcss/typography` ↔ pack bridge
 """
 

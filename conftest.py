@@ -128,7 +128,7 @@ def _accept_communicators_without_origin():
 
 @pytest.fixture(scope="session", autouse=True)
 def _live_queries_off_by_default():
-    """Run the tests against the shipped default of ``DJUST_LIVE_QUERIES``.
+    """Run the tests against the shipped default of ``DJUST_CONFIG["live_queries"]``.
 
     The demo project turns it on for ``/demos/live-query/``, and the tests use the
     demo settings. Left on, every write in the suite would be collected and
@@ -138,7 +138,7 @@ def _live_queries_off_by_default():
         from django.conf import settings
         from django.test import override_settings
 
-        off = override_settings(DJUST_LIVE_QUERIES=False)
+        off = override_settings(DJUST_CONFIG={**settings.DJUST_CONFIG, "live_queries": False})
         settings.INSTALLED_APPS
     except Exception:  # noqa: BLE001 — Django not configured: nothing to set
         yield

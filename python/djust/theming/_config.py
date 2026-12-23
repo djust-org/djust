@@ -56,7 +56,7 @@ DEFAULT_CONFIG = {
 
 
 def _validate_cookie_namespace(value: str | None) -> str | None:
-    """Validate ``LIVEVIEW_CONFIG['theme']['cookie_namespace']`` (#1169(b)).
+    """Validate ``DJUST_CONFIG['theme']['cookie_namespace']`` (#1169(b)).
 
     The value is interpolated directly into cookie names; characters
     illegal in cookie names (whitespace, ``=``, ``;``, non-ASCII)
@@ -71,7 +71,7 @@ def _validate_cookie_namespace(value: str | None) -> str | None:
         return value
     if not isinstance(value, str) or not COOKIE_NAMESPACE_RE.match(value):
         raise ImproperlyConfigured(
-            f"LIVEVIEW_CONFIG['theme']['cookie_namespace']={value!r} contains "
+            f"DJUST_CONFIG['theme']['cookie_namespace']={value!r} contains "
             f"characters illegal in cookie names. Use only ASCII letters, "
             f"digits, underscores, and hyphens."
         )
@@ -79,7 +79,7 @@ def _validate_cookie_namespace(value: str | None) -> str | None:
 
 
 def _validate_css_prefix(value: _T) -> _T:
-    """Validate a CSS class-name prefix: ``LIVEVIEW_CONFIG['theme']['css_prefix']`` (#3779).
+    """Validate a CSS class-name prefix: ``DJUST_CONFIG['theme']['css_prefix']`` (#3779).
 
     The prefix is interpolated into the generated ``<style>`` blocks (``.{prefix}btn { ... }``),
     which ``theme_head.html`` prints with autoescape OFF. ``x</style><img src=x onerror=...>``
@@ -98,7 +98,7 @@ def _validate_css_prefix(value: _T) -> _T:
         return value
     if not isinstance(value, str) or CSS_PREFIX_RE.fullmatch(value) is None:
         raise ImproperlyConfigured(
-            f"LIVEVIEW_CONFIG['theme']['css_prefix']={value!r} contains characters that are not "
+            f"DJUST_CONFIG['theme']['css_prefix']={value!r} contains characters that are not "
             f"allowed in a CSS class prefix. Use only ASCII letters, digits, underscores, and "
             f"hyphens (for example 'dj-')."
         )
@@ -106,12 +106,12 @@ def _validate_css_prefix(value: _T) -> _T:
 
 
 def _merged_theme_config() -> dict:
-    """The defaults overlaid with ``LIVEVIEW_CONFIG['theme']``, NOT validated.
+    """The defaults overlaid with ``DJUST_CONFIG['theme']``, NOT validated.
 
     For a system check that has to report a bad value; everything else wants
     :func:`get_theme_config`.
     """
-    liveview_config = getattr(settings, "LIVEVIEW_CONFIG", {})
+    liveview_config = getattr(settings, "DJUST_CONFIG", {})
     theme_config = liveview_config.get("theme", {})
     return {**DEFAULT_CONFIG, **theme_config}
 

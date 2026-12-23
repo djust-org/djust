@@ -2,7 +2,7 @@
 
 #1624 made `{% theme_head %}` link `static/djust_components/components.css`
 whenever `djust.components` was installed. #4003 (2.0) made that link opt-in:
-`LIVEVIEW_CONFIG["theme"]["component_catalog_css"] = True`, or
+`DJUST_CONFIG["theme"]["component_catalog_css"] = True`, or
 `{% theme_head component_catalog=True %}` on one page. The app must still be
 installed for the link to appear.
 """
@@ -62,7 +62,7 @@ class TestThemeHeadComponentsAppLink1624:
 class TestBuildThemeHeadContextDetection1624:
     """#1624: build_theme_head_context auto-detects djust.components."""
 
-    @override_settings(LIVEVIEW_CONFIG=_OPT_IN)
+    @override_settings(DJUST_CONFIG=_OPT_IN)
     def test_detects_djust_components_installed(self):
         """Opted in and djust.components IS in INSTALLED_APPS, flag is True."""
         from django.test import RequestFactory
@@ -82,7 +82,7 @@ class TestBuildThemeHeadContextDetection1624:
             % ctx.get("include_components_app_link")
         )
 
-    @override_settings(LIVEVIEW_CONFIG=_OPT_IN)
+    @override_settings(DJUST_CONFIG=_OPT_IN)
     def test_returns_false_when_app_not_installed(self):
         """When djust.components is NOT installed, flag is False."""
         from django.test import RequestFactory
@@ -96,7 +96,7 @@ class TestBuildThemeHeadContextDetection1624:
             ctx = build_theme_head_context(request)
         assert ctx.get("include_components_app_link") is False
 
-    @override_settings(LIVEVIEW_CONFIG=_OPT_IN)
+    @override_settings(DJUST_CONFIG=_OPT_IN)
     def test_defensive_when_apps_raises(self):
         """If apps.is_installed raises (e.g. unconfigured Django), flag is False."""
         from django.test import RequestFactory
@@ -125,19 +125,19 @@ class TestCatalogStylesheetIsOptIn4003:
         ):
             return build_theme_head_context(RequestFactory().get("/"), **kwargs)
 
-    @override_settings(LIVEVIEW_CONFIG={})
+    @override_settings(DJUST_CONFIG={})
     def test_installed_but_not_opted_in_is_not_linked(self):
         assert self._ctx()["include_components_app_link"] is False
 
-    @override_settings(LIVEVIEW_CONFIG={"theme": {"component_catalog_css": False}})
+    @override_settings(DJUST_CONFIG={"theme": {"component_catalog_css": False}})
     def test_stated_false_is_not_linked(self):
         assert self._ctx()["include_components_app_link"] is False
 
-    @override_settings(LIVEVIEW_CONFIG={})
+    @override_settings(DJUST_CONFIG={})
     def test_the_page_can_opt_in(self):
         assert self._ctx(component_catalog=True)["include_components_app_link"] is True
 
-    @override_settings(LIVEVIEW_CONFIG=_OPT_IN)
+    @override_settings(DJUST_CONFIG=_OPT_IN)
     def test_the_page_can_opt_out_of_the_project_setting(self):
         assert self._ctx(component_catalog=False)["include_components_app_link"] is False
 
@@ -158,7 +158,7 @@ class TestCatalogStylesheetIsOptIn4003:
         if not apps.is_installed("djust.components"):
             pytest.skip("djust.components is not installed in the test settings")
         engine = next(e for e in engines.all() if e.__class__.__name__ == "DjangoTemplates")
-        with override_settings(LIVEVIEW_CONFIG=config):
+        with override_settings(DJUST_CONFIG=config):
             html = engine.from_string(source).render({}, request=RequestFactory().get("/"))
         assert ("djust_components/components.css" in html) is linked, html
         # The theme pack's own component CSS is linked either way.
@@ -178,7 +178,7 @@ class TestW004:
         ):
             return check_component_catalog_css(None)
 
-    @override_settings(LIVEVIEW_CONFIG={})
+    @override_settings(DJUST_CONFIG={})
     def test_warns_when_installed_and_unstated(self):
         msgs = self._run(installed=True)
         assert [m.id for m in msgs] == ["djust_theming.W004"]
@@ -186,10 +186,10 @@ class TestW004:
 
     @pytest.mark.parametrize("value", [True, False])
     def test_stating_either_value_silences_it(self, value):
-        with override_settings(LIVEVIEW_CONFIG={"theme": {"component_catalog_css": value}}):
+        with override_settings(DJUST_CONFIG={"theme": {"component_catalog_css": value}}):
             assert self._run(installed=True) == []
 
-    @override_settings(LIVEVIEW_CONFIG={})
+    @override_settings(DJUST_CONFIG={})
     def test_silent_when_the_app_is_not_installed(self):
         assert self._run(installed=False) == []
 
@@ -230,7 +230,7 @@ def test_both_engines_agree_4003(engine, config, arg, linked):
     if not apps.is_installed("djust.components"):
         pytest.skip("djust.components is not installed in the test settings")
     clear_theme_context_cache()
-    with override_settings(LIVEVIEW_CONFIG=config):
+    with override_settings(DJUST_CONFIG=config):
         html = (
             engine()
             .from_string("{% load theme_tags %}{% theme_head" + arg + " %}")
@@ -249,7 +249,7 @@ def test_both_engines_agree_4003(engine, config, arg, linked):
 )
 def test_the_context_variable_follows_the_project_setting_4003(config, linked):
     """``{{ theme_head }}`` from the context processor takes no arguments, so it
-    follows LIVEVIEW_CONFIG["theme"]["component_catalog_css"]."""
+    follows DJUST_CONFIG["theme"]["component_catalog_css"]."""
     from django.apps import apps
     from django.test import RequestFactory
 
@@ -258,7 +258,7 @@ def test_the_context_variable_follows_the_project_setting_4003(config, linked):
     if not apps.is_installed("djust.components"):
         pytest.skip("djust.components is not installed in the test settings")
     clear_theme_context_cache()
-    with override_settings(LIVEVIEW_CONFIG=config):
+    with override_settings(DJUST_CONFIG=config):
         html = str(theme_context(RequestFactory().get("/"))["theme_head"])
     clear_theme_context_cache()
     assert ("djust_components/components.css" in html) is linked

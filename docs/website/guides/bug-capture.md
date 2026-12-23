@@ -207,12 +207,12 @@ when the clipboard is unavailable):
   (empty for the oldest one);
 - `vdom_patches` are the patches that event's response carried, the ones the
   client actually applied;
-- the names in `LIVEVIEW_CONFIG['bug_capture_default_scrub']` are removed from
+- the names in `DJUST_CONFIG['bug_capture_default_scrub']` are removed from
   both states first and listed in `scrubbed_fields`.
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "bug_capture_default_scrub": ["password", "ssn", "credit_card"],
 }
 ```
@@ -237,7 +237,7 @@ djbug1.store.hK3n-Qz8Xr2pLm4Ba9CdEf
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "bug_capture_store": {
         "backend": "redis",
         "url": "redis://:s3cret@redis.internal:6379/3",
@@ -253,7 +253,7 @@ LIVEVIEW_CONFIG = {
 | `{"backend": "redis", "url": ..., "ttl": ..., "key_prefix": ..., "require_auth": ...}` | `RedisSnapshotStore`. The shareable one. |
 | a `SnapshotStore` instance, or a dotted path to one | Your own backend. |
 
-`LIVEVIEW_CONFIG['bug_capture_inline_limit']` (default `1536`) is the base64 length above which a payload goes to the store.
+`DJUST_CONFIG['bug_capture_inline_limit']` (default `1536`) is the base64 length above which a payload goes to the store.
 
 **Why the default is no store rather than in-memory.** An indirect blob is only as shareable as the store behind it. Defaulting to a process-local store would silently turn a blob you *could* paste to a teammate into a reference only your own dev server can resolve — a worse failure than a long URL, because it looks like it worked. A store is a deployment decision, so it is opt-in. A misconfigured store raises rather than falling back to an inline blob, for the same reason: if you asked for Redis, you should not quietly get process-local URLs.
 

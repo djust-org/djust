@@ -306,7 +306,7 @@
     // Dismiss (alert, toast)
     // =========================================================================
 
-    // Under LIVEVIEW_CONFIG["csp_strict"] the alert's and the toast's close
+    // Under DJUST_CONFIG["csp_strict"] the alert's and the toast's close
     // button carries `data-theme-dismiss` and its component root
     // `data-theme-dismiss-root`, where by default the button is
     // `onclick="this.parentElement.remove()"`, which a script-src without

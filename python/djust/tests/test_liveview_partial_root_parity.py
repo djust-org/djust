@@ -59,7 +59,7 @@ def assert_refused_as_a_protected_error(view_class, request, caplog, *leaks):
     The refusal itself is the guard under test: ``log_exception_detail`` (#4180) puts
     its exception class in the server log, while the page names nothing.
     """
-    with override_settings(LIVEVIEW_CONFIG={"log_exception_detail": True}):
+    with override_settings(DJUST_CONFIG={"log_exception_detail": True}):
         response = view_class.as_view()(request)
     assert response.status_code == 500
     assert "ImproperlyConfigured" in caplog.text

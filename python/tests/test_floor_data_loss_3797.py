@@ -754,7 +754,7 @@ class TestSensitiveTypeSecrets:
         form = SecretForm(instance=row_with_secrets())
         floor = serialization._model_form_floor(form)
         assert serialization._floor_field_is_secret(floor, "email", form.fields["email"]) is False
-        with override_settings(LIVEVIEW_CONFIG={"sensitive_field_types": ["EmailField"]}):
+        with override_settings(DJUST_CONFIG={"sensitive_field_types": ["EmailField"]}):
             from djust.config import config
 
             config.reload() if hasattr(config, "reload") else None

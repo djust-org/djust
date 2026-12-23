@@ -144,7 +144,7 @@ def test_form_category_renders_without_placeholder_errors(rf):
 # ---------------------------------------------------------------------------
 
 
-@override_settings(LIVEVIEW_CONFIG={"theme": {"preset": "dracula", "default_mode": "dark"}})
+@override_settings(DJUST_CONFIG={"theme": {"preset": "dracula", "default_mode": "dark"}})
 def test_gallery_adopts_the_configured_preset_and_mode(rf):
     """A themed project must see its own theme in its own component gallery.
 

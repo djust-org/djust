@@ -46,9 +46,7 @@ async def test_hook_failure_logs_are_value_free_for_every_policy(
 ):
     sentinel = "PRESENCE_HOOK_SENTINEL"
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -104,9 +102,7 @@ async def test_server_push_failure_logs_are_value_free_for_every_policy(
     from djust.push import apush_to_view
 
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -195,9 +191,7 @@ async def test_timer_and_notify_hook_failures_are_value_free_for_every_policy(
     )
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
     # Explicit from mount (the class statement); None/invalid flip after it.
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -248,9 +242,7 @@ async def test_disconnect_presence_cleanup_failure_is_value_free_for_every_polic
     override, and its catch logged the exception. Disconnect is the trigger, so
     the log is checked after the socket closes."""
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -303,9 +295,7 @@ async def test_mount_batch_escape_is_value_free_for_every_policy(
     from djust.runtime import ViewRuntime
 
     monkeypatch.setattr(ViewRuntime, "dispatch_mount", escape)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -375,9 +365,7 @@ async def test_consumer_deferred_callback_failure_is_value_free_for_every_policy
     from djust.push import apush_to_view
 
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -441,9 +429,7 @@ async def test_consumer_layout_render_failure_is_value_free_for_every_policy(
 
     monkeypatch.setattr(loader, "render_to_string", fail)
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)

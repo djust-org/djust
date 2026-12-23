@@ -147,7 +147,7 @@ def _worker_pool() -> _Pool:
         if _pool is None:
             from django.conf import settings
 
-            size = (getattr(settings, "LIVEVIEW_CONFIG", {}) or {}).get("clock_workers", 10)
+            size = (getattr(settings, "DJUST_CONFIG", {}) or {}).get("clock_workers", 10)
             if not isinstance(size, int) or isinstance(size, bool) or size < 2:
                 raise ValueError("clock_workers must be an integer >= 2")
             _pool = _Pool(size)

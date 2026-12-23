@@ -534,7 +534,7 @@ def test_the_removed_1x_key_names_its_replacement():
 
     from djust._removed_settings import reject_removed_settings
 
-    with override_settings(LIVEVIEW_CONFIG={"view_state_in_session": False}):
+    with override_settings(DJUST_CONFIG={"view_state_in_session": False}):
         with pytest.raises(ImproperlyConfigured) as raised:
             reject_removed_settings()
     said = str(raised.value)
@@ -857,7 +857,7 @@ def test_another_tabs_saved_state_is_left_for_djust_clear(settings):
 # --- D2: the switch inside a config dict is refused, not ignored ------------------
 
 
-@pytest.mark.parametrize("setting", ["LIVEVIEW_CONFIG", "DJUST_CONFIG"])
+@pytest.mark.parametrize("setting", ["DJUST_CONFIG"])
 @pytest.mark.parametrize(
     "key", ["automatic_state", "AUTOMATIC_STATE", "DJUST_AUTOMATIC_STATE", "djust_automatic_state"]
 )
@@ -877,7 +877,7 @@ def test_the_switch_inside_a_config_dict_is_a_startup_error(setting, key):
 def test_the_top_level_setting_is_not_refused():
     from djust._removed_settings import reject_removed_settings
 
-    with override_settings(DJUST_AUTOMATIC_STATE=False, LIVEVIEW_CONFIG={}, DJUST_CONFIG={}):
+    with override_settings(DJUST_AUTOMATIC_STATE=False, DJUST_CONFIG={}):
         reject_removed_settings()
 
 

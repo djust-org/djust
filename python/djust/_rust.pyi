@@ -748,7 +748,7 @@ def serialize_queryset(
         all_row_cap: At most this many rows are read through a called ``all``
             (a related manager's ``.all``): a SQL ``LIMIT`` on an unevaluated
             QuerySet. ``None`` (the default for a direct call) reads every row;
-            ``djust.mixins.jit`` passes ``LIVEVIEW_CONFIG['queryset_all_row_cap']``.
+            ``djust.mixins.jit`` passes ``DJUST_CONFIG['queryset_all_row_cap']``.
             A path ``X.all.count`` / ``X.all.exists`` / ``X.all.first`` /
             ``X.all.last`` -- ``all`` read only through QuerySet methods -- is
             shipped as ``{"count": n, ...}`` and never materializes the rows.
@@ -1322,7 +1322,7 @@ class RustLiveView:
 
     def set_render_handles(self, values: Dict[str, Any]) -> None:
         """Attach the render-time handle overlay (#3936,
-        ``LIVEVIEW_CONFIG["state_models_as_handles"]``): floored model handles
+        ``DJUST_CONFIG["state_models_as_handles"]``): floored model handles
         bound above the state for each render. Called on every sync; an empty
         dict clears it."""
         ...

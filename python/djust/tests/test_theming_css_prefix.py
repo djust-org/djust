@@ -48,15 +48,15 @@ class TestDefaultPrefixEmpty:
 
     def test_get_theme_config_returns_empty_prefix(self):
         """get_theme_config() returns empty prefix when nothing is set."""
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             config = get_theme_config()
         assert config["css_prefix"] == ""
 
     def test_custom_prefix_from_settings(self):
-        """get_theme_config() reads css_prefix from LIVEVIEW_CONFIG."""
+        """get_theme_config() reads css_prefix from DJUST_CONFIG."""
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
             create=True,
         ):
@@ -261,7 +261,7 @@ class TestComponentTemplateContextHasPrefix:
         ctx = self._make_context()
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
             create=True,
         ):
@@ -274,7 +274,7 @@ class TestComponentTemplateContextHasPrefix:
         ctx = self._make_context()
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
             create=True,
         ):
@@ -287,7 +287,7 @@ class TestComponentTemplateContextHasPrefix:
         ctx = self._make_context()
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
             create=True,
         ):
@@ -300,7 +300,7 @@ class TestComponentTemplateContextHasPrefix:
         ctx = self._make_context()
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
             create=True,
         ):
@@ -313,7 +313,7 @@ class TestComponentTemplateContextHasPrefix:
         ctx = self._make_context()
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
             create=True,
         ):
@@ -325,7 +325,7 @@ class TestComponentTemplateContextHasPrefix:
         from djust.theming.templatetags.theme_components import theme_button
 
         ctx = self._make_context()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             html = theme_button(ctx, "Click me")
         assert "btn " in html or "btn-" in html
 
@@ -343,7 +343,7 @@ class TestSwitcherComponentsPrefix:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
             create=True,
         ):
@@ -356,7 +356,7 @@ class TestSwitcherComponentsPrefix:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
             create=True,
         ):
@@ -375,7 +375,7 @@ class TestThemeHeadInlineCSS:
 
     def test_include_component_link_true_when_no_prefix(self):
         """When no prefix, include_component_link is True (static link)."""
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             config = get_theme_config()
             css_prefix = config.get("css_prefix", "")
         assert css_prefix == ""
@@ -389,7 +389,7 @@ class TestThemeHeadInlineCSS:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
             create=True,
         ):
@@ -409,7 +409,7 @@ class TestThemeHeadInlineCSS:
 
     def test_no_component_css_block_when_no_prefix(self):
         """When no prefix, component_css_block is empty."""
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             config = get_theme_config()
             css_prefix = config.get("css_prefix", "")
         # Logic from theme_head
@@ -435,7 +435,7 @@ class TestSystemCheckCSSPrefix:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj"}},
             create=True,
         ):
@@ -448,7 +448,7 @@ class TestSystemCheckCSSPrefix:
         """Empty prefix does not trigger a warning."""
         from djust.theming.checks import check_css_prefix
 
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
             warnings = check_css_prefix(app_configs=None)
         assert len(warnings) == 0
 
@@ -458,7 +458,7 @@ class TestSystemCheckCSSPrefix:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
             create=True,
         ):

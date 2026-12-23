@@ -237,7 +237,7 @@ def test_ordinary_wrapper_competing_root_does_not_advance_baseline(tmp_path, mon
     with override_settings(TEMPLATES=templates):
         assert View.as_view()(request("<header>OK</header>")).status_code == 200
         # The page answers the refusal with the project's 500; the log names the guard.
-        with override_settings(LIVEVIEW_CONFIG={"log_exception_detail": True}):
+        with override_settings(DJUST_CONFIG={"log_exception_detail": True}):
             refused = View.as_view()(request('<div dj-root dj-view="outside.Page">OUTSIDE</div>'))
         assert refused.status_code == 500
         assert "ImproperlyConfigured" in caplog.text

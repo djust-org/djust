@@ -4,7 +4,7 @@ The sockets of one session on one page use one state-backend key. The
 in-memory backend stored the socket's own live ``RustLiveView`` under that
 key, and every other socket's ``get()`` cloned it by calling
 ``serialize_msgpack()`` on that same object. On asgiref's single shared
-thread those calls never overlapped. With ``LIVEVIEW_CONFIG["worker_threads"]``
+thread those calls never overlapped. With ``DJUST_CONFIG["worker_threads"]``
 they do: one thread serialized the view while its owner rendered it (the
 render releases the GIL) or tore it down, and PyO3's borrow check refused:
 ``round-trip failed ... Already mutably borrowed``, ``set_raw_py_values failed

@@ -66,9 +66,7 @@ async def test_sql_capture_params_through_ws_event(monkeypatch):
     sql_capture._clear_queries()
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
     monkeypatch.setenv("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DEBUG=True, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DEBUG=True, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)

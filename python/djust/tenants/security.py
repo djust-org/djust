@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Callable
 
-from django.conf import settings
+from ..config import get_djust_config
 
 if TYPE_CHECKING:
     from django.http import HttpRequest, HttpResponse
@@ -21,8 +21,8 @@ class SecurityHeadersMiddleware:
     def __call__(self, request: HttpRequest) -> HttpResponse:
         response = self.get_response(request)
 
-        config = getattr(settings, "DJUST_TENANTS", {})
-        if not config.get("SECURITY_HEADERS", True):
+        config = get_djust_config()
+        if not config.get("TENANT_SECURITY_HEADERS", True):
             return response
 
         response["X-Content-Type-Options"] = "nosniff"
@@ -32,7 +32,7 @@ class SecurityHeadersMiddleware:
         response["Cross-Origin-Opener-Policy"] = "same-origin"
 
         if "Content-Security-Policy" not in response:
-            csp = config.get("CSP_DEFAULT", "default-src 'self'")
+            csp = config.get("TENANT_CSP_DEFAULT", "default-src 'self'")
             tenant = getattr(request, "tenant", None)
             if tenant is not None:
                 allowed = None

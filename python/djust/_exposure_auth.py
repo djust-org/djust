@@ -92,7 +92,7 @@ _RECHECKED = "_djust_session_rechecked"
 
 
 def session_recheck_interval() -> float:
-    """``LIVEVIEW_CONFIG["session_recheck_interval"]`` in seconds; 0 when unset or invalid."""
+    """``DJUST_CONFIG["session_recheck_interval"]`` in seconds; 0 when unset or invalid."""
     from .config import config
 
     value = config.get("session_recheck_interval", 0)

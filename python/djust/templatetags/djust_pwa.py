@@ -28,6 +28,7 @@ from django.template.context import Context
 from django.utils.html import escape, format_html
 from django.utils.safestring import SafeString, mark_safe
 
+from ..config import get_djust_config
 from ..utils import get_csp_nonce
 
 register = template.Library()
@@ -139,15 +140,15 @@ def djust_pwa_manifest(
     theme_color = _checked_color(theme_color, "theme_color")
     background_color = _checked_color(background_color, "background_color")
     manifest = {
-        "name": name or getattr(settings, "DJUST_PWA_NAME", "djust App"),
-        "short_name": short_name or getattr(settings, "DJUST_PWA_SHORT_NAME", "djust"),
+        "name": name or get_djust_config().get("PWA_NAME", "djust App"),
+        "short_name": short_name or get_djust_config().get("PWA_SHORT_NAME", "djust"),
         "description": description
-        or getattr(settings, "DJUST_PWA_DESCRIPTION", "A djust-powered app"),
+        or get_djust_config().get("PWA_DESCRIPTION", "A djust-powered app"),
         "start_url": start_url,
         "display": display,
         "background_color": background_color
-        or getattr(settings, "DJUST_PWA_BACKGROUND_COLOR", "#ffffff"),
-        "theme_color": theme_color or getattr(settings, "DJUST_PWA_THEME_COLOR", "#007bff"),
+        or get_djust_config().get("PWA_BACKGROUND_COLOR", "#ffffff"),
+        "theme_color": theme_color or get_djust_config().get("PWA_THEME_COLOR", "#007bff"),
     }
 
     if icons:
@@ -513,8 +514,8 @@ def djust_pwa_head(
     """
     theme_color = _checked_color(theme_color, "theme_color")
     return {
-        "name": name or getattr(settings, "DJUST_PWA_NAME", "djust App"),
-        "theme_color": theme_color or getattr(settings, "DJUST_PWA_THEME_COLOR", "#007bff"),
+        "name": name or get_djust_config().get("PWA_NAME", "djust App"),
+        "theme_color": theme_color or get_djust_config().get("PWA_THEME_COLOR", "#007bff"),
         "static_url": getattr(settings, "STATIC_URL", "/static/"),
         # The request's CSP nonce for the inline <style> and <script>, as the other PWA tags
         # carry it (#655), so a strict CSP runs them (#4139). Escaped by the template.

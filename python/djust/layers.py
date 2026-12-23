@@ -13,7 +13,7 @@ it. Messages expire after 60 s by default and group memberships after a day,
 so sweeping more than about once a second buys nothing.
 
 Use it where the in-memory layer is the right layer at all: ONE process,
-which with free-threaded Python and ``LIVEVIEW_CONFIG["worker_threads"]`` can
+which with free-threaded Python and ``DJUST_CONFIG["worker_threads"]`` can
 be a process that uses several cores::
 
     CHANNEL_LAYERS = {

@@ -31,30 +31,32 @@ class _View(LiveView):
 
 
 class TestDebugPanelEnabled:
-    @override_settings(DEBUG=True, LIVEVIEW_CONFIG={})
+    @override_settings(DEBUG=True, DJUST_CONFIG={})
     def test_on_by_default_with_debug(self):
         assert debug_panel_enabled() is True
 
-    @override_settings(DEBUG=False, LIVEVIEW_CONFIG={"debug_panel": True})
+    @override_settings(DEBUG=False, DJUST_CONFIG={"debug_panel": True})
     def test_never_without_debug(self):
         assert debug_panel_enabled() is False
 
-    @override_settings(DEBUG=True, LIVEVIEW_CONFIG={"debug_panel": False})
+    @override_settings(DEBUG=True, DJUST_CONFIG={"debug_panel": False})
     def test_off_with_false(self):
-        assert debug_panel_enabled() is False
-
-    @override_settings(DEBUG=True, LIVEVIEW_CONFIG={}, DJUST_CONFIG={"debug_panel": False})
-    def test_off_via_djust_config(self):
         assert debug_panel_enabled() is False
 
     @pytest.mark.parametrize("value", [0, None, "false"])
     def test_only_false_turns_it_off(self, value):
-        with override_settings(DEBUG=True, LIVEVIEW_CONFIG={"debug_panel": value}):
+        with override_settings(DEBUG=True, DJUST_CONFIG={"debug_panel": value}):
             assert debug_panel_enabled() is True
 
 
 class TestClientScriptInjection:
-    @override_settings(DEBUG=True, LIVEVIEW_CONFIG={})
+    @pytest.mark.parametrize("value", [False, True])
+    def test_auto_open_reaches_the_panel(self, value):
+        with override_settings(DEBUG=True, DJUST_CONFIG={"debug_auto_open_on_error": value}):
+            html = _View()._inject_client_script(PAGE)
+        assert '"autoOpenOnError": %s' % str(value).lower() in html
+
+    @override_settings(DEBUG=True, DJUST_CONFIG={})
     def test_panel_assets_injected_by_default(self):
         html = _View()._inject_client_script(PAGE)
         assert "djust/debug-panel.js" in html
@@ -62,7 +64,7 @@ class TestClientScriptInjection:
         assert "window.DJUST_DEBUG_INFO = {" in html
         assert "djust/client-dev.js" in html
 
-    @override_settings(DEBUG=True, LIVEVIEW_CONFIG={"debug_panel": False})
+    @override_settings(DEBUG=True, DJUST_CONFIG={"debug_panel": False})
     def test_panel_assets_absent_when_off(self):
         html = _View()._inject_client_script(PAGE)
         assert "debug-panel.js" not in html
@@ -85,13 +87,13 @@ class TestWebSocketDebugPayload:
         )
         return consumer
 
-    @override_settings(DEBUG=True, LIVEVIEW_CONFIG={})
+    @override_settings(DEBUG=True, DJUST_CONFIG={})
     def test_payload_attached_by_default(self):
         response = {"type": "patch", "patches": []}
         self._consumer()._attach_debug_payload(response, event_name="increment")
         assert "_debug" in response
 
-    @override_settings(DEBUG=True, LIVEVIEW_CONFIG={"debug_panel": False})
+    @override_settings(DEBUG=True, DJUST_CONFIG={"debug_panel": False})
     def test_payload_skipped_when_off(self):
         response = {"type": "patch", "patches": []}
         self._consumer()._attach_debug_payload(response, event_name="increment")
@@ -104,11 +106,11 @@ class TestServiceWorkerAssets:
 
         return Command()._get_djust_core_assets()
 
-    @override_settings(DEBUG=True, STATIC_URL="/static/", LIVEVIEW_CONFIG={})
+    @override_settings(DEBUG=True, STATIC_URL="/static/", DJUST_CONFIG={})
     def test_debug_panel_precached_by_default(self):
         assert "/static/djust/debug-panel.js" in self._assets()
 
-    @override_settings(DEBUG=True, STATIC_URL="/static/", LIVEVIEW_CONFIG={"debug_panel": False})
+    @override_settings(DEBUG=True, STATIC_URL="/static/", DJUST_CONFIG={"debug_panel": False})
     def test_debug_panel_not_precached_when_off(self):
         assets = self._assets()
         assert "/static/djust/debug-panel.js" not in assets

@@ -59,7 +59,7 @@ def _view(source: str, factory):
 
 def _render(source: str, factory, flag: bool = True) -> str:
     config = FLAG_ON if flag else FLAG_OFF
-    with override_settings(LIVEVIEW_CONFIG=config):
+    with override_settings(DJUST_CONFIG=config):
         client = LiveViewTestClient(_view(source, factory))
         client.mount()
         return _body(client.render())
@@ -179,7 +179,7 @@ def test_key_leaving_state_leaves_no_stale_handle(people):
         def drop(self, **kwargs):
             self.request_flags["dropped"] = True
 
-    with override_settings(LIVEVIEW_CONFIG=FLAG_ON):
+    with override_settings(DJUST_CONFIG=FLAG_ON):
         client = LiveViewTestClient(_V)
         client.mount()
         assert "[2]" in _body(client.render())
@@ -193,7 +193,7 @@ def test_handle_never_serialised(people):
     source = "{{ u.username }}|{{ u.groups.count }}"
     states = {}
     for flag in (False, True):
-        with override_settings(LIVEVIEW_CONFIG=FLAG_ON if flag else FLAG_OFF):
+        with override_settings(DJUST_CONFIG=FLAG_ON if flag else FLAG_OFF):
             client = LiveViewTestClient(_view(source, _ctx))
             client.mount()
             html = client.render()
@@ -220,11 +220,11 @@ def test_title_reads_reverse_relation_flag_on(people):
     from djust._rust import render_template
 
     src = "{% with q=u|default:u %}{{ q.groups.count }}{% endwith %}"
-    with override_settings(LIVEVIEW_CONFIG=FLAG_ON):
+    with override_settings(DJUST_CONFIG=FLAG_ON):
         assert render_template(src, {"u": _title_value(u)}) == "2"
     # The default since 2.0 is the overlay; the kill-switch keeps the dict.
     assert render_template(src, {"u": _title_value(u)}) == "2"
-    with override_settings(LIVEVIEW_CONFIG=FLAG_OFF):
+    with override_settings(DJUST_CONFIG=FLAG_OFF):
         assert render_template(src, {"u": _title_value(u)}) == ""
 
 
@@ -292,7 +292,7 @@ def test_change_detection_unchanged(people):
             re.sub(r' dj-id="[^"]*"', "", html).replace('<div dj-root="">', "<div dj-root>")
         )
 
-    with override_settings(LIVEVIEW_CONFIG=dict(FLAG_ON, loop_render_cache_enabled=True)):
+    with override_settings(DJUST_CONFIG=dict(FLAG_ON, loop_render_cache_enabled=True)):
         client = LiveViewTestClient(_V)
         client.mount()
         view = client.view_instance
@@ -319,7 +319,7 @@ def test_every_render_entry_binds_the_overlay(world, entry):
     """A custom filter is handed the floor proxy (not the dict) on every entry, so each
     entry's binding is what shows."""
     source = "{% load cc3949 %}{{ m|cc3949_filter }}"
-    with override_settings(LIVEVIEW_CONFIG=FLAG_ON):
+    with override_settings(DJUST_CONFIG=FLAG_ON):
         client = LiveViewTestClient(_view(source, lambda: {"m": world["a1"]}))
         client.mount()
         client.render()
@@ -349,7 +349,7 @@ def test_flag_off_sync_sends_no_empty_overlay_to_a_view_without_one(people):
     never had; with it on, a key leaving state still sends the clearing call."""
     source = "{% with q=u|default:u %}[{{ q.groups.count }}]{% endwith %}"
     for flag, expect_calls in ((False, 0), (True, 2)):
-        with override_settings(LIVEVIEW_CONFIG=FLAG_ON if flag else FLAG_OFF):
+        with override_settings(DJUST_CONFIG=FLAG_ON if flag else FLAG_OFF):
             client = LiveViewTestClient(_view(source, _ctx))
             client.mount()
             client.render()

@@ -921,8 +921,8 @@ def test_store_calls_run_inside_the_sync_turn_wrapper(settings, monkeypatch):
 
     assert "state_store" in SYNC_STEPS
     settings.DJUST_STATE_STORE = EXTERNAL
-    settings.LIVEVIEW_CONFIG = {
-        **getattr(settings, "LIVEVIEW_CONFIG", {}),
+    settings.DJUST_CONFIG = {
+        **getattr(settings, "DJUST_CONFIG", {}),
         "sync_turn_wrapper": MODULE + ".recording_wrapper",
     }
     djust_config.reset()
@@ -954,7 +954,7 @@ async def test_store_calls_on_a_socket_run_inside_the_wrapper_too(settings):
 
         from djust.config import config as djust_config
 
-        live.LIVEVIEW_CONFIG = {**live.LIVEVIEW_CONFIG, **liveview}
+        live.DJUST_CONFIG = {**live.DJUST_CONFIG, **liveview}
         djust_config.reset()
         MemoryStore.CALLS.clear()
         MemoryStore.STEPS.clear()
@@ -1309,8 +1309,8 @@ def test_the_clis_store_calls_run_inside_the_sync_turn_wrapper(settings, capsys)
     settings.DJUST_STATE_STORE = EXTERNAL
     key = _page()
     assert _bump(key) == 1
-    settings.LIVEVIEW_CONFIG = {
-        **getattr(settings, "LIVEVIEW_CONFIG", {}),
+    settings.DJUST_CONFIG = {
+        **getattr(settings, "DJUST_CONFIG", {}),
         "sync_turn_wrapper": MODULE + ".recording_wrapper",
     }
     djust_config.reset()
@@ -1531,8 +1531,8 @@ def test_the_cli_reports_a_wrapper_failure_and_leaves_the_session_as_it_was(
     if not everything:
         _rewrite(key, name, {**entry, "expires": 1})  # expired: plain `djust clear` takes it
     before = dict(SessionStore(key).items())
-    settings.LIVEVIEW_CONFIG = {
-        **getattr(settings, "LIVEVIEW_CONFIG", {}),
+    settings.DJUST_CONFIG = {
+        **getattr(settings, "DJUST_CONFIG", {}),
         "sync_turn_wrapper": MODULE + ".guide_like_wrapper",
     }
     djust_config.reset()

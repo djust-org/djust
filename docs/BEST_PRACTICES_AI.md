@@ -31,7 +31,7 @@ djust ships template-tag components (`djust.components`) and a theming system (`
 
 - `pip install "djust[components]"`, then add `"djust.components"` and `"djust.theming"` to `INSTALLED_APPS`; `djust new` does both.
 - Load the tags with `{% load djust_components %}`; `python manage.py djust_ai suggest "<what you need>"` prints a snippet with the required props.
-- Configure `LIVEVIEW_CONFIG["theme"]` with `"theme"`, `"preset"` and `"default_mode"`.
+- Configure `DJUST_CONFIG["theme"]` with `"theme"`, `"preset"` and `"default_mode"`.
 - In the base template: `{% load theme_tags %}` and `{% theme_head %}` (it also links the components' stylesheet).
 - List the built-in presets with `python manage.py djust_theme list-presets`.
 

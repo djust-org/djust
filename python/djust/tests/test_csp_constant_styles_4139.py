@@ -3,7 +3,7 @@
 A ``Content-Security-Policy`` whose ``style-src`` lacks ``'unsafe-inline'`` refuses every
 ``style="..."`` attribute and every ``<style>`` without the request's nonce; a ``script-src``
 without it refuses every inline ``<script>`` without the nonce. #3979 moved every component value
-that comes from a caller (a width, a colour) behind ``LIVEVIEW_CONFIG["csp_strict"]``. What
+that comes from a caller (a width, a colour) behind ``DJUST_CONFIG["csp_strict"]``. What
 was left are CONSTANTS: a hidden trigger, a collapsed node, a pointer cursor. A constant needs no
 switch and no client module: it is the ``hidden`` attribute or a class of the shipped stylesheets,
 in every mode, with JavaScript off and at first paint. Where a framework variant (Bootstrap) has
@@ -127,7 +127,7 @@ CALLER_SUPPLIED_HANDLERS = {
 }
 
 #: The handlers djust itself writes, in DEFAULT mode only, ``(key, engine, finding)``. Under
-#: ``LIVEVIEW_CONFIG["csp_strict"]`` each is a marker and a delegated listener (#4146), so in
+#: ``DJUST_CONFIG["csp_strict"]`` each is a marker and a delegated listener (#4146), so in
 #: strict mode a handler anywhere but :data:`CALLER_SUPPLIED_HANDLERS` fails, and in default mode
 #: one anywhere but these and those fails.
 DEFAULT_MODE_HANDLERS = (

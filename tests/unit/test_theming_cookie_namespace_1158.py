@@ -10,7 +10,7 @@ bleed persists for them.
 
 Fix
 ---
-`LIVEVIEW_CONFIG['theme']['cookie_namespace']: '<ns>'` causes the four
+`DJUST_CONFIG['theme']['cookie_namespace']: '<ns>'` causes the four
 theming cookies to be read/written as `<ns>_djust_theme`,
 `<ns>_djust_theme_preset`, `<ns>_djust_theme_pack`, `<ns>_djust_theme_layout`.
 
@@ -200,17 +200,17 @@ def test_cookie_namespace_validator_accepts_valid_values(settings):
     from djust.theming.manager import get_theme_config
 
     for value in ("djust_org", "Project-A", "abc123", "x", "_", "-"):
-        settings.LIVEVIEW_CONFIG = {"theme": {"cookie_namespace": value}}
+        settings.DJUST_CONFIG = {"theme": {"cookie_namespace": value}}
         config = get_theme_config()
         assert config["cookie_namespace"] == value, (
             f"valid namespace {value!r} must round-trip; got {config.get('cookie_namespace')!r}"
         )
 
     # Empty string and missing key are both accepted as "no namespace".
-    settings.LIVEVIEW_CONFIG = {"theme": {"cookie_namespace": ""}}
+    settings.DJUST_CONFIG = {"theme": {"cookie_namespace": ""}}
     assert get_theme_config().get("cookie_namespace") == ""
 
-    settings.LIVEVIEW_CONFIG = {"theme": {}}
+    settings.DJUST_CONFIG = {"theme": {}}
     assert get_theme_config().get("cookie_namespace") is None
 
 
@@ -233,7 +233,7 @@ def test_cookie_namespace_validator_rejects_illegal_characters(settings):
         "(parens)",  # parens
     )
     for value in illegal:
-        settings.LIVEVIEW_CONFIG = {"theme": {"cookie_namespace": value}}
+        settings.DJUST_CONFIG = {"theme": {"cookie_namespace": value}}
         with pytest.raises(ImproperlyConfigured, match="cookie_namespace"):
             get_theme_config()
 
@@ -248,7 +248,7 @@ def test_theme_head_emits_empty_prefix_when_no_namespace(settings):
     """When no namespace is configured, the inline anti-FOUC script sets
     `window.__djust_theme_cookie_prefix = ""`. That keeps `theme.js` writing
     the legacy unprefixed cookie names — back-compat default."""
-    settings.LIVEVIEW_CONFIG = {"theme": {}}
+    settings.DJUST_CONFIG = {"theme": {}}
 
     rf = RequestFactory()
     req = rf.get("/")
@@ -266,7 +266,7 @@ def test_theme_head_emits_namespaced_prefix_when_configured(settings):
     """When `cookie_namespace='djust_org'`, the inline script emits
     `window.__djust_theme_cookie_prefix = "djust_org_"`. `theme.js` reads
     that global to build prefixed cookie keys before writing."""
-    settings.LIVEVIEW_CONFIG = {"theme": {"cookie_namespace": "djust_org"}}
+    settings.DJUST_CONFIG = {"theme": {"cookie_namespace": "djust_org"}}
 
     rf = RequestFactory()
     req = rf.get("/")

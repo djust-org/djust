@@ -943,7 +943,7 @@ INSTALLED_APPS = [
 Then configure it in your djust-theming settings:
 
 ```python
-LIVEVIEW_CONFIG = {{
+DJUST_CONFIG = {{
     "theme": {{
         "packages": ["{dist_name}"],
     }}

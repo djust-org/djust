@@ -2,7 +2,7 @@
 
 <!-- BEGIN GENERATED check-count: do not edit by hand; edit docs/checks/<ID>.md and run make generated-docs -->
 
-Quick reference for all 137 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
+Quick reference for all 133 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
 
 <!-- END GENERATED check-count -->
 
@@ -31,15 +31,15 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | C018 | Config | Retired | Retired in 2.0 with the unused `LIVEVIEW_CONFIG` keys it warned about (#3519). Never emitted; the ID is not reused |
 | C019 | Config | Error | Unknown DJUST_CONFIG['PRESENCE_BACKEND'] value (the first presence call raises `ImproperlyConfigured`) |
 | C020 | Config | Error | `DJUST_SERVER_STATE_MAX_AGE` is not an integer from 1 to 86400 |
-| C021 | Config | Error | `LIVEVIEW_CONFIG['worker_threads']` is not `None`, `False`, `True`, `"auto"` or an integer >= 0 |
+| C021 | Config | Error | `DJUST_CONFIG['worker_threads']` is not `None`, `False`, `True`, `"auto"` or an integer >= 0 |
 | C022 | Config | Retired | Retired in 2.0 with the legacy parameter policy (#4205); the key itself is refused at startup (#4199). Never emitted; the ID is not reused |
 | C023 | Config | Warning | A `channels_redis` core `RedisChannelLayer` host keeps redis-py 8's 5 s `socket_timeout`, which drops idle WebSockets (#3199) |
 | C024 | Config | Error | `DJUST_EXPLICIT_STATE_SAVE_TIMEOUT` is not a number of seconds greater than 0 and at most 10 |
 | C025 | Config | Error | `DJUST_WS_PATH` is not a path starting with a single `/` (#3186) |
 | C026 | Config | Error | `LIVEVIEW_MIDDLEWARE` has an entry that is not an importable `async def mw(turn, next)` (ADR-044) |
 | C027 | Config | Retired | Retired in 2.0 with `view_state_in_session`: the setting was not `True` or `False`. Never emitted; the ID is not reused |
-| C028 | Config | Error | `LIVEVIEW_CONFIG['http_fallback_background_timeout']` is not `None` or a number of seconds greater than 0 |
-| C029 | Config | Error | `LIVEVIEW_CONFIG['query_budget']` is not `None`, `"off"`, `"warn"` or `"error"` |
+| C028 | Config | Error | `DJUST_CONFIG['http_fallback_background_timeout']` is not `None` or a number of seconds greater than 0 |
+| C029 | Config | Error | `DJUST_CONFIG['query_budget']` is not `None`, `"off"`, `"warn"` or `"error"` |
 | C030 | Config | Error | A view declares `persist="server"` state and `SESSION_ENGINE` cannot hold it |
 | C031 | Config | Warning | The session store is a cache only one process can see (`LocMemCache`, `DummyCache`) |
 | C032 | Config | Warning | The channel layer is in-memory, so messages never reach another process's sockets |
@@ -49,7 +49,7 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | C036 | Config | Error | `DJUST_STATE_STORE` does not import or does not name a `ViewStateStore` subclass |
 | C037 | Config | Error | The sealed state store has no usable `DJUST_STATE_STORE_KEYS` or `cryptography` is not installed |
 | C038 | Config | Error | `DJUST_STATE_STORE_STRICT` is not `True` or `False` |
-| C039 | Config | Error | `csp_strict` and `csp_strict_styles` set to different values |
+| C039 | Config | Retired | Retired in 2.0 with `csp_strict_styles`, the second name of `csp_strict`. Never emitted; the ID is not reused |
 | C040 | Config | Error | `DJUST_STATE_SAVE_INTERVAL` or a view's `state_save_interval` cannot be used |
 | C041 | Config | Info | A state save interval is set while `DJUST_STATE_STORE_STRICT` is on |
 | C042 | Config | Info | A model's rows may be changed by the database itself (an unmanaged model, a `DB_*` cascade) while `DJUST_REFRESH_ON_ANY_WRITE` is off |
@@ -58,9 +58,9 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | C045 | Config | Retired | Retired in 2.0 when the keys were refused (#4199): `event_parameter_policy`, `reauth_on_event` or `reauth_server_turn_interval` was set. Never emitted; the ID is not reused |
 | C046 | Config | Info | The state save interval is on and the channel layer reaches only one process |
 | C047 | Config | Warning | A routed LiveView declares persistent state without Django authentication middleware |
-| C301 | Config | Error | Invalid VDOM cache TTL |
-| C302 | Config | Error | Invalid VDOM cache size |
-| C303 | Config | Info | VDOM cache disabled |
+| C301 | Config | Retired | Retired in 2.0 with the `service_worker` settings it validated, which never reached the service worker. Never emitted; the ID is not reused |
+| C302 | Config | Retired | Retired in 2.0 with the `service_worker` settings it validated, which never reached the service worker. Never emitted; the ID is not reused |
+| C303 | Config | Retired | Retired in 2.0 with the `service_worker` settings it validated, which never reached the service worker. Never emitted; the ID is not reused |
 | C304 | Config | Warning | Client state with PII-like field names |
 | C401 | Config | Warning | Hot View Replacement without watchdog |
 | C501 | Config | Retired | Retired in 2.0 with time-travel debugging (#4184): `LIVEVIEW_CONFIG['time_travel_enabled']` was on. Never emitted; the ID is not reused |
@@ -89,7 +89,7 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | V022 | LiveView | Warning | View code assigns an attribute djust's `LiveView` keeps its own state under (`self._streams = ...`) |
 | V023 | LiveView | Error | A `params_form` the request path cannot use: not a form class, or a form whose `__init__` needs arguments beyond `data=`; or a `params_form_fallback` that is not `"initial"` or `"fields"` |
 | V024 | LiveView | Error | A `query_budget` nothing can enforce: an unknown key, a bool or negative number, a handler named in `events` that the view lacks or that is `async def` / `@background` |
-| V025 | LiveView | Warning | A class defines `get_http_status()` while `LIVEVIEW_CONFIG['http_status_of_state']` is configured: the override replaces the project-wide map |
+| V025 | LiveView | Warning | A class defines `get_http_status()` while `DJUST_CONFIG['http_status_of_state']` is configured: the override replaces the project-wide map |
 | V026 | LiveView | Retired | Retired in 2.0 with the legacy exposure policy (#4204): a legacy view declared a plain component in its class body. Never emitted; the ID is not reused |
 | V027 | LiveView | Warning | An explicit view declares a `state()` field named `user` or `perms` (without `render=False`): it replaces `request.user` / the permission proxy in every template the view renders |
 | V028 | LiveView | Retired | Retired in 2.0 when the legacy exposure policy was refused (#4199): a class stated `exposure_policy = "legacy"`. Never emitted; the ID is not reused |
@@ -103,7 +103,7 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | V036 | LiveView | Retired | Retired in 2.0 when the spellings were refused (#4199): `parameter_policy="legacy"` or `cancel_async_on_disconnect`. Never emitted; the ID is not reused |
 | V037 | LiveView | Warning | A view that sets `sw_cacheable = True` reads the user, the session or persisted state |
 | V038 | LiveView | Error | A routed LiveView inherits a state field with a persistence or client grant |
-| V039 | LiveView | Warning | A view sets `live_queries` while `DJUST_LIVE_QUERIES` is off |
+| V039 | LiveView | Warning | A view sets `live_queries` while `DJUST_CONFIG["live_queries"]` is off |
 | S001 | Security | Error | mark_safe() with f-string (XSS risk) |
 | S002 | Security | Warning | @csrf_exempt without justification comment |
 | S003 | Security | Warning | Bare except: pass swallows all exceptions |
@@ -269,10 +269,10 @@ console.log("debug info"); // noqa: Q003
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["C020"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.C020"]` (the runtime still fails closed)
 - **False positives**: None
 
-### C021 — Invalid `LIVEVIEW_CONFIG['worker_threads']`
+### C021 — Invalid `DJUST_CONFIG['worker_threads']`
 - **Severity**: Error
 - **Method**: Settings inspection
-- **What it detects**: `LIVEVIEW_CONFIG['worker_threads']` is set to something other than `None`, `False`, `True`, `"auto"` or an integer >= 0. The setting opts WebSocket sessions into a pinned worker pool (#3074). At runtime an invalid value is logged and treated as off, so every session keeps sharing one thread.
+- **What it detects**: `DJUST_CONFIG['worker_threads']` is set to something other than `None`, `False`, `True`, `"auto"` or an integer >= 0. The setting opts WebSocket sessions into a pinned worker pool (#3074). At runtime an invalid value is logged and treated as off, so every session keeps sharing one thread.
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["C021"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.C021"]`
 - **False positives**: None
 
@@ -313,14 +313,14 @@ console.log("debug info"); // noqa: Q003
 ### C028 — Invalid `http_fallback_background_timeout`
 - **Severity**: Error
 - **Method**: Settings inspection
-- **What it detects**: `LIVEVIEW_CONFIG['http_fallback_background_timeout']` (or the same key in `DJUST_CONFIG`) is set to something other than `None` or a number of seconds greater than 0 and at most `threading.TIMEOUT_MAX` (about 9.2e9), such as `"30"`, `0`, `True`, `float("nan")` or `1e10`. Any other value is read as no deadline, so the page-POST fallback keeps waiting for a `start_async` task that never returns. See [Deadline](website/guides/http-only-mode.md#what-the-page-post-fallback-keeps-between-events).
+- **What it detects**: `DJUST_CONFIG['http_fallback_background_timeout']` is set to something other than `None` or a number of seconds greater than 0 and at most `threading.TIMEOUT_MAX` (about 9.2e9), such as `"30"`, `0`, `True`, `float("nan")` or `1e10`. Any other value is read as no deadline, so the page-POST fallback keeps waiting for a `start_async` task that never returns. See [Deadline](website/guides/http-only-mode.md#what-the-page-post-fallback-keeps-between-events).
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["C028"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.C028"]` (the runtime still applies no deadline)
 - **False positives**: None
 
 ### C029 — Invalid `query_budget` mode
 - **Severity**: Error
 - **Method**: Settings inspection
-- **What it detects**: `LIVEVIEW_CONFIG['query_budget']` (or the same key in `DJUST_CONFIG`) is set to something other than `None`, `"off"`, `"warn"` or `"error"`, such as `True`, `"WARN"`, `1` or `"errors"`. The request path never fails over it: it reads the value as `"warn"` and logs that once, so a project that meant `"error"` would not learn it otherwise. See [Per-view query budgets](website/testing/index.md#per-view-query-budgets).
+- **What it detects**: `DJUST_CONFIG['query_budget']` is set to something other than `None`, `"off"`, `"warn"` or `"error"`, such as `True`, `"WARN"`, `1` or `"errors"`. The request path never fails over it: it reads the value as `"warn"` and logs that once, so a project that meant `"error"` would not learn it otherwise. See [Per-view query budgets](website/testing/index.md#per-view-query-budgets).
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["C029"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.C029"]` (the runtime still reads it as `"warn"`)
 - **False positives**: None
 
@@ -387,12 +387,11 @@ console.log("debug info"); // noqa: Q003
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["C038"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.C038"]`
 - **False positives**: None.
 
-### C039 — csp_strict and csp_strict_styles disagree
-- **Severity**: Error
-- **Method**: Settings inspection (`LIVEVIEW_CONFIG`, then `DJUST_CONFIG`, as the config loader reads them)
-- **What it detects**: `csp_strict` and `csp_strict_styles` are both set, one on and the other off, each read from `LIVEVIEW_CONFIG` or, when it does not have the key, `DJUST_CONFIG`. `csp_strict_styles` is the earlier name of `csp_strict`, the one switch for output a strict Content-Security-Policy accepts (#4146); either one on turns it on, so the project has said two different things.
-- **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["C039"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.C039"]`
-- **False positives**: None.
+### C039 — Retired
+- **Retired in**: 2.0
+- **What it did**: reported `csp_strict` and `csp_strict_styles` set to different values
+- **Why it was retired**: `csp_strict` is the only name; a project that still sets the other one is refused with `ImproperlyConfigured` at startup
+- **Migration**: remove `"C039"` from `suppress_checks`, `SILENCED_SYSTEM_CHECKS` and `# noqa` comments at your convenience; they now have no effect. The ID is never reused
 
 ### C040 — State save interval cannot be used
 - **Severity**: Error
@@ -425,7 +424,7 @@ console.log("debug info"); // noqa: Q003
 ### C044 — Inclusion tag in a `djust_childless` library
 - **Severity**: Warning
 - **Method**: Tag library inspection (DEBUG only; resolves every installed tag library)
-- **What it detects**: a tag library that sets `register.djust_childless = True`, or is listed in `LIVEVIEW_CONFIG['childless_tag_libraries']`, and also registers a tag built with `Library.inclusion_tag`. The page-shell scan reads the page's own templates and does not follow the template an inclusion tag renders, so a `{% live_render %}` inside it would not be registered.
+- **What it detects**: a tag library that sets `register.djust_childless = True`, or is listed in `DJUST_CONFIG['childless_tag_libraries']`, and also registers a tag built with `Library.inclusion_tag`. The page-shell scan reads the page's own templates and does not follow the template an inclusion tag renders, so a `{% live_render %}` inside it would not be registered.
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["C044"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.C044"]`
 - **False positives**: An inclusion template that never mounts a child view; suppress the check once you have confirmed that.
 
@@ -447,6 +446,24 @@ console.log("debug info"); // noqa: Q003
 - **Method**: Inspect the exposure contracts of concrete URL-routed views and the configured middleware.
 - **What it detects**: A view declares server or client persistence and `MIDDLEWARE` holds neither Django's `AuthenticationMiddleware` nor a subclass of it. Binding saved state to a visitor requires `request.user` even on a public page.
 - **False positives**: Custom authentication middleware that does not subclass `AuthenticationMiddleware` may already supply the required user. After verifying that it handles both authenticated and anonymous requests, silence `djust.C047`.
+
+### C301 — Retired
+- **Retired in**: 2.0
+- **What it did**: refused a `vdom_cache_ttl_seconds` that was not positive
+- **Why it was retired**: djust never used the setting, so the `service_worker` dictionary is refused with `ImproperlyConfigured` at startup
+- **Migration**: remove `"C301"` from `suppress_checks`, `SILENCED_SYSTEM_CHECKS` and `# noqa` comments at your convenience; they now have no effect. The ID is never reused
+
+### C302 — Retired
+- **Retired in**: 2.0
+- **What it did**: refused a `vdom_cache_max_entries` below 1
+- **Why it was retired**: djust never used the setting, so the `service_worker` dictionary is refused with `ImproperlyConfigured` at startup
+- **Migration**: remove `"C302"` from `suppress_checks`, `SILENCED_SYSTEM_CHECKS` and `# noqa` comments at your convenience; they now have no effect. The ID is never reused
+
+### C303 — Retired
+- **Retired in**: 2.0
+- **What it did**: noted that `vdom_cache_enabled` was `False`
+- **Why it was retired**: djust never used the setting, so the `service_worker` dictionary is refused with `ImproperlyConfigured` at startup
+- **Migration**: remove `"C303"` from `suppress_checks`, `SILENCED_SYSTEM_CHECKS` and `# noqa` comments at your convenience; they now have no effect. The ID is never reused
 
 ### C501 — Retired
 - **Retired in**: 2.0 (time-travel debugging was removed, #4184)
@@ -670,7 +687,7 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 
 ### V025 — `get_http_status()` overridden under a project-wide status map
 - **Severity**: Warning
-- **Method**: Runtime (class inspection; no view is constructed). Silent unless `LIVEVIEW_CONFIG['http_status_of_state']` (or the same key in `DJUST_CONFIG`) holds a map.
+- **Method**: Runtime (class inspection; no view is constructed). Silent unless `DJUST_CONFIG['http_status_of_state']` holds a map.
 - **What it detects**: a class that defines `get_http_status()` itself, reported once for the class whose body holds the method, wherever the views that use it inherit it from (a view, an abstract base or a mixin). The default `get_http_status()` is what reads the project-wide map, so an override replaces the map for every view that uses it, which is how per-view copies of the same status logic creep back. djust's own classes are not reported.
 - **Fix**: delete the override and set `self.state` to a state the map names; or, for a real special case, have the override call `super().get_http_status()` first so the map still applies. It is a Warning because an override can be right (a status that is not a function of one state), and the check cannot see a `super()` call.
 - **Suppression**: `DJUST_CONFIG = {"suppress_checks": ["V025"]}` or `SILENCED_SYSTEM_CHECKS = ["djust.V025"]`
@@ -757,9 +774,9 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 
 ### V039 — Live queries are not turned on
 - **Severity**: Warning
-- **Method**: Read `live_queries` from the class body of each LiveView, and the `DJUST_LIVE_QUERIES` setting.
-- **What it detects**: A view that sets `live_queries` in a project whose `DJUST_LIVE_QUERIES` setting is missing or false. No write is reported, so the page never refreshes by itself.
-- **Fix**: Set `DJUST_LIVE_QUERIES = True` for every process that writes the data, or remove `live_queries` from the view.
+- **Method**: Read `live_queries` from the class body of each LiveView, and the `DJUST_CONFIG["live_queries"]` setting.
+- **What it detects**: A view that sets `live_queries` in a project whose `DJUST_CONFIG["live_queries"]` setting is missing or false. No write is reported, so the page never refreshes by itself.
+- **Fix**: Set `DJUST_CONFIG["live_queries"] = True` for every process that writes the data, or remove `live_queries` from the view.
 
 <!-- END GENERATED check-sections:V -->
 

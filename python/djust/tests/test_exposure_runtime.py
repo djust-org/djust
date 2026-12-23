@@ -369,7 +369,6 @@ async def test_real_websocket_persists_reconnects_and_refuses_deleted_session(
         DJUST_CONFIG={"TENANT_RESOLVER": "session", "TENANT_REQUIRED": True}
         if tenant_enabled
         else {},
-        DJUST_TENANTS={},
     ):
         comm, frame = await connect()
         try:

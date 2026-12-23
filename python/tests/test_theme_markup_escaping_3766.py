@@ -107,7 +107,7 @@ def _render(engine, source: str, context: dict) -> str:
 
 
 def _theme_form(engine, form, **config) -> str:
-    with override_settings(LIVEVIEW_CONFIG={"theme": config}):
+    with override_settings(DJUST_CONFIG={"theme": config}):
         return _render(engine, "{% theme_form form %}", {"form": form})
 
 
@@ -171,7 +171,7 @@ class TestHostileFormValues:
         form = _form("name", data={"name": "x"})
         assert form.is_valid()
         form.add_error(None, "Bad")
-        with override_settings(LIVEVIEW_CONFIG={"theme": {"css_prefix": BREAKOUTS[label]}}):
+        with override_settings(DJUST_CONFIG={"theme": {"css_prefix": BREAKOUTS[label]}}):
             html = _render(engine, "{% theme_form_errors form %}", {"form": form})
         assert "Bad" in html
         assert _breakout_findings(html) == [], html
@@ -231,7 +231,7 @@ class TestBenignFormOutputIsUnchanged:
     )
     def test_byte_for_byte_what_the_code_before_the_change_printed(self, prefix, layout, label):
         form = self._cases()[label]
-        with override_settings(LIVEVIEW_CONFIG={"theme": {"css_prefix": prefix}}):
+        with override_settings(DJUST_CONFIG={"theme": {"css_prefix": prefix}}):
             html = (
                 engines["django"]
                 .from_string(
@@ -248,7 +248,7 @@ class TestBenignFormOutputIsUnchanged:
         rust = DjustTemplateBackend({"NAME": "djust", "DIRS": [], "APP_DIRS": True, "OPTIONS": {}})
         form = self._cases()["bound-errors"]
         source = "{% load theme_form_tags %}{% theme_form form %}|{% theme_form_errors form %}"
-        with override_settings(LIVEVIEW_CONFIG={"theme": {"css_prefix": "dj-"}}):
+        with override_settings(DJUST_CONFIG={"theme": {"css_prefix": "dj-"}}):
             assert (
                 rust.from_string(source).render({"form": form})
                 == self.GOLDEN["dj-|stacked|bound-errors"]

@@ -1,4 +1,4 @@
-"""Opt-in pinned session worker pool (``LIVEVIEW_CONFIG["worker_threads"]``, #3074).
+"""Opt-in pinned session worker pool (``DJUST_CONFIG["worker_threads"]``, #3074).
 
 Real ``WebsocketCommunicator`` round trips through ``LiveViewConsumer``:
 

@@ -170,7 +170,7 @@ What every adapter renders (unreleased):
 Theme classes by slot, without copying adapter code:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "form_classes": {
         "input": "input", "label": "field-label", "help": "field-help",
         "error": "field-error", "radio_group": "segmented",

@@ -7,7 +7,7 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
 // By default a component writes a free-form value (a column width, a custom
 // colour, an item height) as an inline `style`, and this module does nothing.
 // A `style-src` without 'unsafe-inline' refuses every `style="..."`, so with
-// LIVEVIEW_CONFIG["csp_strict_styles"] the server writes
+// DJUST_CONFIG["csp_strict"] the server writes
 // `data-dj-style-<property>="<value>"` (checked by
 // djust.components.utils.style_attrs), marks the element `data-dj-style` and
 // the page `<meta name="djust-styles" content="attrs">`. Only on such a page

@@ -132,9 +132,7 @@ def staged(request, monkeypatch):
     extra = {}
     if request.node.originalname not in AT_THE_DEFAULT:
         extra["DJUST_EXPLICIT_STATE_SAVE_TIMEOUT"] = MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[MODULE, "djust"], DEBUG=False, DJUST_TENANTS=None, **extra
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[MODULE, "djust"], DEBUG=False, **extra):
         yield
 
 

@@ -98,7 +98,7 @@ DENIED = "Access denied for this object."
 def _routes_and_records():
     EVENTS.clear()
     REVOKED.clear()
-    with override_settings(ROOT_URLCONF=__name__, DJUST_TENANTS=None):
+    with override_settings(ROOT_URLCONF=__name__):
         yield
     EVENTS.clear()
     REVOKED.clear()
@@ -409,9 +409,7 @@ async def _ws_event(socket, ref, event, params):
 
 
 def _allow():
-    return override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], ROOT_URLCONF=__name__, DJUST_TENANTS=None
-    )
+    return override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], ROOT_URLCONF=__name__)
 
 
 @pytest.mark.asyncio

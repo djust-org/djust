@@ -343,7 +343,7 @@ class TestARaisingAllIsNotSilent3777:
         caplog.clear()
         with (
             caplog.at_level(logging.DEBUG),
-            override_settings(LIVEVIEW_CONFIG={"log_exception_detail": True}),
+            override_settings(DJUST_CONFIG={"log_exception_detail": True}),
         ):
             render()
         assert any(

@@ -163,7 +163,7 @@ def get_turn_timing_stats(
         kind: If set, only rows for this turn kind (``"event"``, ``"push"``, ...).
         since_ms: If set, only include samples with timestamp > since_ms.
 
-    A row for turns traced with ``LIVEVIEW_CONFIG["tracing"]`` also has
+    A row for turns traced with ``DJUST_CONFIG["tracing"]`` also has
     ``traced_turns``, ``phases_avg_ms``, ``db_avg_ms`` and ``db_avg_queries``:
     means over every traced turn since the process started (not ``since_ms``).
     """

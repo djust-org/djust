@@ -59,7 +59,7 @@ then pick a theme pack and watch the whole page restyle. Pass `--bare` for a
 one-button placeholder page instead. The themed scaffold enables
 `djust.components` and `djust.theming` and requests `djust[components]`; its
 pages load the theme pack's CSS but not the component catalog's stylesheet,
-which `LIVEVIEW_CONFIG["theme"]["component_catalog_css"] = True` turns on. If the components extra is missing, loading
+which `DJUST_CONFIG["theme"]["component_catalog_css"] = True` turns on. If the components extra is missing, loading
 the library raises `ImproperlyConfigured` with the `djust[components]` install
 command; see the [scaffolding guide](../guides/scaffolding.md#djust-new).
 

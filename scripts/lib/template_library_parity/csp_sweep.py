@@ -12,7 +12,7 @@ for all five:
    ``DjustTemplateBackend`` (the Rust engine; a native handler wins).
 2. **Every component class** the URL sweep drives (``url_sweep.component_classes``), under each
    of the three ``css_framework`` renderers.
-3. **Each in both modes** of ``LIVEVIEW_CONFIG["csp_strict"]`` (#3979), with a request
+3. **Each in both modes** of ``DJUST_CONFIG["csp_strict"]`` (#3979), with a request
    that carries a CSP nonce (:data:`NONCE`).
 
 What it reports (:func:`findings`) is ``(kind, detail)`` per output:
@@ -98,11 +98,7 @@ _OPEN = re.compile(r"<(style|script)\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>", re.I)
 
 
 def _attr_map(attrs: str) -> dict[str, str]:
-    return {
-        a.name: a.value
-        for a in url_sweep.attributes("<x %s>" % attrs)
-        if a.element == "x"
-    }
+    return {a.name: a.value for a in url_sweep.attributes("<x %s>" % attrs) if a.element == "x"}
 
 
 def findings(markup: str) -> list[tuple[str, str]]:
@@ -271,7 +267,9 @@ EXTRA_KWARGS: dict[str, dict[str, Any]] = {
 def _is_closer(info: variants.TagInfo, infos: dict[str, variants.TagInfo]) -> bool:
     """``end_theme_card`` and the like: a closing tag, rendered by its opening tag."""
     return info.name.startswith("end") and any(
-        i.lib == info.lib and i.name != info.name and info.name.endswith(i.name.removesuffix("_block"))
+        i.lib == info.lib
+        and i.name != info.name
+        and info.name.endswith(i.name.removesuffix("_block"))
         for i in infos.values()
     )
 
@@ -288,7 +286,8 @@ def _calls(info: variants.TagInfo, infos: dict[str, variants.TagInfo]) -> list[v
         info, lambda child: infos.get("%s:%s" % (info.lib, child)), blockness
     )
     return calls + [
-        variants.Variant("extra_%d" % i, src) for i, (src, _ctx) in enumerate(EXTRA_CALLS.get(key, []))
+        variants.Variant("extra_%d" % i, src)
+        for i, (src, _ctx) in enumerate(EXTRA_CALLS.get(key, []))
     ]
 
 

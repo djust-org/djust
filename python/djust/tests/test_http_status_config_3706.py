@@ -1,4 +1,4 @@
-"""``LIVEVIEW_CONFIG["http_status_of_state"]`` and the V025 check (#3706, follow-up to #3688).
+"""``DJUST_CONFIG["http_status_of_state"]`` and the V025 check (#3706, follow-up to #3688).
 
 #3688 shipped ``http_status_of_state`` as a class attribute, set once on a base
 view. A project with several base views, or views from a package it does not
@@ -6,7 +6,7 @@ own, wanted the map once for the whole project. The rule, decided in #3706:
 
 * **the view's own attribute wins, then the config**; there is no merge, so a
   view that declares a map answers by that map alone;
-* an attribute the view does not declare is read from ``LIVEVIEW_CONFIG``; a
+* an attribute the view does not declare is read from ``DJUST_CONFIG``; a
   view that declares ``{}`` declares "no map" and opts out of the project's;
 * neither set: the page answers 200 as before.
 
@@ -104,9 +104,9 @@ def _urls(settings):
 
 @pytest.fixture
 def project_map(settings):
-    """The map in ``LIVEVIEW_CONFIG``, the way a project writes it."""
-    settings.LIVEVIEW_CONFIG = {
-        **getattr(settings, "LIVEVIEW_CONFIG", {}),
+    """The map in ``DJUST_CONFIG``, the way a project writes it."""
+    settings.DJUST_CONFIG = {
+        **getattr(settings, "DJUST_CONFIG", {}),
         "http_status_of_state": PROJECT_MAP,
     }
     return PROJECT_MAP
@@ -296,7 +296,7 @@ class TestConfigValidation:
 
     def test_the_settings_value_is_validated_when_it_loads(self, settings, caplog):
         with caplog.at_level(logging.WARNING, logger="djust.config"):
-            settings.LIVEVIEW_CONFIG = {"http_status_of_state": {"not_found": "404"}}
+            settings.DJUST_CONFIG = {"http_status_of_state": {"not_found": "404"}}
         assert config.get("http_status_of_state") == {}
         assert "http_status_of_state" in caplog.text
 
@@ -320,9 +320,9 @@ class TestConfigValidation:
         assert config.get("http_status_of_state") == {"not_found": 404}
 
     def test_override_settings_follows_the_map_in_and_out(self, settings):
-        settings.LIVEVIEW_CONFIG = {"http_status_of_state": {"not_found": 404}}
+        settings.DJUST_CONFIG = {"http_status_of_state": {"not_found": 404}}
         assert config.get("http_status_of_state") == {"not_found": 404}
-        settings.LIVEVIEW_CONFIG = {}
+        settings.DJUST_CONFIG = {}
         assert config.get("http_status_of_state") == {}
 
     def test_the_stored_map_is_a_copy(self):
@@ -331,7 +331,7 @@ class TestConfigValidation:
         assert config.get("http_status_of_state") == {"not_found": 404}
 
     def test_an_invalid_config_page_answers_200_not_500(self, settings):
-        settings.LIVEVIEW_CONFIG = {"http_status_of_state": "not a map"}
+        settings.DJUST_CONFIG = {"http_status_of_state": "not a map"}
         assert Client().get("/project/").status_code == 200
 
 
@@ -415,9 +415,9 @@ class TestV025:
 
     def test_it_follows_the_config_in_and_out(self, settings):
         assert _v025(OverridesDirectly) == []
-        settings.LIVEVIEW_CONFIG = {"http_status_of_state": PROJECT_MAP}
+        settings.DJUST_CONFIG = {"http_status_of_state": PROJECT_MAP}
         assert len(_v025(OverridesDirectly)) == 1
-        settings.LIVEVIEW_CONFIG = {"http_status_of_state": {}}
+        settings.DJUST_CONFIG = {"http_status_of_state": {}}
         assert _v025(OverridesDirectly) == []
 
     def test_it_can_be_suppressed(self, project_map, settings):

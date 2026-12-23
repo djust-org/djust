@@ -3,7 +3,7 @@
 Contract (ADR-038 D-a, revised 2026-09-22): in production (``DEBUG=False``) an
 explicit view's event failure is value-free in the log, the error frame and
 the traceback ring. Under ``DEBUG=True`` the failure reads like Django's DEBUG
-output. ``LIVEVIEW_CONFIG["log_exception_detail"]`` (#4180) opts the server log
+output. ``DJUST_CONFIG["log_exception_detail"]`` (#4180) opts the server log
 (and only it) into the detail in production.
 """
 
@@ -72,7 +72,7 @@ class EventFailureView(LiveView):
 async def test_event_failure_destinations(monkeypatch, caplog, debug, detail, stage, route):
     monkeypatch.setattr(tracebacks, "_buffer", deque(maxlen=50))
     request = await sync_to_async(make_request)()
-    with override_settings(DEBUG=debug, LIVEVIEW_CONFIG={"log_exception_detail": detail}):
+    with override_settings(DEBUG=debug, DJUST_CONFIG={"log_exception_detail": detail}):
         runtime, transport = await mount(
             request, EventFailureView, view=__name__ + ".EventFailureView"
         )

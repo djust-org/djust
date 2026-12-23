@@ -211,7 +211,7 @@ ADMIN_APP_ENTRY = '    "django.contrib.admin",\n'
 THEMING_SETTINGS = """
 # {% theme_head %} links the component catalog's stylesheet only when asked.
 # Set True once a page renders catalog tags ({% modal %}, {% data_table %}, ...).
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "theme": {"component_catalog_css": False},
 }
 """
@@ -678,7 +678,7 @@ BASE_HTML = """\
 <body>
     {# Plain markup on the theme pack's tokens. For an app layout with a      #}
     {# sidebar, use the app_shell tag from djust.components and set          #}
-    {# LIVEVIEW_CONFIG["theme"]["component_catalog_css"] = True in settings.  #}
+    {# DJUST_CONFIG["theme"]["component_catalog_css"] = True in settings.  #}
     <header class="site-header">
         <div class="wrap topbar">
             <span class="brand">%(display_name)s</span>

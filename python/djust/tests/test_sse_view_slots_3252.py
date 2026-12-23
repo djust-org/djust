@@ -123,7 +123,6 @@ def setup(monkeypatch):
         LIVEVIEW_ALLOWED_MODULES=["djust", __name__],
         DEBUG=False,
         DJUST_CONFIG={},
-        DJUST_TENANTS={},
     ):
         yield
     _sse_sessions.clear()
@@ -322,7 +321,7 @@ async def test_the_number_of_views_a_session_hosts_is_bounded():
 
     session, key, stream = await _open()
     try:
-        with override_settings(LIVEVIEW_CONFIG={"max_views_per_connection": 2}):
+        with override_settings(DJUST_CONFIG={"max_views_per_connection": 2}):
             config.reset()
             try:
                 assert (await _mount(session, key, stream, Widget, "w1"))["type"] == "mount"

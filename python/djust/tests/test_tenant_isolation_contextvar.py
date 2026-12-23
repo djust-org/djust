@@ -146,7 +146,7 @@ class TestFailClosedNoTenant:
             assert Model.objects.all().count() == 0, f"{name} disclosed rows with no tenant"
             assert list(Model.objects.all()) == [], name
 
-    @override_settings(DJUST_TENANTS={"STRICT_MODE": False})
+    @override_settings(DJUST_CONFIG={"TENANT_STRICT_MODE": False})
     def test_no_tenant_lax_mode_returns_all_rows(self, tenant_models):
         """STRICT_MODE=False is the explicit, dangerous opt-out: unfiltered."""
         assert get_current_tenant() is None
@@ -154,7 +154,7 @@ class TestFailClosedNoTenant:
             # 3 seeded rows total (2 for org_a + 1 for org_b)
             assert Model.objects.all().count() == 3, name
 
-    @override_settings(DJUST_TENANTS={})
+    @override_settings()
     def test_strict_mode_defaults_to_true(self, tenant_models):
         """STRICT_MODE absent → fail-closed (the safe default)."""
         assert get_current_tenant() is None
@@ -300,7 +300,7 @@ class TestTenantContextHelper:
 
 
 class TestS006StrictModeCheck:
-    """S006 warns when DJUST_TENANTS['STRICT_MODE'] is explicitly False."""
+    """S006 warns when DJUST_CONFIG['TENANT_STRICT_MODE'] is explicitly False."""
 
     @staticmethod
     def _run():
@@ -310,24 +310,21 @@ class TestS006StrictModeCheck:
         _check_tenant_strict_mode_disabled(errors)
         return [e for e in errors if e.id == "djust.S006"]
 
-    @override_settings(DJUST_TENANTS={"STRICT_MODE": False})
+    @override_settings(DJUST_CONFIG={"TENANT_STRICT_MODE": False})
     def test_fires_when_strict_mode_false(self):
         warnings = self._run()
         assert len(warnings) == 1
         assert "fail-OPEN" in warnings[0].msg
 
-    @override_settings(DJUST_TENANTS={"STRICT_MODE": True})
+    @override_settings(DJUST_CONFIG={"TENANT_STRICT_MODE": True})
     def test_silent_when_strict_mode_true(self):
         assert self._run() == []
 
-    @override_settings(DJUST_TENANTS={})
+    @override_settings()
     def test_silent_when_strict_mode_absent_default_safe(self):
         """Absence → fail-closed default in effect; no warning."""
         assert self._run() == []
 
-    @override_settings(DJUST_TENANTS={"STRICT_MODE": False, "suppress_checks": []})
+    @override_settings(DJUST_CONFIG={"TENANT_STRICT_MODE": False, "suppress_checks": ["S006"]})
     def test_suppressible(self):
-        from django.test import override_settings as _os
-
-        with _os(DJUST_CONFIG={"suppress_checks": ["S006"]}):
-            assert self._run() == []
+        assert self._run() == []

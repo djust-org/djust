@@ -125,7 +125,7 @@ async def test_multi_chunk_upload_succeeds_with_default_settings():
 
 
 @pytest.mark.asyncio
-@override_settings(LIVEVIEW_CONFIG={"max_message_size": 16384})
+@override_settings(DJUST_CONFIG={"max_message_size": 16384})
 async def test_chunk_size_is_clamped_to_a_smaller_max_message_size():
     """A deployment that lowers ``max_message_size`` gets a chunk size that
     still fits; the explicit 64 KiB (the old default) is clamped too."""
@@ -147,7 +147,7 @@ async def test_chunk_size_is_clamped_to_a_smaller_max_message_size():
 
 
 @pytest.mark.asyncio
-@override_settings(LIVEVIEW_CONFIG={"max_message_size": 0})
+@override_settings(DJUST_CONFIG={"max_message_size": 0})
 async def test_no_clamp_when_message_size_is_unlimited():
     config.reset()
     try:

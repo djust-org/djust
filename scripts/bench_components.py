@@ -188,7 +188,7 @@ def configure(mode: str) -> str:
             },
         ],
         LIVEVIEW_ALLOWED_MODULES=[TB.VIEW_MODULE, PAGE_MODULE],
-        LIVEVIEW_CONFIG={"rate_limit": {"rate": 10**6, "burst": 10**6, "max_warnings": 10**6}},
+        DJUST_CONFIG={"rate_limit": {"rate": 10**6, "burst": 10**6, "max_warnings": 10**6}},
         STATIC_URL="/static/",
         USE_TZ=True,
         LOGGING_CONFIG=None,

@@ -539,7 +539,7 @@ class TestTheLimitHoldsOnEveryPath:
 class TestConfiguration:
     def test_the_default(self):
         assert DEFAULT_MAX_FORM_MEMBERS == 100_000
-        with override_settings(LIVEVIEW_CONFIG={}):
+        with override_settings(DJUST_CONFIG={}):
             assert djust_config.get("max_form_members") == 100_000
             assert bounds.member_limit() == 100_000
         # the other two are exactly where they were
@@ -547,18 +547,18 @@ class TestConfiguration:
 
     @pytest.mark.parametrize("bad", [-1, "1000", 1.5, None, True, [1]])
     def test_a_value_that_is_not_a_non_negative_integer_is_the_default_never_unlimited(self, bad):
-        with override_settings(LIVEVIEW_CONFIG={"max_form_members": bad}):
+        with override_settings(DJUST_CONFIG={"max_form_members": bad}):
             assert bounds.member_limit() == DEFAULT_MAX_FORM_MEMBERS
 
     def test_a_setting_is_read_on_every_call(self):
-        with override_settings(LIVEVIEW_CONFIG={"max_form_members": 7}):
+        with override_settings(DJUST_CONFIG={"max_form_members": 7}):
             assert bounds.member_limit() == 7
             assert bounds.refusal({}, {"k": [0] * 5}, ()) is None  # 2 + 5
             assert bounds.refusal({}, {"k": [0] * 6}, ()) is not None
         assert bounds.member_limit() == DEFAULT_MAX_FORM_MEMBERS
 
     def test_zero_is_no_limit(self):
-        with override_settings(LIVEVIEW_CONFIG={"max_form_members": 0}):
+        with override_settings(DJUST_CONFIG={"max_form_members": 0}):
             assert bounds.member_limit() == 0
             assert (
                 bounds.refusal({}, {"k": [0] * 200_000}, ()) is None
@@ -570,19 +570,19 @@ class TestConfiguration:
                 raise AssertionError("nothing is limited, nothing is walked")
 
         with override_settings(
-            LIVEVIEW_CONFIG={"max_form_fields": 0, "max_form_data_size": 0, "max_form_members": 0}
+            DJUST_CONFIG={"max_form_fields": 0, "max_form_data_size": 0, "max_form_members": 0}
         ):
             assert bounds.refusal({}, Boom(a=1), ()) is None
 
     def test_an_invalid_setting_is_reported_once_at_load(self, caplog):
         with caplog.at_level(logging.WARNING, logger="djust.config"):
-            with override_settings(LIVEVIEW_CONFIG={"max_form_members": -5}):
+            with override_settings(DJUST_CONFIG={"max_form_members": -5}):
                 pass
         assert any("max_form_members" in r.getMessage() for r in caplog.records)
 
     def test_the_unlimited_warning_names_it_in_production(self, caplog):
         with caplog.at_level(logging.WARNING, logger="djust.config"):
-            with override_settings(DEBUG=False, LIVEVIEW_CONFIG={"max_form_members": 0}):
+            with override_settings(DEBUG=False, DJUST_CONFIG={"max_form_members": 0}):
                 pass
         assert any(
             "max_form_members" in r.getMessage() and "no limit" in r.getMessage()
@@ -591,7 +591,7 @@ class TestConfiguration:
 
     def test_it_does_not_warn_when_it_is_set(self, caplog):
         with caplog.at_level(logging.WARNING, logger="djust.config"):
-            with override_settings(DEBUG=False, LIVEVIEW_CONFIG={"max_form_members": 500}):
+            with override_settings(DEBUG=False, DJUST_CONFIG={"max_form_members": 500}):
                 pass
         assert not any(
             "no limit" in r.getMessage() and "form" in r.getMessage() for r in caplog.records

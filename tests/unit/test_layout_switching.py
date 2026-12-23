@@ -193,7 +193,7 @@ async def test_flush_pending_layout_get_context_raises_prod_names_error_when_opt
     """``log_exception_detail`` (#4180) opts the server log into naming the error."""
     from django.test import override_settings
 
-    with override_settings(LIVEVIEW_CONFIG={"log_exception_detail": True}):
+    with override_settings(DJUST_CONFIG={"log_exception_detail": True}):
         await _flush_broken_context_in_production(caplog)
     assert any(
         "template rendering raised" in r.getMessage() or "missing_key" in str(r.exc_info)

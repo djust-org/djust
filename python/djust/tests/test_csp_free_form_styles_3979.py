@@ -6,7 +6,7 @@ width, a user's colour, an item height) goes through ONE helper,
 :func:`djust.components.utils.style_attrs` (its check for one value is
 :func:`~djust.components.utils.style_value`; the Rust components take ``strict_styles``):
 
-* by default (``LIVEVIEW_CONFIG["csp_strict_styles"]`` off) it is the inline ``style`` the site
+* by default (``DJUST_CONFIG["csp_strict"]`` off) it is the inline ``style`` the site
   has always written, byte for byte, now from a checked value: there at first paint and with
   JavaScript off;
 * with the switch on it is ``data-dj-style`` plus ``data-dj-style-<property>="<value>"``, the page
@@ -69,22 +69,22 @@ _ENGINE = Engine(
 
 @pytest.fixture(params=["default", "strict"])
 def mode(request):
-    before = config.get("csp_strict_styles", False)
-    config.set("csp_strict_styles", request.param == "strict")
+    before = config.get("csp_strict", False)
+    config.set("csp_strict", request.param == "strict")
     try:
         yield request.param
     finally:
-        config.set("csp_strict_styles", before)
+        config.set("csp_strict", before)
 
 
 @pytest.fixture
 def strict():
-    before = config.get("csp_strict_styles", False)
-    config.set("csp_strict_styles", True)
+    before = config.get("csp_strict", False)
+    config.set("csp_strict", True)
     try:
         yield
     finally:
-        config.set("csp_strict_styles", before)
+        config.set("csp_strict", before)
 
 
 def _tag(source: str, **context: Any) -> str:
@@ -246,11 +246,11 @@ class TestTheHelper:
 
     def test_the_switch_is_the_one_config_key(self):
         assert strict_styles() is False  # the default
-        config.set("csp_strict_styles", True)
+        config.set("csp_strict", True)
         try:
             assert strict_styles() is True
         finally:
-            config.set("csp_strict_styles", False)
+            config.set("csp_strict", False)
 
     def test_progress_fill(self, mode):
         cls, style = progress_fill(12.5, css="width: {}%")

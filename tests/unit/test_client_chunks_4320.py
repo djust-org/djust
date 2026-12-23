@@ -254,7 +254,7 @@ def test_generate_sw_precaches_the_injected_core_and_every_chunk():
     assert [page_chunks[n] for n in prod] == chunk_assets
 
 
-@override_settings(DEBUG=True, LIVEVIEW_CONFIG={"debug_panel": False})
+@override_settings(DEBUG=True, DJUST_CONFIG={"debug_panel": False})
 def test_generate_sw_precaches_the_error_overlay_under_debug():
     assets = _core_assets()
     assert assets[0] == f"/static/djust/client-core.js{V}"

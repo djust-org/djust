@@ -62,7 +62,6 @@ def setup(monkeypatch):
         LIVEVIEW_ALLOWED_MODULES=[MOD],
         DEBUG=False,
         DJUST_CONFIG={},
-        DJUST_TENANTS={},
     ):
         yield
     VIEWS.clear()

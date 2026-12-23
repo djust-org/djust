@@ -76,7 +76,7 @@ def test_banner_is_still_shown_on_stderr(tmp_path):
 
 
 def test_no_banner_when_auto_enable_is_off(tmp_path):
-    extra = 'LIVEVIEW_CONFIG = {"hot_reload_auto_enable": False}'
+    extra = 'DJUST_CONFIG = {"hot_reload_auto_enable": False}'
     proc = _run(tmp_path, "djust_audit", "--dump-permissions", extra=extra)
     assert "[HotReload]" not in proc.stdout + proc.stderr
 

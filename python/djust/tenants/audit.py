@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, Callable
 
-from django.conf import settings
+from ..config import get_djust_config
 
 logger = logging.getLogger("djust.tenants.audit")
 
@@ -100,18 +100,19 @@ def get_audit_backend() -> AuditBackend:
     if _backend_cache is not None:
         return _backend_cache
 
-    conf = getattr(settings, "DJUST_TENANTS", {})
-    backend_name = conf.get("AUDIT_BACKEND", "logging")
+    conf = get_djust_config()
+    backend_name = conf.get("TENANT_AUDIT_BACKEND", "logging")
 
     if backend_name == "logging":
         _backend_cache = LoggingAuditBackend()
     elif backend_name == "database":
         _backend_cache = DatabaseAuditBackend()
     elif backend_name == "callback":
-        callback_path = conf.get("AUDIT_CALLBACK", "")
+        callback_path = conf.get("TENANT_AUDIT_CALLBACK", "")
         if not callback_path:
             raise ValueError(
-                "DJUST_TENANTS['AUDIT_CALLBACK'] required when AUDIT_BACKEND='callback'"
+                "DJUST_CONFIG['TENANT_AUDIT_CALLBACK'] is required when "
+                "TENANT_AUDIT_BACKEND is 'callback'"
             )
         _backend_cache = CallbackAuditBackend(callback_path)
     else:

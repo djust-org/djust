@@ -10,7 +10,7 @@ the prose):
 2. Through a LiveView's HTTP GET, ``{{ c }}`` and ``{{ c.render }}`` land
    byte-identical in the page.
 
-(A third claim, about ``LIVEVIEW_CONFIG['template_auto_call'] = False``, went
+(A third claim, about ``DJUST_CONFIG['template_auto_call'] = False``, went
 with that kill switch in 2.0.)
 """
 

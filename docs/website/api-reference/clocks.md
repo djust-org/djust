@@ -41,7 +41,7 @@ characters. All intervals are seconds. The constructor creates no tasks or pool.
 | `time_source`, `executor` | production implementations | Injection seams for deterministic tests. |
 
 The interval floor is 0.02 seconds. A process-wide pool uses ten threads by
-default, configurable by `LIVEVIEW_CONFIG["clock_workers"]` (integer >= 2).
+default, configurable by `DJUST_CONFIG["clock_workers"]` (integer >= 2).
 It is separate from the session worker pool. A definition gets at most three
 quarters of those threads; other eligible due calls can proceed.
 

@@ -282,17 +282,13 @@ class TestDirectionConfig:
     def test_get_direction_explicit_ltr(self):
         from djust.theming.manager import get_direction
 
-        with patch.object(
-            settings, "LIVEVIEW_CONFIG", {"theme": {"direction": "ltr"}}, create=True
-        ):
+        with patch.object(settings, "DJUST_CONFIG", {"theme": {"direction": "ltr"}}, create=True):
             assert get_direction() == "ltr"
 
     def test_get_direction_explicit_rtl(self):
         from djust.theming.manager import get_direction
 
-        with patch.object(
-            settings, "LIVEVIEW_CONFIG", {"theme": {"direction": "rtl"}}, create=True
-        ):
+        with patch.object(settings, "DJUST_CONFIG", {"theme": {"direction": "rtl"}}, create=True):
             assert get_direction() == "rtl"
 
     def test_get_direction_returns_ltr_for_french(self):
@@ -322,7 +318,7 @@ class TestDirectionConfigPytest:
 
         with patch.object(settings, "LANGUAGE_CODE", "en"):
             with patch.object(
-                settings, "LIVEVIEW_CONFIG", {"theme": {"direction": "auto"}}, create=True
+                settings, "DJUST_CONFIG", {"theme": {"direction": "auto"}}, create=True
             ):
                 assert get_direction() == "ltr"
 
@@ -331,7 +327,7 @@ class TestDirectionConfigPytest:
 
         with patch.object(settings, "LANGUAGE_CODE", "ar"):
             with patch.object(
-                settings, "LIVEVIEW_CONFIG", {"theme": {"direction": "auto"}}, create=True
+                settings, "DJUST_CONFIG", {"theme": {"direction": "auto"}}, create=True
             ):
                 assert get_direction() == "rtl"
 
@@ -340,7 +336,7 @@ class TestDirectionConfigPytest:
 
         with patch.object(settings, "LANGUAGE_CODE", "he"):
             with patch.object(
-                settings, "LIVEVIEW_CONFIG", {"theme": {"direction": "auto"}}, create=True
+                settings, "DJUST_CONFIG", {"theme": {"direction": "auto"}}, create=True
             ):
                 assert get_direction() == "rtl"
 
@@ -349,7 +345,7 @@ class TestDirectionConfigPytest:
 
         with patch.object(settings, "LANGUAGE_CODE", "ar-sa"):
             with patch.object(
-                settings, "LIVEVIEW_CONFIG", {"theme": {"direction": "auto"}}, create=True
+                settings, "DJUST_CONFIG", {"theme": {"direction": "auto"}}, create=True
             ):
                 assert get_direction() == "rtl"
 
@@ -358,7 +354,7 @@ class TestDirectionConfigPytest:
 
         with patch.object(settings, "LANGUAGE_CODE", "en"):
             with patch.object(
-                settings, "LIVEVIEW_CONFIG", {"theme": {"direction": "rtl"}}, create=True
+                settings, "DJUST_CONFIG", {"theme": {"direction": "rtl"}}, create=True
             ):
                 assert get_direction() == "rtl"
 
@@ -367,7 +363,7 @@ class TestDirectionConfigPytest:
 
         with patch.object(settings, "LANGUAGE_CODE", "ar"):
             with patch.object(
-                settings, "LIVEVIEW_CONFIG", {"theme": {"direction": "ltr"}}, create=True
+                settings, "DJUST_CONFIG", {"theme": {"direction": "ltr"}}, create=True
             ):
                 assert get_direction() == "ltr"
 
@@ -375,7 +371,7 @@ class TestDirectionConfigPytest:
         from djust.theming.manager import get_direction
 
         with patch.object(settings, "LANGUAGE_CODE", "fr"):
-            with patch.object(settings, "LIVEVIEW_CONFIG", {"theme": {}}, create=True):
+            with patch.object(settings, "DJUST_CONFIG", {"theme": {}}, create=True):
                 assert get_direction() == "ltr"
 
 

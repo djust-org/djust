@@ -634,14 +634,14 @@ A top-level model held by a `LiveView` is a floored handle too since
 2.0: the view keeps the floored dict as state (it is sent to the
 client and change-tracked) and binds the handle for the render only,
 so that filtered rebinding reads the relation (#3936). Setting
-`LIVEVIEW_CONFIG["state_models_as_handles"] = False` restores the dict,
+`DJUST_CONFIG["state_models_as_handles"] = False` restores the dict,
 and the rebinding then reads empty; a model inside a `dict` held in
 state is always the dict. A handle is not a mapping: iterate a model's fields
 explicitly, and read a `FileField` with `.url` (a bare
 `{{ doc.attach }}` prints the stored name, as on Django).
 
 **There is no kill-switch.** The release candidates carried
-`LIVEVIEW_CONFIG["template_resolve_lazy"] = False` as a rollback to the
+`DJUST_CONFIG["template_resolve_lazy"] = False` as a rollback to the
 pre-1.2.0 behaviour; the setting and the machinery it kept alive were
 removed before 1.2.0 final (ADR-027 Step 5, #2628). Setting the key now
 does nothing — fix the template instead.

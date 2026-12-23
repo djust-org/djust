@@ -193,7 +193,7 @@ async def test_over_a_real_websocket(staged):
             release.wait(timeout=30)
         return original(self, *args, **kwargs)
 
-    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_TENANTS=None):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False):
         assert (await socket.connect())[0]
         try:
             await socket.receive_json_from()

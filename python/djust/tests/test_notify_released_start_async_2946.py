@@ -79,9 +79,7 @@ def _session():
 @pytest.mark.parametrize("event", ["spawn_quiet", "spawn_render"])
 async def test_notify_released_event_runs_its_start_async_work(event):
     RAN.clear()
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_CONFIG={}):
         session = await sync_to_async(_session)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=session, user=AnonymousUser(), tenant=None)

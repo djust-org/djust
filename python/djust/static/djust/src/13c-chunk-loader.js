@@ -20,7 +20,7 @@
 //                        .dj-accordion, .dj-dropdown, .dj-dropdown-menu
 //   error-overlay        window.DEBUG_MODE (Django DEBUG); never in production
 //   dj-style             <meta name="djust-styles" content="attrs"> in the
-//                        head (LIVEVIEW_CONFIG csp_strict_styles)
+//                        head (DJUST_CONFIG csp_strict)
 //   flip                 [dj-flip]
 //   transitions          [dj-transition], [dj-remove], [dj-transition-group]
 //   infinite-scroll      [dj-viewport-top], [dj-viewport-bottom]
@@ -40,7 +40,7 @@
 // hashed under ManifestStaticFilesStorage) or, without one, sits next to the
 // client script under chunks/.
 //
-// The full bundle (client.js / client.min.js, or LIVEVIEW_CONFIG
+// The full bundle (client.js / client.min.js, or DJUST_CONFIG
 // ['client_bundle'] = 'full') contains every module and loads nothing.
 // window.djust._clientBundle says which one is running; it is set by the build
 // at the end of the bundle, so it is undefined while modules evaluate and

@@ -857,7 +857,7 @@ CLASS_ATTRIBUTES: List[Dict[str, Any]] = [
         "name": "live_queries",
         "type": "Union[bool, list]",
         "description": "Render again when a table the view reads is written by any code in the "
-        "project: True, or the models to watch. Needs DJUST_LIVE_QUERIES = True in settings.",
+        "project: True, or the models to watch. Needs DJUST_CONFIG['live_queries'] = True in settings.",
         "example": "live_queries = True",
     },
     {
@@ -915,7 +915,7 @@ CLASS_ATTRIBUTES: List[Dict[str, Any]] = [
         "default": "{}",
         "description": "HTTP status a page answers for a state it renders itself; the default "
         "get_http_status() reads the attribute state_attribute names. A view that declares none "
-        "reads LIVEVIEW_CONFIG['http_status_of_state']; its own attribute (even {}) wins, never merged",
+        "reads DJUST_CONFIG['http_status_of_state']; its own attribute (even {}) wins, never merged",
         "example": "http_status_of_state = {'not_found': 404, 'gone': 410}",
     },
     {
@@ -1184,7 +1184,7 @@ CONVENTIONS = {
         "description": "Django model instances and QuerySets are automatically serialized "
         "to dicts/lists using JIT (just-in-time) serialization. Only fields "
         "actually used in the template are serialized for performance. "
-        "LIVEVIEW_CONFIG['jit_serialization'] = False turns it off: models are "
+        "DJUST_CONFIG['jit_serialization'] = False turns it off: models are "
         "then serialized with every concrete field (minus the sensitive-field "
         "denylist) and no select_related/prefetch_related is added.",
     },

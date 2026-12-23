@@ -217,7 +217,7 @@ async def test_f27_distinct_callers_get_independent_budgets():
     # Raise max_warnings so the GLOBAL per-connection abuse-disconnect (#17)
     # does not close a socket mid-test — this test isolates the per-HANDLER
     # shared budget, not the abuse-disconnect (which has its own test below).
-    LIVEVIEW_CONFIG={"rate_limit": {"max_warnings": 1000}},
+    DJUST_CONFIG={"rate_limit": {"max_warnings": 1000}},
 )
 async def test_f27_two_websocket_connections_combined_limit():
     """End-to-end: two real ``WebsocketCommunicator`` connections for the same

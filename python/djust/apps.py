@@ -41,7 +41,7 @@ class DjustConfig(AppConfig):
         # setting ``DJANGO_SETTINGS_MODULE``, that read raises
         # ``ImproperlyConfigured``, the broad except swallows it, and the
         # singleton serves pure defaults for the life of the process — so every
-        # ``LIVEVIEW_CONFIG`` key is silently ignored. It fails asymmetrically:
+        # ``DJUST_CONFIG`` key is silently ignored. It fails asymmetrically:
         # correct in tests (which import late, after django.setup()), wrong in
         # that server. Django runs ready() strictly after settings resolve, so
         # this is the one place a recovery read is guaranteed safe.
@@ -72,7 +72,7 @@ class DjustConfig(AppConfig):
 
         install_everywhere()
 
-        # Queries of traced turns are timed (LIVEVIEW_CONFIG["tracing"]). Imported
+        # Queries of traced turns are timed (DJUST_CONFIG["tracing"]). Imported
         # only when on, so startup loads nothing for it otherwise (#2559).
         from djust.config import config as _startup_config
 
@@ -145,7 +145,7 @@ class DjustConfig(AppConfig):
             # only SHIFTS that cost from first-request latency to startup. Skipped
             # during pytest (above guard) so the suite isn't slowed and so test
             # bootstrap orderings without a configured template engine are
-            # unaffected. Opt out via ``LIVEVIEW_CONFIG['filter_bridge_warm'] = False``.
+            # unaffected. Opt out via ``DJUST_CONFIG['filter_bridge_warm'] = False``.
             self._warm_filter_bridge()
 
         # The `{% load app_tags %}` library loader (#2547). Also installed by

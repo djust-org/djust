@@ -39,7 +39,7 @@ def _js_str(value: Any) -> str:
 
 
 #: The toggle module of NavBar's strict-CSP mode (#4146). By default the menu toggles are the
-#: inline ``onclick`` they have always been; under ``LIVEVIEW_CONFIG["csp_strict"]`` (a
+#: inline ``onclick`` they have always been; under ``DJUST_CONFIG["csp_strict"]`` (a
 #: ``script-src`` without ``'unsafe-inline'`` refuses an inline handler) the button carries
 #: ``data-navbar-toggle`` (the menu's id) and ``data-navbar-toggle-class`` (the class to toggle)
 #: and this module does the same ``classList.toggle`` from a listener on ``document``. The navbar
@@ -206,7 +206,7 @@ class NavBar(Component):
             expand: Breakpoint for expansion (sm, md, lg, xl, xxl)
             id: Navbar ID (auto-generated if not provided)
             nonce: CSP nonce for the menu toggle's ``<script>`` under
-                ``LIVEVIEW_CONFIG["csp_strict"]``: pass ``request.csp_nonce``
+                ``DJUST_CONFIG["csp_strict"]``: pass ``request.csp_nonce``
                 for a nonce-only policy (a strict LiveView page also loads the
                 file with the client, with the request's nonce). Unused by
                 default (#4146).

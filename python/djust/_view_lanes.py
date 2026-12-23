@@ -29,7 +29,7 @@ from typing import Any, Awaitable, Callable, Deque, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 #: Turns one view may have waiting behind the one that is running. A connection's
-#: message rate limit (``LIVEVIEW_CONFIG["rate_limit"]``) already bounds how fast
+#: message rate limit (``DJUST_CONFIG["rate_limit"]``) already bounds how fast
 #: a client can queue them; this bounds what a slow view can pile up, so a stuck
 #: handler cannot grow memory without limit. A frame past it is refused.
 MAX_QUEUED_TURNS = 64

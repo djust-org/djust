@@ -264,7 +264,7 @@ Enable debug mode to see decorator execution:
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'debug_vdom': True,
 }
 ```

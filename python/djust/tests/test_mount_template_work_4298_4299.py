@@ -2,7 +2,7 @@
 
 #4298: the #4295 page-shell skip also applies when a page loads djust's own
 component, flash or theme library, a library that registers only filters, or a
-library the project lists in ``LIVEVIEW_CONFIG['childless_tag_libraries']``.
+library the project lists in ``DJUST_CONFIG['childless_tag_libraries']``.
 The templates djust's libraries render are scanned like includes, so an
 overridden copy that mounts a child still keeps the full render.
 
@@ -90,7 +90,7 @@ def test_a_project_can_vouch_for_a_library(settings, shell_templates):
     settings.DEBUG = False
     view = type("Page", (ShellPage,), {"template_name": "t4295_loads_page.html"})()
     assert runtime._page_shell_may_register_children(view) is True
-    settings.LIVEVIEW_CONFIG = {"childless_tag_libraries": ["myapp_tags"]}
+    settings.DJUST_CONFIG = {"childless_tag_libraries": ["myapp_tags"]}
     assert runtime._page_shell_may_register_children(view) is False
 
 

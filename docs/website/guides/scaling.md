@@ -53,7 +53,7 @@ Be careful with profilers:
 
 ### The loop render cache
 
-On djust 1.3 you don't need to tune it. A view whose `{% for %}` render cache hits less than 20 % of the time over 8 renders turns the cache off for that view instance (#3167). On a high-churn loop the cache had cost about 20 % at p50 and 32 % at p95 of render time in 1.2.1 (#3071). `LIVEVIEW_CONFIG["loop_render_cache_enabled"]` still turns it off globally.
+On djust 1.3 you don't need to tune it. A view whose `{% for %}` render cache hits less than 20 % of the time over 8 renders turns the cache off for that view instance (#3167). On a high-churn loop the cache had cost about 20 % at p50 and 32 % at p95 of render time in 1.2.1 (#3071). `DJUST_CONFIG["loop_render_cache_enabled"]` still turns it off globally.
 
 ### Latency that is not CPU
 
@@ -70,14 +70,14 @@ Expect about one core per process, whatever the host has. What helps:
 
 - **Scoped push** helps most. Set `self.push_scope` and call `push_to_view(..., scope=room)` so a room's broadcast wakes only that room. Without it, one profile found 57,120 server pushes for 3,727 real renders. See [Scoped Push](../advanced/server-push.md#scoped-push-one-room-not-every-room).
 - **The GIL-releasing render** is automatic. It gave about 15 % more frames on 3.12.
-- **The worker pool** (`LIVEVIEW_CONFIG["worker_threads"]`) helps when handlers wait on I/O. For a CPU-bound app on 3.12 it measured no gain.
+- **The worker pool** (`DJUST_CONFIG["worker_threads"]`) helps when handlers wait on I/O. For a CPU-bound app on 3.12 it measured no gain.
 - **`djust.layers.InMemoryChannelLayer`**, for one process only. It avoids Channels' per-message expiry sweep.
 
 When one process is not enough, use free-threaded Python (next section) or [more processes](#more-than-one-process-or-pod).
 
 ### Free-threaded CPython (3.14t)
 
-The full recipe, with each setting explained, is in [The recipe](scaling-across-cores.md#the-recipe). In short: `LIVEVIEW_CONFIG["worker_threads"]`, scoped push, `djust.layers.InMemoryChannelLayer` and `djust.worker_pool.PooledHTTP`. Points that matter in production:
+The full recipe, with each setting explained, is in [The recipe](scaling-across-cores.md#the-recipe). In short: `DJUST_CONFIG["worker_threads"]`, scoped push, `djust.layers.InMemoryChannelLayer` and `djust.worker_pool.PooledHTTP`. Points that matter in production:
 
 - **Keep the GIL off.** An extension without free-threading support re-enables it and only prints a warning. Check at build time, by importing everything your server loads (including lazily imported URLconfs) with `python -W error::RuntimeWarning`. At startup, refuse to run if `sys._is_gil_enabled()` is true.
 - **Dependencies.** Some packages have no `cp314t` wheel and build from source, such as autobahn (the multiplayer game's image builds it with `AUTOBAHN_USE_NVX=0`) and cbor2 on macOS x86_64.
@@ -214,7 +214,7 @@ The figures above are for a page in use. When nothing has rendered on an open pa
 For a table of 1,000 rows (`scripts/bench_turn_transports.py`'s table with a saved state, CPython 3.12, 20 open pages, one run on a shared 4-vCPU container), resident memory went from 8.1 to 4.5 MB per page, and the Rust side of it from 3.5 to 1.0 MB. The first event after that took about 47 ms instead of 9 ms, and the one after it 9 ms again. A small page (about 100 table rows or less) is left alone, because there is little to save.
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "sleep_idle_pages_after": 300,  # seconds without a render; default 60, 0 = never
 }
 ```
@@ -408,7 +408,7 @@ The numbers above came from load generators that behave like browsers. To measur
 
 - **Use real djust WebSocket clients:** load the page to get the session and CSRF cookies, open `/ws/live/` with the same `Origin` and cookies, and send the mount and your events. Measure the round trip from an event to its reply, and for broadcasts the time from sender to each recipient.
 - **Run the load inside the cluster**, so the numbers measure your pods and not the internet.
-- **Mind the per-IP limit.** djust allows 10 WebSockets per client IP by default (`LIVEVIEW_CONFIG["rate_limit"]["max_connections_per_ip"]`) and refuses more with close code 4429. From inside the cluster, give each simulated client its own `X-Forwarded-For` and set `DJUST_TRUSTED_PROXY_COUNT` to match; never trust that header from the internet.
+- **Mind the per-IP limit.** djust allows 10 WebSockets per client IP by default (`DJUST_CONFIG["rate_limit"]["max_connections_per_ip"]`) and refuses more with close code 4429. From inside the cluster, give each simulated client its own `X-Forwarded-For` and set `DJUST_TRUSTED_PROXY_COUNT` to match; never trust that header from the internet.
 - **Step the load** (for example 60 s per step after a 10 s ramp) and stop at the first step over your latency target or with any error.
 - **Record CPU per thread** as well as per process: the loop thread tells you when to add loops, and cgroup throttling (`nr_throttled` in `cpu.stat`) tells you the pod limit is the constraint.
 - **Watch the load generator** too. Its own CPU, the host's load average and dropped result logs all distort numbers.

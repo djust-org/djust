@@ -156,7 +156,6 @@ def staged(monkeypatch):
         ROOT_URLCONF=__name__,
         LIVEVIEW_ALLOWED_MODULES=["djust"],
         DEBUG=False,
-        DJUST_TENANTS=None,
     ):
         yield
     GATE.set()

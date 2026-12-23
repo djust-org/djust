@@ -1,7 +1,7 @@
 """ADR-027 Step 5 (#2628): the ``template_resolve_lazy`` kill-switch is gone.
 
 Movement 3 (#2539) flipped the shipped default to the live-handle sink and
-kept ``LIVEVIEW_CONFIG["template_resolve_lazy"] = False`` as an escape hatch
+kept ``DJUST_CONFIG["template_resolve_lazy"] = False`` as an escape hatch
 that selected the OLD conversion arms (the eager ``__dict__`` bulk dump, the
 one-shot-iterator and over-cap declines, the ungated ``Missing``→``None``
 substitution). Step 5 deletes the flag AND those arms together — a hatch
@@ -85,7 +85,7 @@ class TestTheKillSwitchIsGone2628:
         """Non-vacuity (#2129/#1468): the same scanner over a file that DOES
         name the switch reports it — so a clean real scan is a measurement."""
         for spelling in (
-            'LIVEVIEW_CONFIG = {"template_resolve_lazy": False}',
+            'DJUST_CONFIG = {"template_resolve_lazy": False}',
             "djust_core::set_resolve_lazy(false);",
             "if crate::resolve_lazy() {",
             "static RESOLVE_LAZY: Cell<bool>",

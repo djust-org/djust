@@ -1,6 +1,6 @@
 """Per-turn tracing and metrics: OpenTelemetry spans, histograms, ``Server-Timing``.
 
-``LIVEVIEW_CONFIG["tracing"] = True`` turns it on (default ``False``: a turn then
+``DJUST_CONFIG["tracing"] = True`` turns it on (default ``False``: a turn then
 pays one config read and each sync step one context-variable read). While on, every
 turn (``djust.turns``) is timed and split into phases:
 
@@ -186,7 +186,7 @@ _phase: contextvars.ContextVar[Optional["_Phase"]] = contextvars.ContextVar(
 
 
 def enabled() -> bool:
-    """Whether ``LIVEVIEW_CONFIG["tracing"]`` is on."""
+    """Whether ``DJUST_CONFIG["tracing"]`` is on."""
     from ..config import config
 
     return bool(config.get("tracing"))

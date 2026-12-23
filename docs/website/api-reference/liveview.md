@@ -19,7 +19,7 @@ from djust import LiveView
 | `query_budget`      | `int` or `dict` | `None` | Query budget: an int caps mount + first render together; a dict caps each phase (`"mount"`, `"render"`, `"event"`, `"events": {handler: n}`). Read by `LiveViewSmokeTest` and measured at run time in `DEBUG` (see [Per-view query budgets](../testing/index.md#per-view-query-budgets)) |
 | `params_form`       | `Form` class | `None` | Django form that declares the URL's query parameters; `handle_params()` receives its `cleaned_data` (see [`handle_params`](#handle_paramsparams-uri)) |
 | `params_form_fallback` | `str` | `"initial"` | What the default `handle_invalid_params()` hands `handle_params()` when `params_form` rejects the URL: `"initial"` (every field's initial value) or `"fields"` (keep the fields that validated; see [Navigation](../guides/navigation.md#declared-parameters-params_form)). Anything else raises `ImproperlyConfigured` and is a V023 error |
-| `http_status_of_state` | `Mapping[str, int]` | `{}` | HTTP status for a state the page renders itself, e.g. `{"not_found": 404}`; read by the default `get_http_status()`. A view that declares none reads `LIVEVIEW_CONFIG["http_status_of_state"]` |
+| `http_status_of_state` | `Mapping[str, int]` | `{}` | HTTP status for a state the page renders itself, e.g. `{"not_found": 404}`; read by the default `get_http_status()`. A view that declares none reads `DJUST_CONFIG["http_status_of_state"]` |
 | `state_attribute`   | `str`  | `"state"` | Name of the attribute `http_status_of_state` is looked up by                 |
 | `on_mount`          | `list` | `[]`    | List of hook functions to run before `mount()` (see [on_mount Hooks](../guides/on-mount-hooks.md)) |
 
@@ -208,10 +208,10 @@ class ArticleView(AppView):
 
 `GET /articles/missing/` renders the view's own "not found" page and answers 404. `state_attribute` names the attribute that holds the state (`"state"` by default). Only a string state is looked up; anything else, or a name the map does not hold, answers 200. A view that overrides `get_http_status()` keeps its own answer.
 
-To set the map for the whole project instead, put it in `LIVEVIEW_CONFIG`:
+To set the map for the whole project instead, put it in `DJUST_CONFIG`:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "http_status_of_state": {"not_found": 404, "forbidden": 403, "gone": 410},
 }
 ```

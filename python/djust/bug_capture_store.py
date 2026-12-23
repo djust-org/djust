@@ -59,7 +59,7 @@ Configuration
 
 ::
 
-    LIVEVIEW_CONFIG = {
+    DJUST_CONFIG = {
         # No store (default): behaviour is exactly as it was in iter A/B —
         # every blob is inline, and nothing in this module is constructed.
         "bug_capture_store": None,
@@ -97,7 +97,7 @@ logger = logging.getLogger(__name__)
 #: 1.5 KB keeps the resulting ``djbug1.<base64>`` comfortably inside the
 #: ~2 KB budget where URL handling stays boring across browsers, proxies
 #: and issue trackers. Override with
-#: ``LIVEVIEW_CONFIG['bug_capture_inline_limit']``.
+#: ``DJUST_CONFIG['bug_capture_inline_limit']``.
 DEFAULT_INLINE_LIMIT = 1536
 
 #: Default TTL for a stored snapshot, in seconds. A leaked opaque id is
@@ -424,11 +424,11 @@ _STORE_CACHE_LOCK = threading.Lock()
 
 
 def _live_config(key: str, default: Any = None) -> Any:
-    """Read *key* from ``settings.LIVEVIEW_CONFIG``.
+    """Read *key* from ``settings.DJUST_CONFIG``.
 
     Read from settings directly rather than through the
     ``djust.config`` singleton on purpose: that singleton snapshots
-    ``LIVEVIEW_CONFIG`` once at import time, so a store swapped under
+    ``DJUST_CONFIG`` once at import time, so a store swapped under
     ``override_settings`` (or by a settings reload) would never be seen.
     A store is resolved at most once per distinct config value, so the
     extra ``getattr`` costs nothing measurable.
@@ -438,7 +438,7 @@ def _live_config(key: str, default: Any = None) -> Any:
     except Exception:  # pragma: no cover - Django always available in djust
         return default
     try:
-        live_cfg = getattr(settings, "LIVEVIEW_CONFIG", None) or {}
+        live_cfg = getattr(settings, "DJUST_CONFIG", None) or {}
     except Exception:  # pragma: no cover - settings not configured
         return default
     if not isinstance(live_cfg, dict):
@@ -453,8 +453,7 @@ def inline_limit() -> int:
         return int(_live_config("bug_capture_inline_limit", DEFAULT_INLINE_LIMIT))
     except (TypeError, ValueError):
         logger.warning(
-            "LIVEVIEW_CONFIG['bug_capture_inline_limit'] is not an integer; "
-            "using the default of %d",
+            "DJUST_CONFIG['bug_capture_inline_limit'] is not an integer; using the default of %d",
             DEFAULT_INLINE_LIMIT,
         )
         return DEFAULT_INLINE_LIMIT
@@ -470,7 +469,7 @@ def get_store() -> Optional[SnapshotStore]:
     safer default, because an indirect blob is only as shareable as the
     store behind it.
 
-    Accepted values of ``LIVEVIEW_CONFIG['bug_capture_store']``:
+    Accepted values of ``DJUST_CONFIG['bug_capture_store']``:
 
     - ``None`` / absent / ``False`` — no store (default).
     - ``"memory"`` — :class:`InMemorySnapshotStore` (dev only).
@@ -521,7 +520,7 @@ def _build_store(spec: Any) -> Optional[SnapshotStore]:
             return InMemorySnapshotStore()
         if spec == "redis":
             raise ValueError(
-                "LIVEVIEW_CONFIG['bug_capture_store'] = 'redis' needs a URL. Use "
+                "DJUST_CONFIG['bug_capture_store'] = 'redis' needs a URL. Use "
                 "{'backend': 'redis', 'url': 'redis://:password@host:6379/0'}."
             )
         return _build_from_dotted_path(spec)
@@ -540,25 +539,24 @@ def _build_store(spec: Any) -> Optional[SnapshotStore]:
         if backend == "redis":
             if "url" not in options:
                 raise ValueError(
-                    "LIVEVIEW_CONFIG['bug_capture_store'] with backend 'redis' "
-                    "requires a 'url' key."
+                    "DJUST_CONFIG['bug_capture_store'] with backend 'redis' requires a 'url' key."
                 )
             return RedisSnapshotStore(**options)
         if isinstance(backend, str):
             built = _resolve_dotted(backend)(**options)
             if not isinstance(built, SnapshotStore):
                 raise ValueError(
-                    "LIVEVIEW_CONFIG['bug_capture_store']['backend'] = %r produced "
+                    "DJUST_CONFIG['bug_capture_store']['backend'] = %r produced "
                     "%s, which is not a SnapshotStore" % (backend, type(built).__name__)
                 )
             return built
         raise ValueError(
-            "LIVEVIEW_CONFIG['bug_capture_store']['backend'] must be "
+            "DJUST_CONFIG['bug_capture_store']['backend'] must be "
             "'memory', 'redis', or a dotted path; got %r" % (backend,)
         )
 
     raise ValueError(
-        "LIVEVIEW_CONFIG['bug_capture_store'] must be None, 'memory', a dict, "
+        "DJUST_CONFIG['bug_capture_store'] must be None, 'memory', a dict, "
         "a dotted path, or a SnapshotStore instance; got %s" % type(spec).__name__
     )
 
@@ -567,7 +565,7 @@ def _build_from_dotted_path(path: str) -> SnapshotStore:
     built = _resolve_dotted(path)()
     if not isinstance(built, SnapshotStore):
         raise ValueError(
-            "LIVEVIEW_CONFIG['bug_capture_store'] = %r produced %s, "
+            "DJUST_CONFIG['bug_capture_store'] = %r produced %s, "
             "which is not a SnapshotStore" % (path, type(built).__name__)
         )
     return built
@@ -580,7 +578,7 @@ def _resolve_dotted(path: str) -> Any:
         return import_string(path)
     except ImportError as exc:
         raise ValueError(
-            "LIVEVIEW_CONFIG['bug_capture_store'] = %r could not be imported: %s" % (path, exc)
+            "DJUST_CONFIG['bug_capture_store'] = %r could not be imported: %s" % (path, exc)
         ) from exc
 
 

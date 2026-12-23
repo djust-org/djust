@@ -170,7 +170,6 @@ async def close_all(sockets):
 SETTINGS = dict(
     DEBUG=False,
     DJUST_CONFIG={"TENANT_RESOLVER": "subdomain", "TENANT_MAIN_DOMAIN": "example.com"},
-    DJUST_TENANTS=None,
     LIVEVIEW_ALLOWED_MODULES=[__name__],
 )
 

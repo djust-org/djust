@@ -117,9 +117,7 @@ async def test_websocket_mounts_an_explicit_view():
 
     session = SessionStore()
     await sync_to_async(session.create)()
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_CONFIG={}):
         comm = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         comm.scope["session"] = SessionStore(session.session_key)
         comm.scope["user"] = AnonymousUser()

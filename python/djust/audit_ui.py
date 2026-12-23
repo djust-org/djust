@@ -47,7 +47,7 @@ _X104_DETAILS = (
 )
 _X105_DETAILS = (
     "use theme tokens such as color: hsl(var(--foreground)); background: hsl(var(--card)), "
-    'and choose a preset with LIVEVIEW_CONFIG["theme"]["preset"]'
+    'and choose a preset with DJUST_CONFIG["theme"]["preset"]'
 )
 _X106_DETAILS = (
     "use a theme font token such as font-family: var(--font-sans) or var(--font-mono), "

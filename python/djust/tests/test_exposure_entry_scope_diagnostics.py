@@ -142,7 +142,6 @@ def staged(monkeypatch, caplog, debug):
         LIVEVIEW_ALLOWED_MODULES=["djust.tests"],
         ALLOWED_HOSTS=["testserver", "localhost"],
         DEBUG=debug,
-        DJUST_TENANTS=None,
         DJUST_CONFIG={},
     ):
         yield

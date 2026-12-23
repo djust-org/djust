@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 MAX_TARGET_ID_LENGTH = 200
 
 #: Views one socket may host besides the page view, unless
-#: ``LIVEVIEW_CONFIG["max_views_per_connection"]`` says otherwise. Every view is
+#: ``DJUST_CONFIG["max_views_per_connection"]`` says otherwise. Every view is
 #: a runtime, a tick task and several channel-layer group memberships.
 DEFAULT_MAX_SLOTS = 64
 

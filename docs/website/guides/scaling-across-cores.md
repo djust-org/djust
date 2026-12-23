@@ -25,7 +25,7 @@ Three things cap a stock process:
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "worker_threads": True,  # a pinned pool, one thread per CPU (max 32)
 }
 
@@ -83,7 +83,7 @@ import djust
 assert not sys._is_gil_enabled(), "something re-enabled the GIL"
 ```
 
-### 2. The worker pool: `LIVEVIEW_CONFIG["worker_threads"]`
+### 2. The worker pool: `DJUST_CONFIG["worker_threads"]`
 
 - **What it does.** Each WebSocket session is pinned to one thread of a pool for its lifetime, so thread-locals and the thread's database connection stay consistent. Different sessions run at the same time.
 - **Settings.** `True` means one thread per CPU; an integer sets the count. The default, `None`, keeps the single shared thread.
@@ -112,7 +112,7 @@ What to know before turning it on:
 #### Lanes instead of pinned threads: `"worker_pinning": False`
 
 ```python
-LIVEVIEW_CONFIG = {"worker_threads": 8, "worker_pinning": False}
+DJUST_CONFIG = {"worker_threads": 8, "worker_pinning": False}
 ```
 
 Each session gets a *lane* instead of a thread of its own. Its calls still run one at a time and in order, on its home thread (picked as a pinned thread is) while that thread is free. When the home thread is busy, an idle pool thread runs the call, so a slow hop of one session no longer holds up the sessions that share its thread. Between two hops a session may change threads; nothing djust keeps depends on the thread, and app code must not either (it already shares the thread with other sessions).
@@ -189,7 +189,7 @@ djust serve myproject.asgi:application --loops 4 --ws websockets --host 0.0.0.0 
 CHANNEL_LAYERS = {
     "default": {"BACKEND": "djust.layers.MultiLoopInMemoryChannelLayer"},
 }
-LIVEVIEW_CONFIG = {"worker_threads": True}
+DJUST_CONFIG = {"worker_threads": True}
 ```
 
 `djust serve` runs N uvicorn servers, each with its own event loop on its own thread, all accepting on **one** listening socket. Every loop polls the socket and the kernel gives a new connection to whichever loop accepts first, so a busy loop takes fewer. A connection stays on the loop that accepted it. In-process state (rooms, caches, the channel layer) is shared by all loops, which is the reason to use loops rather than processes. The same launcher is available as `djust.multiloop.serve(app, loops=N, **uvicorn_options)`.
@@ -311,7 +311,7 @@ application = ProtocolTypeRouter({
 ```
 
 - **Which thread.** A request goes to the thread with the fewest requests bound to it. That count is not how busy the thread is: a request whose client disconnects mid-view releases its slot while its sync code finishes, and an async streaming response keeps its slot while using no thread.
-- **Pool size.** `threads=None`, the default, uses the size of the WebSocket pool (`LIVEVIEW_CONFIG["worker_threads"]`). While that setting is off, every request passes through unchanged. An integer sets the size, and `0` passes through. Wrapped apps of the same size share one pool.
+- **Pool size.** `threads=None`, the default, uses the size of the WebSocket pool (`DJUST_CONFIG["worker_threads"]`). While that setting is off, every request passes through unchanged. An integer sets the size, and `0` passes through. Wrapped apps of the same size share one pool.
 - **Separate threads.** The HTTP pool's threads are named `djust-http-N` and are separate from the WebSocket sessions' threads, so a burst of page loads does not queue behind game frames.
 - **What changes under a burst.** At most `threads` requests run sync code at once, and the rest wait on the event loop as coroutines, not threads. That is the thread model of a WSGI server, with the same caveats:
   - a sync view, or a sync streaming iterator, that blocks for a long time holds its thread, and the requests bound to that thread wait behind it;

@@ -1,4 +1,4 @@
-"""``LIVEVIEW_CONFIG["sync_turn_wrapper"]``: a scope around each sync step.
+"""``DJUST_CONFIG["sync_turn_wrapper"]``: a scope around each sync step.
 
 Reported downstream (Point Guard N-30, djust 1.3.0rc11): a socket turn runs a
 view's sync code in separate hops with awaits between them, so a

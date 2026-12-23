@@ -147,7 +147,7 @@ def test_inventory_imports_url_only_liveview_in_subprocess(tmp_path):
 
     (tmp_path / "settings.py").write_text(
         "SECRET_KEY='test'\nINSTALLED_APPS=['djust']\nROOT_URLCONF='urls'\n"
-        "LIVEVIEW_CONFIG={'hot_reload_auto_enable': False}\n"
+        "DJUST_CONFIG={'hot_reload_auto_enable': False}\n"
     )
     (tmp_path / "views.py").write_text(
         "from djust import LiveView\nclass UrlOnlyView(LiveView):\n    template_name='only.html'\n"

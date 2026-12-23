@@ -102,7 +102,7 @@ def test_the_server_hands_the_panel_the_scrub_list():
         visible = state(1, client=True)
 
     view = object.__new__(Shared)
-    with override_settings(LIVEVIEW_CONFIG={"bug_capture_default_scrub": ["password", "ssn"]}):
+    with override_settings(DJUST_CONFIG={"bug_capture_default_scrub": ["password", "ssn"]}):
         cfg = view.get_debug_info()["config"]
     assert cfg["bugCaptureScrub"] == ["password", "ssn"]
 
@@ -110,6 +110,6 @@ def test_the_server_hands_the_panel_the_scrub_list():
 def test_a_malformed_scrub_list_is_ignored_not_split_into_characters(caplog):
     from djust.mixins.post_processing import bug_capture_scrub
 
-    with override_settings(LIVEVIEW_CONFIG={"bug_capture_default_scrub": "password"}):
+    with override_settings(DJUST_CONFIG={"bug_capture_default_scrub": "password"}):
         assert bug_capture_scrub() == []
     assert "must be a list of field names" in caplog.text

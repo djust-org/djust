@@ -139,15 +139,6 @@ def auto_save(self):
 
 Task name is function name; cancel via `self.cancel_async("generate_content")`.
 
-## Configuration
-
-```python
-# settings.py
-LIVEVIEW_CONFIG = {
-    'loading_grouping_classes': ['d-flex', 'flex'],  # Container scoping
-}
-```
-
 ## Programmatic API (JS)
 ```javascript
 window.djust.globalLoadingManager.startLoading('event_name');

@@ -190,7 +190,6 @@ class _Socket:
         self.settings = override_settings(
             LIVEVIEW_ALLOWED_MODULES=["djust", MOD],
             DEBUG=False,
-            DJUST_TENANTS=None,
             DJUST_CONFIG={},
         )
 
@@ -299,7 +298,7 @@ class TestWebSocket:
         try:
             assert result[0]
             await socket.receive_json_from()
-            with override_settings(LIVEVIEW_ALLOWED_MODULES=[MOD], DJUST_TENANTS=None):
+            with override_settings(LIVEVIEW_ALLOWED_MODULES=[MOD]):
                 await socket.send_json_to({**LEGACY_MOUNT, "protocol": PROTOCOL_VERSION})
                 assert (await socket.receive_json_from())["type"] == "mount"
         finally:

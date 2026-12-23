@@ -440,13 +440,13 @@ def _check_multi_tenant_asgi_set_calls(errors: list[CheckMessage]) -> None:
 
 
 def _check_tenant_strict_mode_disabled(errors: list[CheckMessage]) -> None:
-    """S006 — DJUST_TENANTS['STRICT_MODE'] explicitly False (fail-open tenancy).
+    """S006 — DJUST_CONFIG['TENANT_STRICT_MODE'] explicitly False (fail-open tenancy).
 
     Finding #6 (CWE-862/CWE-636). djust's tenant-scoped managers
     (``TenantManager`` / ``TenantQuerySet.as_manager``) fail CLOSED by default:
     when no tenant is bound to the current context they return ``.none()`` so a
     missing tenant can never leak another tenant's rows. Setting
-    ``DJUST_TENANTS['STRICT_MODE'] = False`` flips this to fail-OPEN — a query
+    ``DJUST_CONFIG['TENANT_STRICT_MODE'] = False`` flips this to fail-OPEN — a query
     with no tenant bound returns ALL tenants' rows.
 
     This is especially dangerous on the live (WebSocket/SSE) path: the tenant is
@@ -457,30 +457,30 @@ def _check_tenant_strict_mode_disabled(errors: list[CheckMessage]) -> None:
 
     Suppress with DJUST_CONFIG = {'suppress_checks': ['S006']} (or 'djust.S006').
     """
-    from django.conf import settings
+    from ..config import get_djust_config
 
     if _is_check_suppressed("djust.S006"):
         return
 
-    djust_tenants = getattr(settings, "DJUST_TENANTS", {}) or {}
+    config = get_djust_config()
     # Only fire when STRICT_MODE is *explicitly* set to a falsy value — absence
     # means the safe default (fail-closed) is in effect.
-    if "STRICT_MODE" not in djust_tenants:
+    if "TENANT_STRICT_MODE" not in config:
         return
-    if djust_tenants.get("STRICT_MODE"):
+    if config.get("TENANT_STRICT_MODE"):
         return
 
     errors.append(
         DjustWarning(
-            "DJUST_TENANTS['STRICT_MODE'] is set to False — djust tenant "
+            "DJUST_CONFIG['TENANT_STRICT_MODE'] is set to False — djust tenant "
             "isolation is fail-OPEN. Tenant-scoped queries that run without a "
             "tenant bound to the current context will return EVERY tenant's "
             "rows instead of an empty set, risking cross-tenant data "
             "disclosure (especially on the WebSocket/SSE live path).",
             hint=(
-                "Remove DJUST_TENANTS['STRICT_MODE'] (or set it to True) to "
+                "Remove DJUST_CONFIG['TENANT_STRICT_MODE'] (or set it to True) to "
                 "keep fail-closed isolation: with no tenant in context, "
-                "tenant-scoped managers return .none(). STRICT_MODE=False is a "
+                "tenant-scoped managers return .none(). TENANT_STRICT_MODE=False is a "
                 "backwards-compat escape hatch only — if you rely on it, scope "
                 "every query explicitly (Model.objects.unscoped(reason=...) for "
                 "deliberate cross-tenant reads) and ensure the tenant is always "
@@ -491,7 +491,7 @@ def _check_tenant_strict_mode_disabled(errors: list[CheckMessage]) -> None:
             id="djust.S006",
             fix_hint=(
                 "In your Django settings, remove the "
-                "`DJUST_TENANTS['STRICT_MODE'] = False` line (the default is "
+                "`DJUST_CONFIG['TENANT_STRICT_MODE'] = False` line (the default is "
                 "True / fail-closed), or set it to True. Only keep it False if "
                 "you have audited every tenant-scoped query for an explicit "
                 "tenant filter."
@@ -563,12 +563,12 @@ def _check_explicit_state_save_timeout(errors: list[CheckMessage]) -> None:
 
 
 def _check_worker_threads(errors: list[CheckMessage]) -> None:
-    """C021 — ``LIVEVIEW_CONFIG['worker_threads']`` must be a documented value.
+    """C021 — ``DJUST_CONFIG['worker_threads']`` must be a documented value.
 
     ``None`` / ``False`` / ``0`` (stock), ``True`` / ``"auto"`` (one thread per
     CPU) or an ``int`` thread count (#3074). Anything else is treated as "off"
     at runtime, so a typo would silently keep the single shared thread.
-    ``LIVEVIEW_CONFIG['worker_pinning']`` must be ``True`` or ``False``.
+    ``DJUST_CONFIG['worker_pinning']`` must be ``True`` or ``False``.
     """
     from ..config import config
     from ..worker_pool import resolve_pool_size
@@ -588,7 +588,7 @@ def _check_worker_threads(errors: list[CheckMessage]) -> None:
                 ),
                 id="djust.C021",
                 fix_hint=(
-                    "Set `LIVEVIEW_CONFIG['worker_threads']` to `True` (one thread per CPU), "
+                    "Set `DJUST_CONFIG['worker_threads']` to `True` (one thread per CPU), "
                     "an integer thread count, or remove it."
                 ),
             )
@@ -597,15 +597,14 @@ def _check_worker_threads(errors: list[CheckMessage]) -> None:
     if pinning is not True and pinning is not False:
         errors.append(
             DjustError(
-                "LIVEVIEW_CONFIG['worker_pinning'] must be True or False; got %s"
-                % repr(pinning)[:80],
+                "DJUST_CONFIG['worker_pinning'] must be True or False; got %s" % repr(pinning)[:80],
                 hint=(
                     "worker_pinning=False gives each WebSocket session a lane of the "
                     "worker pool instead of a thread of its own. With an invalid value "
                     "djust keeps the default: each session pinned to one thread."
                 ),
                 id="djust.C021",
-                fix_hint="Set `LIVEVIEW_CONFIG['worker_pinning']` to `True` or `False`, or remove it.",
+                fix_hint="Set `DJUST_CONFIG['worker_pinning']` to `True` or `False`, or remove it.",
             )
         )
 
@@ -643,7 +642,7 @@ def _check_childless_inclusion_tags(errors: list[CheckMessage]) -> None:
     """C044 -- an ``inclusion_tag`` in a childless library (#4302).
 
     Childless means ``register.djust_childless = True`` or a name in
-    ``LIVEVIEW_CONFIG['childless_tag_libraries']``.
+    ``DJUST_CONFIG['childless_tag_libraries']``.
 
     The page-shell scan reads the page's own templates, not the template an
     inclusion tag renders, so a ``{% live_render %}`` there would not be seen.
@@ -729,7 +728,7 @@ def _check_ws_path(errors: list[CheckMessage]) -> None:
 
 
 def _check_http_fallback_background_timeout(errors: list[CheckMessage]) -> None:
-    """C028 — ``LIVEVIEW_CONFIG['http_fallback_background_timeout']`` is ``None`` or a number in (0, TIMEOUT_MAX].
+    """C028 — ``DJUST_CONFIG['http_fallback_background_timeout']`` is ``None`` or a number in (0, TIMEOUT_MAX].
 
     Anything else (``"30"``, ``0``, ``True``, ``nan``) is read as no deadline,
     so a typo would silently leave the page-POST fallback waiting on a task that
@@ -748,7 +747,7 @@ def _check_http_fallback_background_timeout(errors: list[CheckMessage]) -> None:
         shown = "an integer with too many digits to show"
     errors.append(
         DjustError(
-            "LIVEVIEW_CONFIG['http_fallback_background_timeout'] is %s; it must be None or a "
+            "DJUST_CONFIG['http_fallback_background_timeout'] is %s; it must be None or a "
             "number of seconds greater than 0 and at most threading.TIMEOUT_MAX "
             "(about 9.2e9)." % shown,
             hint=(
@@ -759,7 +758,7 @@ def _check_http_fallback_background_timeout(errors: list[CheckMessage]) -> None:
             ),
             id="djust.C028",
             fix_hint=(
-                "Set `LIVEVIEW_CONFIG['http_fallback_background_timeout']` to a number of "
+                "Set `DJUST_CONFIG['http_fallback_background_timeout']` to a number of "
                 "seconds such as `30`, or remove it."
             ),
         )
@@ -767,7 +766,7 @@ def _check_http_fallback_background_timeout(errors: list[CheckMessage]) -> None:
 
 
 def _check_query_budget_mode(errors: list[CheckMessage]) -> None:
-    """C029 — ``LIVEVIEW_CONFIG['query_budget']`` is ``None``, ``"off"``, ``"warn"`` or ``"error"``.
+    """C029 — ``DJUST_CONFIG['query_budget']`` is ``None``, ``"off"``, ``"warn"`` or ``"error"``.
 
     Anything else (``True``, ``"WARN"``, ``1``) is read as ``"warn"`` by the
     request path, which says so once in the log; a project that wrote
@@ -783,14 +782,14 @@ def _check_query_budget_mode(errors: list[CheckMessage]) -> None:
         return
     errors.append(
         DjustError(
-            "LIVEVIEW_CONFIG['query_budget'] is %s; it must be None or one of %s."
+            "DJUST_CONFIG['query_budget'] is %s; it must be None or one of %s."
             % (_shown(value), ", ".join(repr(m) for m in MODES)),
             hint=(
                 "djust reads any other value as 'warn'. 'warn' logs a phase over its "
                 "view's query_budget, 'error' raises QueryBudgetExceeded, 'off' never measures."
             ),
             id="djust.C029",
-            fix_hint='Set `LIVEVIEW_CONFIG[\'query_budget\']` to `"warn"`, `"error"` or `"off"`, or remove it.',
+            fix_hint='Set `DJUST_CONFIG[\'query_budget\']` to `"warn"`, `"error"` or `"off"`, or remove it.',
         )
     )
 
@@ -1125,53 +1124,6 @@ def _check_state_save_interval(errors: list[CheckMessage]) -> None:
                 ),
             )
         )
-
-
-def _check_csp_strict_alias(errors: list[CheckMessage]) -> None:
-    """C039: ``csp_strict`` and ``csp_strict_styles`` resolve to different values.
-
-    ``csp_strict_styles`` is the name the strict-CSP switch shipped with (#3979);
-    ``csp_strict`` is its name now that it also covers inline handlers (#4146). Either on
-    means strict, so ``{"csp_strict": False, "csp_strict_styles": True}`` is strict: a
-    project that sets both differently has said two things, and this refuses to guess. Each
-    key is resolved as the config loader resolves it: ``LIVEVIEW_CONFIG`` first, then
-    ``DJUST_CONFIG`` (#1993).
-    """
-    from django.conf import settings
-
-    sources = []
-    for setting in ("LIVEVIEW_CONFIG", "DJUST_CONFIG"):
-        value = getattr(settings, setting, None)
-        sources.append((setting, value if isinstance(value, dict) else {}))
-
-    resolved = {}
-    for key in ("csp_strict", "csp_strict_styles"):
-        for setting, values in sources:
-            if key in values:
-                resolved[key] = (setting, values[key])
-                break
-    if len(resolved) < 2:
-        return
-    (strict_from, strict), (styles_from, styles) = (
-        resolved["csp_strict"],
-        resolved["csp_strict_styles"],
-    )
-    if bool(strict) == bool(styles):
-        return
-    if _is_check_suppressed("djust.C039"):
-        return
-    errors.append(
-        DjustError(
-            '%s sets "csp_strict" to %r and %s sets "csp_strict_styles" to %r.'
-            % (strict_from, strict, styles_from, styles),
-            hint=(
-                '"csp_strict_styles" is the earlier name of "csp_strict", the one switch for '
-                "output a strict Content-Security-Policy accepts. Either one on turns it on."
-            ),
-            id="djust.C039",
-            fix_hint='Keep only `LIVEVIEW_CONFIG["csp_strict"]` and remove `csp_strict_styles`.',
-        )
-    )
 
 
 def _check_state_store(errors: list[CheckMessage]) -> None:
@@ -2104,10 +2056,10 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     # C023 -- channels_redis core layer at redis-py 8's 5 s socket timeout (#3199)
     _check_redis_channel_layer_socket_timeout(errors)
 
-    # S006 -- DJUST_TENANTS['STRICT_MODE']=False disables fail-closed tenancy
+    # S006 -- DJUST_CONFIG['TENANT_STRICT_MODE']=False disables fail-closed tenancy
     _check_tenant_strict_mode_disabled(errors)
 
-    # C021 -- LIVEVIEW_CONFIG['worker_threads'] has an undocumented value (#3074)
+    # C021 -- DJUST_CONFIG['worker_threads'] has an undocumented value (#3074)
     _check_worker_threads(errors)
 
     # C020 -- DJUST_SERVER_STATE_MAX_AGE out of range (ADR-038 E2-9)
@@ -2126,10 +2078,10 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     _check_ws_path(errors)
     _check_liveview_middleware(errors)
 
-    # C028 -- LIVEVIEW_CONFIG['http_fallback_background_timeout'] is not None or a number > 0
+    # C028 -- DJUST_CONFIG['http_fallback_background_timeout'] is not None or a number > 0
     _check_http_fallback_background_timeout(errors)
 
-    # C029 -- LIVEVIEW_CONFIG['query_budget'] is not None / "off" / "warn" / "error"
+    # C029 -- DJUST_CONFIG['query_budget'] is not None / "off" / "warn" / "error"
     _check_query_budget_mode(errors)
 
     # C030 -- persist="server" state with a session engine that cannot hold it (#4092)
@@ -2140,9 +2092,6 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     _check_automatic_state_session_engine(errors)
     _check_automatic_state_switch(errors)
     _check_state_store(errors)
-
-    # C039 -- csp_strict and its alias csp_strict_styles set to different values (#4146)
-    _check_csp_strict_alias(errors)
 
     # C040 / C041 -- the state save interval (design: save frequency)
     _check_state_save_interval(errors)

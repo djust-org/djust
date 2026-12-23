@@ -453,7 +453,7 @@ class TestAnInvalidBudgetAtRunTime:
         assert "'mout'" in messages[0]
 
     def test_error_mode_does_not_raise_for_it(self):
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": "error"}):
+        with override_settings(DJUST_CONFIG={"query_budget": "error"}):
             LiveViewTestClient(view({"mount": -1}, spend_mount=3)).mount()
 
 
@@ -477,19 +477,19 @@ class TestModes:
         assert len(warned()) == 1
 
     def test_off_never_measures(self, warned):
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": "off"}):
+        with override_settings(DJUST_CONFIG={"query_budget": "off"}):
             LiveViewTestClient(view({"mount": 0}, spend_mount=1)).mount()
         assert warned() == []
 
     def test_explicit_warn_measures_even_with_debug_off(self, warned, settings):
         settings.DEBUG = False
         with patch("djust.apps._running_under_pytest", return_value=False):
-            with override_settings(LIVEVIEW_CONFIG={"query_budget": "warn"}):
+            with override_settings(DJUST_CONFIG={"query_budget": "warn"}):
                 LiveViewTestClient(view({"mount": 0}, spend_mount=1)).mount()
         assert len(warned()) == 1
 
     def test_error_mode_raises_from_the_mount(self):
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": "error"}):
+        with override_settings(DJUST_CONFIG={"query_budget": "error"}):
             with pytest.raises(
                 QueryBudgetExceeded,
                 match="V: mount ran at least 2 queries, over its query_budget of 1",
@@ -497,29 +497,29 @@ class TestModes:
                 LiveViewTestClient(view({"mount": 1}, spend_mount=2)).mount()
 
     def test_error_mode_fails_the_event_it_came_from(self):
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": "error"}):
+        with override_settings(DJUST_CONFIG={"query_budget": "error"}):
             client = LiveViewTestClient(view({"event": 1})).mount()
             result = client.send_event("costly")
         assert result["success"] is False
         assert "event costly ran 5 queries, over its query_budget of 1" in result["error"]
 
     def test_error_mode_within_budget_does_not_raise(self):
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": "error"}):
+        with override_settings(DJUST_CONFIG={"query_budget": "error"}):
             LiveViewTestClient(view({"mount": 2, "event": 5}, spend_mount=2)).mount().send_event(
                 "costly"
             )
 
     def test_an_unknown_mode_never_fails_a_request(self, warned):
         """It is C029 at startup; the request path reads it as ``warn`` and says so once."""
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": "loud"}):
+        with override_settings(DJUST_CONFIG={"query_budget": "loud"}):
             LiveViewTestClient(view({"mount": 0}, spend_mount=1)).mount()
         messages = warned()
-        assert any("LIVEVIEW_CONFIG['query_budget'] must be one of" in m for m in messages)
+        assert any("DJUST_CONFIG['query_budget'] must be one of" in m for m in messages)
         assert any("mount ran at least 1 queries" in m for m in messages)  # it measured, as warn
 
     def test_an_unknown_mode_is_not_read_for_a_view_without_a_budget(self):
         """Zero cost when unused includes not reading the knob."""
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": "loud"}):
+        with override_settings(DJUST_CONFIG={"query_budget": "loud"}):
             LiveViewTestClient(view(None)).mount()
 
 
@@ -811,7 +811,7 @@ class TestHttpGet:
     def test_error_mode_turns_the_get_into_an_error(self):
         from django.test import Client
 
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": "error"}):
+        with override_settings(DJUST_CONFIG={"query_budget": "error"}):
             with pytest.raises(QueryBudgetExceeded):
                 Client(raise_request_exception=True).get("/spend/")
 
@@ -944,7 +944,7 @@ class TestWebSocket:
 
         setattr(sys.modules[__name__], "TightEvent", TightEvent)
         try:
-            with override_settings(LIVEVIEW_CONFIG={"query_budget": "error"}):
+            with override_settings(DJUST_CONFIG={"query_budget": "error"}):
                 communicator, mount = await _connect("TightEvent", "/frugal/")
                 assert mount["type"] == "mount", mount
                 await communicator.send_json_to(
@@ -962,7 +962,7 @@ class TestWebSocket:
             delattr(sys.modules[__name__], "TightEvent")
 
     async def test_error_mode_fails_the_socket_mount(self):
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": "error"}):
+        with override_settings(DJUST_CONFIG={"query_budget": "error"}):
             communicator, frame = await _connect("SpendView", "/spend/")
         assert frame["type"] == "error", frame
         await communicator.disconnect()

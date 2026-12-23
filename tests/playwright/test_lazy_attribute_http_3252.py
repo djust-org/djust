@@ -32,7 +32,7 @@ MIDDLEWARE = ["django.contrib.sessions.middleware.SessionMiddleware", "django.co
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
 SESSION_ENGINE = "django.contrib.sessions.backends.cache"
 STATIC_URL = "/static/"
-LIVEVIEW_CONFIG = {"hot_reload_auto_enable": False}
+DJUST_CONFIG = {"hot_reload_auto_enable": False}
 DJUST_LIVE_RENDER_ALLOWED_MODULES = ["lazyfixture.views"]
 TEMPLATES = [{"BACKEND": "djust.template.backend.DjustTemplateBackend", "APP_DIRS": True}]
 """,

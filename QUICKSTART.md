@@ -131,7 +131,7 @@ Write `dj-view="myapp.views.MyView"` yourself only when you need to name a speci
 
 ### Event Handler Parameters
 
-Under the strict policy (the `LIVEVIEW_CONFIG` line in Setup) a handler's
+Under the strict policy (the `DJUST_CONFIG` line in Setup) a handler's
 signature is the event's contract. Annotate each parameter. The browser sends
 the element's `dj-value-*` attributes, and generated values such as an input's
 `value` only when the handler declares them:

@@ -8,7 +8,7 @@ changed class, then re-renders via the existing VDOM diff path.
 
 Users keep form input, counter values, active tab, and scroll position —
 React Fast Refresh parity for djust. Gated on ``DEBUG=True`` +
-``LIVEVIEW_CONFIG["hvr_enabled"]`` (default True). Falls back to a full
+``DJUST_CONFIG["hvr_enabled"]`` (default True). Falls back to a full
 reload on a conservative state-compat heuristic (removed handlers, changed
 handler signatures, or slot layout drift).
 

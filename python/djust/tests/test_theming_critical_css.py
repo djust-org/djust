@@ -113,14 +113,14 @@ class TestThemeCSSGeneratorCriticalSplit:
         assert ".bg-background" in full
         assert ".bg-background" in deferred
 
-    @override_settings(LIVEVIEW_CONFIG={"theme": {"use_css_layers": False}})
+    @override_settings(DJUST_CONFIG={"theme": {"use_css_layers": False}})
     def test_critical_without_layers(self):
         gen = ThemeCSSGenerator(preset_name="default")
         css = gen.generate_critical_css()
         assert ":root" in css
         assert "@layer" not in css
 
-    @override_settings(LIVEVIEW_CONFIG={"theme": {"use_css_layers": False}})
+    @override_settings(DJUST_CONFIG={"theme": {"use_css_layers": False}})
     def test_deferred_without_layers(self):
         gen = ThemeCSSGenerator(preset_name="default")
         css = gen.generate_deferred_css()
@@ -253,7 +253,7 @@ class TestCriticalCSSConfig:
         config = get_theme_config()
         assert config["critical_css"] is True
 
-    @override_settings(LIVEVIEW_CONFIG={"theme": {"critical_css": False}})
+    @override_settings(DJUST_CONFIG={"theme": {"critical_css": False}})
     def test_critical_css_can_be_disabled(self):
         config = get_theme_config()
         assert config["critical_css"] is False
@@ -310,7 +310,7 @@ class TestThemeHeadCriticalCSS(TestCase):
         request.COOKIES = {}
 
         with self.settings(
-            LIVEVIEW_CONFIG={"theme": {"critical_css": critical_css}},
+            DJUST_CONFIG={"theme": {"critical_css": critical_css}},
             ROOT_URLCONF="tests.test_critical_css",
         ):
             tpl = Template("{% load theme_tags %}{% theme_head %}")

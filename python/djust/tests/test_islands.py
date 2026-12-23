@@ -367,7 +367,7 @@ async def test_the_answer_does_not_wait_for_the_lazy_island_it_makes_stale(trans
 @both
 @pytest.mark.asyncio
 async def test_live_queries_reload_only_the_island_that_read_the_table(transport, settings):
-    settings.DJUST_LIVE_QUERIES = True
+    settings.DJUST_CONFIG = {**settings.DJUST_CONFIG, "live_queries": True}
     live = await _open("/live/", transport)
     await sync_to_async(Group.objects.create)(name="elsewhere")
     await _until(live, "elsewhere")

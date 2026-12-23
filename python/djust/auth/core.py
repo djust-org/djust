@@ -95,7 +95,7 @@ def check_view_auth(
             permissions or ``check_permissions()`` refuses them. Matches
             Django's PermissionRequiredMixin behavior.
 
-    Runs as one ``"auth"`` step of ``LIVEVIEW_CONFIG["sync_turn_wrapper"]`` on
+    Runs as one ``"auth"`` step of ``DJUST_CONFIG["sync_turn_wrapper"]`` on
     every transport, so ``check_permissions()`` and Django's ``test_func`` see
     the same per-turn scope as the handler (#3637). Entered through
     :func:`~djust.sync_turn.run_guarded_step`: a wrapper that swallows a failed

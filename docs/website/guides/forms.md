@@ -161,7 +161,7 @@ class ContactView(FormMixin, LiveView):
 This auto-renders all fields with labels, error display, and validation bindings. Configure the output style in settings:
 
 ```python
-LIVEVIEW_CONFIG = {"css_framework": "bootstrap5"}  # or "bootstrap4", "tailwind", "plain", None
+DJUST_CONFIG = {"css_framework": "bootstrap5"}  # or "bootstrap4", "tailwind", "plain", None
 ```
 
 You can also render a single field with `self.as_live_field("email")` the same way.

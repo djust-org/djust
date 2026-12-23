@@ -84,7 +84,7 @@ class PWAMixin:
                 "name": djust_config.get("PWA_NAME", "djust App"),
                 "short_name": djust_config.get("PWA_SHORT_NAME", "djust"),
                 "description": djust_config.get("PWA_DESCRIPTION", "PWA built with djust"),
-                "theme_color": djust_config.get("PWA_THEME_COLOR", "#000000"),
+                "theme_color": djust_config.get("PWA_THEME_COLOR", "#007bff"),
                 "background_color": djust_config.get("PWA_BACKGROUND_COLOR", "#ffffff"),
                 "display": djust_config.get("PWA_DISPLAY", "standalone"),
                 "orientation": djust_config.get("PWA_ORIENTATION", "any"),

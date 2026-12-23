@@ -189,7 +189,7 @@ def test_an_unknown_parameter_policy_is_a_value_error():
         ("reauth_server_turn_interval", "every server turn is re-authorized"),
     ],
 )
-@pytest.mark.parametrize("setting", ["LIVEVIEW_CONFIG", "DJUST_CONFIG"])
+@pytest.mark.parametrize("setting", ["DJUST_CONFIG"])
 def test_each_removed_config_key_is_named(setting, key, replacement):
     class Settings:
         pass

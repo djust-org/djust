@@ -13,7 +13,7 @@ command. You write no channel names, no signals and no push code.
 
 ```python
 # settings.py
-DJUST_LIVE_QUERIES = True
+DJUST_CONFIG = {"live_queries": True}
 ```
 
 ```python
@@ -160,7 +160,7 @@ from djust.testing import open_live_page
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
 async def test_the_board_follows_new_orders(settings):
-    settings.DJUST_LIVE_QUERIES = True
+    settings.DJUST_CONFIG = {"live_queries": True}
     page = await sync_to_async(open_live_page)("/orders/")
     async with await page.connect() as live:
         await sync_to_async(Order.objects.create)(status="pending", number="A-1")
