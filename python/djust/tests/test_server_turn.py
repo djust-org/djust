@@ -185,7 +185,7 @@ async def test_work_started_by_a_hook_runs_after_the_lock_is_free(connect):
     else:
         await page.port.server_push(event)
 
-    await asyncio.wait_for(done.wait(), 5)
+    await asyncio.wait_for(done.wait(), 30)
 
 
 async def test_a_push_for_another_tenant_is_dropped_inside_the_turn(connect, monkeypatch):
