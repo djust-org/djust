@@ -75,7 +75,8 @@ LiveView's root element, in the layout around it.
 - **A user from somewhere else.** Some projects keep the current user in a
   thread-local or a context variable, set by a middleware. djust does not see a
   read from there. Do not set `shared_render` on a view that uses one, also not
-  indirectly through a model manager.
+  indirectly through a model manager. The same goes for a database that filters
+  rows by user, such as PostgreSQL row-level security.
 - **Work in `get_context_data()`.** It runs for one viewer only. Do not count
   visits there or write to the database. A render that changes the view's own
   attributes is noticed and not shared.
