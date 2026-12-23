@@ -755,6 +755,8 @@ CHANGE_DETECTION_IGNORED: frozenset = frozenset(
         "_async_work_generation",
         "view_is_async",
         "tick_interval",
+        "live_queries",
+        "live_queries_interval",
         "room_clock",
         "_room_clock_scope",
         "login_required",
