@@ -9160,8 +9160,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
     // incorrectly dispatch the event even though the user can't see it
     // (the outer hides the whole subtree).
     //
-    // Selector discipline is the same as 12-vdom-patch.js so the patch
-    // gate and the event gate stay in lock-step. We also stamp the
+    // We also stamp the
     // resolved ``_activity`` name (nearest wrapper) on the outbound
     // payload so the server can route / defer per-activity on the rare
     // race where the client gate is stale (mid-morph hide).
@@ -12559,21 +12558,10 @@ function applySinglePatch(patch, rootEl = null) {
     // parent view's dj-id namespace.
     const node = (patch.type === 'SetText' && _textNodeByParent(patch, rootEl))
         || getNodeByPath(patch.path, patch.d, rootEl);
-    // v0.7.0 — {% dj_activity %} gate. If the target node lives inside
-    // a HIDDEN activity wrapper that is NOT eager, we intentionally
-    // skip the subtree patch so local DOM state (form values, scroll
-    // offsets, transient JS state) is preserved across show/hide
-    // cycles. The server is the canonical source of visibility, so the
-    // next render after the activity is shown will re-sync state.
-    if (node && node.nodeType === 1 && node.closest) {
-        const hiddenActivity = node.closest('[data-djust-activity][hidden]:not([data-djust-eager="true"])');
-        if (hiddenActivity) {
-            if (globalThis.djustDebug) {
-                console.log('[LiveView:activity] skipping patch inside hidden activity:', hiddenActivity.getAttribute('data-djust-activity'), patch.type);
-            }
-            return true;
-        }
-    }
+    // A hidden {% dj_activity %} panel is patched like any other element: the
+    // patch may be the one that shows it, and the server does not send again
+    // what was skipped. Only what the render changed is touched, so typed
+    // values and scroll offsets stay.
     if (!node) {
         // Sanitize for logging (patches come from trusted server, but log defensively)
         const safePath = Array.isArray(patch.path) ? patch.path.map(Number).join('/') : 'invalid';
@@ -24261,9 +24249,9 @@ globalThis.djust.djTransitionGroup = {
 // visibility; this module observes the DOM for ``[data-djust-activity]``
 // wrappers, tracks their current ``hidden`` state, and dispatches a
 // bubbling ``djust:activity-shown`` CustomEvent when an activity flips
-// from hidden → visible. Consumers (user code, the event-dispatch gate in
-// 11-event-handler.js, and the VDOM-patch gate in 12-vdom-patch.js) read
-// this state via ``window.djust.activityVisible(name)``.
+// from hidden → visible. User code reads this state via
+// ``window.djust.activityVisible(name)``; the event-dispatch gate in
+// 11-event-handler.js reads the DOM itself.
 //
 // No autocomplete-style polling loop: one MutationObserver filtered to
 // the ``hidden`` attribute on activity roots keeps overhead low. A
@@ -24405,9 +24393,8 @@ globalThis.djust.djTransitionGroup = {
     });
 
     // Expose to the namespace. The top-level ``activityVisible`` helper
-    // is what user code, the event-handler gate, and the VDOM-patch gate
-    // all call; ``_activity`` carries the implementation-detail handles
-    // for tests.
+    // is what user code calls; ``_activity`` carries the
+    // implementation-detail handles for tests.
     window.djust = window.djust || {};
     window.djust._activity = {
         _activities: _activities,

@@ -430,8 +430,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
     // incorrectly dispatch the event even though the user can't see it
     // (the outer hides the whole subtree).
     //
-    // Selector discipline is the same as 12-vdom-patch.js so the patch
-    // gate and the event gate stay in lock-step. We also stamp the
+    // We also stamp the
     // resolved ``_activity`` name (nearest wrapper) on the outbound
     // payload so the server can route / defer per-activity on the rare
     // race where the client gate is stale (mid-morph hide).
