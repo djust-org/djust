@@ -457,9 +457,24 @@ class StockEdit(ModelFormMixin[Stock], LiveView):
         self.object = form.save()
 
 
+class ThemedStockEdit(StockEdit):
+    """The same form, each field drawn by a theming tag."""
+
+    template = (
+        "{% load theme_components %}<html><body><div dj-root>"
+        '<form dj-submit="submit_form">'
+        '{% theme_input "name" value=form_data.name %}'
+        '{% theme_input "left" type="number" value=form_data.left %}'
+        '{% theme_textarea "price" value=form_data.price %}'
+        '<button type="submit">Save</button></form>'
+        "</div></body></html>"
+    )
+
+
 urlpatterns += [
     path("stored/", STORED_SITE.urls),
     path("stock/<int:pk>/", StockEdit.as_view()),
+    path("themed-stock/<int:pk>/", ThemedStockEdit.as_view()),
 ]
 STORED_MODELS = (Keeper, Kept, Limited, Defaulted, Stock)
 
@@ -584,10 +599,10 @@ async def test_an_add_page_default_can_be_changed(django_user_model):
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures("stored_urls")
-@pytest.mark.parametrize("page", ["stock"])
+@pytest.mark.parametrize("page", ["stock", "themed-stock"])
 @pytest.mark.parametrize("left, price", [(0, "0.00"), (None, None)])
 async def test_a_stored_zero_survives_an_untouched_save(django_user_model, page, left, price):
-    """``{% live_form %}`` drew a stored 0 as an empty input, which
+    """``{% live_form %}`` and the theming field tags drew a stored 0 as an empty input, which
     saved NULL. A NULL still is an empty input."""
     row = await sync_to_async(Stock.objects.create)(name="seed", left=left, price=price)
     admin = await _admin(django_user_model)
