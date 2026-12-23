@@ -1384,11 +1384,15 @@ class LiveViewWebSocket {
                     // The dropped event's own request (#4309): settle it, end
                     // its loading state, and apply what it held back.
                     await settleRateLimitedEvent(this, data);
-                } else if (this.lastEventName) {
-                    // Stop loading state if applicable
-                    globalLoadingManager.stopLoading(this.lastEventName, this.lastTriggerElement);
-                    this.lastEventName = null;
-                    this.lastTriggerElement = null;
+                } else {
+                    // No answer will come for the dropped event.
+                    _releaseControls();
+                    if (this.lastEventName) {
+                        // Stop loading state if applicable
+                        globalLoadingManager.stopLoading(this.lastEventName, this.lastTriggerElement);
+                        this.lastEventName = null;
+                        this.lastTriggerElement = null;
+                    }
                 }
                 this._showRateLimitWarning();
                 break;

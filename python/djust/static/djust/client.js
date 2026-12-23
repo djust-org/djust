@@ -486,6 +486,7 @@ function applyEmbeddedUpdate(data, transport) {
 async function handleEmbeddedResponse(data, transport) {
     // Capture ownership before morphing: the response may remove its trigger.
     const tracked = data.ref != null && _pendingEventOwners.get(data.ref) === transport;
+    if (tracked && !data.async_pending) _releaseControls();
     const applied = applyEmbeddedUpdate(data, transport);
     // A legitimate reply may arrive after its owner was removed. Settle its
     // own request rather than leaking the promise, but reject malformed frames.
@@ -567,6 +568,24 @@ function _unlockLockedElements() {
     });
 }
 
+/**
+ * End what a sent event did to its control: put a dj-disable-with label back
+ * and release dj-lock. Every answer does this, an error, a rate limit, a lost
+ * connection and an embedded view's answer included, or the control stays
+ * disabled for good.
+ */
+function _releaseControls() {
+    document.querySelectorAll('[data-djust-original-text]').forEach(el => {
+        el.textContent = el.getAttribute('data-djust-original-text');
+        el.removeAttribute('data-djust-original-text');
+        // Only what the submit itself disabled: a button that was
+        // already disabled stays so.
+        if (!el.hasAttribute('data-djust-was-disabled')) el.disabled = false;
+        el.removeAttribute('data-djust-was-disabled');
+    });
+    _unlockLockedElements();
+}
+
 async function handleServerResponse(data, eventName, triggerElement, transport = null) {
     try {
         // Handle cache storage (from @cache decorator)
@@ -634,21 +653,10 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
         // dj-disable-with: put the pre-submit text back BEFORE the response's
         // patches, so they apply to the server's baseline and have the last
         // word on text and `disabled` (restoring after them overwrote a label
-        // the same response had just rendered, #3963).
-        if (!data.async_pending) {
-            document.querySelectorAll('[data-djust-original-text]').forEach(el => {
-                el.textContent = el.getAttribute('data-djust-original-text');
-                el.removeAttribute('data-djust-original-text');
-                // Only what the submit itself disabled: a button that was
-                // already disabled stays so.
-                if (!el.hasAttribute('data-djust-was-disabled')) el.disabled = false;
-                el.removeAttribute('data-djust-was-disabled');
-            });
-            // dj-lock: unlock BEFORE the patches too, so a control the response
-            // renders `disabled` (or a class it renders) stays as rendered;
-            // unlocking after them re-enabled it (#3975).
-            _unlockLockedElements();
-        }
+        // the same response had just rendered, #3963). dj-lock: unlock BEFORE
+        // the patches too, so a control the response renders `disabled` (or a
+        // class it renders) stays as rendered (#3975).
+        if (!data.async_pending) _releaseControls();
 
         // Clear optimistic state BEFORE applying changes
         clearOptimisticState(eventName);
@@ -2695,11 +2703,15 @@ class LiveViewWebSocket {
                     // The dropped event's own request (#4309): settle it, end
                     // its loading state, and apply what it held back.
                     await settleRateLimitedEvent(this, data);
-                } else if (this.lastEventName) {
-                    // Stop loading state if applicable
-                    globalLoadingManager.stopLoading(this.lastEventName, this.lastTriggerElement);
-                    this.lastEventName = null;
-                    this.lastTriggerElement = null;
+                } else {
+                    // No answer will come for the dropped event.
+                    _releaseControls();
+                    if (this.lastEventName) {
+                        // Stop loading state if applicable
+                        globalLoadingManager.stopLoading(this.lastEventName, this.lastTriggerElement);
+                        this.lastEventName = null;
+                        this.lastTriggerElement = null;
+                    }
                 }
                 this._showRateLimitWarning();
                 break;
@@ -4062,6 +4074,9 @@ function completeAsyncBatch(transport, token, status = 'ok') {
     if (!batch || batch.transport !== transport) return;
     _pendingAsyncBatches.delete(token);
     if (batch.eventName) globalLoadingManager.stopLoading(batch.eventName, batch.trigger);
+    // Work that failed sends no render to release them. An event or a batch
+    // still running releases them when it ends.
+    if (!_pendingEventRefs.size && !_pendingAsyncBatches.size) _releaseControls();
     window.djust._localBindings?.settle(token, status);
 }
 
@@ -4125,6 +4140,9 @@ function cancelEventRequests(transport, ref = null, why = null) {
             if (batch.transport === transport) completeAsyncBatch(transport, token, why?.status || 'cancelled');
         }
     }
+    // No render answers these requests (an `ok` one was rendered already, and
+    // its controls may still wait for background work).
+    if (why?.status !== 'ok') _releaseControls();
 }
 
 // State management for decorators
