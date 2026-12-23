@@ -127,6 +127,11 @@ navigation:
     order: 5
     group: true
     children:
+      - title: Core, Extra and Experimental Features
+        slug: feature-tiers
+        file: guides/feature-tiers.md
+        order: 0.5
+        level: beginner
       - title: Streaming
         slug: streaming
         file: guides/streaming.md
@@ -327,6 +332,11 @@ navigation:
         file: guides/turn-middleware.md
         order: 12.95
         level: advanced
+      - title: Tracing and Metrics (OpenTelemetry, `Server-Timing`)
+        slug: tracing
+        file: guides/tracing.md
+        order: 12.96
+        level: advanced
       - title: Deployment
         slug: deployment
         file: guides/deployment.md
@@ -351,6 +361,11 @@ navigation:
         slug: mcp-server
         file: guides/mcp-server.md
         order: 14
+        level: advanced
+      - title: LiveViews in AI Chat Apps (MCP Apps)
+        slug: mcp-apps
+        file: guides/mcp-apps.md
+        order: 14.2
         level: advanced
       - title: AI Guardrails
         slug: ai-guardrails

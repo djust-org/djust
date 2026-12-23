@@ -5,6 +5,7 @@ URL configuration for djust_demos app.
 from django.urls import path
 from .views import *
 from .views.widget_spike import SvelteWidgetSpikeView, VueWidgetSpikeView, WidgetSpikeView
+from .views.live_query_demo import LiveQueryDemoView
 from .views.local_tabs_demo import LocalTabsDemoView
 from .views.optimistic_likes_demo import OptimisticLikesDemoView
 
@@ -26,6 +27,8 @@ urlpatterns = [
     path("widget-spike/svelte/", SvelteWidgetSpikeView.as_view(), name="widget-spike-svelte"),
     path("local-tabs/", LocalTabsDemoView.as_view(), name="local-tabs"),
     path("optimistic-likes/", OptimisticLikesDemoView.as_view(), name="optimistic-likes"),
+    # Live queries: tests/playwright/test_live_query_demo.py.
+    path("live-query/", LiveQueryDemoView.as_view(), name="live-query"),
     # Nav Demo (#1742) — dj-navigate cross-view SPA flow dogfood.
     # Two plain LiveViews linked by dj-navigate; the route map auto-derives
     # from these URLconf entries (no live_session wiring needed — #1733).

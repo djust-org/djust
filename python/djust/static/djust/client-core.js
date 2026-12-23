@@ -10905,7 +10905,7 @@ function _morphChildrenInner(existing, desired) {
             matched.add(match);
             if (match !== eNode) {
                 // Move keyed element into correct position
-                existing.insertBefore(match, eNode || tailAnchor);
+                _moveNode(existing, match, eNode || tailAnchor);
             } else {
                 eIdx++;
             }
@@ -11936,6 +11936,29 @@ function applyInsertSubtree(patch, rootEl = null) {
 }
 
 /**
+ * Whether children of `host` can be moved without leaving the document: with
+ * `moveBefore()` an iframe is not reloaded, a video goes on, and focus, text
+ * selection, scroll positions and running animations stay. It works only on
+ * connected nodes.
+ */
+function _movesInPlace(host) {
+    return typeof host.moveBefore === 'function' && host.isConnected;
+}
+
+/** Put `node`, already somewhere on the page, before `ref` in `host`. */
+function _moveNode(host, node, ref) {
+    if (_movesInPlace(host) && node.isConnected) {
+        try {
+            host.moveBefore(node, ref);
+            return;
+        } catch (_e) {
+            // Another document or shadow tree: an ordinary move.
+        }
+    }
+    host.insertBefore(node, ref);
+}
+
+/**
  * Apply a `MoveSubtree` patch: locate the dj-if marker pair by id, detach the
  * whole `<!--dj-if id="X"-->...<!--/dj-if-->` range, and re-insert it at
  * `index` among the parent's significant children (#1666).
@@ -11992,21 +12015,12 @@ function applyMoveSubtree(patch, rootEl = null) {
         if (cursor === close) break;
         cursor = cursor.nextSibling;
     }
-    // Detach from the current parent, then re-insert at the target index among
-    // the parent's significant children (computed AFTER detachment).
-    const curParent = open.parentNode;
-    for (const node of range) {
-        if (node.parentNode === curParent) curParent.removeChild(node);
-    }
-    const children = getSignificantChildren(parent);
+    // The target index is among the parent's significant children WITHOUT the
+    // range.
+    const moving = new Set(range);
+    const children = getSignificantChildren(parent).filter((c) => !moving.has(c));
     const refChild = (typeof patch.index === 'number' ? children[patch.index] : null) || null;
-    const fragment = document.createDocumentFragment();
-    for (const node of range) fragment.appendChild(node);
-    if (refChild) {
-        parent.insertBefore(fragment, refChild);
-    } else {
-        parent.appendChild(fragment);
-    }
+    for (const node of range) _moveNode(parent, node, refChild);
     return true;
 }
 
@@ -12253,7 +12267,7 @@ function _djIfSpanNodes(id, rootEl) {
 /**
  * Apply one parent's placements — InsertChild, MoveChild, InsertSubtree,
  * MoveSubtree — each of which carries the FINAL index of what it places
- * (#2999). Every moved child and moved dj-if span is detached first (an outer
+ * (#2999). Every moved child and moved dj-if span is set aside first (an outer
  * span never carries a nested moved item with it: spans are claimed
  * innermost-first), then everything is placed by ascending final index. The
  * differ guarantees that what stays in place is already in final relative
@@ -12284,16 +12298,20 @@ function _placeChildren(parent, ops, movedChildOf, rootEl, tally) {
     for (const { op, nodes } of spans) {
         for (const n of nodes) if (!owner.has(n)) owner.set(n, op);
     }
+    // Set aside: out of the document, or, where the browser can move a node in
+    // place, only out of `sig`. Then a node still waiting for its turn sits
+    // between the others, which no placement looks at.
+    const inPlace = _movesInPlace(host);
     const carried = new Map();
     for (const n of Array.from(host.childNodes)) {
         const op = owner.get(n);
         if (!op) continue;
         if (!carried.has(op)) carried.set(op, []);
         carried.get(op).push(n);
-        host.removeChild(n);
+        if (!inPlace) host.removeChild(n);
     }
 
-    const sig = Array.from(host.childNodes).filter(isSig);
+    const sig = Array.from(host.childNodes).filter((n) => isSig(n) && !owner.has(n));
     const sorted = ops.slice().sort((a, b) => _placementIndex(a) - _placementIndex(b));
     for (const op of sorted) {
         let nodes;
@@ -12335,9 +12353,13 @@ function _placeChildren(parent, ops, movedChildOf, rootEl, tally) {
         const at = Math.min(_placementIndex(op), sig.length);
         // eslint-disable-next-line security/detect-object-injection -- `at` is a clamped integer index
         const ref = sig[at] || null;
-        const frag = document.createDocumentFragment();
-        for (const n of nodes) frag.appendChild(n);
-        host.insertBefore(frag, ref);
+        if (inPlace && carried.has(op)) {
+            for (const n of nodes) _moveNode(host, n, ref);
+        } else {
+            const frag = document.createDocumentFragment();
+            for (const n of nodes) frag.appendChild(n);
+            host.insertBefore(frag, ref);
+        }
         sig.splice(at, 0, ...nodes.filter(isSig));
         if (op.type === 'InsertChild' && nodes[0].nodeType === Node.TEXT_NODE &&
                 parent.tagName === 'TEXTAREA' && document.activeElement !== parent) {
@@ -12803,12 +12825,7 @@ function applySinglePatch(patch, rootEl = null) {
                     // #2999: `to` is the index among the siblings WITHOUT the
                     // child (patch.rs::apply_patches).
                     const children = getSignificantChildren(node).filter((c) => c !== child);
-                    const refChild = children[patch.to];
-                    if (refChild) {
-                        host.insertBefore(child, refChild);
-                    } else {
-                        host.appendChild(child);
-                    }
+                    _moveNode(host, child, children[patch.to] || null);
                 }
                 break;
             }

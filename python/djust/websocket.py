@@ -4416,8 +4416,11 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         """
         from ._parameter_metadata import elide_sent_manifest
 
-        data, sent = elide_sent_manifest(self, data)
-        await self._send_frame(text_data=json.dumps(data, cls=DjangoJSONEncoder))
+        from .observability.tracing import phase
+
+        with phase("send"):
+            data, sent = elide_sent_manifest(self, data)
+            await self._send_frame(text_data=json.dumps(data, cls=DjangoJSONEncoder))
         if sent is not None:
             self._parameter_contract_sent = sent
 
