@@ -215,3 +215,42 @@ describe('dj-lock', () => {
         expect(select.disabled).toBe(false);
     });
 });
+
+describe('dj-lock with dj-confirm', () => {
+    it.each([
+        ['click', '<button id="t" dj-click="remove" dj-lock dj-confirm="Sure?">x</button>'],
+        ['submit', '<form id="t" dj-submit="remove" dj-lock dj-confirm="Sure?"></form>'],
+        ['change', '<input id="t" dj-change="remove" dj-lock dj-confirm="Sure?">'],
+    ])('Cancel leaves the control unlocked and a later accept sends the event (%s)', async (type, html) => {
+        const dom = createTestEnv(`<div dj-view="app.View">${html}</div>`);
+        initClient(dom);
+        const answers = [false, true];
+        dom.window.confirm = () => answers.shift();
+        const el = dom.window.document.getElementById('t');
+        const fire = () => el.dispatchEvent(new dom.window.Event(type, { bubbles: true, cancelable: true }));
+
+        fire();
+        await nativeSleep(20);
+        expect(el.hasAttribute('data-djust-locked')).toBe(false);
+        expect(getFetchCalls(dom).length).toBe(0);
+
+        fire();
+        expect(el.hasAttribute('data-djust-locked')).toBe(true);
+        await nativeSleep(50);
+        expect(getFetchCalls(dom).length).toBe(1);
+    });
+
+    it('a locked control does not ask again', async () => {
+        const dom = createTestEnv(
+            '<div dj-view="app.View"><form id="t" dj-submit="save" dj-lock dj-confirm="Sure?"></form></div>');
+        initClient(dom);
+        let asked = 0;
+        dom.window.confirm = () => { asked += 1; return true; };
+        const el = dom.window.document.getElementById('t');
+        for (let i = 0; i < 2; i++) {
+            el.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        }
+        await nativeSleep(50);
+        expect(asked).toBe(1);
+    });
+});

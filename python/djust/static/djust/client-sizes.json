@@ -8,9 +8,9 @@
   },
   "core": {
     "artifact": "client-core.min.js.gz",
-    "bytes": 75649,
+    "bytes": 75650,
     "kb": 73.9,
-    "minified_raw_bytes": 276674,
+    "minified_raw_bytes": 276502,
     "note": "The default injected bundle (#4007): every module except the chunks below. A page downloads this plus only the chunks it uses. Claims about it need <!-- size-claim: core --> on the line."
   },
   "chunks": {
@@ -31,12 +31,12 @@
     "dialog": { "artifact": "chunks/dialog.min.js.gz", "modules": "35-dj-dialog.js", "bytes": 900, "kb": 0.9 }
   },
   "chunks_total_kb": 31.4,
-  "minified_raw": { "artifact": "client.min.js", "bytes": 372583 },
+  "minified_raw": { "artifact": "client.min.js", "bytes": 372411 },
   "unminified": {
     "artifact": "client.js",
-    "bytes": 1202426,
-    "gz_bytes": 323861,
-    "gz_kb": 316.3,
+    "bytes": 1201686,
+    "gz_bytes": 323836,
+    "gz_kb": 316.2,
     "modules": 65,
     "note": "A build INPUT, not a deliverable. Claims about it need <!-- size-claim: unminified --> on the line."
   }

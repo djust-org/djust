@@ -6330,16 +6330,18 @@ function _lockElement(element) {
 }
 
 /**
- * Check if element has dj-lock and is already locked. If locked, return true
- * to signal the caller to skip the event. If not locked but has dj-lock, lock it.
+ * The dj-lock and dj-confirm gates, in the order that keeps both honest: a
+ * locked element is skipped without asking, and an element is locked only once
+ * the user has confirmed (Cancel sends no event, so no answer would unlock it).
  * @param {HTMLElement} element
- * @returns {boolean} true if event should be skipped (already locked)
+ * @returns {boolean} true if the event should go on
  */
-function _checkAndLock(element) {
-    if (!element.hasAttribute('dj-lock')) return false;
-    if (element.hasAttribute('data-djust-locked')) return true; // Already locked, skip
-    _lockElement(element);
-    return false;
+function _confirmAndLock(element) {
+    const lock = element.hasAttribute('dj-lock');
+    if (lock && element.hasAttribute('data-djust-locked')) return false;
+    if (!checkDjConfirm(element)) return false;
+    if (lock) _lockElement(element);
+    return true;
 }
 
 /**
@@ -6559,13 +6561,8 @@ async function _handleDjClick(element, e) {
         if (strictParams === false) return;
     }
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before executing commands/events
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // An edit made before this click reaches the server before it: a
     // debounced dj-input still pending would otherwise arrive after the
@@ -6766,13 +6763,8 @@ async function _handleDjSubmit(element, e) {
         _submitParams(element, e.submitter), []);
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Closes #1278 — send pending debounced edits BEFORE dispatching submit.
     // Without this, a user who types a field then immediately clicks submit
@@ -6827,13 +6819,8 @@ async function _handleDjChange(element, e) {
     const strictParams = _strictFormBinding(element.getAttribute('dj-change'), e.target, changeValue);
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Read and parse attribute at fire time
     const changeHandler = element.getAttribute('dj-change');
@@ -6867,13 +6854,8 @@ async function _handleDjInput(element, e) {
     const strictParams = _strictFormBinding(element.getAttribute('dj-input'), e.target, _fieldValue(e.target));
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Read and parse attribute at fire time
     const inputHandler = element.getAttribute('dj-input');
@@ -6894,13 +6876,8 @@ async function _handleDjBlur(element, e) {
     const strictParams = _strictFormBinding(element.getAttribute('dj-blur'), e.target, _fieldValue(e.target));
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Read and parse attribute at fire time
     const blurHandler = element.getAttribute('dj-blur');
@@ -6920,13 +6897,8 @@ async function _handleDjFocus(element, e) {
     const strictParams = _strictFormBinding(element.getAttribute('dj-focus'), e.target, _fieldValue(e.target));
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Read and parse attribute at fire time
     const focusHandler = element.getAttribute('dj-focus');
@@ -6953,13 +6925,8 @@ async function _handleDjPaste(element, e) {
         if (strictPaste === false) return;
     }
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Read and parse attribute at fire time
     const pasteHandler = element.getAttribute('dj-paste');
@@ -7092,13 +7059,8 @@ async function _handleDjKeyboard(element, e, eventType, attrName) {
     const strictParams = _strictBinding(element, handlerName, keyGenerated, []);
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     const params = strictParams;
 
