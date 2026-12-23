@@ -3244,6 +3244,15 @@ window.addEventListener('pageshow', (event) => {
     setTimeout(stopSuppressing, BFCACHE_QUIET_MS);
 
     if (!liveViewWS || typeof liveViewWS.connect !== 'function') return;
+    // An SSE stream needs its view and the page's URL, and its `connect()` does
+    // not refuse a duplicate: close the one the cache froze, then open another.
+    // At once, before the browser reports the frozen one as failed.
+    if (liveViewWS.transportName === 'sse') {
+        if (!liveViewWS.enabled || !liveViewWS.primaryViewPath) return;
+        liveViewWS.disconnect({status: 'disconnected'});
+        liveViewWS.connect(liveViewWS.primaryViewPath, djustQueryParams(window.location.search));
+        return;
+    }
     // `readyState` cannot be trusted here: a socket the browser has already
     // closed to make the page eligible still reads OPEN until the close is
     // dispatched a moment later. Treating that as a healthy connection was
