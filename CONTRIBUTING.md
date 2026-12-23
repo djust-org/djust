@@ -155,6 +155,18 @@ cargo fmt
 cargo clippy -- -D warnings
 ```
 
+### Package boundaries and surface
+
+djust is one repository with bounded packages. `djust.components` and
+`djust.theming` build on core, so core does not import them: a library registers
+itself with core (a hook, a registry, an `AppConfig.ready`). The component
+runtime (`djust.components.base`) is the exception. A test holds the list of
+crossings that already exist, and the list may only shrink.
+
+Every `dj-*` attribute, setting and public class is something every later core
+change has to respect. Before adding one, check whether an existing one can do
+the job, and say in the PR why it cannot.
+
 ## Security
 
 **IMPORTANT**: All contributors must follow the security guidelines in [`docs/SECURITY_GUIDELINES.md`](docs/SECURITY_GUIDELINES.md).
