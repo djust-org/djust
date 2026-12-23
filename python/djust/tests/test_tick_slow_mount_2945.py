@@ -1,4 +1,4 @@
-"""#2945: a view whose ``tick_interval`` is shorter than its mount time must tick.
+"""#2945: a view whose ``tick_every`` is shorter than its mount time must tick.
 
 The runtime starts the tick task inside the mount (``on_view_mounted``), but
 the consumer reads the view back only after ``dispatch_mount`` returns.
@@ -29,7 +29,7 @@ class SlowMountTickView(LiveView):
     exposure_policy = "explicit"
     n = state(0)
     template = "<div dj-root>{{ n }}</div>"
-    tick_interval = 20  # far shorter than the mount below
+    tick_every = 0.02  # far shorter than the mount below
 
     def mount(self, request, **kwargs):
         time.sleep(0.3)
@@ -110,7 +110,7 @@ class _Runtime:
 
 async def _loop_exits(consumer, timeout=1):
     try:
-        await asyncio.wait_for(consumer._run_tick(5), timeout=timeout)
+        await asyncio.wait_for(consumer._run_tick(0.005), timeout=timeout)
         return True
     except asyncio.TimeoutError:
         return False
@@ -124,7 +124,7 @@ async def test_loop_waits_only_for_its_own_mounting_view():
     mounting = object()
     consumer._runtime = _Runtime(mounting)
     consumer._tick_once = _no_tick
-    task = asyncio.ensure_future(consumer._run_tick(5))
+    task = asyncio.ensure_future(consumer._run_tick(0.005))
     await asyncio.sleep(0.05)
     assert not task.done(), "must wait while its view is still mounting"
     consumer._runtime.view_instance = object()  # a different mount took over
@@ -146,7 +146,7 @@ async def test_loop_stops_when_another_view_is_mounted_on_the_socket():
         return False
 
     consumer._tick_once = tick_once
-    task = asyncio.ensure_future(consumer._run_tick(5))
+    task = asyncio.ensure_future(consumer._run_tick(0.005))
     await asyncio.sleep(0.05)
     assert beats and all(v is first for v in beats)
     consumer.view_instance = consumer._runtime.view_instance = object()

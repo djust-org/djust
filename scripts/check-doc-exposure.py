@@ -85,7 +85,7 @@ _PROVIDED_NAMES = frozenset(
 _CONFIG_NAMES = frozenset(
     """
     template template_name exposure_policy exposure_schema_version login_required
-    permission_required login_url tick_interval push_scope params_form
+    permission_required login_url tick_every push_scope params_form
     params_form_fallback http_status_of_state state_attribute temporary_assigns
     form_class model fields queryset paginate_by context_object_name success_url
     use_actors sticky sticky_id layout page_title page_meta api_name
@@ -98,7 +98,7 @@ def _framework_class_attrs() -> frozenset[str]:
     """Class-level names djust's own view classes and mixins define.
 
     A documented view that assigns one of these is configuring the framework
-    (``tick_interval = 5``, ``draft_key = "post"``), not publishing state.
+    (``tick_every = 5``, ``draft_key = "post"``), not publishing state.
     """
     names: set[str] = set()
     for path in (REPO_ROOT / "python" / "djust").rglob("*.py"):

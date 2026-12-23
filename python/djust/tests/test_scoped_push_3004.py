@@ -78,7 +78,7 @@ class _TickView(LiveView):
     pings = state(0)
     tag = state("")
     template = '<div dj-root dj-view="djust.tests.test_scoped_push_3004._TickView">{{ room }}:{{ pings }}:{{ tag }}</div>'
-    tick_interval = 50
+    tick_every = 0.05
 
     def mount(self, request, **kwargs):
         self.room = request.GET.get("room", "t1")

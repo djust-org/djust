@@ -1,7 +1,7 @@
 """#4198: an explicit view's template context carries no LiveView configuration.
 
 The legacy walk (``ContextMixin.get_context_data`` over class attributes) leaked
-``login_required``, ``sticky``, ``tick_interval`` and the other framework
+``login_required``, ``sticky``, ``tick_every`` and the other framework
 defaults into the template context (#2960); its tests are gone with the legacy
 subject. An explicit view has no class-attribute walk: only ``state()`` fields
 and ``get_context_data()`` reach the template. This pins that, with a
@@ -23,7 +23,7 @@ class Page(LiveView):
     )
     login_required = True
     sticky = True
-    tick_interval = None
+    tick_every = None
     plain_attribute = "not declared"
     greeting = state(default="hi")
 
@@ -57,7 +57,7 @@ def test_framework_config_and_plain_attributes_are_not_template_context():
     for name in (
         "login_required",
         "sticky",
-        "tick_interval",
+        "tick_every",
         "abstract",
         "template",
         "template_name",

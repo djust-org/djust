@@ -120,7 +120,7 @@ Everything else swaps cleanly:
 
 - Adding new `@event_handler` methods
 - Changing handler **bodies** (e.g. `self.count += 1` → `self.count += 2`)
-- Changing `template`, `template_name`, `page_meta`, `tick_interval`
+- Changing `template`, `template_name`, `page_meta`, `tick_every`
 - Adding public attributes
 - Editing `mount()` (not re-run on swap, but affects next mount)
 

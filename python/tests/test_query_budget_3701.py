@@ -424,7 +424,7 @@ class TestRunTimeMeasurement:
         assert warned() == []
 
     def test_the_budget_is_read_from_the_class(self, warned):
-        """``self.query_budget = n`` in mount() is config like ``tick_interval`` (#3686)."""
+        """``self.query_budget = n`` in mount() is config like ``tick_every`` (#3686)."""
 
         class InstanceOnly(Base):
             spend_mount = 3

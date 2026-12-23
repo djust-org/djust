@@ -28,7 +28,7 @@ class MountRaisesTickView(LiveView):
     exposure_policy = "explicit"
     n = state()
     template = "<div dj-root>{{ n }}</div>"
-    tick_interval = 20
+    tick_every = 0.02
 
     def mount(self, request, **kwargs):
         time.sleep(0.1)  # let the tick's first beats land during mount (#2945 wait)

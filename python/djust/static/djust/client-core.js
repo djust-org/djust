@@ -18109,7 +18109,7 @@ globalThis.djust.formPolish = {
 //     library re-rendering 50 times in 10ms produces one server event.
 //
 // Dispatch path:
-//   1. A local cancelable `dj-mutation-fire` CustomEvent bubbles from
+//   1. A local cancelable `djust:mutation` CustomEvent bubbles from
 //      the element, carrying detail={handler, payload}. Application
 //      code can preventDefault() to short-circuit the server call.
 //   2. If not cancelled, the payload is forwarded to the server via
@@ -18148,7 +18148,7 @@ function _installDjMutationFor(el) {
         if (!payload) return;
         // Local CustomEvent first — lets application code intercept or
         // short-circuit via preventDefault before the server roundtrip.
-        const ev = new CustomEvent('dj-mutation-fire', {
+        const ev = new CustomEvent('djust:mutation', {
             bubbles: true,
             cancelable: true,
             detail: { handler: handlerName, payload: payload },

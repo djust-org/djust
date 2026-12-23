@@ -19,7 +19,7 @@ so the client applies it to the right container.
 The page view is untouched: it is the session itself, its frames carry no
 ``target_id``, and a page with no sibling views creates no slot. SSE has no
 presence for any view, so a slot has none either; what a slot gets is its own
-mount, events, async work, saved state, teardown, its ``tick_interval``, the
+mount, events, async work, saved state, teardown, its ``tick_every``, the
 ``server_push`` its own code makes (#3809), and its own channel on the channel
 layer for ``push_to_view`` groups, push scopes and ``db_notify`` (#3885).
 """

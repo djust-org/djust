@@ -1046,7 +1046,7 @@ async def join_listen_channels(member: Any, view: Any) -> None:
 def maybe_start_tick_task(consumer: Any, view_class: Any) -> bool:
     """Start the periodic tick task for ``view_class`` if it opted in.
 
-    A view opts in by setting ``tick_interval`` AND overriding ``handle_tick``
+    A view opts in by setting ``tick_every`` AND overriding ``handle_tick``
     — the base implementation is a no-op, so starting a loop for it would burn
     a task per connection to render nothing.
 
@@ -1057,8 +1057,8 @@ def maybe_start_tick_task(consumer: Any, view_class: Any) -> bool:
 
     Returns whether a task was started.
     """
-    tick_interval = getattr(view_class, "tick_interval", None)
-    if not tick_interval:
+    tick_every = getattr(view_class, "tick_every", None)
+    if not tick_every:
         return False
 
     from .live_view import LiveView as _LV
@@ -1066,7 +1066,7 @@ def maybe_start_tick_task(consumer: Any, view_class: Any) -> bool:
     if view_class.handle_tick is _LV.handle_tick:
         return False
 
-    consumer._tick_task = asyncio.create_task(consumer._run_tick(tick_interval))
+    consumer._tick_task = asyncio.create_task(consumer._run_tick(tick_every))
     # The view this task ticks for, so a failed mount stops only its own task
     # (#3027). The runtime holds the mounting view when this runs.
     runtime = getattr(consumer, "_runtime", None)
@@ -9125,13 +9125,12 @@ class ViewRuntime(RuntimeTurnPort):
     async def _release_activity_events(self, view: Any) -> None:
         await self._flush_deferred_activity_events()
 
-    async def _run_tick(self, interval_ms: int) -> None:
+    async def _run_tick(self, interval: float) -> None:
         """The SSE twin of ``LiveViewConsumer._run_tick``: one :meth:`_tick_once`
-        every ``interval_ms`` until the view goes away or the task is cancelled."""
-        interval_s = interval_ms / 1000.0
+        every ``interval`` seconds until the view goes away or the task is cancelled."""
         own_view = self.view_instance
         while True:
-            await asyncio.sleep(interval_s)
+            await asyncio.sleep(interval)
             view = self.view_instance
             if view is None or (own_view is not None and view is not own_view):
                 # Closed, navigated away, or another view mounted (it has its own task).

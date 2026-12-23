@@ -19,7 +19,7 @@ suggested assertion.
 Harness (``_consumer_with_view``) lifted verbatim from
 ``test_ws_mount_flip_parity_1911.py`` (#1077 lift-from-reference) — that file's
 own docstring explains why ``_tick_once`` is driven directly rather than over a
-real socket + real timer: waiting on a real ``tick_interval`` timer is a
+real socket + real timer: waiting on a real ``tick_every`` timer is a
 wall-clock race that failed 2 of 5 runs on an unmodified ``main`` (#2124). The
 harness still uses a real, un-mocked ``LiveViewConsumer`` + real ``LiveView``
 subclass — only the socket/timer are skipped, not the object under test.
@@ -85,7 +85,7 @@ class SkipRenderTickView(LiveView):
     ``_skip_render = True`` and touched no public attr."""
 
     exposure_policy = "explicit"
-    tick_interval = 50
+    tick_every = 0.05
     template = f'<div dj-root dj-view="{_ALLOWED}.SkipRenderTickView" dj-id="0">c={{{{ c }}}}</div>'
 
     def mount(self, request, **kwargs):
@@ -103,7 +103,7 @@ class MutatingTickView(LiveView):
     ``_skip_render`` — must render normally (both snapshots taken)."""
 
     exposure_policy = "explicit"
-    tick_interval = 50
+    tick_every = 0.05
     template = f'<div dj-root dj-view="{_ALLOWED}.MutatingTickView" dj-id="0">c={{{{ c }}}}</div>'
 
     def mount(self, request, **kwargs):
@@ -123,7 +123,7 @@ class SkipRenderDespiteMutationTickView(LiveView):
     explicit skip request wins even though the state did change."""
 
     exposure_policy = "explicit"
-    tick_interval = 50
+    tick_every = 0.05
     template = (
         f'<div dj-root dj-view="{_ALLOWED}.SkipRenderDespiteMutationTickView" dj-id="0">'
         "c={{ c }}</div>"
@@ -146,7 +146,7 @@ class ForceFullHtmlWinsOverSkipRenderTickView(LiveView):
     win: the render must still happen."""
 
     exposure_policy = "explicit"
-    tick_interval = 50
+    tick_every = 0.05
     template = (
         f'<div dj-root dj-view="{_ALLOWED}.ForceFullHtmlWinsOverSkipRenderTickView" dj-id="0">'
         "c={{ c }}</div>"
@@ -170,7 +170,7 @@ class ConsumedSkipRenderTickView(LiveView):
     suppressing an unrelated later render."""
 
     exposure_policy = "explicit"
-    tick_interval = 50
+    tick_every = 0.05
     template = (
         f'<div dj-root dj-view="{_ALLOWED}.ConsumedSkipRenderTickView" dj-id="0">'
         "c={{ c }}</div>"

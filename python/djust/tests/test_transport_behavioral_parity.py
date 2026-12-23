@@ -437,10 +437,10 @@ _WS_ONLY_MARKERS = {
     "handle_mount_batch": 1,  # mount_batch multiplexer (no runtime equivalent)
     "_send_sticky_update": 1,  # sticky-child preservation across live_redirect
     "_send_child_update": 1,  # sticky-child VDOM patches
-    # ``group_add`` / ``channel_layer`` / ``tick_interval`` MOVED to ViewRuntime in
+    # ``group_add`` / ``channel_layer`` / ``tick_every`` MOVED to ViewRuntime in
     # ADR-022 Iter 3 Phase 3.3b (#1919, THE MOUNT FLIP): the WS ``on_view_mounted``
     # transport hook now performs the WS post-mount channel-layer wiring (view /
-    # presence / db_notify ``group_add``) + the periodic ``tick_interval`` task
+    # presence / db_notify ``group_add``) + the periodic ``tick_every`` task
     # start (Finding B residual), writing onto the consumer during the runtime
     # mount. They textually appear in runtime.py now (inside the WS transport hook),
     # so they are no longer WS-ONLY *symbols* and are removed from this
@@ -473,7 +473,7 @@ _WS_ONLY_MARKERS = {
     # transport-agnostic, so it is not a WS-ONLY behavior and is not in this
     # enumeration. The token's checks are pinned by test_exposure_snapshots.py
     # and test_snapshot_persistence_after_removal.py.
-    # NOTE: ``tick_interval`` was removed from this enumeration in #1919 (it MOVED
+    # NOTE: ``tick_every`` was removed from this enumeration in #1919 (it MOVED
     # into the runtime's WS ``on_view_mounted`` hook — see the block above).
     # ``_run_tick`` was never a marker here (it already appears in runtime.py
     # docstrings that reference the WS-only tick loop the event render-lock

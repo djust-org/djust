@@ -113,7 +113,7 @@ def pool(request, monkeypatch):
 class ProbeView(LiveView):
     exposure_policy = "explicit"
     template = f'<div dj-root dj-view="{MOD}.ProbeView"><b>{{{{ count }}}}</b> {{{{ note }}}}</div>'
-    tick_interval = 30
+    tick_every = 0.03
 
     def mount(self, request, **kwargs):
         self.count = 0
@@ -600,7 +600,7 @@ class AsyncHookView(LiveView):
 class AsyncResultView(LiveView):
     exposure_policy = "explicit"
     template = f'<div dj-root dj-view="{MOD}.AsyncResultView">x</div>'
-    tick_interval = 30
+    tick_every = 0.03
 
     def mount(self, request, **kwargs):
         pass

@@ -64,7 +64,7 @@ class _TickView(LiveView):
     count = state(0)
     mode = state()
     template = f'<div dj-root dj-view="{MOD}._TickView"><b>{{{{ count }}}}</b></div>'
-    tick_interval = 30
+    tick_every = 0.03
 
     def mount(self, request, **kwargs):
         self.count = 0
@@ -521,7 +521,7 @@ class _AlternatingTickView(LiveView):
     count = state(0)
     ticks = state(0)
     template = f'<div dj-root dj-view="{MOD}._AlternatingTickView"><b>{{{{ count }}}}</b></div>'
-    tick_interval = 30
+    tick_every = 0.03
 
     def mount(self, request, **kwargs):
         self.count = 0

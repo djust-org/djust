@@ -12,7 +12,7 @@ Feature limitations compared to WebSocket transport:
 - No presence tracking (requires persistent bidirectional channel)
 - No embedded child-view scoped updates (full-page updates only)
 
-What an SSE session gets from the server, as a WebSocket does: ``tick_interval`` /
+What an SSE session gets from the server, as a WebSocket does: ``tick_every`` /
 ``handle_tick()``, ``await self.server_push(handler, payload)`` from the view's own
 code (#3809), and ``push_to_view()`` groups, ``scope=`` push scopes and ``db_notify``
 (#3885): each SSE view takes a channel on the channel layer and joins the same

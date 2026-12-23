@@ -53,7 +53,7 @@ class TickWriter(Plain):
 
     exposure_policy = "explicit"
     page_url = "/tick-writer/"
-    tick_interval = 150
+    tick_every = 0.15
 
     def handle_tick(self):
         self.request.session["ticked"] = "yes"

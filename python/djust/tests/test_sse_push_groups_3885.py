@@ -1,6 +1,6 @@
 """#3885: ``push_to_view`` groups, push scopes and ``db_notify`` reach SSE sessions.
 
-#3809 slice 1 gave a view its own ``server_push`` and ``tick_interval`` over
+#3809 slice 1 gave a view its own ``server_push`` and ``tick_every`` over
 SSE; what arrives through the channel layer stayed WebSocket-only, because an
 SSE session joined no channel-layer group. These tests drive the real SSE
 stream and message views and a real ``WebsocketCommunicator`` side by side:
@@ -123,7 +123,7 @@ class BlockingPage(GroupPage):
 
 
 class BlockingTickPage(BlockingPage):
-    tick_interval = 10
+    tick_every = 0.01
 
     def handle_tick(self):
         self.n += 1

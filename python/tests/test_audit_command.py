@@ -187,10 +187,10 @@ class TestAuditClass:
         result = _audit_class(cls, "LiveView")
         assert result["template"] == "(none)"
 
-    def test_config_tick_interval(self, make_view_class):
-        cls = make_view_class(tick_interval=1000)
+    def test_config_tick_every(self, make_view_class):
+        cls = make_view_class(tick_every=1)
         result = _audit_class(cls, "LiveView")
-        assert result["config"]["tick_interval"] == 1000
+        assert result["config"]["tick_every"] == 1
 
     def test_handlers_included(self, make_view_class):
         from djust.decorators import event_handler

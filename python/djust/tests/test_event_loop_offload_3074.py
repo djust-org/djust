@@ -91,7 +91,7 @@ class _OffloadView(LiveView):
 class _TickOffloadView(_OffloadView):
     """Ticks once with a change, then ticks with nothing to render (#4166)."""
 
-    tick_interval = 400
+    tick_every = 0.4
     template = (
         '<div dj-root dj-view="djust.tests.test_event_loop_offload_3074._TickOffloadView">'
         "<b>{{ count }}</b><i>{{ label }}</i></div>"

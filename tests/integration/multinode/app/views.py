@@ -362,7 +362,7 @@ class TickView(_Probed, LiveView):
 
     exposure_policy = "explicit"
     template = "<div dj-root>" + PROBE + "</div>"
-    tick_interval = 20
+    tick_every = 0.02
     ticks_saved = state(0, persist="server")
 
     def mount(self, request, **kwargs):

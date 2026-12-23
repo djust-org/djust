@@ -215,7 +215,7 @@ class TestAttribute:
         assert FewMountQueries.query_budget is None
 
     def test_a_query_budget_assigned_in_mount_is_not_reactive_state(self):
-        """``self.query_budget = n`` in mount() is config, like ``self.tick_interval``."""
+        """``self.query_budget = n`` in mount() is config, like ``self.tick_every``."""
         from djust import state
         from djust.testing import persisted_state
 

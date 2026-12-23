@@ -109,7 +109,7 @@ Attributes:
 ### Event format
 
 ```js
-container.addEventListener('dj-viewport', (e) => {
+container.addEventListener('djust:viewport', (e) => {
     console.log(e.detail); // { event: "load_older", edge: "top", target: <container> }
 });
 ```

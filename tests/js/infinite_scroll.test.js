@@ -100,7 +100,7 @@ describe('dj-viewport-top / dj-viewport-bottom', () => {
         dom.window.djust.initInfiniteScroll(dom.window.document);
         const first = dom.window.document.getElementById('row-0');
         const events = [];
-        dom.window.document.addEventListener('dj-viewport', e => events.push(e.detail));
+        dom.window.document.addEventListener('djust:viewport', e => events.push(e.detail));
 
         dom.window.__fireIntersection(first, true);
         expect(events.length).toBe(1);
@@ -142,7 +142,7 @@ describe('dj-viewport-top / dj-viewport-bottom', () => {
         dom.window.djust.initInfiniteScroll(dom.window.document);
         const last = dom.window.document.getElementById('row-2');
         const events = [];
-        dom.window.document.addEventListener('dj-viewport', e => events.push(e.detail));
+        dom.window.document.addEventListener('djust:viewport', e => events.push(e.detail));
 
         dom.window.__fireIntersection(last, true);
         expect(events.length).toBe(1);
@@ -156,7 +156,7 @@ describe('dj-viewport-top / dj-viewport-bottom', () => {
         const container = dom.window.document.getElementById('feed');
         const first = dom.window.document.getElementById('row-0');
         const events = [];
-        dom.window.document.addEventListener('dj-viewport', e => events.push(e.detail));
+        dom.window.document.addEventListener('djust:viewport', e => events.push(e.detail));
 
         dom.window.__fireIntersection(first, true);
         expect(events.length).toBe(1);
@@ -172,7 +172,7 @@ describe('dj-viewport-top / dj-viewport-bottom', () => {
         const first = dom.window.document.getElementById('row-0');
         const last = dom.window.document.getElementById('row-2');
         const events = [];
-        dom.window.document.addEventListener('dj-viewport', e => events.push(e.detail));
+        dom.window.document.addEventListener('djust:viewport', e => events.push(e.detail));
 
         dom.window.__fireIntersection(first, true);
         dom.window.__fireIntersection(last, true);
@@ -192,7 +192,7 @@ describe('dj-viewport-top / dj-viewport-bottom', () => {
         dom.window.djust.initInfiniteScroll(dom.window.document);
         const first = dom.window.document.getElementById('row-0');
         const events = [];
-        dom.window.document.addEventListener('dj-viewport', e => events.push(e.detail));
+        dom.window.document.addEventListener('djust:viewport', e => events.push(e.detail));
 
         dom.window.__fireIntersection(first, false);
         expect(events.length).toBe(0);

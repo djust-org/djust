@@ -109,7 +109,7 @@ class DictTemp(LiveView):
 
 class TickFeed(LiveView):
     exposure_policy = "explicit"
-    tick_interval = 50
+    tick_every = 0.05
     template = f'<div dj-view="{MODULE}.TickFeed" dj-id="0"><div id="list">{{% for r in streams.rows %}}<div id="rows-{{{{ r.id }}}}">{{{{ r.body }}}}</div>{{% endfor %}}</div></div>'
 
     def mount(self, request, **kwargs):

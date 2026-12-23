@@ -169,6 +169,11 @@ REMOVED_VIEW_ATTRIBUTES: dict[str, str] = {
         "debug panel's State tab now has the Share button: list the fields it must "
         "leave out in LIVEVIEW_CONFIG['bug_capture_default_scrub']"
     ),
+    # Milliseconds, where every other interval of the Python API is in seconds.
+    "tick_interval": (
+        "it was in milliseconds; use tick_every, in seconds (tick_interval = 2000 becomes "
+        "tick_every = 2)"
+    ),
     # #4199: an explicit view's background work is always cancelled on disconnect.
     "cancel_async_on_disconnect": (
         "a view's background work is always cancelled when its connection closes; delete the "
@@ -206,9 +211,9 @@ REMOVED_HANDLER_ARGUMENT_VALUES: dict[str, tuple[str, frozenset[str], str]] = {
 }
 
 #: The :data:`REMOVED_VIEW_ATTRIBUTES` that :func:`upgrade_inspection` lets
-#: through at class creation. Only #4199's refusal: the others were refused
-#: before ``djust_exposure_inventory --fix`` (#4209) existed.
-UPGRADE_PERMITTED_VIEW_ATTRIBUTES = frozenset({"cancel_async_on_disconnect"})
+#: through at class creation. #4199's refusal and ``tick_interval``: the others were
+#: refused before ``djust_exposure_inventory --fix`` (#4209) existed.
+UPGRADE_PERMITTED_VIEW_ATTRIBUTES = frozenset({"cancel_async_on_disconnect", "tick_interval"})
 
 _UPGRADE_INSPECTION: ContextVar[bool] = ContextVar("djust_upgrade_inspection", default=False)
 
@@ -219,7 +224,7 @@ def upgrade_inspection() -> Iterator[None]:
 
     Inside the block, a class or handler that states one of the removed 1.3 spellings
     (``exposure_policy = "legacy"``, ``@event_handler(parameter_policy="legacy")``,
-    ``cancel_async_on_disconnect = True``) is created instead of refused, so the command
+    ``cancel_async_on_disconnect = True``, ``tick_interval = 2000``) is created instead of refused, so the command
     can inventory and rewrite it. The permit only creates classes: constructing or
     mounting a view that states a removed spelling is refused everywhere, inside the
     block too. A ``parameter_policy="legacy"`` handler created inside the block still

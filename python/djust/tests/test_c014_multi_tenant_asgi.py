@@ -4,7 +4,7 @@ missing TENANT_LIMIT_SET_CALLS.
 
 Under ASGI + django-tenants, every WS event re-enters TenantMainMiddleware
 and emits a redundant `SET search_path`. Without TENANT_LIMIT_SET_CALLS,
-LiveView traffic (tick_interval, push_to_view, presence, @notify_on_save)
+LiveView traffic (tick_every, push_to_view, presence, @notify_on_save)
 can exhaust the Postgres connection pool. C014 fires at startup when the
 3 trigger conditions are all met.
 

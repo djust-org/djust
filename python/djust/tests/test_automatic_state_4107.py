@@ -1277,7 +1277,7 @@ class Names(_Base):
         self.flash_rows = ["x"]
         self.page_title = "Title"
         self.client_timezone = "Europe/Paris"
-        self.tick_interval = 5
+        self.tick_every = 0.005
 
     @event_handler()
     def inc(self, **kwargs):

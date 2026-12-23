@@ -184,7 +184,7 @@ STATE_ROWS = (
     ),
     Row(
         "tick",
-        "`tick_interval` / `handle_tick()`",
+        "`tick_every` / `handle_tick()`",
         "Nothing: a counter the tick changes is saved like any other state.",
     ),
     Row(

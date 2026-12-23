@@ -1,0 +1,1 @@
+- **Breaking: `tick_interval` is now `tick_every`, in seconds.** `tick_interval = 2000` becomes `tick_every = 2`, so that a view's intervals all use one unit. A view that still sets `tick_interval` is refused when its class is created, and the message names the replacement.

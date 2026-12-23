@@ -463,7 +463,7 @@ class ServerTurns(HeldQuerySet):
     """Server-originated turns that write and change nothing on the view."""
 
     _listen_channels = frozenset({"held_rows_4112"})
-    tick_interval = None
+    tick_every = None
 
     def handle_go(self, **kwargs: Any) -> None:
         _rename()
@@ -492,7 +492,7 @@ TICKED: set = set()
 class TickWrites(HeldQuerySet):
     """Writes on its first tick and changes nothing on the view (the flag is not on it)."""
 
-    tick_interval = 50
+    tick_every = 0.05
 
     def handle_tick(self) -> None:
         if TAG["value"] not in TICKED:
@@ -2465,7 +2465,7 @@ class TickWritesUsers(HeldQuerySet):
     """A tick that writes ``auth_user`` (a last-seen stamp): the framework's own
     per-turn user check reads ``auth_user`` and must not put it in R."""
 
-    tick_interval = 50
+    tick_every = 0.05
 
     def handle_tick(self) -> None:
         get_user_model().objects.filter(username="owner" + TAG["value"]).update(last_login=None)

@@ -1,4 +1,4 @@
-"""#3809 slice 1: ``self.server_push()``, ``self.live_transport`` and ``tick_interval`` over SSE.
+"""#3809 slice 1: ``self.server_push()``, ``self.live_transport`` and ``tick_every`` over SSE.
 
 A page that follows a long-running job with a background ``create_task`` and
 renders each step with a push froze over SSE: the push, the tick and the
@@ -171,7 +171,7 @@ class BoomPage(LiveView):
 class AuthTickPage(LiveView):
     exposure_policy = "explicit"
     login_required = True
-    tick_interval = 10
+    tick_every = 0.01
     template = "<div dj-root><b>{{ ticks }}</b></div>"
 
     def mount(self, request, **kwargs):
@@ -191,7 +191,7 @@ class AuthPushPage(PushPage):
 class KickTickPage(LiveView):
     exposure_policy = "explicit"
     template = "<div dj-root><b>{{ ticks }}</b></div>"
-    tick_interval = 10
+    tick_every = 0.01
 
     def mount(self, request, **kwargs):
         self.ticks = 0
@@ -218,7 +218,7 @@ class OverridePage(GuardedPage):
 class LongTickPage(LiveView):
     exposure_policy = "explicit"
     template = "<div dj-root>x</div>"
-    tick_interval = 30000
+    tick_every = 30
 
     def handle_tick(self):
         pass
@@ -227,7 +227,7 @@ class LongTickPage(LiveView):
 class TickPage(LiveView):
     exposure_policy = "explicit"
     template = "<div dj-root><b id='t'>{{ ticks }}</b></div>"
-    tick_interval = 10
+    tick_every = 0.01
 
     def mount(self, request, **kwargs):
         self.ticks = 0
@@ -248,11 +248,11 @@ class QuietTickPage(TickPage):
 
 
 class NoTickPage(LiveView):
-    """Sets ``tick_interval`` but does not override ``handle_tick``."""
+    """Sets ``tick_every`` but does not override ``handle_tick``."""
 
     exposure_policy = "explicit"
     template = "<div dj-root>x</div>"
-    tick_interval = 10
+    tick_every = 0.01
 
 
 class ExplicitPushPage(LiveView):
@@ -677,11 +677,11 @@ async def test_server_push_validates_its_arguments():
 
 
 # ---------------------------------------------------------------------------
-# (C) tick_interval over SSE
+# (C) tick_every over SSE
 # ---------------------------------------------------------------------------
 
 
-async def test_tick_interval_ticks_the_page_over_sse(wrapper):
+async def test_tick_every_ticks_the_page_over_sse(wrapper):
     session, _key = await _sse(TICK, "/tick/")
     view = session.view_instance
     frames = await _sse_frames(

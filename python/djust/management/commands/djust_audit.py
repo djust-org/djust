@@ -267,9 +267,9 @@ def _audit_class(
 
     # Config flags
     config = {}
-    tick = getattr(cls, "tick_interval", None)
+    tick = getattr(cls, "tick_every", None)
     if tick is not None:
-        config["tick_interval"] = tick
+        config["tick_every"] = tick
     temp_assigns = getattr(cls, "temporary_assigns", None)
     if temp_assigns:
         config["temporary_assigns"] = (
@@ -1284,8 +1284,8 @@ class Command(BaseCommand):
 
                 # Config flags
                 config = audit["config"]
-                if config.get("tick_interval"):
-                    self.stdout.write("    Tick:       %dms" % config["tick_interval"])
+                if config.get("tick_every"):
+                    self.stdout.write("    Tick:       every %ss" % config["tick_every"])
                 if config.get("temporary_assigns"):
                     self.stdout.write(
                         "    Temp assigns: %s"

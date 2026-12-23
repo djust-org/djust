@@ -127,7 +127,7 @@ its CSS variables (`--color-text-primary` and others) are set there too.
 
 ## What does not work yet
 
-- **Updates from the server** (`tick_interval`, `push_to_view`, presence)
+- **Updates from the server** (`tick_every`, `push_to_view`, presence)
   arrive only with the page's next event, or with `poll_interval`. Background
   work started by an event (`start_async`, `@background`) is always collected.
 - **Uploads** and **navigation** (`dj-navigate`, `dj-patch`, `live_redirect`).

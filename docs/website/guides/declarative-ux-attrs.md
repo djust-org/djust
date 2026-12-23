@@ -49,13 +49,13 @@ class ChartView(LiveView):
 
 ### Dispatch path
 
-1. A local cancelable `dj-mutation-fire` CustomEvent bubbles from the element.
+1. A local cancelable `djust:mutation` CustomEvent bubbles from the element.
 2. If not `preventDefault()`ed, the payload is forwarded to `window.djust.handleEvent` — the standard djust event pipeline.
 
 Application code can short-circuit the server call by listening and calling `preventDefault()`:
 
 ```js
-document.addEventListener('dj-mutation-fire', (e) => {
+document.addEventListener('djust:mutation', (e) => {
     if (shouldSkip(e.detail.handler)) e.preventDefault();
 });
 ```
@@ -64,7 +64,7 @@ document.addEventListener('dj-mutation-fire', (e) => {
 
 - Don't list sensitive attributes (e.g. a password input's `value`) in `dj-mutation-attr`. The attribute name is included in the server payload — not the value, but still noisy for audit logs.
 - Bursts of mutations are coalesced into a single server event via `dj-mutation-debounce` (milliseconds). Default 150 ms is a good balance for typical chart re-renders.
-- The event runs on the page's view, even when the element sits inside a component or a `{% live_render %}` child (it carries no owner context), and the browser follows that view's handler contract (#4225). A handler under the strict parameter policy receives only the generated values it declares (`mutation`, `attrs`, `added`, `removed`), plus the element's `dj-value-*` arguments; the `dj-mutation-fire` event's `detail.payload` is unchanged.
+- The event runs on the page's view, even when the element sits inside a component or a `{% live_render %}` child (it carries no owner context), and the browser follows that view's handler contract (#4225). A handler under the strict parameter policy receives only the generated values it declares (`mutation`, `attrs`, `added`, `removed`), plus the element's `dj-value-*` arguments; the `djust:mutation` event's `detail.payload` is unchanged.
 
 ---
 
@@ -129,10 +129,10 @@ The `{% djust_track_static %}` tag is purely a discoverability convenience — t
    - Over SSE, they ride the stream URL as `_djust_track_static` parameters, capped at about 4 KB of query string. The stream GET is the SSE mount, and the browser's automatic EventSource reconnect replays that URL.
 
    The mount reply lists as `stale_static` each URL that names an older hashed build of an asset the current manifest still has. For example, `js/app.0123456789ab.js` is stale when the manifest now maps `js/app.js` to `js/app.ba9876543210.js`. A URL the server cannot judge is never reported: an unhashed name, a URL outside `STATIC_URL`, another origin's asset, or an asset missing from the manifest.
-4. If any URL changed (step 2) or was reported stale (step 3), djust dispatches a `dj:stale-assets` CustomEvent on `document`:
+4. If any URL changed (step 2) or was reported stale (step 3), djust dispatches a `djust:stale-assets` CustomEvent on `document`:
 
 ```js
-document.addEventListener('dj:stale-assets', (e) => {
+document.addEventListener('djust:stale-assets', (e) => {
     console.log('stale assets:', e.detail.changed);
     // e.detail.changed = ['/static/js/app.NEW.js', ...]
     showUpdatePrompt();
@@ -151,7 +151,7 @@ Any one `[dj-track-static="reload"]` element going stale triggers `window.locati
 
 ### Caveats
 
-- **Rolling deploys.** While old and new pods both serve traffic, a client that reconnects to a pod still running the older build is told that its newer assets are stale. A `"reload"` asset can then reload the page more than once until the rollout completes. Pin reconnects to the new build (for example with session affinity), or use the `dj:stale-assets` event and show a prompt instead of `"reload"`.
+- **Rolling deploys.** While old and new pods both serve traffic, a client that reconnects to a pod still running the older build is told that its newer assets are stale. A `"reload"` asset can then reload the page more than once until the rollout completes. Pin reconnects to the new build (for example with session affinity), or use the `djust:stale-assets` event and show a prompt instead of `"reload"`.
 - The snapshot is taken once at page load. If an asset is removed from the DOM by a VDOM morph, it's treated as unchanged (we can't distinguish "removed" from "replaced"). Low-impact in practice because `[dj-track-static]` elements live in `<head>` and rarely get morphed.
 - The `djust:ws-reconnected` CustomEvent (dispatched by `03-websocket.js` on every reconnect) is the trigger. Application code can listen for that event too if you want custom reconnect behavior — it's a public contract.
 

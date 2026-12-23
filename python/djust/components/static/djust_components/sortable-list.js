@@ -228,7 +228,7 @@
       }
       var ids = order(this.el);
       this.el.dispatchEvent(
-        new CustomEvent("dj-reorder", {
+        new CustomEvent("djust:reorder", {
           bubbles: true,
           detail: { event: this.el.getAttribute("data-move-event") || "", order: ids },
         })

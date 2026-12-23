@@ -49,7 +49,7 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
         // point that dj-click / dj-change / dj-submit use
         // (11-event-handler.js exposes this as window.djust.handleEvent).
         const detail = { event: eventName, edge, target: container };
-        container.dispatchEvent(new CustomEvent('dj-viewport', {
+        container.dispatchEvent(new CustomEvent('djust:viewport', {
             bubbles: true,
             detail,
         }));

@@ -829,7 +829,7 @@ def _one_of(cls, first=False):
 
 
 class Ticking(_Counted, LiveView):
-    tick_interval = 30
+    tick_every = 0.03
     template = '<div dj-root dj-view="' + MOD + '.Ticking"><b>ticks {{ count }}</b></div>'
 
     def handle_tick(self):

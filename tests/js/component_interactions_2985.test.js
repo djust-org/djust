@@ -289,7 +289,7 @@ describe('SortableList', () => {
         const env = boot(SORTABLE_LIST(), 'sortable-list.js');
         const [a, , c] = env.$$('li');
         const seen = [];
-        env.$('ul').addEventListener('dj-reorder', (e) => seen.push(e.detail));
+        env.$('ul').addEventListener('djust:reorder', (e) => seen.push(e.detail));
         rect(c, { top: 0, height: 40 });
         dragEvent(env.window, 'dragstart', { target: a });
         dragEvent(env.window, 'drop', { target: c, clientY: 30 });

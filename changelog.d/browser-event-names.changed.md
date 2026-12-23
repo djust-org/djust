@@ -1,0 +1,1 @@
+- **Breaking: five browser events are renamed to djust's `djust:` prefix.** `dj:stale-assets`, `dj-mutation-fire`, `dj-viewport`, `dj-reorder` and `dj-resize` are now `djust:stale-assets`, `djust:mutation`, `djust:viewport`, `djust:reorder` and `djust:resize`. Their `detail` is unchanged. Update the name in each `addEventListener`.

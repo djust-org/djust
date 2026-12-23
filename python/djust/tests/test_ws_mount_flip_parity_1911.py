@@ -188,11 +188,11 @@ class PlainMountView(LiveView):
 
 
 class TickView(LiveView):
-    """A view with a short ``tick_interval`` whose ``handle_tick`` changes public
+    """A view with a short ``tick_every`` whose ``handle_tick`` changes public
     state — so the tick loop emits a ``source="tick"`` render frame."""
 
     exposure_policy = "explicit"
-    tick_interval = 50  # ms
+    tick_every = 0.05
     template = f'<div dj-root dj-view="{_ALLOWED}.TickView" dj-id="0">t={{{{ t }}}}</div>'
 
     def mount(self, request, **kwargs):
@@ -206,12 +206,12 @@ class TickView(LiveView):
 
 
 class StaticTickView(LiveView):
-    """Gate-off control: ``tick_interval`` is set but ``handle_tick`` changes
+    """Gate-off control: ``tick_every`` is set but ``handle_tick`` changes
     NOTHING, so the #560 no-change guard must suppress the render. Proves a
     tick frame comes from a STATE CHANGE, not merely from a tick firing."""
 
     exposure_policy = "explicit"
-    tick_interval = 50  # ms
+    tick_every = 0.05
     template = f'<div dj-root dj-view="{_ALLOWED}.StaticTickView" dj-id="0">t={{{{ t }}}}</div>'
 
     def mount(self, request, **kwargs):
@@ -225,7 +225,7 @@ class StaticTickView(LiveView):
 
 
 class NoTickView(LiveView):
-    """Gate-off control: NO ``tick_interval`` → no tick frame ever (proves the
+    """Gate-off control: NO ``tick_every`` → no tick frame ever (proves the
     tick frame comes from the interval opt-in, not from every mount)."""
 
     exposure_policy = "explicit"
@@ -575,7 +575,7 @@ class TestGroupAddReachability:
 @pytest.mark.asyncio
 class TestTickAtMount:
     async def test_tick_once_emits_a_source_tick_frame(self):
-        """One tick iteration on a ``tick_interval`` view emits a
+        """One tick iteration on a ``tick_every`` view emits a
         ``source="tick"`` render frame with NO client event.
 
         Driven by calling :meth:`_tick_once` directly rather than waiting for a
@@ -599,7 +599,7 @@ class TestTickAtMount:
             f"{[(f.get('type'), f.get('source')) for f in consumer.sent]}"
         )
 
-    async def test_mount_starts_the_tick_task_for_a_tick_interval_view(self):
+    async def test_mount_starts_the_tick_task_for_a_tick_every_view(self):
         """The other half of what the wall-clock test proved: mount STARTS the
         loop. Asserted structurally against the runtime's mount path, so it
         does not depend on any tick actually having fired yet."""
@@ -610,7 +610,7 @@ class TestTickAtMount:
 
         try:
             assert consumer._tick_task is not None, (
-                "mounting a tick_interval view must start the tick task"
+                "mounting a tick_every view must start the tick task"
             )
             assert not consumer._tick_task.done(), "the tick task must still be running"
         finally:
@@ -623,7 +623,7 @@ class TestTickAtMount:
         this pins that the mount path actually applies it. Both are needed:
         the first version of this PR had only the rule test, and deleting the
         call site in ``runtime.py`` left the entire 9948-test suite green while
-        every ``tick_interval`` view silently stopped ticking in production —
+        every ``tick_every`` view silently stopped ticking in production —
         the #1859 decorative-pin failure the PR cites as its own justification.
         """
         from djust.runtime import WSConsumerTransport
@@ -642,13 +642,13 @@ class TestTickAtMount:
 
         try:
             assert consumer._tick_task is not None, (
-                "the runtime mount hook must start the tick task for a tick_interval view"
+                "the runtime mount hook must start the tick task for a tick_every view"
             )
         finally:
             if consumer._tick_task is not None:
                 consumer._tick_task.cancel()
 
-    async def test_gate_off_runtime_mount_hook_skips_a_view_without_tick_interval(self):
+    async def test_gate_off_runtime_mount_hook_skips_a_view_without_tick_every(self):
         """GATE-OFF (#1468) for the wiring test: the same mount hook on a view
         that did NOT opt in must start nothing — so the assertion above cannot
         pass merely because mounting always creates a task."""
@@ -668,7 +668,7 @@ class TestTickAtMount:
 
         try:
             assert consumer._tick_task is None, (
-                "a view without tick_interval must not start a tick task"
+                "a view without tick_every must not start a tick task"
             )
         finally:
             if consumer._tick_task is not None:
@@ -697,8 +697,8 @@ class TestTickAtMount:
         assert await consumer._tick_once() is False
         assert consumer.sent == []
 
-    async def test_gate_off_no_tick_interval_no_tick_frame(self):
-        """GATE-OFF (#1468): an identical mount on a view WITHOUT ``tick_interval``
+    async def test_gate_off_no_tick_every_no_tick_frame(self):
+        """GATE-OFF (#1468): an identical mount on a view WITHOUT ``tick_every``
         emits NO tick frame within the same window — proving the tick frame comes
         from the interval opt-in starting the loop at mount, not from every
         mount."""
@@ -710,7 +710,7 @@ class TestTickAtMount:
             frames = await _drain_available(communicator, timeout=1)
             tick_frames = [f for f in frames if f.get("source") == "tick"]
             assert not tick_frames, (
-                "a view without tick_interval must NOT emit a tick frame; got "
+                "a view without tick_every must NOT emit a tick frame; got "
                 f"{[(f.get('type'), f.get('source')) for f in frames]}"
             )
 
