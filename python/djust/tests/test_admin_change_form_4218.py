@@ -844,3 +844,15 @@ async def test_a_save_carrying_only_fields_the_page_does_not_edit_saves_nothing(
     answers = await run.play([("save_and_continue", {"status": "maintenance"})])
     assert "nothing was saved" in _text(answers), answers
     assert await sync_to_async(lambda: Property.objects.get(pk=row.pk).status)() == "available"
+
+
+def test_a_multiple_choice_field_shows_every_chosen_value():
+    """A single select can hold one of the values, so a Save would drop the others."""
+    from djust.admin_ext.adapters import AdminTailwindAdapter
+
+    field = forms.MultipleChoiceField(
+        required=False, choices=[("Letters", [("a", "A"), ("b", "B")]), ("c", "C")]
+    )
+    page = _Page(AdminTailwindAdapter().render_field(field, "tags", ["a", "c"], []))
+    assert page.current(page.control("tags")) == ["a", "c"]
+    assert len(page.control("tags")["options"]) == 3

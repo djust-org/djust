@@ -314,7 +314,7 @@ class AdminTailwindAdapter(TailwindAdapter):
             html += 'rows="4" dj-input="validate_field"'
             if field.required:
                 html += " required"
-            html += f">{escape(str(value) if value else '')}</textarea>"
+            html += f">{escape('' if value is None else str(value))}</textarea>"
             return html
 
         elif field_type == "checkbox":
@@ -330,16 +330,33 @@ class AdminTailwindAdapter(TailwindAdapter):
 
         elif field_type == "select":
             html = f'<select name="{field_name}" id="id_{field_name}" class="{field_class}" '
+            multiple = getattr(field.widget, "allow_multiple_selected", False)
+            if multiple:
+                html += "multiple "
             html += 'dj-change="validate_field">'
 
-            if not field.required:
+            selected = self._selected_values(value)
+
+            def option(choice_value: Any, choice_label: Any) -> str:
+                raw = "" if choice_value is None else str(choice_value)
+                chosen = "selected" if raw in selected else ""
+                return (
+                    f'<option value="{escape(raw)}" {chosen}>{escape(str(choice_label))}</option>'
+                )
+
+            # One empty option for an optional field: a model field's choices already have it.
+            choices = list(field.choices)
+            blank = any(v is None or str(v) == "" for v, _ in self._flat_choices(choices))
+            if not field.required and not blank and not multiple:
                 html += '<option value="">---------</option>'
 
-            for choice_value, choice_label in field.choices:
-                selected = "selected" if str(value) == str(choice_value) else ""
-                opt_val = escape(str(choice_value))
-                opt_label = escape(str(choice_label))
-                html += f'<option value="{opt_val}" {selected}>{opt_label}</option>'
+            for choice_value, choice_label in choices:
+                if isinstance(choice_label, (list, tuple)):
+                    html += f'<optgroup label="{escape(str(choice_value))}">'
+                    html += "".join(option(v, label) for v, label in choice_label)
+                    html += "</optgroup>"
+                else:
+                    html += option(choice_value, choice_label)
 
             html += "</select>"
             return html

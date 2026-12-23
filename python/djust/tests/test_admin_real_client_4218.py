@@ -487,3 +487,17 @@ async def test_a_stored_value_the_field_no_longer_accepts_is_not_dropped(django_
     assert await read() == ("seed", row.keeper_id)
     await _save_on(admin, url, {"name": "renamed", "keeper": str(ok.pk)}, "save_and_continue")
     assert await read() == ("renamed", ok.pk)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+@pytest.mark.parametrize("typed, kind", [({}, "v"), ({"kind": "c"}, "c"), ({"kind": ""}, "")])
+async def test_grouped_choices_are_kept_and_can_be_chosen(django_user_model, typed, kind):
+    row = await sync_to_async(Kept.objects.create)(name="seed", kind="v")
+    admin = await _admin(django_user_model)
+    page = await sync_to_async(admin.page)(_change_url(row))
+    select = page[page.index('<select name="kind"') :].split("</select>")[0]
+    assert '<optgroup label="Audio">' in select and select.count("---------") == 1
+    await _save_on(admin, _change_url(row), {"name": "renamed", **typed}, "save_and_continue")
+    saved = await sync_to_async(Kept.objects.values_list("name", "kind").get)(pk=row.pk)
+    assert saved == ("renamed", kind)
