@@ -96,6 +96,8 @@ function registerEventRequest(transport, eventName, triggerElement) {
     // {status, reply, error}. Rides on the promise, so every transport's
     // sendEvent hands it out unchanged.
     promise.outcome = new Promise(settle => _pendingEventOutcomes.set(ref, settle));
+    // For the optimistic local writes this event answers (55-local-bindings.js).
+    promise.ref = ref;
     return { ref, promise };
 }
 
@@ -126,11 +128,12 @@ function rememberAsyncBatch(transport, data, eventName, trigger) {
 }
 
 /** Completion is a separate control message, not a foreground acknowledgement. */
-function completeAsyncBatch(transport, token) {
+function completeAsyncBatch(transport, token, status = 'ok') {
     const batch = _pendingAsyncBatches.get(token);
     if (!batch || batch.transport !== transport) return;
     _pendingAsyncBatches.delete(token);
     if (batch.eventName) globalLoadingManager.stopLoading(batch.eventName, batch.trigger);
+    window.djust._localBindings?.settle(token, status);
 }
 
 /**
@@ -186,10 +189,11 @@ function cancelEventRequests(transport, ref = null, why = null) {
     for (const key of refs) {
         const event = acknowledgeEventRequest(transport, { ...why, ref: key, cancelled: true });
         if (event?.eventName) globalLoadingManager.stopLoading(event.eventName, event.trigger);
+        if (event) window.djust._localBindings?.settle(key, why?.status || 'cancelled');
     }
     if (ref == null) {
         for (const [token, batch] of _pendingAsyncBatches) {
-            if (batch.transport === transport) completeAsyncBatch(transport, token);
+            if (batch.transport === transport) completeAsyncBatch(transport, token, why?.status || 'cancelled');
         }
     }
 }

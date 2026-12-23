@@ -714,6 +714,11 @@ def check_templates(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
 
     for name in component_template_names():
         included_by.setdefault(name, set()).add("<component %s>" % name)
+    # So does an island's (``@island(...)``), inside the page of its view.
+    from djust.islands import template_names as island_template_names
+
+    for name in island_template_names():
+        included_by.setdefault(name, set()).add("<island %s>" % name)
     from djust._template_bindings import django_engine
 
     try:

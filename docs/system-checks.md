@@ -1357,7 +1357,7 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 ### T031 — Invalid browser-local declaration
 - **Severity**: Warning
 - **Method**: Static scan of LiveView and LiveComponent templates.
-- **What it detects**: Invalid literal scope declarations, binding expressions, initial attributes, or local commands. It also detects conflicting owners of a presentation attribute.
+- **What it detects**: Invalid literal scope declarations, binding expressions, initial attributes, or local commands. It also detects conflicting owners of a presentation attribute, and an optimistic local command with no later `push` in its chain.
 - **Fix**: Follow the hint for the declaration. See [Browser-local state](website/guides/js-commands.md#browser-local-state).
 - **Suppression**: `{# noqa: T031 -- <reason> #}` on the declaration line or the line above, or `DJUST_CONFIG = {"suppress_checks": ["T031"]}`.
 
