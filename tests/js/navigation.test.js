@@ -101,6 +101,8 @@ function createNavSourceEnv(bodyHtml = '', liveViewWSMock = null, opts = {}) {
     const wsConnected = opts.wsConnected !== undefined ? opts.wsConnected : true;
     window.__wsConnected = wsConnected;
     window.eval('function isWSConnected() { return !!window.__wsConnected; }');
+    // The bundle-wide page-container helper (03-websocket.js, #2632).
+    window.eval('function findPageViewContainer() { return document.querySelector("[dj-view]:not([dj-sticky-root]):not([data-djust-embedded])"); }');
 
     // safeNavigationTarget spy: faithful-enough — accepts same-origin string
     // paths (returns them unchanged), rejects non-strings/cross-origin like the

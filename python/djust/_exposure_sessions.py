@@ -274,7 +274,14 @@ def request_binding(request: Any) -> "StateBinding":
         # A page route always starts with "/", so the slot form (which starts
         # with "slot:") cannot equal any page's, whatever characters its path holds.
         route = f"slot:{quote(slot, safe='')}:{route}"
-    return StateBinding(request.session.session_key, user_id, tenant_id, route)
+    session_key = request.session.session_key
+    if not session_key:
+        raise ExposureError(
+            "This LiveView has no session to keep its state in. A page that is not a "
+            "LiveView itself has to start one: call request.session.create() in its view "
+            "when request.session.session_key is empty."
+        )
+    return StateBinding(session_key, user_id, tenant_id, route)
 
 
 def server_state_adapter(

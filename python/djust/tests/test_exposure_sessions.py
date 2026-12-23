@@ -216,3 +216,16 @@ def test_envelope_overhead_counts_towards_storage_budget(store):
 def test_invalid_ttl_rejected(store, value):
     with pytest.raises(ExposureError, match="lifetime"):
         ServerStateSession(store.session, store.contract, store.binding, max_age=value)
+
+
+def test_a_request_with_no_session_says_how_to_start_one(rf):
+    """An ordinary page with a lazy view in it: nothing has started a session."""
+    from django.contrib.auth.models import AnonymousUser
+
+    from djust._exposure_sessions import request_binding
+
+    request = rf.get("/orders/")
+    request.user = AnonymousUser()
+    request.session = SessionStore()
+    with pytest.raises(ExposureError, match=r"request\.session\.create\(\)"):
+        request_binding(request)
