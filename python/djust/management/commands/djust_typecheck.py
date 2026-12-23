@@ -418,6 +418,22 @@ def _globals_from_settings() -> Set[str]:
     return {str(x) for x in raw}
 
 
+def _provider_context_names(cls: type) -> Set[str]:
+    """Names the view's registered context providers render.
+
+    A framework mixin (``LiveTaskMixin``, ``PresenceMixin``, ...) sets these in its
+    own ``get_context_data()``, which the AST walk skips with the rest of djust.
+    ``djust.T027`` counts them the same way.
+    """
+    from djust._exposure import ExposureError, provider_contracts_for
+
+    try:
+        return {name for contract in provider_contracts_for(cls) for name in contract.rendered}
+    except ExposureError:
+        # An invalid manifest raises when the view renders; it is not this check's finding.
+        return set()
+
+
 def _check_view_source(
     cls: type, template_name: Optional[str], src: str, verbose: bool = False
 ) -> Optional[Dict[str, Any]]:
@@ -438,6 +454,7 @@ def _check_view_source(
     available = set(_ALWAYS_AVAILABLE)
     available |= _public_class_attrs(cls)
     available |= _extract_context_keys_from_ast(cls)
+    available |= _provider_context_names(cls)
     available |= _extract_template_locals(src)
     available |= _globals_from_settings()
 

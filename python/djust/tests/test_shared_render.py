@@ -15,10 +15,13 @@ from asgiref.sync import sync_to_async
 from django.contrib.auth.models import Group, User
 from django.template import engines
 from django.urls import include, path
+from django.utils import timezone
 
 from djust import LiveView, _live_queries, _shared_render, event_handler, sse, state
 from djust.decorators import push_handler
 from djust.islands import island
+from djust.live_tasks import LiveTaskMixin
+from djust.models import LiveTaskRun
 from djust.push import apush_to_view
 from djust.sse import sse_urlpatterns
 from djust.tenants import TenantInfo, TenantMixin, get_current_tenant
@@ -155,6 +158,17 @@ class PublicRequest(_Base):
         return super().get_context_data(where=self.request.path, **kwargs)
 
 
+class ShowsTasks(LiveTaskMixin, _Base):
+    template = (
+        "<div dj-root>{% for key in live_tasks %}<i>{{ key }}</i>{% endfor %}" + LIST + "</div>"
+    )
+
+    @push_handler
+    def refresh(self, **kwargs):
+        super().refresh(**kwargs)
+        self._load_live_tasks()
+
+
 class PerTenant(TenantMixin, _Base):
     """Two tenants on one host and URL, told apart by something outside the render."""
 
@@ -212,6 +226,7 @@ urlpatterns = [
             ChangesItself,
             PerTenant,
             HasIsland,
+            ShowsTasks,
         ]
     ),
     path("publicrequest/<int:board>/", PublicRequest.as_view()),
@@ -384,6 +399,28 @@ async def test_a_permission_check_is_never_shared():
     await add_group("row")
     await _push(ReadsPerms, pages)
     assert ["may-add" in _held(v) for v in _live_views()] == [True, False]
+    await _close(pages)
+
+
+async def test_background_tasks_stay_with_their_owner():
+    pages = await _open(ShowsTasks)
+    now = timezone.now()
+    for view, name in zip(_live_views(), NAMES):
+        await LiveTaskRun.objects.acreate(
+            slot=name,
+            scope=view._live_task_scope(),
+            key="export-" + name,
+            run_id=name,
+            created_at=now,
+            updated_at=now,
+        )
+    await add_group("news")
+    sent = await _push(ShowsTasks, pages)
+    for name, frame, view in zip(NAMES, sent, _live_views()):
+        assert "news" in frame
+        others = [other for other in NAMES if other != name]
+        assert "export-" + name in _held(view)
+        assert not any("export-" + other in _held(view) + frame for other in others)
     await _close(pages)
 
 

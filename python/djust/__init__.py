@@ -78,6 +78,7 @@ if TYPE_CHECKING:
     from .drafts import DraftModeMixin
     from .push import push_to_view, apush_to_view
     from .presence import PresenceMixin, LiveCursorMixin, PresenceManager, CursorTracker
+    from .live_tasks import LiveTaskMixin, live_task
     from .routing import live_session, get_route_map_script, DjustMiddlewareStack
     from .streaming import StreamingMixin
     from .uploads import UploadMixin
@@ -145,6 +146,8 @@ _LAZY: dict[str, tuple[str, str]] = {
     "LiveCursorMixin": ("djust.presence", "LiveCursorMixin"),
     "PresenceManager": ("djust.presence", "PresenceManager"),
     "CursorTracker": ("djust.presence", "CursorTracker"),
+    "LiveTaskMixin": ("djust.live_tasks", "LiveTaskMixin"),
+    "live_task": ("djust.live_tasks", "live_task"),
     "live_session": ("djust.routing", "live_session"),
     "get_route_map_script": ("djust.routing", "get_route_map_script"),
     "DjustMiddlewareStack": ("djust.routing", "DjustMiddlewareStack"),
@@ -450,6 +453,8 @@ __all__ = [
     "LiveCursorMixin",
     "PresenceManager",
     "CursorTracker",
+    "LiveTaskMixin",
+    "live_task",
     # Navigation & URL state
     "live_session",
     "get_route_map_script",

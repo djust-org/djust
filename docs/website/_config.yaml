@@ -182,6 +182,11 @@ navigation:
         file: guides/islands.md
         order: 4.1
         level: intermediate
+      - title: Background Tasks with Progress
+        slug: live-tasks
+        file: guides/live-tasks.md
+        order: 4.5
+        level: intermediate
       - title: Navigation
         slug: navigation
         file: guides/navigation.md

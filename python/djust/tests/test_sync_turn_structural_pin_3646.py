@@ -31,7 +31,7 @@ What it cannot see: a hand-off built dynamically (``getattr(asgiref.sync, name)`
 ``partial(api_in_a_variable, ...)`` is not), and a hook reached through a call the exact
 resolver cannot follow (an attribute call to a method defined in several classes).
 
-What it asserts without checking: the ``outside`` (15), ``entry`` (4) and ``external`` (3)
+What it asserts without checking: the ``outside`` (22), ``entry`` (4) and ``external`` (3)
 entries of ``ALLOWED`` are named and carry a reason, and nothing more. They are threads of
 other subsystems (clocks, the worker pool, live queries, the dev server, an MCP app's
 caller lookup), the HTTP request entry, and calls into Django or the Rust extension; no test here proves
@@ -515,6 +515,11 @@ def refused_async() -> Entry:
     )
 
 
+_LIVE_TASK = (
+    "a live task's own body, in a task worker: it reads and writes the task's row "
+    "and holds no view (djust.live_tasks)"
+)
+
 ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     ("_background_render.py", "render_background", "render_background_sync"): plumbing(_RENDER),
     ("_idle_sleep.py", "sleep_if_idle", "_sleep"): plumbing(
@@ -560,6 +565,13 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     ("dev_server.py", "DjustFileChangeHandler.schedule_reload", "self._debounced_reload"): outside(
         "the dev server's file-watch debounce thread"
     ),
+    ("live_tasks.py", "TaskRun.aprogress", "self.progress"): outside(_LIVE_TASK),
+    ("live_tasks.py", "TaskRun.acheck_cancelled", "self.check_cancelled"): outside(_LIVE_TASK),
+    ("live_tasks.py", "_wrap.arunner", "run._begin"): outside(_LIVE_TASK),
+    ("live_tasks.py", "_wrap.arunner", "run._stored_result"): outside(_LIVE_TASK),
+    ("live_tasks.py", "_wrap.arunner", "run._succeed"): outside(_LIVE_TASK),
+    ("live_tasks.py", "_wrap.arunner", "run._finish"): outside(_LIVE_TASK),
+    ("live_tasks.py", "_wrap.arunner", "run._fail"): outside(_LIVE_TASK),
     ("live_view.py", "_protect_http_entry.protected_async", "protected_server_error"): plumbing(
         _ERROR_PAGE
     ),
@@ -2104,4 +2116,4 @@ def test_the_unchecked_allowed_kinds_are_the_ones_the_module_docstring_names():
     """The docstring says which entries carry a reason and no mechanical check; keep that
     list from drifting (#3646 review)."""
     counts = collections.Counter(entry_.kind for entry_ in ALLOWED.values())
-    assert (counts["outside"], counts["entry"], counts["external"]) == (15, 4, 3), counts
+    assert (counts["outside"], counts["entry"], counts["external"]) == (22, 4, 3), counts

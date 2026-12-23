@@ -1,0 +1,10 @@
+<div class="dj-live-task dj-live-task--{{ task.status }}" data-live-task="{{ task.key }}">
+  {% if task.active %}
+    <progress class="dj-live-task__bar" aria-label="{{ task.label }}" max="100"{% if task.percent is not None %} value="{{ task.percent }}"{% endif %}></progress>
+    <span class="dj-live-task__message" role="status">{% if task.cancelling %}Cancelling{% elif task.message %}{{ task.message }}{% elif task.status == "queued" %}Waiting to start{% else %}Working{% endif %}</span>
+    {% if task.can_cancel %}<button type="button" class="dj-live-task__cancel" dj-click="cancel_live_task" dj-value-key="{{ task.key }}">Cancel</button>{% endif %}
+  {% else %}
+    <span class="dj-live-task__message" role="status">{% if task.status == "succeeded" %}Done{% elif task.status == "cancelled" %}Cancelled{% else %}{{ task.error }}{% endif %}</span>
+    <button type="button" class="dj-live-task__dismiss" dj-click="dismiss_live_task" dj-value-key="{{ task.key }}">Dismiss</button>
+  {% endif %}
+</div>

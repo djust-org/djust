@@ -156,6 +156,21 @@ def _clear_state_store(everything: bool) -> None:
         print("Removed %d view state(s) from the state store %s" % (removed, store_tag(store)))
 
 
+def _clear_live_tasks(everything: bool) -> None:
+    """Delete the records of old background tasks (:mod:`djust.live_tasks`)."""
+    from django.db import DatabaseError
+
+    from djust.live_tasks import clear_live_tasks
+
+    try:
+        removed = clear_live_tasks(everything=everything)
+    except DatabaseError:
+        # No migrated database: nothing was ever recorded.
+        return
+    if removed:
+        print("Removed %d background task record(s)" % removed)
+
+
 def cmd_stats(args: argparse.Namespace) -> None:
     """Show the view state saved in sessions, then the state backend's statistics."""
     setup_django()
@@ -786,6 +801,7 @@ def cmd_clear(args: argparse.Namespace) -> None:
                 % (sum(removed), sum(1 for count in removed if count))
             )
         _clear_state_store(args.all)
+        _clear_live_tasks(args.all)
 
         # Get stats before clearing
         stats_before = backend.get_stats()
