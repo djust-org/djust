@@ -38,11 +38,11 @@ jobs:
           HOTSPOT_CATEGORIES=""
 
           # --- Authentication & Authorization ---
-          AUTH_PATTERN="python/djust/auth\.py|python/djust/websocket\.py|python/djust/decorators\.py"
+          AUTH_PATTERN="python/djust/auth\.py|python/djust/websocket\.py|python/djust/decorators\.py|python/djust/mcp/apps\.py"
           AUTH_MATCHES=$(echo "$CHANGED_FILES" | grep -E "$AUTH_PATTERN" || true)
           if [ -n "$AUTH_MATCHES" ]; then
             HOTSPOT_FILES="${HOTSPOT_FILES}${AUTH_MATCHES}"$'\n'
-            HOTSPOT_CATEGORIES="${HOTSPOT_CATEGORIES}- **Authentication & Authorization**: auth.py, websocket.py, decorators.py"$'\n'
+            HOTSPOT_CATEGORIES="${HOTSPOT_CATEGORIES}- **Authentication & Authorization**: auth.py, websocket.py, decorators.py, mcp/apps.py"$'\n'
           fi
 
           # --- Template Rendering & XSS ---
