@@ -463,6 +463,13 @@ class LiveView(
     # view-wide pushes). Usually set in mount(); reassigning it in a handler,
     # push hook, handle_tick or handle_info moves the session.
     push_scope: Any = None
+    # Live queries: render again when a table this view reads is written, by any
+    # code in the project. ``True`` for the tables its renders read; a model, a
+    # table name or a list of them to name the tables instead. Needs
+    # ``DJUST_LIVE_QUERIES = True``. See ``docs/website/guides/live-queries.md``.
+    live_queries: Any = False
+    # Seconds between two such refreshes of one page.
+    live_queries_interval: float = 0.5
 
     # Class-level marker for abstract base LiveView classes (#1605).
     # When a subclass sets ``abstract = True`` on its own class body, the djust

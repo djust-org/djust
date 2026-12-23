@@ -67,7 +67,8 @@ The recorder is one Django ``execute_wrapper`` at index 0 (the outermost) of
 every connection's ``execute_wrappers``, installed when the connection
 connects. It records after the statement returned, so a refused or failed
 statement records nothing. Outside a view's step or render it is a single
-context-variable read.
+context-variable read. With ``DJUST_LIVE_QUERIES`` on it also hands every write
+to :mod:`djust._live_queries`, whoever ran it.
 """
 
 from __future__ import annotations
@@ -82,10 +83,12 @@ import itertools
 import logging
 import re
 import threading
+import time
 import uuid
 import weakref
 from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Optional, Set, Tuple, TypeVar
 
+from . import _live_queries
 from ._component_ids import note_rendered, render_ids
 
 logger = logging.getLogger(__name__)
@@ -233,11 +236,22 @@ _writer: contextvars.ContextVar[Optional[_Writer]] = contextvars.ContextVar(
 class _Reads:
     """What a view's own code and renders read."""
 
-    __slots__ = ("ref", "token", "tables", "unknown", "complete", "known", "dropped", "stamped")
+    __slots__ = (
+        "ref",
+        "token",
+        "since",
+        "tables",
+        "unknown",
+        "complete",
+        "known",
+        "dropped",
+        "stamped",
+    )
 
     def __init__(self, ref: Any) -> None:
         self.ref = ref
         self.token = next(_token_counter)  # stamps the QuerySets its view fills; never reused
+        self.since = time.monotonic()  # nothing was read before this
         self.tables: Set[str] = set()
         self.unknown = False  # a read could not be followed, or the set overflowed
         self.complete = False  # one render finished under recording
@@ -739,13 +753,17 @@ def _any_write_refreshes() -> bool:
 
 def _recorder(execute: Callable[..., Any], sql: Any, params: Any, many: Any, context: Any) -> Any:
     writer = _writer.get()
-    if writer is None:
+    live = _live_queries.enabled()
+    if writer is None and not live:
         return execute(sql, params, many, context)
     result = execute(sql, params, many, context)
-    view = writer.ref()
-    if view is None:
-        return result
     kind, tables = statement_tables(sql)
+    if live and kind == "write":
+        # Whoever wrote it, other pages may show it (``live_queries = True``).
+        _live_queries.note_write(context["connection"], sql, tables)
+    view = writer.ref() if writer is not None else None
+    if writer is None or view is None:
+        return result
     if kind == "read":
         note_reads(view, tables)
     elif kind == "write":
@@ -756,6 +774,12 @@ def _recorder(execute: Callable[..., Any], sql: Any, params: Any, many: Any, con
             # ``TABLE t``, several statements) may have read anything.
             note_reads(view, None)
     return result
+
+
+def current_writer() -> Any:
+    """A weak reference to the view whose step is running now, if its writes are its own."""
+    writer = _writer.get()
+    return writer.ref if writer is not None and writer.writes else None
 
 
 def _note_write(writer: _Writer, view: Any, tables: Optional[FrozenSet[str]]) -> None:
@@ -794,6 +818,7 @@ def install_everywhere() -> None:
     install_fill_stamps()
     connection_created.connect(install, dispatch_uid="djust_held_rows_recorder")
     setting_changed.connect(_settings_changed, dispatch_uid="djust_held_rows_settings")
+    _live_queries.connect_settings()
     for connection in connections.all(initialized_only=True):
         install(connection)
 
@@ -864,6 +889,26 @@ def recorded_render(method: Callable[..., _T]) -> Callable[..., _T]:
     return render
 
 
+def recorded_child_render(render_child: Callable[..., _T]) -> Callable[..., _T]:
+    """Decorate a function that renders a whole embedded view, its first argument, outside
+    the view's own render methods. Its reads are the child's, and complete its read set:
+    without this a page with an embedded view reads UNKNOWN tables, so every write to any
+    table empties what it holds and wakes its live queries."""
+
+    @functools.wraps(render_child)
+    def render(child: Any, *args: Any, **kwargs: Any) -> _T:
+        current = _writer.get()
+        if current is not None and current.ref() is child:
+            result = render_child(child, *args, **kwargs)
+        else:
+            with writes_by(child, writes=False):
+                result = render_child(child, *args, **kwargs)
+        render_completed(child)
+        return result
+
+    return render
+
+
 # ---------------------------------------------------------------------------
 # Read sets
 # ---------------------------------------------------------------------------
@@ -898,6 +943,12 @@ def _reads_entry(view: Any) -> Optional[_Reads]:
     entry = _Reads(ref)
     _read_sets[id(view)] = entry
     return entry
+
+
+def reading_since(view: Any) -> Optional[float]:
+    """``time.monotonic()`` from before ``view``'s first recorded read; ``None`` if it has none."""
+    entry = _read_sets.get(id(view))
+    return entry.since if entry is not None and entry.ref() is view else None
 
 
 def note_reads(view: Any, tables: Optional[FrozenSet[str]]) -> None:

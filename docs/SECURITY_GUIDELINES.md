@@ -865,6 +865,7 @@ Certain files in the codebase have elevated security impact. Changes to these fi
 | File | Security Concern |
 |------|-----------------|
 | `python/djust/websocket.py` | WebSocket event dispatch, message handling, connection lifecycle |
+| `python/djust/mcp/apps.py` | Runs a LiveView for an AI chat client: caller identity, sessions, frame allowlist |
 | `python/djust/security.py` | Core security utilities (safe_setattr, sanitize_for_log, error responses) |
 | `python/djust/auth.py` | Authentication and authorization enforcement |
 | `python/djust/decorators.py` | @event_handler allowlist, @permission_required, @rate_limit |

@@ -948,7 +948,11 @@ class LiveViewWebSocket {
                     // morphChildren is the same helper used by
                     // handleEmbeddedUpdate (~line 1127) and the html_recovery
                     // path (~line 641).
-                    if (hasDataDjAttrs && data.html) {
+                    if (data.unchanged === true) {
+                        // The mount rendered what the page GET did. The DOM is
+                        // that render, with its dj-ids (_mountRenderToken).
+                        restoreDraftFields(getLiveViewRoot());
+                    } else if (hasDataDjAttrs && data.html) {
                         const _morphContainer = findPageViewContainer()
                                             || document.querySelector('[dj-root]:not(html):not(head)');
                         if (_morphContainer) {
@@ -1561,6 +1565,13 @@ class LiveViewWebSocket {
         // only (turn middleware sees `turn.kind`); nothing security-relevant
         // depends on it.
         if (window.djust && window.djust._isReconnect) frame.reconnect = true;
+        else if (options.primary && this.skipMountHtml) {
+            const shown = _mountRenderToken();
+            if (shown) {
+                frame.render_digest = shown.token;
+                frame.render_elements = shown.elements;
+            }
+        }
         // #2966: a reconnecting page view asks whether its tracked assets
         // are stale (dj-track-static). Shared with the SSE mount (#1646).
         const trackStatic = globalThis.djust.djTrackStatic;

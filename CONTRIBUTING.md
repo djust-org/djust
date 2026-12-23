@@ -344,6 +344,20 @@ python benchmark.py
 - Update documentation as needed
 - Ensure all tests pass
 
+### New attributes and settings
+
+djust already has about 170 `dj-*` names and a long list of settings, and every
+change to the core has to respect all of them. A PR that adds a `dj-*`
+attribute or a setting does one of these:
+
+- it replaces an existing one, which the same PR removes or deprecates; or
+- its description says why no existing attribute, setting or plain default can
+  do the job.
+
+A new feature also gets a line on the
+[feature tiers page](docs/website/guides/feature-tiers.md): core, extra or
+experimental. Most new features start as extra or experimental.
+
 ## Changelog fragments
 
 Do not edit `CHANGELOG.md`'s `## [Unreleased]` section in a PR — pre-commit

@@ -304,6 +304,9 @@ async def sync_push_scope_groups(consumer: Any, view: Any) -> None:
     treated as "no scopes"; a failed join or leave is logged and retried on
     the next call.
     """
+    from . import _live_queries
+
+    _live_queries.sync(consumer, view)
     view_path = getattr(consumer, "_view_path", None) or ""
     joined: dict = getattr(consumer, "_push_scope_groups", None) or {}
     tenant_scope = ""
@@ -496,7 +499,10 @@ async def _sync_presence_scope_group(
 
 async def leave_push_scope_groups(consumer: Any) -> None:
     """Leave every scoped-push group ``consumer`` joined (disconnect, redirect),
-    and its presence-scope group (#3095)."""
+    and its presence-scope group (#3095). Its live queries stop too."""
+    from . import _live_queries
+
+    _live_queries.leave(consumer)
     joined: dict = getattr(consumer, "_push_scope_groups", None) or {}
     consumer._push_scope_groups = {}
     presence_group = getattr(consumer, "_presence_scope_group", None)
