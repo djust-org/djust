@@ -1174,6 +1174,12 @@ class RenderEnv:
 # RustLiveView Backend
 # ============================================================================
 
+class SharedRender:
+    """One view's rendered template, for another view of the same class to diff."""
+
+    @property
+    def html(self) -> str: ...
+
 class RustLiveView:
     """
     Rust-backed LiveView component for high-performance rendering.
@@ -1470,6 +1476,22 @@ class RustLiveView:
     def commit_authenticated_page(self) -> Tuple[str, Optional[str], int]: ...
     def render_with_provenance(self) -> Tuple[str, List[Tuple[int, int]]]:
         """Render HTML and result-local, disjoint authored UTF-8 intervals."""
+        ...
+
+    def forget_fragments(self) -> None:
+        """Render every node again next time, keeping the diff baseline and the last HTML."""
+        ...
+
+    def shared_render(self) -> Optional[SharedRender]:
+        """The last render's template output, or None when there is none to hand on."""
+        ...
+
+    def supply_render(self, render: SharedRender) -> None:
+        """
+        Have the next ``render_with_diff`` diff ``render`` against this view's
+        own page instead of rendering the template. The state is untouched:
+        sync all of it before the render after that one.
+        """
         ...
 
     def render_with_diff(self) -> Tuple[str, Optional[str], int]:

@@ -70,7 +70,7 @@ from typing import (
 
 from asgiref.sync import sync_to_async
 
-from . import _per_turn
+from . import _per_turn, _shared_render
 from ._protocol import PROTOCOL_VERSION
 from ._params_form import run_handle_params
 from ._view_hooks import call_async_result, call_hook
@@ -8756,9 +8756,12 @@ class ViewRuntime(RuntimeTurnPort):
             if not await sync_to_async(sync_reports_render_needed)(view):
                 await self._flush_all_pending(source)
                 return
-        elif hasattr(view, "_sync_state_to_rust"):
+        elif hasattr(view, "_sync_state_to_rust") and not _shared_render.wants(view):
             await sync_to_async(view._sync_state_to_rust)()
-        html, patches, version = await sync_to_async(view.render_with_diff)()
+        if _shared_render.wants(view):
+            html, patches, version = await sync_to_async(_shared_render.render_shared)(view)
+        else:
+            html, patches, version = await sync_to_async(view.render_with_diff)()
         wire_version = self.transport.next_client_version(html, version)
         from .mixins.rust_bridge import full_html_requested
 
@@ -8847,6 +8850,7 @@ class ViewRuntime(RuntimeTurnPort):
         """
         if view is None or self.view_instance is not view:
             return False
+        _shared_render.arrived(event)
         if self._mount_sent_for is not view:
             if self._admitted_mount_view is not view:
                 return False
@@ -8896,6 +8900,7 @@ class ViewRuntime(RuntimeTurnPort):
         for queued in list(queue):
             if queued[0] is view and queued[1] == event:
                 queue.remove(queued)
+                _shared_render.superseded(event)
         if len(queue) == queue.maxlen:
             logger.debug("[djust] deferred server_push queue full — dropping the oldest")
         queue.append((view, event))
@@ -9129,10 +9134,13 @@ class ViewRuntime(RuntimeTurnPort):
                 if not await self.commit_explicit_turn(view, source="async"):
                     return
                 snapshot_fields = await self._explicit_event_snapshot(view)
+                # NOTIFY messages are the application's: nothing is added to those.
+                _shared_render.expect(view, [dict(event) for event in events])
                 await self._render_async_result(
                     None, snapshot_fields=snapshot_fields, source="broadcast", broadcast=True
                 )
         finally:
+            _shared_render.settle(view)
             view.__dict__.pop("_djust_event_request", None)
 
     async def _run_tick(self, interval_ms: int) -> None:

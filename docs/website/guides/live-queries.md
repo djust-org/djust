@@ -141,7 +141,8 @@ With the setting off, nothing. With it on, each write adds its table name to a
 set, and each open page that matches renders once per interval. The render is
 the same work as an event on that page. A table that is written many times a
 second and shown to thousands of visitors is a lot of renders: name the tables,
-raise the interval, or show a summary instead.
+raise the interval, or show a summary instead. If the page looks the same to all
+of them, [`shared_render = True`](shared-render.md) renders it once per process.
 
 ## Testing
 
