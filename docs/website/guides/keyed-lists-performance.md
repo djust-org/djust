@@ -101,6 +101,10 @@ LIVEVIEW_CONFIG = {'debug_vdom': True}
 
 The trace prints `[VDOM TRACE]` lines for each diff step and the patches it emits. There is no dedicated warning for unkeyed lists; a reorder that produces a long run of `SetText` patches across a list is the sign that it needs keys.
 
+## What a moved row keeps
+
+A row with a key is moved, not built again, so its hooks, listeners and typed text stay. In browsers with [`moveBefore()`](https://developer.mozilla.org/en-US/docs/Web/API/Element/moveBefore) it also never leaves the page: an iframe in it does not load again, a video goes on, and scroll positions and running animations stay. In other browsers those start over when the row moves.
+
 ## Further Reading
 
 - [VDOM Tracing Guide](../../VDOM_TRACING.md) — Full tracing documentation

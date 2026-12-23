@@ -2608,8 +2608,9 @@ class TestTheRealTree:
         # markup of nine tags into the one handler both engines call (``render_kwargs`` /
         # ``render_page_header``), which the guard reports as audited sinks in place of the Django
         # nodes' own (``PageHeaderNode``, ``SidebarNode``, ``AccordionHandler.render``,
-        # ``NavMenuHandler.render``)
-        assert sinks <= 53, sinks
+        # ``NavMenuHandler.render``); 54 since ``djust.islands`` marks the markup its template
+        # rendered (``BoundIsland._render_template``, audited)
+        assert sinks <= 54, sinks
 
     def test_the_wrappers_are_scanned_in_every_file_that_calls_them(self, tree_scan):
         files = {path for (path, _fn) in tree_scan}

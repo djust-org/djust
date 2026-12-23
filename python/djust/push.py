@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import sys
+import uuid
 from typing import Any, FrozenSet, Iterator, Optional, Union
 
 from asgiref.sync import async_to_sync
@@ -604,6 +605,9 @@ def _server_push_message(
         # Originating session's channel (#1677), if pushed from within an event
         # handler — lets that session skip its redundant self-broadcast.
         "sender_channel": current_origin_channel(),
+        # One push, whoever receives it: viewers of a ``shared_render`` view who
+        # got the same push may show the same render.
+        "share_id": uuid.uuid4().hex,
     }
     # The tenant this push is for (``"tenant:<id>"``). A tenant view applies
     # only a push stamped for its own tenant or not stamped (a broadcast, or a

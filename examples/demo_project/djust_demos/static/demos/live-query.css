@@ -1,0 +1,30 @@
+:root {
+    color-scheme: light;
+    font-family: system-ui, sans-serif;
+    color: #182331;
+    background: #f2f5f8;
+}
+
+body { margin: 0; }
+
+.live-query-demo {
+    max-width: 52rem;
+    margin: auto;
+    padding: clamp(1.25rem, 5vw, 4rem);
+}
+
+h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.25rem); letter-spacing: -.04em; }
+p { line-height: 1.5; }
+
+button {
+    font: inherit;
+    min-height: 2.5rem;
+    padding: .45rem .85rem;
+    background: white;
+    border: 1px solid #a7b5c5;
+    border-radius: .5rem;
+    cursor: pointer;
+}
+
+table { width: 100%; margin-top: 1.5rem; border-collapse: collapse; background: white; }
+th, td { padding: .7rem .9rem; text-align: left; border-bottom: 1px solid #dbe2ea; }

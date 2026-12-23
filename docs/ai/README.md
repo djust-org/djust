@@ -16,6 +16,7 @@ these references. The topic sections below are concise API examples.
 - [forms.md](forms.md) -- FormMixin and form handling
 - [components.md](components.md) -- Components: the two component types and how views use them
 - [loading-states.md](loading-states.md) -- Loading directives and background work
+- [islands.md](islands.md) -- Islands: page regions that run their own queries and update alone
 
 ## Usage
 

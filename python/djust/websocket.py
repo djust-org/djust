@@ -33,6 +33,7 @@ from asgiref.sync import sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 
 from ._view_hooks import call_async_result, call_hook, call_tick, is_async_hook
+from . import _shared_render
 from ._held_rows import recorded_child_render, rows_written
 from ._background_render import (
     BackgroundRender,
@@ -5826,6 +5827,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         if not self.view_instance:
             return
         view = self.view_instance
+        _shared_render.arrived(event)
 
         from .push import push_tenant_matches
 
@@ -5902,6 +5904,16 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         captured before the lock wait; if another view replaced it meanwhile,
         nothing is applied.
         """
+        _shared_render.expect(view, events)
+        try:
+            await self._run_server_push_turn_body(view, events)
+        finally:
+            _shared_render.settle(view)
+
+    async def _run_server_push_turn_body(
+        self, view: Any, events: Tuple[Dict[str, Any], ...]
+    ) -> None:
+        """:meth:`_run_server_push_turn`, once what its render must show is noted."""
         from .worker_pool import offload_enabled
 
         if offload_enabled():
@@ -6393,6 +6405,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         for queued in list(queue):
             if queued[0] is view and queued[1] == event:
                 queue.remove(queued)
+                _shared_render.superseded(event)
         if len(queue) == queue.maxlen:
             logger.debug("[djust] deferred server_push queue full — dropping the oldest")
         queue.append((view, event))
@@ -6552,6 +6565,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             return
         view = self.view_instance
 
+        _shared_render.arrived(event)
         channel = event.get("channel", "")
         payload = event.get("payload", {})
         message = {"type": "db_notify", "channel": channel, "payload": payload}
@@ -6578,7 +6592,11 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             # ``view`` is the owner captured before the lock wait: a view
             # swapped in while waiting must not receive this notification.
             # The rest is one ``push`` turn (ADR-044) and releases the lock.
-            await self._db_notify_locked(view, message)
+            _shared_render.expect(view, [event])
+            try:
+                await self._db_notify_locked(view, message)
+            finally:
+                _shared_render.settle(view)
         except Exception as e:  # noqa: BLE001
             self._log_view_hook_failure(view, e, "Error in db_notify: %s", e, traceback=True)
 

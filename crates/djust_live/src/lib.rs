@@ -421,9 +421,24 @@ fn next_epoch() -> u64 {
     NEXT_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// One view's rendered template, before it is parsed and numbered: what another
+/// view of the same class can diff against its own page (`_shared_render.py`).
+/// It carries no state, so nothing of the view that rendered it goes along.
+#[pyclass(frozen, name = "SharedRender", skip_from_py_object)]
+#[derive(Clone)]
+pub struct SharedRender {
+    #[pyo3(get)]
+    html: String,
+    /// `RustLiveViewBackend::last_dj_model_bindings` of the same render.
+    dj_model_bindings: Option<Vec<String>>,
+}
+
 /// A LiveView component that manages state and rendering (Rust backend)
 #[pyclass(name = "RustLiveView")]
 pub struct RustLiveViewBackend {
+    /// Another view's rendered template, for the next `render_with_diff` to
+    /// use instead of rendering (`supply_render`). Consumed by that call.
+    supplied_render: Option<SharedRender>,
     /// Shared with every view of the same source: see `retained::shared_source`.
     template_source: Arc<str>,
     /// Render the full template and authenticate its selected LiveView root.
@@ -650,6 +665,7 @@ impl RustLiveViewBackend {
             node_binding_records: Vec::new(),
             prime_page_root: false,
             last_dj_model_bindings: None,
+            supplied_render: None,
             dj_model_gate: None,
             node_child_cache: Vec::new(),
             changed_keys: None,
@@ -1284,6 +1300,36 @@ impl RustLiveViewBackend {
         // Also drop the loop-item cache so a forced full render is a true
         // uncached control (#1967) for the byte-equality harness.
         self.loop_render_cache.clear();
+    }
+
+    /// Render every node of the template again next time, but keep what the
+    /// diff reads (`clear_fragment_cache` also drops the last HTML).
+    fn forget_fragments(&mut self) {
+        self.node_html_cache = Vec::new();
+        self.node_child_cache = Vec::new();
+        self.fragment_text_map = None;
+        self.changed_keys = None;
+        self.loop_render_cache.clear();
+    }
+
+    /// The last render's template output, for `supply_render` on another view
+    /// of the same class. `None` without a render, and for a view whose page
+    /// shell is rendered with it.
+    fn shared_render(&self) -> Option<SharedRender> {
+        if self.potential_authenticated_partial_root {
+            return None;
+        }
+        self.last_html.clone().map(|html| SharedRender {
+            html,
+            dj_model_bindings: self.last_dj_model_bindings.clone(),
+        })
+    }
+
+    /// Have the next `render_with_diff` diff `render` against this view's own
+    /// page instead of rendering the template. The state is not touched, so
+    /// the caller must sync all of it before the render after that one.
+    fn supply_render(&mut self, render: PyRef<'_, SharedRender>) {
+        self.supplied_render = Some(render.clone());
     }
 
     /// Get current state
@@ -2075,147 +2121,23 @@ impl RustLiveViewBackend {
         component_id: String,
         html: String,
     ) -> PyResult<Option<(String, String, u64)>> {
-        guard_panic("patch_component_subtree", move || {
-            use std::time::Instant;
-            let t_start = Instant::now();
+        self.patch_marked_subtree("data-component-id", component_id, html, true)
+    }
 
-            let accumulate_ids = self.accumulate_ids.clone();
-            let (Some(vdom), Some(root_ns)) = (self.last_vdom.as_mut(), self.last_root_ns) else {
-                return Ok(None);
-            };
-            let mut paths = find_paths_by_attr(vdom, "data-component-id", &component_id);
-            if paths.len() != 1 {
-                return Ok(None);
-            }
-            let path = paths.pop().expect("one path");
-            // The fragment is parsed in an HTML context, so the node must be
-            // an HTML element in the page too.
-            if djust_vdom::namespace_at_path(vdom, root_ns, &path) != Some(Namespace::Html) {
-                return Ok(None);
-            }
-            // The full path never patches inside a `dj-update="ignore"` region
-            // (the old children are spliced back before the diff) and addresses
-            // a `[dj-virtual]` list's rows by key, not by path. A component
-            // under either would be patched differently here — not exact.
-            {
-                let mut node: &VNode = vdom;
-                let mut ancestors = Vec::with_capacity(path.len() + 1);
-                ancestors.push(node);
-                for &idx in &path {
-                    node = match node.children.get(idx) {
-                        Some(n) => n,
-                        None => return Ok(None),
-                    };
-                    ancestors.push(node);
-                }
-                if ancestors.iter().any(|n| {
-                    n.attrs.get("dj-update").map(String::as_str) == Some("ignore")
-                        || n.attrs.contains_key("dj-virtual")
-                        || is_accumulating_container(n, &accumulate_ids)
-                }) {
-                    return Ok(None);
-                }
-            }
-
-            // dj-id continuity: fresh ids for inserted nodes must not collide
-            // with survivors anywhere in the page (#1550 / #1552).
-            if let Some(max_id) = djust_vdom::max_djust_id_in(vdom) {
-                djust_vdom::ensure_id_counter_at_least(max_id + 1);
-            }
-            let parent_tag = match path.split_last() {
-                Some((_, parent)) => get_vdom_node_mut(vdom, parent)
-                    .map(|n| n.tag.clone())
-                    .unwrap_or_else(|| "body".to_string()),
-                None => "body".to_string(),
-            };
-
-            let t_parse = Instant::now();
-            let mut roots = match parse_html_fragment(&html, &parent_tag) {
-                Ok(roots) => roots,
-                Err(_) => return Ok(None),
-            };
-            if roots.len() != 1 {
-                return Ok(None);
-            }
-            let mut new_node = roots.pop().expect("one root");
-            if new_node.attrs.get("data-component-id") != Some(&component_id) {
-                return Ok(None);
-            }
-            // The full path accumulates a `dj-update` container's rows (they are
-            // spliced from the whole tree); a fragment holding one is left to it.
-            if holds_accumulating_container(&new_node, &accumulate_ids) {
-                return Ok(None);
-            }
-            // The fragment was parsed on its own, so it may be as deep as a
-            // page; grafted at `path` it must still fit under the page's
-            // nesting limit. If not, the full path (which parses the whole
-            // page and applies the limit there) handles it.
-            if path.len() + new_node.element_depth() > djust_vdom::MAX_VDOM_DEPTH {
-                return Ok(None);
-            }
-            // Exactness check (review of #2920 🟡2): the page parse can
-            // relocate part of a component's markup OUTSIDE its wrapper —
-            // foster-parenting of a nested `<table>`, `<option>`/`<input>`
-            // under a `<select>` — and a fragment parse in the same context
-            // does not. Re-parse the markup the page was rendered with and
-            // diff it against the node the page holds: any difference means
-            // the wrapper does not contain what the full path would give it,
-            // so the scoped patch would leave the relocated part stale.
-            let old_html = match self.state.get(&component_id) {
-                Some(Value::String(s)) | Some(Value::SafeString(s)) => s.clone(),
-                _ => return Ok(None),
-            };
-            let mut old_roots = match parse_html_fragment(&old_html, &parent_tag) {
-                Ok(roots) => roots,
-                Err(_) => return Ok(None),
-            };
-            if old_roots.len() != 1 {
-                return Ok(None);
-            }
-            let mut reparsed_old = old_roots.pop().expect("one root");
-            let parse_ms = t_parse.elapsed().as_secs_f64() * 1000.0;
-
-            let Some(old_node) = get_vdom_node_mut(vdom, &path) else {
-                return Ok(None);
-            };
-            splice_ignore_subtrees(old_node, &mut reparsed_old);
-            if !djust_vdom::diff::diff_nodes(old_node, &reparsed_old, &[]).is_empty() {
-                return Ok(None);
-            }
-            let t_diff = Instant::now();
-            splice_ignore_subtrees(old_node, &mut new_node);
-            let patches =
-                djust_vdom::diff::diff_nodes_in(old_node, &new_node, &path, Some(Namespace::Html));
-            sync_ids(old_node, &mut new_node);
-            cache_ignore_subtree_html_in(&mut new_node, Namespace::Html);
-            *old_node = new_node;
-            let diff_ms = t_diff.elapsed().as_secs_f64() * 1000.0;
-
-            let t_serial = Instant::now();
-            let full_html = vdom.to_html_in(Some(root_ns));
-            let patches_json = serde_json::to_string(&patches)
-                .map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string()))?;
-            let serialize_ms = t_serial.elapsed().as_secs_f64() * 1000.0;
-
-            self.version += 1;
-            self.epoch = next_epoch();
-            self.last_html = Some(full_html.clone());
-            self.node_html_cache = Vec::new();
-            self.node_child_cache = Vec::new();
-            self.fragment_text_map = None;
-            self.text_node_index = None; // positions moved; rebuilt by the next full parse
-            self.set_component_html(component_id, html);
-            self.last_render_timing = Some(RenderTiming {
-                render_ms: 0.0,
-                parse_ms,
-                diff_ms,
-                serialize_ms,
-                total_ms: t_start.elapsed().as_secs_f64() * 1000.0,
-                html_len: full_html.len(),
-                fast_path: FAST_PATH_COMPONENT,
-            });
-            Ok(Some((full_html, patches_json, self.version)))
-        })
+    /// `patch_component_subtree` for a page region that is not a component
+    /// (`djust.islands`): its wrapper carries `data-djust-island="name"`, so
+    /// events inside it belong to the view.
+    ///
+    /// One frame may carry several islands. `same_frame` says that this patch
+    /// joins the previous one's frame, so `version` stays: a client that
+    /// checks the counter expects one step per frame.
+    fn patch_island_subtree(
+        &mut self,
+        name: String,
+        html: String,
+        same_frame: bool,
+    ) -> PyResult<Option<(String, String, u64)>> {
+        self.patch_marked_subtree("data-djust-island", name, html, !same_frame)
     }
 
     /// Reset the view state
@@ -2358,6 +2280,7 @@ impl RustLiveViewBackend {
             node_binding_records: Vec::new(),
             prime_page_root: false,
             last_dj_model_bindings: None,
+            supplied_render: None,
             dj_model_gate: None,
             node_child_cache: Vec::new(),
             changed_keys: None,
@@ -2865,6 +2788,7 @@ impl RustLiveViewBackend {
         self.pending_partial_page = None;
         self.html_deferred = false;
         let authenticate = self.potential_authenticated_partial_root;
+        let supplied = self.supplied_render.take();
         let result = guard_panic("render_with_diff", || {
             if authenticate {
                 let (html, patches, version) = self.render_authenticated_diff(false)?;
@@ -2928,8 +2852,17 @@ impl RustLiveViewBackend {
             // so this is byte-identical to the pre-#1967 path.
             let mut loop_cache = std::mem::take(&mut self.loop_render_cache);
             loop_cache.begin_render();
-            let recording = self.begin_dj_model_recording();
-            let render_result: Result<(String, Vec<usize>), _> = {
+            let recording = supplied.is_none().then(|| self.begin_dj_model_recording());
+            let render_result: Result<(String, Vec<usize>), _> = if let Some(shared) = supplied {
+                // The template was rendered by another view (`supply_render`).
+                // This view's cached fragments are of an older render.
+                self.changed_keys = None;
+                self.node_html_cache.clear();
+                self.node_child_cache.clear();
+                self.fragment_text_map = None;
+                self.last_dj_model_bindings = shared.dj_model_bindings;
+                Ok((shared.html, vec![]))
+            } else {
                 let _loop_guard = LoopCacheGuard::install(&mut loop_cache);
                 if self.potential_authenticated_partial_root && self.template_origin.is_some() {
                     self.changed_keys = None;
@@ -2970,7 +2903,9 @@ impl RustLiveViewBackend {
                         })
                 }
             };
-            self.finish_dj_model_recording(recording, render_result.is_ok());
+            if let Some(recording) = recording {
+                self.finish_dj_model_recording(recording, render_result.is_ok());
+            }
             // Prune stale entries (keep only hashes seen this render). NOTE: we do
             // NOT put `loop_cache` back on `self` yet — the parse phase below
             // consumes the #1970 per-render manifest and may populate the parse
@@ -3454,6 +3389,160 @@ impl RustLiveViewBackend {
             self.authenticated_model_fields.clear();
         }
         result
+    }
+
+    /// The body of `patch_component_subtree` and `patch_island_subtree`: the
+    /// node is the one whose `attr` equals `component_id`.
+    fn patch_marked_subtree(
+        &mut self,
+        attr: &'static str,
+        component_id: String,
+        html: String,
+        bump_version: bool,
+    ) -> PyResult<Option<(String, String, u64)>> {
+        guard_panic("patch_marked_subtree", move || {
+            use std::time::Instant;
+            let t_start = Instant::now();
+
+            let accumulate_ids = self.accumulate_ids.clone();
+            let (Some(vdom), Some(root_ns)) = (self.last_vdom.as_mut(), self.last_root_ns) else {
+                return Ok(None);
+            };
+            let mut paths = find_paths_by_attr(vdom, attr, &component_id);
+            if paths.len() != 1 {
+                return Ok(None);
+            }
+            let path = paths.pop().expect("one path");
+            // The fragment is parsed in an HTML context, so the node must be
+            // an HTML element in the page too.
+            if djust_vdom::namespace_at_path(vdom, root_ns, &path) != Some(Namespace::Html) {
+                return Ok(None);
+            }
+            // The full path never patches inside a `dj-update="ignore"` region
+            // (the old children are spliced back before the diff) and addresses
+            // a `[dj-virtual]` list's rows by key, not by path. A component
+            // under either would be patched differently here — not exact.
+            {
+                let mut node: &VNode = vdom;
+                let mut ancestors = Vec::with_capacity(path.len() + 1);
+                ancestors.push(node);
+                for &idx in &path {
+                    node = match node.children.get(idx) {
+                        Some(n) => n,
+                        None => return Ok(None),
+                    };
+                    ancestors.push(node);
+                }
+                if ancestors.iter().any(|n| {
+                    n.attrs.get("dj-update").map(String::as_str) == Some("ignore")
+                        || n.attrs.contains_key("dj-virtual")
+                        || is_accumulating_container(n, &accumulate_ids)
+                }) {
+                    return Ok(None);
+                }
+            }
+
+            // dj-id continuity: fresh ids for inserted nodes must not collide
+            // with survivors anywhere in the page (#1550 / #1552).
+            if let Some(max_id) = djust_vdom::max_djust_id_in(vdom) {
+                djust_vdom::ensure_id_counter_at_least(max_id + 1);
+            }
+            let parent_tag = match path.split_last() {
+                Some((_, parent)) => get_vdom_node_mut(vdom, parent)
+                    .map(|n| n.tag.clone())
+                    .unwrap_or_else(|| "body".to_string()),
+                None => "body".to_string(),
+            };
+
+            let t_parse = Instant::now();
+            let mut roots = match parse_html_fragment(&html, &parent_tag) {
+                Ok(roots) => roots,
+                Err(_) => return Ok(None),
+            };
+            if roots.len() != 1 {
+                return Ok(None);
+            }
+            let mut new_node = roots.pop().expect("one root");
+            if new_node.attrs.get(attr) != Some(&component_id) {
+                return Ok(None);
+            }
+            // The full path accumulates a `dj-update` container's rows (they are
+            // spliced from the whole tree); a fragment holding one is left to it.
+            if holds_accumulating_container(&new_node, &accumulate_ids) {
+                return Ok(None);
+            }
+            // The fragment was parsed on its own, so it may be as deep as a
+            // page; grafted at `path` it must still fit under the page's
+            // nesting limit. If not, the full path (which parses the whole
+            // page and applies the limit there) handles it.
+            if path.len() + new_node.element_depth() > djust_vdom::MAX_VDOM_DEPTH {
+                return Ok(None);
+            }
+            // Exactness check (review of #2920 🟡2): the page parse can
+            // relocate part of a component's markup OUTSIDE its wrapper —
+            // foster-parenting of a nested `<table>`, `<option>`/`<input>`
+            // under a `<select>` — and a fragment parse in the same context
+            // does not. Re-parse the markup the page was rendered with and
+            // diff it against the node the page holds: any difference means
+            // the wrapper does not contain what the full path would give it,
+            // so the scoped patch would leave the relocated part stale.
+            let old_html = match self.state.get(&component_id) {
+                Some(Value::String(s)) | Some(Value::SafeString(s)) => s.clone(),
+                _ => return Ok(None),
+            };
+            let mut old_roots = match parse_html_fragment(&old_html, &parent_tag) {
+                Ok(roots) => roots,
+                Err(_) => return Ok(None),
+            };
+            if old_roots.len() != 1 {
+                return Ok(None);
+            }
+            let mut reparsed_old = old_roots.pop().expect("one root");
+            let parse_ms = t_parse.elapsed().as_secs_f64() * 1000.0;
+
+            let Some(old_node) = get_vdom_node_mut(vdom, &path) else {
+                return Ok(None);
+            };
+            splice_ignore_subtrees(old_node, &mut reparsed_old);
+            if !djust_vdom::diff::diff_nodes(old_node, &reparsed_old, &[]).is_empty() {
+                return Ok(None);
+            }
+            let t_diff = Instant::now();
+            splice_ignore_subtrees(old_node, &mut new_node);
+            let patches =
+                djust_vdom::diff::diff_nodes_in(old_node, &new_node, &path, Some(Namespace::Html));
+            sync_ids(old_node, &mut new_node);
+            cache_ignore_subtree_html_in(&mut new_node, Namespace::Html);
+            *old_node = new_node;
+            let diff_ms = t_diff.elapsed().as_secs_f64() * 1000.0;
+
+            let t_serial = Instant::now();
+            let full_html = vdom.to_html_in(Some(root_ns));
+            let patches_json = serde_json::to_string(&patches)
+                .map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string()))?;
+            let serialize_ms = t_serial.elapsed().as_secs_f64() * 1000.0;
+
+            if bump_version {
+                self.version += 1;
+            }
+            self.epoch = next_epoch();
+            self.last_html = Some(full_html.clone());
+            self.node_html_cache = Vec::new();
+            self.node_child_cache = Vec::new();
+            self.fragment_text_map = None;
+            self.text_node_index = None; // positions moved; rebuilt by the next full parse
+            self.set_component_html(component_id, html);
+            self.last_render_timing = Some(RenderTiming {
+                render_ms: 0.0,
+                parse_ms,
+                diff_ms,
+                serialize_ms,
+                total_ms: t_start.elapsed().as_secs_f64() * 1000.0,
+                html_len: full_html.len(),
+                fast_path: FAST_PATH_COMPONENT,
+            });
+            Ok(Some((full_html, patches_json, self.version)))
+        })
     }
 
     /// ADR-032 D3: after a scoped patch, `state[component_id]` is the
@@ -8576,6 +8665,7 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     djust_templates::parser::set_django_partials(django_major >= 6);
 
     m.add_class::<RustLiveViewBackend>()?;
+    m.add_class::<SharedRender>()?;
     m.add_class::<CompiledTemplate>()?;
     // #2731: the shape a `Value::Encoded` takes for a bridged Django tag
     // handler. Registered so its declared `module = "djust._rust"` resolves —
@@ -9934,6 +10024,26 @@ mod fast_path_flag_tests {
             assert!(patches.contains(r#""text":"a<b>W""#), "{patches}");
             assert!(!patches.contains(r#""text":"W""#), "{patches}");
         }
+    }
+
+    #[test]
+    fn a_supplied_render_is_diffed_against_the_view_s_own_page() {
+        let tpl = r#"<div dj-id="0"><p>{{ x }}</p><b>{{ y }}</b></div>"#;
+        let mut leader = one_var_view(tpl, "one");
+        let mut follower = one_var_view(tpl, "other");
+        let _ = set_x(&mut leader, "two");
+
+        follower.supplied_render = leader.shared_render();
+        let (html, patches, _) = follower.render_with_diff_detached().unwrap();
+        assert!(html.contains("two"), "{html}");
+        assert!(patches.unwrap().contains(r#""text":"two""#));
+
+        // Used once. The follower's own value is still "other", and with the
+        // whole of its state sent again its next render shows it.
+        follower.forget_fragments();
+        let patches = set_x(&mut follower, "other");
+        assert!(patches.contains(r#""text":"other""#), "{patches}");
+        assert!(follower.supplied_render.is_none());
     }
 
     #[test]

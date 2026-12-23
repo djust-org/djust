@@ -126,6 +126,58 @@ attribute from that key.
   commands are immediate. Arrow keys, Home, and End move focus and activate
   the next tab. Each tab still needs its ARIA markup and click command.
 
+### Optimistic writes
+
+Add `optimistic` to a local write to show the result of a server event before
+the server answers. The write is a guess about the next `push` in the same chain.
+
+```html
+<section data-dj-local='{"liked":{{ post.liked|yesno:"true,false" }}}'>
+  <button type="button" aria-pressed="{{ post.liked|yesno:'true,false' }}"
+          data-dj-local-bind='{"aria-pressed":"liked"}'
+          dj-click='[["toggle_local",{"key":"liked","optimistic":true}],["push",{"event":"toggle_like"}]]'>
+    Like
+  </button>
+</section>
+```
+
+In a Python chain, use
+`JS.toggle_local("liked", optimistic=True).push("toggle_like")`. `set_local`
+takes the same argument.
+
+- **When the server answers**, the key shows the value in `data-dj-local`. Render
+  that value from the state your handler changes, as above. A handler that
+  refuses the change leaves the state alone, and the guess disappears.
+- **When the event fails**, the value from before the guess comes back. That
+  covers a server error, a refusal, a rate limit, a lost connection, and no
+  answer within 10 seconds. An answer that arrives later still counts.
+- **While `start_async()` or `@background` work runs**, the guess stays until the
+  work ends. The key then shows the declared value, also when the work failed.
+- Several guesses for one key can wait at once. The latest one shows, and each
+  is settled by its own answer.
+- When `data-dj-local` changes, every key in that scope starts again from its
+  declaration. Give values that only the browser owns, such as an open menu, a
+  scope of their own.
+
+An undone guess fires `djust:local-rollback` on the scope element. It bubbles,
+and `event.detail` has the `key` and a `reason`: `error`, `rejected`,
+`rate_limited`, `disconnected`, `cancelled` or `timeout`. It does not fire when
+the handler answered and kept the old value, because the handler can say why. A
+failure inside background work does not fire it either. Catch the exception in
+the callback, or define `handle_async_result()`, and show the message from there.
+
+```javascript
+document.addEventListener('djust:local-rollback', (event) => {
+    if (event.detail.reason === 'cancelled') return;
+    document.querySelector('#status').textContent = 'Not saved. Try again.';
+});
+```
+
+A rollback changes the page only. The event may have reached the server, for
+example when the connection dropped before the answer.
+
+### Limits of local state
+
 Local commands stay in the browser. Use an explicit server event for a server
 action, and keep access control on the server. Any panel rendered into the page
 is already present in the browser.

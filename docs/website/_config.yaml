@@ -172,6 +172,11 @@ navigation:
         file: guides/loading-states.md
         order: 4
         level: beginner
+      - title: Islands
+        slug: islands
+        file: guides/islands.md
+        order: 4.1
+        level: intermediate
       - title: Background Tasks with Progress
         slug: live-tasks
         file: guides/live-tasks.md
@@ -297,6 +302,11 @@ navigation:
         file: guides/live-queries.md
         order: 11.4
         level: intermediate
+      - title: Shared Render
+        slug: shared-render
+        file: guides/shared-render.md
+        order: 11.45
+        level: advanced
       - title: Database Notifications (pg_notify)
         slug: database-notifications
         file: guides/database-notifications.md

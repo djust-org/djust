@@ -642,6 +642,7 @@ self.dj_if_id_namespace = namespace.to_string();
 let prefix = format!("{key}.");
 let key = (self.template_source.to_string(), self.template_dirs.clone());
 let key = (self.template_source.to_string(), self.template_dirs.clone());
+self.last_html.clone().map(|html| SharedRender {
 Ok(dict.into())
 page.rendered.html,
 let html = page.rendered.html.clone();
@@ -663,10 +664,6 @@ PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string())
 Some(PyBytes::new(py, &bytes).into())
 PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string())
 Some(PyBytes::new(py, &bytes).into())
-.unwrap_or_else(|| "body".to_string()),
-None => "body".to_string(),
-.map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string()))?;
-self.last_html = Some(full_html.clone());
 template_source: self.template_source.to_string(),
 PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
 Ok(PyBytes::new(py, &bytes).into())
@@ -700,6 +697,7 @@ parse_html_with_namespace(&rendered.html)
 self.html_deferred = self.defer_html && !binary && changed;
 let html = if self.html_deferred {
 self.html_deferred = false;
+Ok((shared.html, vec![]))
 (rendered.html, rendered.changed)
 (rendered.html, vec![])
 return Err(e.into());
@@ -718,6 +716,10 @@ PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string())
 Some("[]".to_string())
 self.html_deferred = self.defer_html && patches.as_deref().is_some_and(|p| p != "[]");
 let hydrated_html = if self.html_deferred {
+.unwrap_or_else(|| "body".to_string()),
+None => "body".to_string(),
+.map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string()))?;
+self.last_html = Some(full_html.clone());
 let prefix = format!("{key}.");
 let prefix = format!("{key}.");
 let open = format!("<{tag} ");

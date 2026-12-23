@@ -1172,6 +1172,7 @@ async function finishRenderFrame(transport, data) {
     if (Array.isArray(data.effects) && data.effects.some(e => e && e.kind === 'navigate')) {
         transport?._finishPageMount?.(false);
     }
+    window.djust._localBindings?.answered(data, _pendingAsyncBatches.has(data.async_batch));
     applyEffects(data.effects);
     if (!hasPendingEventRequests(transport) && _tickBuffer.length > 0) {
         if (globalThis.djustDebug) djLog('[LiveView] Flushing %d buffered frames', _tickBuffer.length);
@@ -4019,6 +4020,8 @@ function registerEventRequest(transport, eventName, triggerElement) {
     // {status, reply, error}. Rides on the promise, so every transport's
     // sendEvent hands it out unchanged.
     promise.outcome = new Promise(settle => _pendingEventOutcomes.set(ref, settle));
+    // For the optimistic local writes this event answers (55-local-bindings.js).
+    promise.ref = ref;
     return { ref, promise };
 }
 
@@ -4049,11 +4052,12 @@ function rememberAsyncBatch(transport, data, eventName, trigger) {
 }
 
 /** Completion is a separate control message, not a foreground acknowledgement. */
-function completeAsyncBatch(transport, token) {
+function completeAsyncBatch(transport, token, status = 'ok') {
     const batch = _pendingAsyncBatches.get(token);
     if (!batch || batch.transport !== transport) return;
     _pendingAsyncBatches.delete(token);
     if (batch.eventName) globalLoadingManager.stopLoading(batch.eventName, batch.trigger);
+    window.djust._localBindings?.settle(token, status);
 }
 
 /**
@@ -4109,10 +4113,11 @@ function cancelEventRequests(transport, ref = null, why = null) {
     for (const key of refs) {
         const event = acknowledgeEventRequest(transport, { ...why, ref: key, cancelled: true });
         if (event?.eventName) globalLoadingManager.stopLoading(event.eventName, event.trigger);
+        if (event) window.djust._localBindings?.settle(key, why?.status || 'cancelled');
     }
     if (ref == null) {
         for (const [token, batch] of _pendingAsyncBatches) {
-            if (batch.transport === transport) completeAsyncBatch(transport, token);
+            if (batch.transport === transport) completeAsyncBatch(transport, token, why?.status || 'cancelled');
         }
     }
 }
@@ -4348,10 +4353,13 @@ let teardownEventTransport = null;
 
 function cancelPendingRateLimits() {
     pendingElementRateLimits.forEach(wrapper => wrapper.cancel());
+    const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
     debounceTimers.forEach(state => clearTimeout(state.timerId));
     throttleState.forEach(state => clearTimeout(state.timeoutId));
     debounceTimers.clear();
     throttleState.clear();
+    // Never sent now: undo their optimistic local writes.
+    held.forEach(params => { if (params) window.djust._localBindings?.drop(params); });
 }
 
 function flushPendingRateLimits() {
@@ -4596,6 +4604,24 @@ function _handlerThrottleGate(eventName, params, dispatch, cfg) {
 function applyHandlerRateLimit(eventName, params, dispatch) {
     const cfg = _configFor(eventName);
     if (!cfg) return false;
+    // The last payload wins: the one it replaces is never sent, so its
+    // optimistic local writes are undone.
+    const replaced = _heldParams(eventName);
+    const stop = _applyRateGate(eventName, params, dispatch, cfg);
+    if (replaced && !isRateLimitPending(eventName, replaced)) window.djust._localBindings?.drop(replaced);
+    return stop;
+}
+
+function _heldParams(eventName) {
+    return debounceTimers.get(eventName)?.pendingData || throttleState.get(eventName)?.pendingData;
+}
+
+/** True while the gate holds exactly this payload for a later send. */
+function isRateLimitPending(eventName, params) {
+    return _heldParams(eventName) === params;
+}
+
+function _applyRateGate(eventName, params, dispatch, cfg) {
     if (cfg.debounce) {
         return _handlerDebounceGate(eventName, params, dispatch, cfg.debounce);
     }
@@ -9010,6 +9036,13 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
     }
 }
 
+/** The optimistic local writes claimed for `params` (55-local-bindings.js) are event `ref`'s to answer. */
+function _trackGuesses(params, ref) {
+    if (!window.djust._localBindings?.track(params, ref)) return;
+    // The send failed at once: its request is settled already.
+    if (!_pendingEventRefs.has(ref)) window.djust._localBindings.settle(ref, 'disconnected');
+}
+
 /** A held action reached its one page-mount limit (#4437): send it now. */
 const HOLD_EXPIRED = Symbol('expired');
 
@@ -9021,6 +9054,18 @@ const HOLD_EXPIRED = Symbol('expired');
 // params key on purpose — anything written into `params` would have to be
 // stripped again before the payload is serialized to the server.
 async function handleEvent(eventName, params = {}, _rateBypass = false) {
+    const local = window.djust._localBindings;
+    if (!local?.claimed(params)) return _handleEvent(eventName, params, _rateBypass);
+    // The event carries optimistic local writes: undo them if it ends here
+    // unsent, unless the @debounce / @throttle gate holds it for later.
+    try {
+        return await _handleEvent(eventName, params, _rateBypass);
+    } finally {
+        if (!isRateLimitPending(eventName, params)) local.drop(params);
+    }
+}
+
+async function _handleEvent(eventName, params, _rateBypass) {
     // Snapshot before any await: teardown's scope ends after synchronous dispatch.
     const teardown = teardownEventTransport;
     if (teardown && teardown.collecting) {
@@ -9194,6 +9239,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         if (!skipLoading) globalLoadingManager.startLoading(eventName, triggerElement);
 
         const cachedRequest = registerEventRequest(_localEventTransport, eventName, triggerElement);
+        _trackGuesses(params, cachedRequest.ref);
         try {
             // Apply cached patches
             if (cached.patches && cached.patches.length > 0) {
@@ -9203,7 +9249,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
                 reinitAfterDOMUpdate();
             }
         } finally {
-            cancelEventRequests(_localEventTransport, cachedRequest.ref);
+            cancelEventRequests(_localEventTransport, cachedRequest.ref, {status: 'ok'});
         }
         return;
     }
@@ -9249,6 +9295,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         ? (liveViewWS.sendTeardownEvent && liveViewWS.sendTeardownEvent(eventName, paramsToSend, triggerElement))
         : liveViewWS.sendEvent(eventName, paramsToSend, triggerElement, params._slotId));
     if (wsPromise) {
+        _trackGuesses(params, wsPromise.ref);
         await wsPromise;
         return;
     }
@@ -9307,6 +9354,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // read, so the hook's pushEvent settles `cancelled` (hooks.md).
     let httpOutcome = null;
     if (httpRequest && typeof params._onRequest === 'function') params._onRequest(httpRequest.promise.outcome);
+    if (httpRequest) _trackGuesses(params, httpRequest.ref);
     // Keepalive teardown sends deliberately outlive the outgoing page.
     const httpController = teardown ? null : new AbortController();
     if (httpController) _pendingHttpControllers.add(httpController);
@@ -10857,7 +10905,7 @@ function _morphChildrenInner(existing, desired) {
             matched.add(match);
             if (match !== eNode) {
                 // Move keyed element into correct position
-                existing.insertBefore(match, eNode || tailAnchor);
+                _moveNode(existing, match, eNode || tailAnchor);
             } else {
                 eIdx++;
             }
@@ -11888,6 +11936,29 @@ function applyInsertSubtree(patch, rootEl = null) {
 }
 
 /**
+ * Whether children of `host` can be moved without leaving the document: with
+ * `moveBefore()` an iframe is not reloaded, a video goes on, and focus, text
+ * selection, scroll positions and running animations stay. It works only on
+ * connected nodes.
+ */
+function _movesInPlace(host) {
+    return typeof host.moveBefore === 'function' && host.isConnected;
+}
+
+/** Put `node`, already somewhere on the page, before `ref` in `host`. */
+function _moveNode(host, node, ref) {
+    if (_movesInPlace(host) && node.isConnected) {
+        try {
+            host.moveBefore(node, ref);
+            return;
+        } catch (_e) {
+            // Another document or shadow tree: an ordinary move.
+        }
+    }
+    host.insertBefore(node, ref);
+}
+
+/**
  * Apply a `MoveSubtree` patch: locate the dj-if marker pair by id, detach the
  * whole `<!--dj-if id="X"-->...<!--/dj-if-->` range, and re-insert it at
  * `index` among the parent's significant children (#1666).
@@ -11944,21 +12015,12 @@ function applyMoveSubtree(patch, rootEl = null) {
         if (cursor === close) break;
         cursor = cursor.nextSibling;
     }
-    // Detach from the current parent, then re-insert at the target index among
-    // the parent's significant children (computed AFTER detachment).
-    const curParent = open.parentNode;
-    for (const node of range) {
-        if (node.parentNode === curParent) curParent.removeChild(node);
-    }
-    const children = getSignificantChildren(parent);
+    // The target index is among the parent's significant children WITHOUT the
+    // range.
+    const moving = new Set(range);
+    const children = getSignificantChildren(parent).filter((c) => !moving.has(c));
     const refChild = (typeof patch.index === 'number' ? children[patch.index] : null) || null;
-    const fragment = document.createDocumentFragment();
-    for (const node of range) fragment.appendChild(node);
-    if (refChild) {
-        parent.insertBefore(fragment, refChild);
-    } else {
-        parent.appendChild(fragment);
-    }
+    for (const node of range) _moveNode(parent, node, refChild);
     return true;
 }
 
@@ -12205,7 +12267,7 @@ function _djIfSpanNodes(id, rootEl) {
 /**
  * Apply one parent's placements — InsertChild, MoveChild, InsertSubtree,
  * MoveSubtree — each of which carries the FINAL index of what it places
- * (#2999). Every moved child and moved dj-if span is detached first (an outer
+ * (#2999). Every moved child and moved dj-if span is set aside first (an outer
  * span never carries a nested moved item with it: spans are claimed
  * innermost-first), then everything is placed by ascending final index. The
  * differ guarantees that what stays in place is already in final relative
@@ -12236,16 +12298,20 @@ function _placeChildren(parent, ops, movedChildOf, rootEl, tally) {
     for (const { op, nodes } of spans) {
         for (const n of nodes) if (!owner.has(n)) owner.set(n, op);
     }
+    // Set aside: out of the document, or, where the browser can move a node in
+    // place, only out of `sig`. Then a node still waiting for its turn sits
+    // between the others, which no placement looks at.
+    const inPlace = _movesInPlace(host);
     const carried = new Map();
     for (const n of Array.from(host.childNodes)) {
         const op = owner.get(n);
         if (!op) continue;
         if (!carried.has(op)) carried.set(op, []);
         carried.get(op).push(n);
-        host.removeChild(n);
+        if (!inPlace) host.removeChild(n);
     }
 
-    const sig = Array.from(host.childNodes).filter(isSig);
+    const sig = Array.from(host.childNodes).filter((n) => isSig(n) && !owner.has(n));
     const sorted = ops.slice().sort((a, b) => _placementIndex(a) - _placementIndex(b));
     for (const op of sorted) {
         let nodes;
@@ -12287,9 +12353,13 @@ function _placeChildren(parent, ops, movedChildOf, rootEl, tally) {
         const at = Math.min(_placementIndex(op), sig.length);
         // eslint-disable-next-line security/detect-object-injection -- `at` is a clamped integer index
         const ref = sig[at] || null;
-        const frag = document.createDocumentFragment();
-        for (const n of nodes) frag.appendChild(n);
-        host.insertBefore(frag, ref);
+        if (inPlace && carried.has(op)) {
+            for (const n of nodes) _moveNode(host, n, ref);
+        } else {
+            const frag = document.createDocumentFragment();
+            for (const n of nodes) frag.appendChild(n);
+            host.insertBefore(frag, ref);
+        }
         sig.splice(at, 0, ...nodes.filter(isSig));
         if (op.type === 'InsertChild' && nodes[0].nodeType === Node.TEXT_NODE &&
                 parent.tagName === 'TEXTAREA' && document.activeElement !== parent) {
@@ -12755,12 +12825,7 @@ function applySinglePatch(patch, rootEl = null) {
                     // #2999: `to` is the index among the siblings WITHOUT the
                     // child (patch.rs::apply_patches).
                     const children = getSignificantChildren(node).filter((c) => c !== child);
-                    const refChild = children[patch.to];
-                    if (refChild) {
-                        host.insertBefore(child, refChild);
-                    } else {
-                        host.appendChild(child);
-                    }
+                    _moveNode(host, child, children[patch.to] || null);
                 }
                 break;
             }
@@ -17143,7 +17208,7 @@ window.djust.bindModelElements = bindModelElements;
         });
     }
 
-    async function execPush(args, originEl) {
+    async function execPush(args, originEl, guesses) {
         // push op: bridge a chain to a server event. Uses the existing
         // handleEvent() pipeline so debouncing, rate limiting, and the
         // HTTP/WebSocket fallback path all work identically.
@@ -17152,6 +17217,9 @@ window.djust.bindModelElements = bindModelElements;
         const params = Object.assign({}, args.value || {});
         // The explicit push value is the application payload; the server
         // validates it against the handler's contract.
+        // The chain's optimistic local writes so far are this event's to answer.
+        const owned = guesses.splice(0);
+        if (owned.length) window.djust._localBindings.claim(params, owned);
         if (args.page_loading && window.djust.pageLoading && window.djust.pageLoading.start) {
             try { window.djust.pageLoading.start(); } catch (_) {}
         }
@@ -17167,6 +17235,11 @@ window.djust.bindModelElements = bindModelElements;
                 try { window.djust.pageLoading.finish(); } catch (_) {}
             }
         }
+    }
+
+    function execLocal(args, originEl, guesses, toggle) {
+        const guess = window.djust._localBindings?.write(originEl, args, toggle);
+        if (guess) guesses.push(guess);
     }
 
     const COMMAND_TABLE = {
@@ -17185,8 +17258,8 @@ window.djust.bindModelElements = bindModelElements;
         focus: execFocus,
         dispatch: execDispatch,
         push: execPush,
-        set_local: (args, origin) => window.djust._localBindings?.write(origin, args, false),
-        toggle_local: (args, origin) => window.djust._localBindings?.write(origin, args, true),
+        set_local: (args, origin, guesses) => execLocal(args, origin, guesses, false),
+        toggle_local: (args, origin, guesses) => execLocal(args, origin, guesses, true),
     };
 
     // ------------------------------------------------------------------------
@@ -17280,6 +17353,8 @@ window.djust.bindModelElements = bindModelElements;
      */
     async function executeOps(ops, originEl) {
         if (!Array.isArray(ops)) return;
+        // Optimistic local writes waiting for the chain's next push.
+        const guesses = [];
         for (const entry of ops) {
             if (!Array.isArray(entry) || entry.length < 1) continue;
             const [opName, args] = entry;
@@ -17307,10 +17382,14 @@ window.djust.bindModelElements = bindModelElements;
             }
             try {
                 // Some ops are async (push); others are sync. Await handles both.
-                await fn(args || {}, originEl);
+                await fn(args || {}, originEl, guesses);
             } catch (err) {
                 if (globalThis.djustDebug) console.log('[js-commands] op failed', opName, err);
             }
+        }
+        if (guesses.length) {
+            if (globalThis.djustDebug) console.warn('[js-commands] optimistic local write without a later push: undone');
+            window.djust._localBindings.release(guesses);
         }
     }
 
@@ -17423,12 +17502,12 @@ window.djust.bindModelElements = bindModelElements;
         return _chainAdd(this, 'ext.' + name, Object.assign({}, options || {}));
     };
 
-    JSChain.prototype.setLocal = function(key, value) {
-        return _chainAdd(this, 'set_local', { key, value });
+    JSChain.prototype.setLocal = function(key, value, options) {
+        return _chainAdd(this, 'set_local', Object.assign({ key, value }, options || {}));
     };
 
-    JSChain.prototype.toggleLocal = function(key) {
-        return _chainAdd(this, 'toggle_local', { key });
+    JSChain.prototype.toggleLocal = function(key, options) {
+        return _chainAdd(this, 'toggle_local', Object.assign({ key }, options || {}));
     };
 
     /**
@@ -17462,8 +17541,8 @@ window.djust.bindModelElements = bindModelElements;
         focus: function(selector, options) { return new JSChain().focus(selector, options); },
         dispatch: function(event, options) { return new JSChain().dispatch(event, options); },
         push: function(event, options) { return new JSChain().push(event, options); },
-        setLocal: function(key, value) { return new JSChain().setLocal(key, value); },
-        toggleLocal: function(key) { return new JSChain().toggleLocal(key); },
+        setLocal: function(key, value, options) { return new JSChain().setLocal(key, value, options); },
+        toggleLocal: function(key, options) { return new JSChain().toggleLocal(key, options); },
         ext: function(name, options) { return new JSChain().ext(name, options); },
 
         // Internal hooks used by the event-binding layer:
@@ -19400,9 +19479,17 @@ globalThis.djust.djLayout = {
     const attributes = new Set(['hidden', 'aria-expanded', 'aria-pressed', 'aria-selected']);
     const keyPattern = /^[a-z][a-z0-9_]{0,31}$/;
     const maxBytes = 2048;
+    // An unanswered optimistic write is undone after this long. A later answer
+    // still shows the server's value, so a slow network costs a flicker only.
+    const guessTimeoutMs = 10000;
     const scopes = new WeakMap();
     const mountedScopes = new Set();
     const overlays = new Map();
+    // Event ref, or async batch token, -> the optimistic writes it answers.
+    const awaiting = new Map();
+    // Event params -> the optimistic writes the event will answer. Kept beside
+    // the params, so no payload key is reserved and nothing reaches the server.
+    const claims = new WeakMap();
     let pageEpoch = 0;
 
     function isBounded(raw) {
@@ -19438,7 +19525,11 @@ globalThis.djust.djLayout = {
             previous.raw = raw;
             return previous;
         }
-        const scope = { raw, mount, view, epoch, seed, values: new Map(seed), byKey: new Map() };
+        // Unanswered guesses outlive a new declaration (the answer to an earlier
+        // event, a server push): they stay on top of the new values.
+        const guesses = sameMount && seed
+            ? previous.guesses.filter(({ key, value }) => typeof value === typeof seed.get(key)) : [];
+        const scope = { raw, mount, view, epoch, seed, values: new Map(seed), guesses, byKey: new Map() };
         scopes.set(element, scope);
         mountedScopes.add(element);
         return seed ? scope : null;
@@ -19473,9 +19564,15 @@ globalThis.djust.djLayout = {
         else element.setAttribute(attribute, value);
     }
 
+    // What the page shows for a key: its latest unanswered guess, else its value.
+    function shown(scope, key) {
+        const guess = scope.guesses.filter((item) => item.key === key).pop();
+        return guess ? guess.value : scope.values.get(key);
+    }
+
     function apply(binding) {
         const { element, attribute, scope, key, op, literal } = binding;
-        const value = scope.values.get(key);
+        const value = shown(scope, key);
         let result = value;
         if (op === 'not') result = !value;
         else if (op === 'eq') result = value === literal;
@@ -19577,19 +19674,121 @@ globalThis.djust.djLayout = {
     function write(origin, args, toggle) {
         const scope = ownerOf(origin);
         if (!scope?.values.has(args.key)) return;
-        const previous = scope.values.get(args.key);
+        const previous = shown(scope, args.key);
         if (toggle && typeof previous !== 'boolean') return;
         const value = toggle ? !previous : args.value;
-        if (typeof value !== typeof previous || value === previous) return;
+        if (typeof value !== typeof previous) return;
+        // An ordinary write that agrees with a waiting guess still makes it final.
+        if (value === previous && (args.optimistic === true ||
+            !scope.guesses.some((item) => item.key === args.key))) return;
         if (typeof value === 'string' && !isBounded(value)) return;
-        scope.values.set(args.key, value);
-        for (const binding of scope.byKey.get(args.key) || []) {
+        let guess = null;
+        if (args.optimistic === true) {
+            guess = { element: origin.closest(scopeSelector), key: args.key, value, sent: false };
+            startTimer(guess);
+            scope.guesses.push(guess);
+        } else {
+            // An ordinary write is final: no earlier guess may undo it.
+            scope.guesses = scope.guesses.filter((item) => item.key !== args.key);
+            scope.values.set(args.key, value);
+        }
+        refresh(scope, args.key);
+        return guess;
+    }
+
+    function refresh(scope, key) {
+        for (const binding of scope.byKey.get(key) || []) {
             if (ownerOf(binding.element) === scope) apply(binding);
         }
     }
 
+    function startTimer(guess) {
+        clearTimeout(guess.timer);
+        guess.timer = setTimeout(() => finish(guess, 'timeout'), guessTimeoutMs);
+    }
+
+    /**
+     * End one optimistic write. Its layer is removed either way. Answered
+     * (`ok`), the key takes the value the server declares, which the answer's
+     * DOM change has already updated; otherwise the value from before the guess
+     * shows again. A newer guess for the key stays on top in both cases; an
+     * older one ends with an answer, which is newer than it.
+     */
+    function finish(guess, status) {
+        clearTimeout(guess.timer);
+        const { element, key } = guess;
+        const scope = scopes.get(element);
+        const index = scope ? scope.guesses.indexOf(guess) : -1;
+        if (index < 0) return;
+        const answered = status === 'ok';
+        const newer = scope.guesses.some((item, at) => at > index && item.key === key);
+        scope.guesses = scope.guesses.filter((item, at) =>
+            at > index || (at < index && !(answered && item.key === key)));
+        if (answered) scope.values.set(key, scope.seed.get(key));
+        refresh(scope, key);
+        // A dropped event whose guess a later one replaced took nothing back.
+        if (!answered && element.isConnected && !(status === 'cancelled' && newer)) {
+            element.dispatchEvent(new CustomEvent('djust:local-rollback', {
+                bubbles: true, detail: { key, reason: status },
+            }));
+        }
+    }
+
+    /** These writes are for the event about to be sent with `params`. */
+    function claim(params, guesses) {
+        claims.set(params, guesses);
+    }
+
+    /** The event with `params` went out as `ref`, if it carries any writes. */
+    function track(params, ref) {
+        const guesses = claims.get(params);
+        if (!guesses) return false;
+        for (const guess of guesses) {
+            guess.sent = true;
+            startTimer(guess);
+        }
+        awaiting.set(ref, guesses);
+        return true;
+    }
+
+    /** `ref` (an event ref or an async batch token) is over. */
+    function settle(ref, status) {
+        const guesses = awaiting.get(ref);
+        if (!guesses) return;
+        awaiting.delete(ref);
+        guesses.forEach((guess) => finish(guess, status));
+    }
+
+    /**
+     * The answer to event `data.ref` is in the page. While its handler still
+     * works in the background, the answer that counts is the batch's end;
+     * `batchHeld` is false when the connection took the batch with it.
+     */
+    function answered(data, batchHeld) {
+        const guesses = awaiting.get(data.ref);
+        if (!guesses) return;
+        if (data.async_pending && !batchHeld) {
+            settle(data.ref, 'disconnected');
+        } else if (data.async_pending) {
+            awaiting.delete(data.ref);
+            guesses.forEach((guess) => clearTimeout(guess.timer));
+            awaiting.set(data.async_batch, guesses);
+        } else {
+            settle(data.ref, data.source === 'refusal' ? 'error' : 'ok');
+        }
+    }
+
+    /** Undo writes whose event never went out (a chain without a push, a dropped event). */
+    function release(guesses) {
+        guesses?.forEach((guess) => { if (!guess.sent) finish(guess, 'cancelled'); });
+    }
+
     window.addEventListener('djust:before-navigate', () => { pageEpoch += 1; });
-    window.djust._localBindings = { sync, capture, captureMorph, write };
+    window.djust._localBindings = {
+        sync, capture, captureMorph, write, claim, track, settle, answered, release,
+        drop: (params) => release(claims.get(params)),
+        claimed: (params) => claims.has(params),
+    };
 })();
 // Widget adapters own the contents of an ignored child. Their mount method
 // returns update(props) and destroy(). The outer wrapper remains LiveView DOM.

@@ -160,6 +160,26 @@ browser and server DOM shape digests. Text and structural bindings would
 require a separate decision about HTTP fallback patch integrity.
 [Browser shape digest](../../python/djust/static/djust/src/12-vdom-patch.js) · [Server shape digest](../../python/djust/_render_digest.py)
 
+### Optimistic writes
+
+`set_local` and `toggle_local` accept `"optimistic": true`. Such a write is a
+layer over the key's value, and belongs to the next `push` in the chain. The
+client matches it to that event's `ref`, so the wire protocol does not change.
+
+- An answer removes the layer, after the answer's DOM change, and sets the key
+  to its declared value. The server's declaration is the only confirmation.
+- An error, refusal, rate limit, lost connection or 10-second timeout removes
+  the layer and shows the value under it. The scope element fires
+  `djust:local-rollback`.
+- Layers are ordered. The latest one shows, and a new declaration keeps the
+  layers that still wait.
+- A reply with `async_pending` moves the layer to the batch token, and
+  `async_complete` settles it.
+- An ordinary write to the key discards its layers.
+
+The trust boundary below is unchanged: a guess reaches the server only as the
+arguments of the explicit event.
+
 ### Trust boundary
 
 Use a fixed interpreter with no evaluation of strings as code, general

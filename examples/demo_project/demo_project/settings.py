@@ -141,6 +141,9 @@ CSRF_COOKIE_NAME = "djust_demo_csrftoken"
 # Channels configuration
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 
+# Views that set ``live_queries`` refresh when their tables are written (/demos/live-query/).
+DJUST_LIVE_QUERIES = True
+
 # LiveView WebSocket Security
 # List of module prefixes allowed for WebSocket view mounting
 # LiveView Configuration
