@@ -170,6 +170,7 @@ async function finishRenderFrame(transport, data) {
     if (Array.isArray(data.effects) && data.effects.some(e => e && e.kind === 'navigate')) {
         transport?._finishPageMount?.(false);
     }
+    window.djust._localBindings?.answered(data);
     applyEffects(data.effects);
     if (!hasPendingEventRequests(transport) && _tickBuffer.length > 0) {
         if (globalThis.djustDebug) djLog('[LiveView] Flushing %d buffered frames', _tickBuffer.length);

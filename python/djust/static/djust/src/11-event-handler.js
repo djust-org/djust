@@ -301,6 +301,14 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
     }
 }
 
+/** The optimistic local writes of a command chain (26-js-commands.js) are event `ref`'s to answer. */
+function _trackGuesses(guesses, ref) {
+    if (!guesses) return;
+    window.djust._localBindings.track(guesses, ref);
+    // The send failed at once: its request is settled already.
+    if (!_pendingEventRefs.has(ref)) window.djust._localBindings.settle(ref, 'disconnected');
+}
+
 /** A held action reached its one page-mount limit (#4437): send it now. */
 const HOLD_EXPIRED = Symbol('expired');
 
@@ -367,6 +375,8 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // anything else so a deferred event costs no loading state, no cache
     // lookup and no DOM work.
     if (!teardown && !_rateBypass && applyHandlerRateLimit(eventName, params, handleEvent)) {
+        // Its optimistic local writes wait for the deferred send.
+        if (params._guesses) params._guesses.deferred = true;
         return;
     }
 
@@ -421,7 +431,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // Build clean server params (strip underscore-prefixed internal properties)
     const serverParams = {};
     for (const key of Object.keys(params)) {
-        if (key === '_targetElement' || key === '_slotId' || key === '_optimisticUpdateId' || key === '_skipLoading' || key === '_djTargetSelector' || key === '_onRequest') {
+        if (key === '_targetElement' || key === '_slotId' || key === '_optimisticUpdateId' || key === '_skipLoading' || key === '_djTargetSelector' || key === '_onRequest' || key === '_guesses') {
             continue;
         }
         // eslint-disable-next-line security/detect-object-injection
@@ -540,6 +550,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         ? (liveViewWS.sendTeardownEvent && liveViewWS.sendTeardownEvent(eventName, paramsToSend, triggerElement))
         : liveViewWS.sendEvent(eventName, paramsToSend, triggerElement, params._slotId));
     if (wsPromise) {
+        _trackGuesses(params._guesses, wsPromise.ref);
         await wsPromise;
         return;
     }
@@ -598,6 +609,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // read, so the hook's pushEvent settles `cancelled` (hooks.md).
     let httpOutcome = null;
     if (httpRequest && typeof params._onRequest === 'function') params._onRequest(httpRequest.promise.outcome);
+    if (httpRequest) _trackGuesses(params._guesses, httpRequest.ref);
     // Keepalive teardown sends deliberately outlive the outgoing page.
     const httpController = teardown ? null : new AbortController();
     if (httpController) _pendingHttpControllers.add(httpController);

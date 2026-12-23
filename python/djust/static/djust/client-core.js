@@ -1172,6 +1172,7 @@ async function finishRenderFrame(transport, data) {
     if (Array.isArray(data.effects) && data.effects.some(e => e && e.kind === 'navigate')) {
         transport?._finishPageMount?.(false);
     }
+    window.djust._localBindings?.answered(data);
     applyEffects(data.effects);
     if (!hasPendingEventRequests(transport) && _tickBuffer.length > 0) {
         if (globalThis.djustDebug) djLog('[LiveView] Flushing %d buffered frames', _tickBuffer.length);
@@ -4008,6 +4009,8 @@ function registerEventRequest(transport, eventName, triggerElement) {
     // {status, reply, error}. Rides on the promise, so every transport's
     // sendEvent hands it out unchanged.
     promise.outcome = new Promise(settle => _pendingEventOutcomes.set(ref, settle));
+    // For the optimistic local writes this event answers (55-local-bindings.js).
+    promise.ref = ref;
     return { ref, promise };
 }
 
@@ -4038,11 +4041,12 @@ function rememberAsyncBatch(transport, data, eventName, trigger) {
 }
 
 /** Completion is a separate control message, not a foreground acknowledgement. */
-function completeAsyncBatch(transport, token) {
+function completeAsyncBatch(transport, token, status = 'ok') {
     const batch = _pendingAsyncBatches.get(token);
     if (!batch || batch.transport !== transport) return;
     _pendingAsyncBatches.delete(token);
     if (batch.eventName) globalLoadingManager.stopLoading(batch.eventName, batch.trigger);
+    window.djust._localBindings?.settle(token, status);
 }
 
 /**
@@ -4098,10 +4102,11 @@ function cancelEventRequests(transport, ref = null, why = null) {
     for (const key of refs) {
         const event = acknowledgeEventRequest(transport, { ...why, ref: key, cancelled: true });
         if (event?.eventName) globalLoadingManager.stopLoading(event.eventName, event.trigger);
+        if (event) window.djust._localBindings?.settle(key, why?.status || 'cancelled');
     }
     if (ref == null) {
         for (const [token, batch] of _pendingAsyncBatches) {
-            if (batch.transport === transport) completeAsyncBatch(transport, token);
+            if (batch.transport === transport) completeAsyncBatch(transport, token, why?.status || 'cancelled');
         }
     }
 }
@@ -8973,6 +8978,14 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
     }
 }
 
+/** The optimistic local writes of a command chain (26-js-commands.js) are event `ref`'s to answer. */
+function _trackGuesses(guesses, ref) {
+    if (!guesses) return;
+    window.djust._localBindings.track(guesses, ref);
+    // The send failed at once: its request is settled already.
+    if (!_pendingEventRefs.has(ref)) window.djust._localBindings.settle(ref, 'disconnected');
+}
+
 /** A held action reached its one page-mount limit (#4437): send it now. */
 const HOLD_EXPIRED = Symbol('expired');
 
@@ -9039,6 +9052,8 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // anything else so a deferred event costs no loading state, no cache
     // lookup and no DOM work.
     if (!teardown && !_rateBypass && applyHandlerRateLimit(eventName, params, handleEvent)) {
+        // Its optimistic local writes wait for the deferred send.
+        if (params._guesses) params._guesses.deferred = true;
         return;
     }
 
@@ -9093,7 +9108,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // Build clean server params (strip underscore-prefixed internal properties)
     const serverParams = {};
     for (const key of Object.keys(params)) {
-        if (key === '_targetElement' || key === '_slotId' || key === '_optimisticUpdateId' || key === '_skipLoading' || key === '_djTargetSelector' || key === '_onRequest') {
+        if (key === '_targetElement' || key === '_slotId' || key === '_optimisticUpdateId' || key === '_skipLoading' || key === '_djTargetSelector' || key === '_onRequest' || key === '_guesses') {
             continue;
         }
         // eslint-disable-next-line security/detect-object-injection
@@ -9212,6 +9227,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         ? (liveViewWS.sendTeardownEvent && liveViewWS.sendTeardownEvent(eventName, paramsToSend, triggerElement))
         : liveViewWS.sendEvent(eventName, paramsToSend, triggerElement, params._slotId));
     if (wsPromise) {
+        _trackGuesses(params._guesses, wsPromise.ref);
         await wsPromise;
         return;
     }
@@ -9270,6 +9286,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // read, so the hook's pushEvent settles `cancelled` (hooks.md).
     let httpOutcome = null;
     if (httpRequest && typeof params._onRequest === 'function') params._onRequest(httpRequest.promise.outcome);
+    if (httpRequest) _trackGuesses(params._guesses, httpRequest.ref);
     // Keepalive teardown sends deliberately outlive the outgoing page.
     const httpController = teardown ? null : new AbortController();
     if (httpController) _pendingHttpControllers.add(httpController);
@@ -17106,7 +17123,7 @@ window.djust.bindModelElements = bindModelElements;
         });
     }
 
-    async function execPush(args, originEl) {
+    async function execPush(args, originEl, guesses) {
         // push op: bridge a chain to a server event. Uses the existing
         // handleEvent() pipeline so debouncing, rate limiting, and the
         // HTTP/WebSocket fallback path all work identically.
@@ -17115,6 +17132,9 @@ window.djust.bindModelElements = bindModelElements;
         const params = Object.assign({}, args.value || {});
         // The explicit push value is the application payload; the server
         // validates it against the handler's contract.
+        // The chain's optimistic local writes so far are this event's to answer.
+        const owned = guesses.splice(0);
+        if (owned.length) params._guesses = owned;
         if (args.page_loading && window.djust.pageLoading && window.djust.pageLoading.start) {
             try { window.djust.pageLoading.start(); } catch (_) {}
         }
@@ -17124,12 +17144,18 @@ window.djust.bindModelElements = bindModelElements;
                 await window.djust.handleEvent(event, params);
             }
         } finally {
+            if (owned.length && !owned.deferred) window.djust._localBindings.release(owned);
             // pageLoading exposes start/finish — there is no stop(), so the
             // old `.stop` check left the bar at 90% forever (#2965).
             if (args.page_loading && window.djust.pageLoading && window.djust.pageLoading.finish) {
                 try { window.djust.pageLoading.finish(); } catch (_) {}
             }
         }
+    }
+
+    function execLocal(args, originEl, guesses, toggle) {
+        const guess = window.djust._localBindings?.write(originEl, args, toggle);
+        if (guess) guesses.push(guess);
     }
 
     const COMMAND_TABLE = {
@@ -17148,8 +17174,8 @@ window.djust.bindModelElements = bindModelElements;
         focus: execFocus,
         dispatch: execDispatch,
         push: execPush,
-        set_local: (args, origin) => window.djust._localBindings?.write(origin, args, false),
-        toggle_local: (args, origin) => window.djust._localBindings?.write(origin, args, true),
+        set_local: (args, origin, guesses) => execLocal(args, origin, guesses, false),
+        toggle_local: (args, origin, guesses) => execLocal(args, origin, guesses, true),
     };
 
     // ------------------------------------------------------------------------
@@ -17243,6 +17269,8 @@ window.djust.bindModelElements = bindModelElements;
      */
     async function executeOps(ops, originEl) {
         if (!Array.isArray(ops)) return;
+        // Optimistic local writes waiting for the chain's next push.
+        const guesses = [];
         for (const entry of ops) {
             if (!Array.isArray(entry) || entry.length < 1) continue;
             const [opName, args] = entry;
@@ -17270,10 +17298,14 @@ window.djust.bindModelElements = bindModelElements;
             }
             try {
                 // Some ops are async (push); others are sync. Await handles both.
-                await fn(args || {}, originEl);
+                await fn(args || {}, originEl, guesses);
             } catch (err) {
                 if (globalThis.djustDebug) console.log('[js-commands] op failed', opName, err);
             }
+        }
+        if (guesses.length) {
+            if (globalThis.djustDebug) console.warn('[js-commands] optimistic local write without a later push: undone');
+            window.djust._localBindings.release(guesses);
         }
     }
 
@@ -17386,12 +17418,12 @@ window.djust.bindModelElements = bindModelElements;
         return _chainAdd(this, 'ext.' + name, Object.assign({}, options || {}));
     };
 
-    JSChain.prototype.setLocal = function(key, value) {
-        return _chainAdd(this, 'set_local', { key, value });
+    JSChain.prototype.setLocal = function(key, value, options) {
+        return _chainAdd(this, 'set_local', Object.assign({ key, value }, options || {}));
     };
 
-    JSChain.prototype.toggleLocal = function(key) {
-        return _chainAdd(this, 'toggle_local', { key });
+    JSChain.prototype.toggleLocal = function(key, options) {
+        return _chainAdd(this, 'toggle_local', Object.assign({ key }, options || {}));
     };
 
     /**
@@ -17425,8 +17457,8 @@ window.djust.bindModelElements = bindModelElements;
         focus: function(selector, options) { return new JSChain().focus(selector, options); },
         dispatch: function(event, options) { return new JSChain().dispatch(event, options); },
         push: function(event, options) { return new JSChain().push(event, options); },
-        setLocal: function(key, value) { return new JSChain().setLocal(key, value); },
-        toggleLocal: function(key) { return new JSChain().toggleLocal(key); },
+        setLocal: function(key, value, options) { return new JSChain().setLocal(key, value, options); },
+        toggleLocal: function(key, options) { return new JSChain().toggleLocal(key, options); },
         ext: function(name, options) { return new JSChain().ext(name, options); },
 
         // Internal hooks used by the event-binding layer:
@@ -19363,9 +19395,14 @@ globalThis.djust.djLayout = {
     const attributes = new Set(['hidden', 'aria-expanded', 'aria-pressed', 'aria-selected']);
     const keyPattern = /^[a-z][a-z0-9_]{0,31}$/;
     const maxBytes = 2048;
+    // An unanswered optimistic write is undone after this long. A later answer
+    // still shows the server's value, so a slow network costs a flicker only.
+    const guessTimeoutMs = 10000;
     const scopes = new WeakMap();
     const mountedScopes = new Set();
     const overlays = new Map();
+    // Event ref, or async batch token, -> the optimistic writes it answers.
+    const awaiting = new Map();
     let pageEpoch = 0;
 
     function isBounded(raw) {
@@ -19401,7 +19438,11 @@ globalThis.djust.djLayout = {
             previous.raw = raw;
             return previous;
         }
-        const scope = { raw, mount, view, epoch, seed, values: new Map(seed), byKey: new Map() };
+        // Unanswered guesses outlive a new declaration (the answer to an earlier
+        // event, a server push): they stay on top of the new values.
+        const guesses = sameMount && seed
+            ? previous.guesses.filter(({ key, value }) => typeof value === typeof seed.get(key)) : [];
+        const scope = { raw, mount, view, epoch, seed, values: new Map(seed), guesses, byKey: new Map() };
         scopes.set(element, scope);
         mountedScopes.add(element);
         return seed ? scope : null;
@@ -19436,9 +19477,15 @@ globalThis.djust.djLayout = {
         else element.setAttribute(attribute, value);
     }
 
+    // What the page shows for a key: its latest unanswered guess, else its value.
+    function shown(scope, key) {
+        const guess = scope.guesses.filter((item) => item.key === key).pop();
+        return guess ? guess.value : scope.values.get(key);
+    }
+
     function apply(binding) {
         const { element, attribute, scope, key, op, literal } = binding;
-        const value = scope.values.get(key);
+        const value = shown(scope, key);
         let result = value;
         if (op === 'not') result = !value;
         else if (op === 'eq') result = value === literal;
@@ -19540,19 +19587,106 @@ globalThis.djust.djLayout = {
     function write(origin, args, toggle) {
         const scope = ownerOf(origin);
         if (!scope?.values.has(args.key)) return;
-        const previous = scope.values.get(args.key);
+        const previous = shown(scope, args.key);
         if (toggle && typeof previous !== 'boolean') return;
         const value = toggle ? !previous : args.value;
-        if (typeof value !== typeof previous || value === previous) return;
+        if (typeof value !== typeof previous) return;
+        // An ordinary write that agrees with a waiting guess still makes it final.
+        if (value === previous && (args.optimistic === true ||
+            !scope.guesses.some((item) => item.key === args.key))) return;
         if (typeof value === 'string' && !isBounded(value)) return;
-        scope.values.set(args.key, value);
-        for (const binding of scope.byKey.get(args.key) || []) {
+        let guess = null;
+        if (args.optimistic === true) {
+            guess = { element: origin.closest(scopeSelector), key: args.key, value, sent: false };
+            startTimer(guess);
+            scope.guesses.push(guess);
+        } else {
+            // An ordinary write is final: no earlier guess may undo it.
+            scope.guesses = scope.guesses.filter((item) => item.key !== args.key);
+            scope.values.set(args.key, value);
+        }
+        refresh(scope, args.key);
+        return guess;
+    }
+
+    function refresh(scope, key) {
+        for (const binding of scope.byKey.get(key) || []) {
             if (ownerOf(binding.element) === scope) apply(binding);
         }
     }
 
+    function startTimer(guess) {
+        clearTimeout(guess.timer);
+        guess.timer = setTimeout(() => finish(guess, 'timeout'), guessTimeoutMs);
+    }
+
+    /**
+     * End one optimistic write. Its layer is removed either way. Answered
+     * (`ok`), the key takes the value the server declares, which the answer's
+     * DOM change has already updated; otherwise the value from before the guess
+     * shows again. A newer guess for the key stays on top in both cases.
+     */
+    function finish(guess, status) {
+        clearTimeout(guess.timer);
+        const { element, key } = guess;
+        const scope = scopes.get(element);
+        const index = scope ? scope.guesses.indexOf(guess) : -1;
+        if (index < 0) return;
+        // An older guess whose event was never sent (a debounced or throttled
+        // handler sends only the last one) has no answer of its own.
+        scope.guesses = scope.guesses.filter((item, at) =>
+            at > index || (at < index && (item.key !== key || item.sent)));
+        if (status === 'ok') scope.values.set(key, scope.seed.get(key));
+        refresh(scope, key);
+        if (status !== 'ok' && element.isConnected) {
+            element.dispatchEvent(new CustomEvent('djust:local-rollback', {
+                bubbles: true, detail: { key, reason: status },
+            }));
+        }
+    }
+
+    /** The event carrying these writes went out as `ref`. */
+    function track(guesses, ref) {
+        for (const guess of guesses) {
+            guess.sent = true;
+            startTimer(guess);
+        }
+        awaiting.set(ref, guesses);
+    }
+
+    /** `ref` (an event ref or an async batch token) is over. */
+    function settle(ref, status) {
+        const guesses = awaiting.get(ref);
+        if (!guesses) return;
+        awaiting.delete(ref);
+        guesses.forEach((guess) => finish(guess, status));
+    }
+
+    /**
+     * The answer to event `data.ref` is in the page. While its handler still
+     * works in the background, the answer that counts is the batch's end.
+     */
+    function answered(data) {
+        const guesses = awaiting.get(data.ref);
+        if (!guesses) return;
+        if (data.async_pending) {
+            awaiting.delete(data.ref);
+            guesses.forEach((guess) => clearTimeout(guess.timer));
+            awaiting.set(data.async_batch, guesses);
+        } else {
+            settle(data.ref, data.source === 'refusal' ? 'error' : 'ok');
+        }
+    }
+
+    /** Undo writes whose event never went out (a chain without a push, a dropped event). */
+    function release(guesses) {
+        guesses.forEach((guess) => { if (!guess.sent) finish(guess, 'cancelled'); });
+    }
+
     window.addEventListener('djust:before-navigate', () => { pageEpoch += 1; });
-    window.djust._localBindings = { sync, capture, captureMorph, write };
+    window.djust._localBindings = {
+        sync, capture, captureMorph, write, track, settle, answered, release,
+    };
 })();
 // Widget adapters own the contents of an ignored child. Their mount method
 // returns update(props) and destroy(). The outer wrapper remains LiveView DOM.

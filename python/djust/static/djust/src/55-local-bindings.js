@@ -7,9 +7,14 @@
     const attributes = new Set(['hidden', 'aria-expanded', 'aria-pressed', 'aria-selected']);
     const keyPattern = /^[a-z][a-z0-9_]{0,31}$/;
     const maxBytes = 2048;
+    // An unanswered optimistic write is undone after this long. A later answer
+    // still shows the server's value, so a slow network costs a flicker only.
+    const guessTimeoutMs = 10000;
     const scopes = new WeakMap();
     const mountedScopes = new Set();
     const overlays = new Map();
+    // Event ref, or async batch token, -> the optimistic writes it answers.
+    const awaiting = new Map();
     let pageEpoch = 0;
 
     function isBounded(raw) {
@@ -45,7 +50,11 @@
             previous.raw = raw;
             return previous;
         }
-        const scope = { raw, mount, view, epoch, seed, values: new Map(seed), byKey: new Map() };
+        // Unanswered guesses outlive a new declaration (the answer to an earlier
+        // event, a server push): they stay on top of the new values.
+        const guesses = sameMount && seed
+            ? previous.guesses.filter(({ key, value }) => typeof value === typeof seed.get(key)) : [];
+        const scope = { raw, mount, view, epoch, seed, values: new Map(seed), guesses, byKey: new Map() };
         scopes.set(element, scope);
         mountedScopes.add(element);
         return seed ? scope : null;
@@ -80,9 +89,15 @@
         else element.setAttribute(attribute, value);
     }
 
+    // What the page shows for a key: its latest unanswered guess, else its value.
+    function shown(scope, key) {
+        const guess = scope.guesses.filter((item) => item.key === key).pop();
+        return guess ? guess.value : scope.values.get(key);
+    }
+
     function apply(binding) {
         const { element, attribute, scope, key, op, literal } = binding;
-        const value = scope.values.get(key);
+        const value = shown(scope, key);
         let result = value;
         if (op === 'not') result = !value;
         else if (op === 'eq') result = value === literal;
@@ -184,17 +199,104 @@
     function write(origin, args, toggle) {
         const scope = ownerOf(origin);
         if (!scope?.values.has(args.key)) return;
-        const previous = scope.values.get(args.key);
+        const previous = shown(scope, args.key);
         if (toggle && typeof previous !== 'boolean') return;
         const value = toggle ? !previous : args.value;
-        if (typeof value !== typeof previous || value === previous) return;
+        if (typeof value !== typeof previous) return;
+        // An ordinary write that agrees with a waiting guess still makes it final.
+        if (value === previous && (args.optimistic === true ||
+            !scope.guesses.some((item) => item.key === args.key))) return;
         if (typeof value === 'string' && !isBounded(value)) return;
-        scope.values.set(args.key, value);
-        for (const binding of scope.byKey.get(args.key) || []) {
+        let guess = null;
+        if (args.optimistic === true) {
+            guess = { element: origin.closest(scopeSelector), key: args.key, value, sent: false };
+            startTimer(guess);
+            scope.guesses.push(guess);
+        } else {
+            // An ordinary write is final: no earlier guess may undo it.
+            scope.guesses = scope.guesses.filter((item) => item.key !== args.key);
+            scope.values.set(args.key, value);
+        }
+        refresh(scope, args.key);
+        return guess;
+    }
+
+    function refresh(scope, key) {
+        for (const binding of scope.byKey.get(key) || []) {
             if (ownerOf(binding.element) === scope) apply(binding);
         }
     }
 
+    function startTimer(guess) {
+        clearTimeout(guess.timer);
+        guess.timer = setTimeout(() => finish(guess, 'timeout'), guessTimeoutMs);
+    }
+
+    /**
+     * End one optimistic write. Its layer is removed either way. Answered
+     * (`ok`), the key takes the value the server declares, which the answer's
+     * DOM change has already updated; otherwise the value from before the guess
+     * shows again. A newer guess for the key stays on top in both cases.
+     */
+    function finish(guess, status) {
+        clearTimeout(guess.timer);
+        const { element, key } = guess;
+        const scope = scopes.get(element);
+        const index = scope ? scope.guesses.indexOf(guess) : -1;
+        if (index < 0) return;
+        // An older guess whose event was never sent (a debounced or throttled
+        // handler sends only the last one) has no answer of its own.
+        scope.guesses = scope.guesses.filter((item, at) =>
+            at > index || (at < index && (item.key !== key || item.sent)));
+        if (status === 'ok') scope.values.set(key, scope.seed.get(key));
+        refresh(scope, key);
+        if (status !== 'ok' && element.isConnected) {
+            element.dispatchEvent(new CustomEvent('djust:local-rollback', {
+                bubbles: true, detail: { key, reason: status },
+            }));
+        }
+    }
+
+    /** The event carrying these writes went out as `ref`. */
+    function track(guesses, ref) {
+        for (const guess of guesses) {
+            guess.sent = true;
+            startTimer(guess);
+        }
+        awaiting.set(ref, guesses);
+    }
+
+    /** `ref` (an event ref or an async batch token) is over. */
+    function settle(ref, status) {
+        const guesses = awaiting.get(ref);
+        if (!guesses) return;
+        awaiting.delete(ref);
+        guesses.forEach((guess) => finish(guess, status));
+    }
+
+    /**
+     * The answer to event `data.ref` is in the page. While its handler still
+     * works in the background, the answer that counts is the batch's end.
+     */
+    function answered(data) {
+        const guesses = awaiting.get(data.ref);
+        if (!guesses) return;
+        if (data.async_pending) {
+            awaiting.delete(data.ref);
+            guesses.forEach((guess) => clearTimeout(guess.timer));
+            awaiting.set(data.async_batch, guesses);
+        } else {
+            settle(data.ref, data.source === 'refusal' ? 'error' : 'ok');
+        }
+    }
+
+    /** Undo writes whose event never went out (a chain without a push, a dropped event). */
+    function release(guesses) {
+        guesses.forEach((guess) => { if (!guess.sent) finish(guess, 'cancelled'); });
+    }
+
     window.addEventListener('djust:before-navigate', () => { pageEpoch += 1; });
-    window.djust._localBindings = { sync, capture, captureMorph, write };
+    window.djust._localBindings = {
+        sync, capture, captureMorph, write, track, settle, answered, release,
+    };
 })();
