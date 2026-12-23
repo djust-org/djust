@@ -63,20 +63,6 @@ def test_every_settled_type_is_one_the_long_way_returns_unchanged(monkeypatch):
     form = S._protect_sidecar_walk(PlainForm())
     formset = S._protect_sidecar_walk(forms.formset_factory(PlainForm)())
     samples = [
-        None,
-        "text",
-        1,
-        1.5,
-        True,
-        b"raw",
-        [1],
-        {"a": 1},
-        (1,),
-        {1},
-        frozenset({1}),
-        S.Decimal("1.5"),
-        S.date(2026, 1, 2),
-        S.timedelta(1),
         S._FloorSafeText("<b>x</b>"),
         S._FlooredCall(len),
         S._FlooredObject(object()),
@@ -90,6 +76,14 @@ def test_every_settled_type_is_one_the_long_way_returns_unchanged(monkeypatch):
     monkeypatch.setattr(S, "_WALK_SETTLED", frozenset())
     for value in samples:
         assert S._protect_sidecar_walk(value) is value, type(value)
+
+
+@pytest.mark.parametrize("value", ["text", 1, b"raw", S.date(2026, 1, 2), S.Decimal("1.5"), [1]])
+def test_the_floor_is_still_asked_about_plain_data(monkeypatch, value):
+    asked = []
+    monkeypatch.setattr(S, "_protect_sidecar_value", lambda v: asked.append(v) or v)
+    assert S._protect_sidecar_walk(value) is value
+    assert asked == [value]
 
 
 def test_a_model_and_a_queryset_are_still_wrapped():

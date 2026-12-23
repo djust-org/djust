@@ -4435,6 +4435,8 @@ def _protect_sidecar_walk(value: Any) -> Any:
     protected = _protect_sidecar_value(value)
     if protected is not value:
         return protected
+    if value is None or type(value) in _WALK_SCALARS:
+        return value
     bound_field, model_form, formset, _ = _form_classes()
     if isinstance(value, model_form):
         floor = _model_form_floor(value)
@@ -4453,25 +4455,26 @@ def _protect_sidecar_walk(value: Any) -> Any:
 #: The three form proxies (defined above): a template path's view of a form, a formset, a floor field.
 _FORM_PROXIES = (_SidecarFormProxy, _SidecarFormSetProxy, _SidecarBoundFieldProxy)
 
-#: EXACT types the walk hands back as they are, answered before any ``isinstance`` probe: plain data and
-#: containers (no floor to apply, no form to find) and what the floor itself already made. Asking a
+#: Types a walk cannot get a form out of; answered once the floor has been asked, before the
+#: ``isinstance`` probes above.
+_WALK_SCALARS = frozenset({str, int, float, bool, list, dict, tuple, set, frozenset, bytes})
+
+#: EXACT types the floor itself already made, handed back before any ``isinstance`` probe. Asking a
 #: floor proxy ``isinstance`` is not free: each question it is not an instance of reads its
 #: ``__class__`` through the Python-level ``__getattribute__`` that refuses every other name, and a
 #: 200-row table of model objects asked about 11,000 of them per render. ``type()`` cannot be answered
-#: by the object, so nothing can claim to be settled; a subclass takes the long way round.
-_WALK_SETTLED = _PLAIN_TYPES | {
-    list,
-    dict,
-    tuple,
-    set,
-    frozenset,
-    _FloorSafeText,
-    _FlooredCall,
-    _FlooredObject,
-    _SidecarModelProxy,
-    _SidecarQuerySetProxy,
-    *_FORM_PROXIES,
-}
+#: by the object, so nothing can claim to be settled; a subclass takes the long way round. Plain data
+#: is not in here: the floor is asked about every value it did not make.
+_WALK_SETTLED = frozenset(
+    {
+        _FloorSafeText,
+        _FlooredCall,
+        _FlooredObject,
+        _SidecarModelProxy,
+        _SidecarQuerySetProxy,
+        *_FORM_PROXIES,
+    }
+)
 
 
 def render_form_value(value: Any) -> Any:
