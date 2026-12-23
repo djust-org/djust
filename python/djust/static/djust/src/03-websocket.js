@@ -1113,6 +1113,8 @@ class LiveViewWebSocket {
                         }
                     }
                 }
+                // The lazy views inside the page view that waited for this.
+                if (!inSlot && data.view === this.primaryViewPath) window.djust.lazyHydration?.pageMounted();
                 break;
             }
 
@@ -1249,7 +1251,10 @@ class LiveViewWebSocket {
                 // A failed page mount (e.g. "View not found") leaves no view to
                 // run a held action: release it to the HTTP fallback, as before
                 // the hold existed (#4425).
-                if (!inSlot) this._finishPageMount(true);
+                if (!inSlot && this.pendingPageMount) {
+                    this._finishPageMount(true);
+                    window.djust.lazyHydration?.pageMounted();
+                }
                 // codeql[js/log-injection] -- data.error and data.traceback are server-provided error messages, not user input
                 console.error('[LiveView] Server error:', data.error);
                 if (data.traceback) {
