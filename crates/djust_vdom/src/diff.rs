@@ -154,11 +154,122 @@ fn positionally_compatible(a: &VNode, b: &VNode) -> bool {
 }
 
 // ============================================================================
+// dj-update="ignore" elements
+// ============================================================================
+
+/// Is `node` a `dj-update="ignore"` element: one whose content belongs to the
+/// client once it is on the page?
+fn is_ignored(node: &VNode) -> bool {
+    node.attrs.get("dj-update").map(String::as_str) == Some("ignore")
+}
+
+/// The `id` attribute of `node`, when it has a non-empty one.
+fn html_id(node: &VNode) -> Option<&str> {
+    node.attrs
+        .get("id")
+        .map(String::as_str)
+        .filter(|id| !id.is_empty())
+}
+
+/// Were `old` and `new` paired although one is a `dj-update="ignore"` element
+/// and they are not the SAME element (another key or `id`)?
+///
+/// The page may hold anything inside an ignored element, so its content can
+/// neither be kept for another element nor be patched into another one's: such
+/// a pair is replaced whole.
+fn is_other_ignored_element(old: &VNode, new: &VNode) -> bool {
+    (is_ignored(old) || is_ignored(new)) && (old.key != new.key || html_id(old) != html_id(new))
+}
+
+/// Does `new` keep the content the page has for `old`: is it the same
+/// `dj-update="ignore"` element, ignored in both renders?
+///
+/// Not when only `new` is ignored: the page then still holds what the server
+/// rendered last, and the first ignored render has to be delivered.
+fn keeps_ignored_content(old: &VNode, new: &VNode) -> bool {
+    old.tag == new.tag && is_ignored(old) && is_ignored(new) && !is_other_ignored_element(old, new)
+}
+
+/// An ignored element that keeps its content, as child-index paths from the
+/// two roots.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptIgnore {
+    pub old_path: Vec<usize>,
+    pub new_path: Vec<usize>,
+}
+
+/// The `dj-update="ignore"` elements of `new` that keep their old content,
+/// outermost only, each with its counterpart in `old`.
+///
+/// Elements are paired exactly as [`diff_nodes`] and [`sync_ids`] pair them,
+/// so an ignored element never takes over the content of a neighbour.
+pub fn kept_ignores(old: &VNode, new: &VNode) -> Vec<KeptIgnore> {
+    // The common page has no ignored element: one walk, no pairing.
+    fn mark(node: &VNode, holders: &mut AHashSet<*const VNode>) -> bool {
+        let mut found = is_ignored(node);
+        if !found {
+            for child in &node.children {
+                found |= mark(child, holders);
+            }
+        }
+        if found {
+            holders.insert(node);
+        }
+        found
+    }
+    fn walk(
+        old: &VNode,
+        new: &VNode,
+        holders: &AHashSet<*const VNode>,
+        at: &mut KeptIgnore,
+        out: &mut Vec<KeptIgnore>,
+    ) {
+        if old.tag != new.tag || is_other_ignored_element(old, new) {
+            return;
+        }
+        if is_ignored(new) {
+            if keeps_ignored_content(old, new) {
+                out.push(at.clone());
+            }
+            return;
+        }
+        for (oi, ni) in pair_children(&old.children, &new.children) {
+            let child = &new.children[ni];
+            if holders.contains(&(child as *const VNode)) {
+                at.old_path.push(oi);
+                at.new_path.push(ni);
+                walk(&old.children[oi], child, holders, at, out);
+                at.old_path.pop();
+                at.new_path.pop();
+            }
+        }
+    }
+    let mut holders = AHashSet::new();
+    let mut out = Vec::new();
+    if mark(new, &mut holders) {
+        let mut at = KeptIgnore {
+            old_path: Vec::new(),
+            new_path: Vec::new(),
+        };
+        walk(old, new, &holders, &mut at, &mut out);
+    }
+    out
+}
+
+// ============================================================================
 // Sibling pairing
 // ============================================================================
 
-/// What a sibling is matched by across two renders: its `dj-key`.
-type SiblingKey<'a> = &'a str;
+/// What a sibling is matched by across two renders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum SiblingKey<'a> {
+    /// The node's own key (`dj-key` / `data-key`).
+    Key(&'a str),
+    /// The `id` of an element that is `dj-update="ignore"` in either render.
+    IgnoredId(&'a str),
+    /// The tag of the only ignored element of that tag without an `id`.
+    IgnoredTag(&'a str),
+}
 
 /// The keys two sibling lists are matched by, indexed by list position.
 struct SiblingKeys<'a> {
@@ -166,24 +277,48 @@ struct SiblingKeys<'a> {
     new: Vec<Option<SiblingKey<'a>>>,
     old_at: AHashMap<SiblingKey<'a>, usize>,
     new_at: AHashMap<SiblingKey<'a>, usize>,
+    /// Is an ignored element matched by its `id` or tag?
+    by_ignore: bool,
 }
 
 /// `(old, new)` list positions that pair up.
 type Pairs = Vec<(usize, usize)>;
 
 impl<'a> SiblingKeys<'a> {
-    /// `None` when no new sibling is keyed: the lists then pair by position.
+    /// `None` when nothing is keyed: the lists then pair by position.
     ///
     /// A key appearing more than once on either side is ambiguous and is not
-    /// used.
+    /// used. An ignored element is matched by its `id` (else by being the only
+    /// one of its tag), so a sibling that comes or goes before it does not pair
+    /// it with another element; only when both lists hold it, and otherwise it
+    /// pairs by position like any unkeyed sibling.
     fn of(old: &[(usize, &'a VNode)], new: &[(usize, &'a VNode)]) -> Option<Self> {
-        if !new.iter().any(|(_, n)| n.key.is_some()) {
+        let keyed = new.iter().any(|(_, n)| n.key.is_some());
+        let mut ignored = false;
+        let mut ids: AHashSet<&str> = AHashSet::new();
+        for (_, n) in old.iter().chain(new) {
+            if is_ignored(n) {
+                ignored = true;
+                ids.extend(html_id(n));
+            }
+        }
+        if !keyed && !ignored {
             return None;
         }
-        let mut old_keys: Vec<Option<SiblingKey>> =
-            old.iter().map(|(_, n)| n.key.as_deref()).collect();
-        let mut new_keys: Vec<Option<SiblingKey>> =
-            new.iter().map(|(_, n)| n.key.as_deref()).collect();
+        let key = |n: &'a VNode| -> Option<SiblingKey<'a>> {
+            if let Some(key) = n.key.as_deref() {
+                return keyed.then_some(SiblingKey::Key(key));
+            }
+            if !ignored {
+                return None;
+            }
+            match html_id(n) {
+                Some(id) => ids.contains(id).then_some(SiblingKey::IgnoredId(id)),
+                None => is_ignored(n).then_some(SiblingKey::IgnoredTag(&n.tag)),
+            }
+        };
+        let mut old_keys: Vec<Option<SiblingKey>> = old.iter().map(|(_, n)| key(n)).collect();
+        let mut new_keys: Vec<Option<SiblingKey>> = new.iter().map(|(_, n)| key(n)).collect();
 
         let mut repeated: AHashSet<SiblingKey> = AHashSet::new();
         let mut positions = |keys: &[Option<SiblingKey<'a>>]| {
@@ -200,22 +335,29 @@ impl<'a> SiblingKeys<'a> {
         let mut old_at = positions(&old_keys);
         let mut new_at = positions(&new_keys);
 
-        if !repeated.is_empty() {
+        if ignored || !repeated.is_empty() {
+            let unusable = |key: &SiblingKey| {
+                repeated.contains(key)
+                    || !(matches!(key, SiblingKey::Key(_))
+                        || (old_at.contains_key(key) && new_at.contains_key(key)))
+            };
             for keys in [&mut old_keys, &mut new_keys] {
                 for slot in keys.iter_mut() {
-                    if slot.is_some_and(|key| repeated.contains(key)) {
+                    if slot.as_ref().is_some_and(&unusable) {
                         *slot = None;
                     }
                 }
             }
-            old_at.retain(|key, _| !repeated.contains(key));
-            new_at.retain(|key, _| !repeated.contains(key));
+            old_at.retain(|key, pos| old_keys[*pos].as_ref() == Some(key));
+            new_at.retain(|key, pos| new_keys[*pos].as_ref() == Some(key));
         }
-        Some(SiblingKeys {
+        let by_ignore = ignored && new_at.keys().any(|key| !matches!(key, SiblingKey::Key(_)));
+        (keyed || by_ignore).then_some(SiblingKeys {
             old: old_keys,
             new: new_keys,
             old_at,
             new_at,
+            by_ignore,
         })
     }
 
@@ -303,7 +445,8 @@ fn diff_node_into(
     ns: Option<Namespace>,
 ) {
     // Tag mismatch (including #text vs element, element vs #text) -> Replace.
-    if old.tag != new.tag {
+    // So is an ignored element paired with another element.
+    if old.tag != new.tag || is_other_ignored_element(old, new) {
         vdom_trace!("Replace at {:?}: <{}> -> <{}>", path, old.tag, new.tag);
         out.push(Patch::Replace {
             path: path.to_vec(),
@@ -340,7 +483,9 @@ fn diff_node_into(
     // dj-update="ignore": the new node's interior is preserved verbatim from
     // the old render (server splices old children in before diffing). Emit no
     // child patches — the subtree is treated as unchanged. (#1252 / #1417)
-    if new.attrs.get("dj-update").map(String::as_str) == Some("ignore") {
+    // An element that was not ignored until now is diffed: the content of its
+    // first ignored render has to reach the page.
+    if keeps_ignored_content(old, new) {
         return;
     }
 
@@ -495,7 +640,8 @@ fn diff_children(
     let keys = (!virtual_parent)
         .then(|| SiblingKeys::of(&old_nb, &new_nb))
         .flatten();
-    // Keyed siblings around `{% if %}` blocks: one choice of what stays in place.
+    // Keyed siblings around `{% if %}` blocks, or around an ignored element
+    // (moving that reloads an iframe in it): one choice of what stays in place.
     // Unkeyed siblings never move, so there the count/ordinal rule below is
     // exact; a list without blocks has its own rule in `reconcile_keyed`.
     let in_place: Option<AHashSet<usize>> = keys.as_ref().and_then(|keys| {
@@ -511,7 +657,7 @@ fn diff_children(
                     .filter_map(|b| Some((new_off + b.open, *old_open.get(b.id.as_str())?))),
             );
         }
-        if units.is_empty() {
+        if units.is_empty() && !keys.by_ignore {
             return None;
         }
         let positional = keys.positional();
@@ -1167,8 +1313,11 @@ fn push_insert_child(
 /// matching so that after a render `new` (the next render's `old`) carries the
 /// same ids the client DOM holds (#1408). dj-if-boundary aware: unmatched
 /// boundaries are skipped (fresh ids preserved), matched boundaries recurse.
+///
+/// A pair the diff replaces whole keeps the ids of the new node, which is what
+/// the `Replace` carried.
 pub fn sync_ids(old: &VNode, new: &mut VNode) {
-    if old.tag != new.tag {
+    if old.tag != new.tag || is_other_ignored_element(old, new) {
         return;
     }
     // Carry this node's id forward.

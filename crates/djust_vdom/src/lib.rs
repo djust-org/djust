@@ -676,17 +676,22 @@ impl VNode {
 
 /// Splice old VDOM subtrees into a new VDOM for `dj-update="ignore"` nodes.
 ///
-/// After parsing a new render, this function walks both old and new VDOM trees
-/// in parallel. When it finds a node with `dj-update="ignore"` in the new tree,
-/// it replaces the new node's children with the old node's children (preserving
-/// IDs and cached HTML). This means:
+/// After parsing a new render, this function finds each `dj-update="ignore"`
+/// element of the new tree that was on the page before, still ignored, and
+/// replaces its children with the old node's children (preserving IDs). The
+/// old element is the one the diff pairs it with ([`diff::kept_ignores`]), not
+/// the one at the same position: a neighbour that comes, goes or moves does not
+/// hand it another element's content, and an element ignored for the first time
+/// keeps the content just rendered. This means:
 /// - The diff step sees identical subtrees → zero patches for ignored sections
 /// - `to_html()` uses `cached_html` → skip serialization for ignored sections
 pub fn splice_ignore_subtrees(old: &VNode, new: &mut VNode) {
-    if old.tag != new.tag {
-        return;
-    }
-    if new.attrs.get("dj-update").map(|v| v.as_str()) == Some("ignore") {
+    for kept in diff::kept_ignores(old, new) {
+        let old = kept.old_path.iter().fold(old, |n, &i| &n.children[i]);
+        let new = kept
+            .new_path
+            .iter()
+            .fold(&mut *new, |n, &i| &mut n.children[i]);
         // Replace the new subtree's children with old's (preserving IDs).
         // NOTE (#1252): Do NOT copy `old.cached_html` — that cache may be
         // stale relative to the spliced children if the surrounding markup
@@ -696,12 +701,6 @@ pub fn splice_ignore_subtrees(old: &VNode, new: &mut VNode) {
         new.children = old.children.clone();
         new.djust_id = old.djust_id.clone();
         new.cached_html = None;
-        return;
-    }
-    // Recurse into children by position
-    let len = old.children.len().min(new.children.len());
-    for i in 0..len {
-        splice_ignore_subtrees(&old.children[i], &mut new.children[i]);
     }
 }
 
