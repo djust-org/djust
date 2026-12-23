@@ -154,6 +154,12 @@ class LiveViewConfig:
         # never. A view that declares no query_budget is never measured. See
         # djust._query_budget.
         "query_budget": None,
+        # Time every turn and split it into phases (handler, render, diff,
+        # send, ...): OpenTelemetry spans and histograms when
+        # opentelemetry-api is installed (``djust[otel]``), a Server-Timing
+        # header on HTTP answers under DEBUG or DJUST_EXPOSE_TIMING, and the
+        # split in the turn_timings endpoint. See djust.observability.tracing.
+        "tracing": False,
         # The HTTP status a page answers for a state it renders itself, for every view that does
         # not declare ``http_status_of_state`` itself (#3706): ``{"not_found": 404, "gone": 410}``.
         # A view's own attribute wins, then this; ``{}`` = no project-wide map.

@@ -133,7 +133,9 @@ def test_protect_dropped_rust_refloors(world, monkeypatch):
     from djust.mixins import rust_bridge
 
     monkeypatch.setattr(
-        rust_bridge, "_render_handles", lambda raw, ctx, skip=(): {k: v for k, v in raw.items()}
+        rust_bridge,
+        "_render_handles",
+        lambda raw, ctx, skip=(), view=None: {k: v for k, v in raw.items()},
     )
     got = json.loads(_render("{% load cc3949 %}{{ m|cc3949_filter }}", lambda: {"m": world["a1"]}))
     assert got["is_model"] is False and got["pw_read"].startswith("ERR:"), got

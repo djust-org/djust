@@ -195,6 +195,14 @@ A chat app typically uses all three on one container:
 
 ## Performance notes
 
+- A list of model rows is cheapest when the template only loops over it and
+  reads columns: `{% for o in orders %}{{ o.number }}{% endfor %}`. Then djust
+  reads those columns once per row. `{% if orders %}` and `{{ orders|length }}`
+  beside the loop are fine. Printing a whole row (`{{ o }}`), a method, a
+  relation, a filtered loop (`orders|slice:":5"`) or a custom tag that is not
+  djust's makes every value a call into Python, about twice the cost at 1,000
+  rows.
+
 - **RAF batching** — the scroll handler runs at most once per frame. A rapid fling will coalesce into ~60 repaints per second, not hundreds.
 - **IntersectionObserver** does not poll — it uses browser layout events and is essentially free.
 - **DOM identity** is preserved across scrolls for elements in the pool, so `dj-hook` mounts, attached event listeners, and `dj-model` bindings survive virtualization.
