@@ -122,7 +122,7 @@ def otel(monkeypatch):
     tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
     meter_provider = MeterProvider(metric_readers=[reader])
     PROVIDERS.update(tracer=tracer_provider, reader=reader)
-    monkeypatch.setattr(tracing, "_otel_cache", tracing._Otel(tracer_provider, meter_provider))
+    monkeypatch.setitem(tracing._bound, "api", tracing._Otel(tracer_provider, meter_provider))
     yield exporter
     PROVIDERS.clear()
 
@@ -397,7 +397,7 @@ async def test_histograms_have_bounded_labels_and_second_buckets(otel):
 
 
 async def test_the_turn_timings_rows_carry_the_split_without_opentelemetry(monkeypatch):
-    monkeypatch.setattr(tracing, "_otel_cache", None)
+    monkeypatch.setitem(tracing._bound, "api", None)
     live = await _live()
     await live.send_event("bump")
     await live.disconnect()
@@ -410,7 +410,7 @@ async def test_the_turn_timings_rows_carry_the_split_without_opentelemetry(monke
 
 
 def test_nested_phases_are_not_counted_twice(monkeypatch):
-    monkeypatch.setattr(tracing, "_otel_cache", None)
+    monkeypatch.setitem(tracing._bound, "api", None)
     clock = iter([0.0, 1.0, 3.0, 10.0])
     monkeypatch.setattr(tracing.time, "perf_counter", lambda: next(clock))
     trace = tracing.TurnTrace()
@@ -450,7 +450,7 @@ async def test_a_cancelled_turn_is_not_an_error(otel):
 
 
 async def test_work_that_outlives_the_turn_does_not_write_to_it(monkeypatch):
-    monkeypatch.setattr(tracing, "_otel_cache", None)
+    monkeypatch.setitem(tracing._bound, "api", None)
     late = []
 
     async def later():
@@ -510,7 +510,7 @@ def test_importing_djust_does_not_import_opentelemetry():
 
 
 def test_a_missing_opentelemetry_is_not_an_error(monkeypatch):
-    monkeypatch.setattr(tracing, "_otel_cache", False)
+    monkeypatch.delitem(tracing._bound, "api")
     monkeypatch.setitem(sys.modules, "opentelemetry", None)
     assert tracing._otel() is None
     assert Client().get("/traced/").status_code == 200

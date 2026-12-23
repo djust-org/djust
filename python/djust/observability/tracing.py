@@ -249,24 +249,24 @@ class _Otel:
         span.end()
 
 
-#: ``False`` = not tried yet; ``None`` = opentelemetry-api is not installed.
-_otel_cache: Any = False
+#: ``{"api": _Otel}`` once bound, ``{"api": None}`` when opentelemetry-api is missing.
+_bound: Dict[str, Optional[_Otel]] = {}
 
 
 def _otel() -> Optional[_Otel]:
-    global _otel_cache
-    bound = _otel_cache
-    if bound is False:
-        try:
-            bound = _Otel()
-        except ImportError:
-            logger.debug("opentelemetry-api is not installed: no spans or metrics are exported")
-            bound = None
-        except Exception:  # noqa: BLE001 - tracing must never break a turn
-            logger.warning("OpenTelemetry could not be set up; djust exports no spans")
-            bound = None
-        _otel_cache = bound
-    return bound
+    if "api" not in _bound:
+        _bound["api"] = _bind_otel()
+    return _bound["api"]
+
+
+def _bind_otel() -> Optional[_Otel]:
+    try:
+        return _Otel()
+    except ImportError:
+        logger.debug("opentelemetry-api is not installed: no spans or metrics are exported")
+    except Exception:  # noqa: BLE001 - tracing must never break a turn
+        logger.warning("OpenTelemetry could not be set up; djust exports no spans")
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -326,18 +326,13 @@ def _time_this_threads_queries() -> None:
     _thread.installed = True
 
 
-_receiver_connected = False
-
-
+@functools.lru_cache(maxsize=None)
 def _connect_receiver() -> None:
     """Time the connections opened from now on (once per process: at startup when
     tracing is on, else at the first traced turn)."""
-    global _receiver_connected
-    if not _receiver_connected:
-        from django.db.backends.signals import connection_created
+    from django.db.backends.signals import connection_created
 
-        connection_created.connect(install_query_timer, dispatch_uid="djust_trace_query_timer")
-        _receiver_connected = True
+    connection_created.connect(install_query_timer, dispatch_uid="djust_trace_query_timer")
 
 
 def install_at_startup() -> None:
