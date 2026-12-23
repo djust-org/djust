@@ -31,9 +31,9 @@ What it cannot see: a hand-off built dynamically (``getattr(asgiref.sync, name)`
 ``partial(api_in_a_variable, ...)`` is not), and a hook reached through a call the exact
 resolver cannot follow (an attribute call to a method defined in several classes).
 
-What it asserts without checking: the ``outside`` (13), ``entry`` (4) and ``external`` (3)
+What it asserts without checking: the ``outside`` (14), ``entry`` (4) and ``external`` (3)
 entries of ``ALLOWED`` are named and carry a reason, and nothing more. They are threads of
-other subsystems (clocks, the worker pool, the dev server), the HTTP request entry, and
+other subsystems (clocks, the worker pool, live queries, the dev server), the HTTP request entry, and
 calls into Django or the Rust extension; no test here proves they enter no hook. And an
 ``inside:`` disposition is proven by RUNNING the hook in ``test_sync_turn_inside_audit_3646.py``,
 not by this module.
@@ -563,6 +563,10 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     ("multiloop.py", "_Runner.__init__", "self._run"): outside(
         "the multi-loop runner's own event-loop thread"
     ),
+    ("_live_queries.py", "_Dispatcher.add", "self._run"): outside(
+        "the live-query dispatcher's daemon thread: it matches table names and schedules turns on "
+        "each page's own loop; it runs no view code"
+    ),
     ("push.py", "_sync_presence_scope_group", "_presence_probe"): leaf(),
     # #4168: a turn's handler session writes.
     ("runtime.py", "store_turn_session_writes", "_store_session_writes_sync"): plumbing(_SESSION),
@@ -895,6 +899,7 @@ HOOKS: Dict[str, str] = {
     "LiveView.handle_tick": "stepped:tick",
     "LiveView.handle_restore": "stepped:hook",
     "NotificationMixin.handle_info": "stepped:hook",
+    "RustBridgeMixin.handle_live_change": "stepped:hook",
     "ContextMixin.get_context_data": "stepped:render",
     "DraftModeMixin.get_context_data": "stepped:render",
     "Component.render": "stepped:render",
@@ -2086,4 +2091,4 @@ def test_the_unchecked_allowed_kinds_are_the_ones_the_module_docstring_names():
     """The docstring says which entries carry a reason and no mechanical check; keep that
     list from drifting (#3646 review)."""
     counts = collections.Counter(entry_.kind for entry_ in ALLOWED.values())
-    assert (counts["outside"], counts["entry"], counts["external"]) == (13, 4, 3), counts
+    assert (counts["outside"], counts["entry"], counts["external"]) == (14, 4, 3), counts
