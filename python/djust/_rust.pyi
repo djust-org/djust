@@ -1601,6 +1601,7 @@ __all__ = [
     "CompiledTemplate",
     "TemplateObject",
     "LazyBlock",
+    "SharedRender",
     "template_cache_contains",
     "registry_generation",
     "new_registry_namespace",
