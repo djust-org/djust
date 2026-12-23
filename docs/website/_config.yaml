@@ -347,6 +347,11 @@ navigation:
         file: guides/mcp-server.md
         order: 14
         level: advanced
+      - title: LiveViews in AI Chat Apps (MCP Apps)
+        slug: mcp-apps
+        file: guides/mcp-apps.md
+        order: 14.2
+        level: advanced
       - title: AI Guardrails
         slug: ai-guardrails
         file: guides/ai-guardrails.md
