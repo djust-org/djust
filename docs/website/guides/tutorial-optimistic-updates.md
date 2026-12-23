@@ -4,7 +4,7 @@ slug: tutorial-optimistic-updates
 section: guides
 order: 44
 level: intermediate
-description: "Build a todo list where toggling a todo's done state flips the UI instantly — before the server has even seen the click. The server still authoritatively confirms, or rolls the guess back, on the next round-trip. Uses a JS Command chain with push() and explains the reconciliation model."
+description: "Build a todo list where toggling a todo's done state flips the UI instantly, before the server has seen the click. The server confirms the guess, and djust undoes it when the server says no, the event is dropped or no answer comes."
 ---
 
 # Tutorial: Optimistic UI updates with JS Commands
@@ -17,15 +17,16 @@ the UI then. Most of the time it won't disagree, so most of the
 time the lie holds and the click feels instant.
 
 djust does this with a [JS Command](js-commands.md) chain on
-`dj-click`:
+`dj-click` that changes a [browser-local value](js-commands.md#browser-local-state):
 
-- The chain's DOM operations (here, `add_class` / `remove_class`)
-  run in the browser **immediately**, before anything goes over the
-  WebSocket.
-- Its final `push(...)` sends the event to the server, which runs
-  the handler and re-renders. When the server's render agrees with
-  the guess, nothing visibly changes; when it rejects the change, the
-  handler sends a JS Command back that undoes the guess.
+- `toggle_local("done", optimistic=True)` flips the value in the
+  browser **immediately**, before anything goes over the WebSocket.
+  Every element bound to the value follows.
+- `push(...)` then sends the event to the server, which runs the
+  handler and re-renders.
+- djust ties the two together. When the server answers, the value
+  becomes what the server rendered. When the event fails, is
+  dropped or gets no answer, the old value comes back.
 
 > **Not `@optimistic`.** djust 1.x had a `djust.decorators.optimistic`
 > marker that no client code read; djust 2.0 removed it (#4006). Use a
@@ -38,14 +39,15 @@ By the end of this tutorial you'll have a todo list where:
 - The server still updates the DB, and its re-render confirms the
   flip.
 - **Locked todos can't be toggled.** The click still flips
-  instantly, and the server rolls it back with a flash message a
-  round-trip later. The user sees a brief incorrect state and then
-  the truth.
+  instantly, and it goes back with a flash message a round-trip
+  later. The user sees a brief incorrect state and then the truth.
+- **A lost click does not leave its guess on the screen.** If the
+  connection drops or the handler fails, the row flips back.
 
 | You'll learn | Documented in |
 |---|---|
 | JS Command chains on `dj-click`, and `push()` | [JS Commands](js-commands.md) |
-| Rolling a guess back with `push_commands()` | [JS Commands](js-commands.md) |
+| Browser-local values and optimistic writes | [Browser-local state](js-commands.md#optimistic-writes) |
 | When NOT to use optimistic updates | This tutorial |
 | Reconciliation model (client guess → server authority) | This tutorial |
 
@@ -105,7 +107,7 @@ class Todo(models.Model):
 
 ---
 
-## Step 2 — The view, with a JS Command per row
+## Step 2 — The view
 
 ```python
 # myapp/views.py
@@ -117,12 +119,9 @@ from .models import Todo
 
 
 def _toggle_chain(todo):
-    # Flip the row's class in the browser now, then tell the server.
-    flip = JS.remove_class if todo.done else JS.add_class
-    return str(
-        flip("is-done", closest=".todo")
-        .push("toggle_todo", value={"todo_id": todo.id})
-    )
+    # Flip the row's value in the browser now, then ask the server.
+    chain = JS.toggle_local("done", optimistic=True)
+    return chain.push("toggle_todo", value={"todo_id": todo.id}).to_json()
 
 
 class TodoListView(LiveView):
@@ -147,53 +146,18 @@ class TodoListView(LiveView):
         # the same as an id that doesn't exist.
         todo = Todo.objects.filter(id=todo_id, user=self.request.user).first()
         if todo is None:
-            # The browser flipped a row the server won't change. Put
-            # every row back to what the server knows.
-            self.push_commands(self._resync())
             self.put_flash("error", "That todo no longer exists.")
-            self._refresh()
-            return
-        if todo.locked:
-            # The browser already flipped the row. Nothing on the
-            # server changed, so the re-render won't touch it: undo
-            # the guess explicitly.
-            undo = JS.add_class if todo.done else JS.remove_class
-            self.push_commands(undo("is-done", to=f"#todo-{todo.id}"))
+        elif todo.locked:
             self.put_flash("error", "That todo is locked.")
-            return
-        todo.done = not todo.done
-        todo.save()
+        else:
+            todo.done = not todo.done
+            todo.save()
         self._refresh()
-
-    def _resync(self):
-        # One command chain that sets every row's class to the
-        # server's value, whatever the browser guessed.
-        chain = JS.remove_class("is-done", to=".todo")
-        for t in self.todos:
-            if t["done"]:
-                chain = chain.add_class("is-done", to=f"#todo-{t['id']}")
-        return chain
 ```
 
-Three pieces:
-
-1. **`_toggle_chain()`** builds each row's click behaviour from the
-   *server's* current state: add `is-done` if the todo is open,
-   remove it if it's done, then `push("toggle_todo", ...)`. The
-   chain is stored as its JSON string, so it is plain view state.
-2. **The happy path needs no reconciliation code.** The handler
-   saves and re-renders; the server's new `class` for that row
-   matches what the browser already shows, and the row's next chain
-   points the other way.
-3. **The failure paths must undo the guess themselves.** A class
-   that a JS Command set stays set until something changes it. When
-   the server's state didn't change, the re-render sends no patch for
-   that row, so the handler sends the inverse operation with
-   `push_commands()`. A locked todo gets its one row flipped back. An
-   id that isn't one of the user's todos (deleted in another tab, or
-   a forged event) is looked up with `filter(...).first()` rather
-   than `get()`, so it can't raise, and `_resync()` resets every row
-   to the server's state.
+The handler is what you would write without the optimistic flip. It
+has no undo code: a locked todo keeps its `done` value, the template
+renders that value, and the browser drops its guess.
 
 ---
 
@@ -207,13 +171,14 @@ Three pieces:
 
 <ul class="todos">
   {% for todo in todos %}
-    <li id="todo-{{ todo.id }}" dj-key="{{ todo.id }}"
-        class="todo {% if todo.done %}is-done{% endif %}">
+    <li dj-key="{{ todo.id }}" class="todo"
+        data-dj-local='{"done":{{ todo.done|yesno:"true,false" }}}'>
       <button
         type="button"
-        dj-click="{{ todo.toggle }}"
-        aria-pressed="{{ todo.done|yesno:'true,false' }}"
         class="todo-toggle"
+        aria-pressed="{{ todo.done|yesno:'true,false' }}"
+        data-dj-local-bind='{"aria-pressed":"done"}'
+        dj-click="{{ todo.toggle }}"
       >
         <span class="todo-check" aria-hidden="true"></span>
         <span class="todo-title">{{ todo.title }}</span>
@@ -229,10 +194,13 @@ The pieces that make the optimistic flip work:
 | Piece | Role |
 |---|---|
 | `dj-root` on the outer `<div>` | Marks the reactive region. djust stamps `dj-view` onto it when it renders the page, and the client connects to that element. Without it the page renders but never connects, and no click reaches the server. |
-| `dj-click="{{ todo.toggle }}"` | `dj-click` recognises a JSON command list and runs it in the browser instead of sending a plain event. The chain ends in `push`, so the server still hears about the click. |
-| `class="todo {% if todo.done %}is-done{% endif %}"` | The CSS state hook. The chain flips it with `closest=".todo"`; the server's render sets it authoritatively. |
-| `id="todo-{{ todo.id }}"` | The target for the rollback command the handler sends. |
+| `data-dj-local='{"done":…}'` | Declares the row's value **from the server's state**. This is what the guess is checked against: after each answer, the row shows the value declared here. |
+| `data-dj-local-bind` on the button | Derives `aria-pressed` from the value, so assistive technology hears the flip too. The template also renders the matching `aria-pressed` for the first paint. |
+| `dj-click="{{ todo.toggle }}"` | A JSON command list runs in the browser instead of sending a plain event. The optimistic write belongs to the next `push` in the list. Building it in Python keeps the id valid JSON, and the template escapes it. |
 | `dj-key="{{ todo.id }}"` | A stable key, so the diff matches rows by todo rather than by position when the list reorders (`ordering = ["done", "-id"]` moves a toggled todo). |
+
+`data-dj-local` holds only a boolean here. To put text in it, follow the
+[escaping rule](js-commands.md#limits-of-local-state) for JSON in attributes.
 
 ---
 
@@ -246,10 +214,10 @@ The pieces that make the optimistic flip work:
   border-bottom: 1px solid var(--color-border, #e5e7eb);
   transition: opacity 0.15s;
 }
-.todo.is-done {
+.todo:has([aria-pressed="true"]) {
   opacity: 0.55;
 }
-.todo.is-done .todo-title {
+.todo-toggle[aria-pressed="true"] .todo-title {
   text-decoration: line-through;
 }
 .todo-toggle {
@@ -273,18 +241,18 @@ The pieces that make the optimistic flip work:
   border-radius: 4px;
   font-weight: 600;
 }
-.todo.is-done .todo-check {
+.todo-toggle[aria-pressed="true"] .todo-check {
   background: var(--color-accent, #10b981);
   border-color: var(--color-accent, #10b981);
   color: white;
 }
-.todo.is-done .todo-check::after {
+.todo-toggle[aria-pressed="true"] .todo-check::after {
   content: "✓";
 }
 ```
 
-The check mark comes from CSS on `.is-done`, so flipping the one
-class updates everything the row shows. `opacity` and
+All of it comes from CSS on `aria-pressed`, so flipping the one
+value updates everything the row shows. `opacity` and
 `text-decoration` transitions are intentional — they
 make the flip feel acknowledged without being abrupt. If you set
 `transition: none`, the flip is sharper and the rare server-
@@ -308,9 +276,11 @@ Visit `/todos/` and click a few todos:
   server render that matches what the browser predicted, so nothing
   visibly changes on confirmation.
 - Now mark one todo `locked` in the admin and click it. It flips
-  instantly too. ~60 ms later the handler's rollback command flips
-  it back and the flash message appears. The user sees a brief
+  instantly too. ~60 ms later the server's answer arrives, the row
+  flips back and the flash message appears. The user sees a brief
   wrong state then the truth.
+- Stop the server and click. The row flips, then flips back when the
+  browser finds that the event was not delivered.
 
 That brief wrong state is the design — an optimistic update can't
 suppress it without holding every update for at least one
@@ -322,41 +292,16 @@ hidden, use a plain `dj-click="toggle_todo"` handler and accept the
 
 ## What just happened, end to end
 
-```
-   Browser                    Client runtime              Server
-      │                              │                       │
-      │ click toggle (id=42)         │                       │
-      │ ──────────────────────────►  │                       │
-      │                              │  run JS Command:      │
-      │                              │  add_class is-done    │
-      │ ◄ DOM change (instant) ───── │                       │
-      │                              │  send event over WS   │
-      │                              │ ────────────────────► │
-      │                              │                       │  Todo.objects.get()
-      │                              │                       │  todo.done = True
-      │                              │                       │  todo.save()
-      │                              │                       │  diff template
-      │                              │ ◄──── authoritative ──│
-      │                              │       patch
-      │                              │  row 42 already has   │
-      │                              │  is-done → no visible │
-      │                              │  change               │
-      │ (no further DOM change)      │                       │
-```
+| What happens to the event | What the row shows |
+|---|---|
+| The handler saves the change | The guess, and then the server's value, which is the same: no visible change |
+| The handler leaves the todo as it was (locked, deleted) | The server's value, a round-trip later |
+| The handler raises, or a permission check or rate limit refuses the event | The value from before the click |
+| The connection drops | The value from before the click, then whatever the reconnected page renders |
+| No answer within 10 seconds | The value from before the click. A later answer still shows the server's value |
 
-When the todo is locked:
-
-```
-      │ click toggle (locked todo)   │                       │
-      │ ──────────────────────────►  │                       │
-      │ ◄ DOM change (instant) ───── │  optimistic flip      │
-      │                              │ ────────────────────► │
-      │                              │                       │  todo.locked
-      │                              │ ◄──── push_commands ──│  (no DB change)
-      │                              │       (undo) + flash
-      │ ◄ DOM change (revert) ────── │                       │
-      │  (brief wrong → corrected)   │                       │
-```
+Quick repeated clicks are safe. Each click has its own guess, and the
+answer to the first one does not disturb the second.
 
 ---
 
@@ -364,16 +309,18 @@ When the todo is locked:
 
 - **More [JS Commands](js-commands.md)** for non-state
   optimistic UI (close a modal instantly, then save): `hide`,
-  `show`, `transition` and the rest chain the same way.
+  `show`, `transition` and the rest chain the same way. djust does
+  not undo those: only `set_local` and `toggle_local` roll back.
+- **Tell the user about a lost click.** An undone guess fires
+  `djust:local-rollback` on the row, with the reason. See
+  [Optimistic writes](js-commands.md#optimistic-writes).
 - **Add a "Saving…" indicator** for actions where the optimistic flip
   isn't fully sufficient (e.g. server-assigned id). Show a small
   inline spinner from the optimistic flip until the server diff
   lands; hide on confirmation.
 - **Rate limits** — `@rate_limit(rate=..., burst=...,
-  on_exceed="drop")` drops excess events before the handler runs, so
-  no handler code can roll the guess back. Keep rate-limited actions
-  non-optimistic, or accept that a dropped click leaves its guess on
-  screen until the row next re-renders.
+  on_exceed="drop")` drops excess events before the handler runs. The
+  dropped click's guess is undone.
 - **Reconciliation logging** — in dev, the [latency
   simulator](developer-tools.md) lets you add artificial WS
   delay to verify your optimistic UI handles real-world network
@@ -383,9 +330,7 @@ When the todo is locked:
   leave it as a plain `dj-click="handler"` so the auth-redirect
   doesn't flicker through a fake "success" state first.
 
-The recipe — a JS Command that makes the guess, a `push()` that
-tells the server, and a `push_commands()` rollback when the server
-says no — is the same shape every "this should feel instant"
-interaction uses: likes, votes, follows, mark-as-read, archive,
-star, mute. Once you see the flicker happen once when the server
-disagrees, the model clicks.
+The recipe is a value the server declares, an optimistic write that
+guesses its next state, and a `push()` that asks the server. It is the
+same shape every "this should feel instant" interaction uses: likes,
+votes, follows, mark-as-read, archive, star, mute.

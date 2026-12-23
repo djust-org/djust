@@ -162,7 +162,7 @@
         });
     }
 
-    async function execPush(args, originEl) {
+    async function execPush(args, originEl, guesses) {
         // push op: bridge a chain to a server event. Uses the existing
         // handleEvent() pipeline so debouncing, rate limiting, and the
         // HTTP/WebSocket fallback path all work identically.
@@ -171,6 +171,9 @@
         const params = Object.assign({}, args.value || {});
         // The explicit push value is the application payload; the server
         // validates it against the handler's contract.
+        // The chain's optimistic local writes so far are this event's to answer.
+        const owned = guesses.splice(0);
+        if (owned.length) window.djust._localBindings.claim(params, owned);
         if (args.page_loading && window.djust.pageLoading && window.djust.pageLoading.start) {
             try { window.djust.pageLoading.start(); } catch (_) {}
         }
@@ -186,6 +189,11 @@
                 try { window.djust.pageLoading.finish(); } catch (_) {}
             }
         }
+    }
+
+    function execLocal(args, originEl, guesses, toggle) {
+        const guess = window.djust._localBindings?.write(originEl, args, toggle);
+        if (guess) guesses.push(guess);
     }
 
     const COMMAND_TABLE = {
@@ -204,8 +212,8 @@
         focus: execFocus,
         dispatch: execDispatch,
         push: execPush,
-        set_local: (args, origin) => window.djust._localBindings?.write(origin, args, false),
-        toggle_local: (args, origin) => window.djust._localBindings?.write(origin, args, true),
+        set_local: (args, origin, guesses) => execLocal(args, origin, guesses, false),
+        toggle_local: (args, origin, guesses) => execLocal(args, origin, guesses, true),
     };
 
     // ------------------------------------------------------------------------
@@ -299,6 +307,8 @@
      */
     async function executeOps(ops, originEl) {
         if (!Array.isArray(ops)) return;
+        // Optimistic local writes waiting for the chain's next push.
+        const guesses = [];
         for (const entry of ops) {
             if (!Array.isArray(entry) || entry.length < 1) continue;
             const [opName, args] = entry;
@@ -326,10 +336,14 @@
             }
             try {
                 // Some ops are async (push); others are sync. Await handles both.
-                await fn(args || {}, originEl);
+                await fn(args || {}, originEl, guesses);
             } catch (err) {
                 if (globalThis.djustDebug) console.log('[js-commands] op failed', opName, err);
             }
+        }
+        if (guesses.length) {
+            if (globalThis.djustDebug) console.warn('[js-commands] optimistic local write without a later push: undone');
+            window.djust._localBindings.release(guesses);
         }
     }
 
@@ -442,12 +456,12 @@
         return _chainAdd(this, 'ext.' + name, Object.assign({}, options || {}));
     };
 
-    JSChain.prototype.setLocal = function(key, value) {
-        return _chainAdd(this, 'set_local', { key, value });
+    JSChain.prototype.setLocal = function(key, value, options) {
+        return _chainAdd(this, 'set_local', Object.assign({ key, value }, options || {}));
     };
 
-    JSChain.prototype.toggleLocal = function(key) {
-        return _chainAdd(this, 'toggle_local', { key });
+    JSChain.prototype.toggleLocal = function(key, options) {
+        return _chainAdd(this, 'toggle_local', Object.assign({ key }, options || {}));
     };
 
     /**
@@ -481,8 +495,8 @@
         focus: function(selector, options) { return new JSChain().focus(selector, options); },
         dispatch: function(event, options) { return new JSChain().dispatch(event, options); },
         push: function(event, options) { return new JSChain().push(event, options); },
-        setLocal: function(key, value) { return new JSChain().setLocal(key, value); },
-        toggleLocal: function(key) { return new JSChain().toggleLocal(key); },
+        setLocal: function(key, value, options) { return new JSChain().setLocal(key, value, options); },
+        toggleLocal: function(key, options) { return new JSChain().toggleLocal(key, options); },
         ext: function(name, options) { return new JSChain().ext(name, options); },
 
         // Internal hooks used by the event-binding layer:

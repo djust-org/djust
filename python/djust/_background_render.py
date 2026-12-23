@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from asgiref.sync import sync_to_async
+from . import _shared_render
 from ._render_operation import settle_render_operation
 
 
@@ -159,7 +160,11 @@ def render_background_sync(
 
     # One render step for the pair (#4276): one wrapper entry and one query
     # budget pass; the two methods' own render steps nest in it.
-    rendered = run_sync_step(view, "render", _sync_and_render)
+    # A ``shared_render`` view may take the render another viewer of the page made.
+    if _shared_render.wants(view):
+        rendered = run_sync_step(view, "render", _shared_render.run, view, _sync_and_render)
+    else:
+        rendered = run_sync_step(view, "render", _sync_and_render)
     if rendered is None:
         return UNCHANGED
     html, patches, _version = rendered

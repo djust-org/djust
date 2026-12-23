@@ -866,6 +866,12 @@ CLASS_ATTRIBUTES: List[Dict[str, Any]] = [
         "description": "Least seconds between two live-query refreshes of one page (default 0.5)",
     },
     {
+        "name": "shared_render",
+        "type": "bool",
+        "description": "True when the page is the same for every viewer: a push or live-query "
+        "refresh renders it once per process and every viewer gets that render.",
+    },
+    {
         "name": "temporary_assigns",
         "type": "Dict[str, Any]",
         "default": "{}",

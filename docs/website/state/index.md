@@ -68,9 +68,11 @@ For spinners, show/hide, and CSS classes, see
 
 ## Optimistic Updates
 
-For feedback before the server answers, use `dj-loading.*` attributes (see
-[Loading States](#loading-states)) or [JS Commands](../guides/js-commands.md),
-which change the page in the browser and let the server re-render settle it.
+To show a result before the server answers, use an
+[optimistic write](../guides/js-commands.md#optimistic-writes) to browser-local
+state. djust undoes it when the event fails. The
+[tutorial](../guides/tutorial-optimistic-updates.md) builds one. For a pending
+indicator, use `dj-loading.*` attributes (see [Loading States](#loading-states)).
 (The `@optimistic` decorator recorded metadata nothing read and was removed in
 djust 2.0, #4006.)
 
