@@ -37,6 +37,7 @@ import weakref
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
 from ._snapshot_reuse import bump_turn
+from .observability import tracing
 from .observability.timings import record_turn_timing
 
 logger = logging.getLogger(__name__)
@@ -157,6 +158,7 @@ class Turn:
         "_open",
         "_ref",
         "_locked",
+        "_trace",
         "__weakref__",
     )
 
@@ -196,6 +198,8 @@ class Turn:
         self._ref = ref
         # Set by a transport whose turn body runs under the session render lock.
         self._locked = False
+        # What tracing recorded (``djust.observability.tracing``), while it is on.
+        self._trace: Optional[tracing.TurnTrace] = None
 
     @property
     def user(self) -> Any:
@@ -268,6 +272,8 @@ async def error_boundary(turn: Turn, next: Callable[[Turn], Awaitable[Any]]) -> 
     except PermissionDenied:
         return Refuse.deny()
     except Exception as exc:
+        if turn._trace is not None:
+            turn._trace.failed(type(exc))  # the port may answer it, and it ends here
         port = turn._port
         if port is None or not await port.turn_failed(turn, exc):
             raise
@@ -387,7 +393,21 @@ async def run_turn(turn: Turn, body: Callable[[Turn], Awaitable[Any]]) -> Option
     Returns ``None`` when the turn ran (or an error was answered), or the
     :class:`Refusal` that stopped it. A refusal is answered through the turn's
     port before this returns (``refusal.sent`` is then True).
+
+    Traced here, outside the chain, so what the middleware costs is in the
+    turn's time (``LIVEVIEW_CONFIG["tracing"]``).
     """
+    scope = tracing.turn_scope(turn)
+    if scope is None:
+        return await _run_turn(turn, body)
+    with scope as trace:
+        turn._trace = trace
+        refusal = await _run_turn(turn, body)
+        trace.refused = trace.refused or refusal is not None
+        return refusal
+
+
+async def _run_turn(turn: Turn, body: Callable[[Turn], Awaitable[Any]]) -> Optional[Refusal]:
     turn._body = body
     turn._open = True
     if turn.view is not None:

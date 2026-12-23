@@ -72,6 +72,11 @@ class DjustConfig(AppConfig):
 
         install_everywhere()
 
+        # Queries of traced turns are timed (LIVEVIEW_CONFIG["tracing"]).
+        from djust.observability.tracing import install_at_startup
+
+        install_at_startup()
+
         # Asset registry and integrity caches follow override_settings (ADR-040).
         from django.core.signals import setting_changed
 
