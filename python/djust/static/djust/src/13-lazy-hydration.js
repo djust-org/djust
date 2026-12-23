@@ -32,6 +32,13 @@ const lazyHydrationManager = {
     // IntersectionObserver instance for viewport-based hydration
     viewportObserver: null,
 
+    // The container each address was hydrated into. An address is free again
+    // once its container has left the page.
+    containers: new Map(),
+
+    // Containers already registered or hydrated (see adopt()).
+    known: new WeakSet(),
+
     // Queue of elements waiting for WebSocket connection
     pendingMounts: [],
 
@@ -40,6 +47,8 @@ const lazyHydrationManager = {
         // Clear pending mounts on reinit (e.g., TurboNav navigation)
         this.pendingMounts = [];
         this.hydratedElements.clear();
+        this.containers.clear();
+        this.known = new WeakSet();
 
         // Inject CSS for lazy click elements (only once)
         if (!document.getElementById('djust-lazy-styles')) {
@@ -75,6 +84,7 @@ const lazyHydrationManager = {
 
     // Register an element for lazy hydration
     register(element) {
+        this.known.add(element);
         const lazyMode = element.getAttribute('dj-lazy') || 'viewport';
 
         switch (lazyMode) {
@@ -135,9 +145,12 @@ const lazyHydrationManager = {
 
         // Prevent double hydration
         if (this.hydratedElements.has(elementId)) {
-            return;
+            const holder = this.containers.get(elementId);
+            if (!holder || holder === element || holder.isConnected) return;
         }
         this.hydratedElements.add(elementId);
+        this.containers.set(elementId, element);
+        this.known.add(element);
 
         const viewPath = element.getAttribute('dj-view');
         if (!viewPath) {
@@ -298,6 +311,23 @@ const lazyHydrationManager = {
         reinitAfterDOMUpdate(element);
     },
 
+    // Take over the lazy views in HTML another library put in the page. One
+    // that was live before (htmx restores its saved copy of a page on Back)
+    // shows old content and has no view behind it, so it mounts right away.
+    adopt(root) {
+        if (!root || typeof root.querySelectorAll !== 'function') return;
+        const selector = '[dj-view][dj-lazy], [dj-view][data-live-hydrated]';
+        const found = Array.from(root.querySelectorAll(selector));
+        if (root.matches && root.matches(selector)) found.unshift(root);
+        found.forEach((element) => {
+            if (this.known.has(element)) return;
+            element.setAttribute('dj-root', '');
+            element.setAttribute('dj-liveview-root', '');
+            if (this.isLazy(element)) this.register(element);
+            else this.hydrateElement(element);
+        });
+    },
+
     // Check if an element is lazily loaded
     isLazy(element) {
         return element.hasAttribute('dj-lazy');
@@ -313,3 +343,9 @@ const lazyHydrationManager = {
 
 // Expose lazy hydration API
 window.djust.lazyHydration = lazyHydrationManager;
+
+// htmx fires this for the HTML it swaps in, and for the page it restores on
+// Back. Before djust has started, its own init finds the views.
+document.addEventListener('htmx:load', (event) => {
+    if (window.djustInitialized) lazyHydrationManager.adopt(event.detail && event.detail.elt);
+});

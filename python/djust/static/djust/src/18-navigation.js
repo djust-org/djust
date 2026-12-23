@@ -10,6 +10,27 @@
             liveViewWS.eventSource && liveViewWS.eventSource.readyState === EventSource.OPEN);
     }
 
+    /** Whether this page is a LiveView, and not only a page with lazy views in it. */
+    function _hasPageView() {
+        return !!findPageViewContainer() || Array.from(
+            document.querySelectorAll('[dj-root]:not(html):not(head)')
+        ).some((el) => !el.closest('[dj-lazy], [data-djust-target]'));
+    }
+
+    // hx-boost swaps the page body, which can neither start nor end a page
+    // view. A boosted link to or from a LiveView page loads the page instead.
+    document.addEventListener('htmx:beforeRequest', function (event) {
+        const detail = event.detail || {};
+        const config = detail.requestConfig || {};
+        if (!config.boosted || config.verb !== 'get' || !detail.pathInfo) return;
+        const url = new URL(detail.pathInfo.finalRequestPath, window.location.href);
+        if (!_hasPageView() && !resolveLiveViewPath(url.pathname)) return;
+        const safe = window.djust.safeNavigationTarget(url.toString());
+        if (!safe) return;
+        event.preventDefault();
+        window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
+    });
+
     /**
      * Handle navigation commands from the server.
      *
@@ -171,7 +192,10 @@
         // The server's #1647 guard (_resolve_view_path_from_url) also returns
         // None for a non-LiveView URL and keeps the stale client-supplied view,
         // so the client must make the full-nav decision here.
-        const viewPath = isNavigationConnected() ? resolveLiveViewPath(newUrl.pathname) : null;
+        // A page that only holds lazy views (an ordinary Django page) has no
+        // page view to replace, so it loads the target as a new page too.
+        const viewPath = isNavigationConnected() && _hasPageView()
+            ? resolveLiveViewPath(newUrl.pathname) : null;
 
         if (!viewPath) {
             // Non-LiveView target (or no WS connection) → full-page
@@ -373,6 +397,8 @@
         // Keep the active-nav highlight in sync on back/forward (the URL is
         // already current here), regardless of WS state. (#1756)
         updateAriaCurrent();
+        // An ordinary page with lazy views in it: its history is not djust's.
+        if (!_hasPageView()) return;
         // Back can race an SSE replacement before its mount reply. The URL
         // has already changed; do not leave the pending page under that URL.
         if (liveViewWS && liveViewWS.eventSource && !liveViewWS.viewMounted) {
