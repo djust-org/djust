@@ -225,6 +225,19 @@ impl LoopRenderCache {
         self.manifest.clear();
     }
 
+    /// [`clear`](Self::clear), and give the memory back too.
+    pub fn release(&mut self) {
+        self.clear();
+        self.item_store.loops.shrink_to_fit();
+        self.item_store.verdicts.shrink_to_fit();
+        self.fragments.shrink_to_fit();
+        self.seen_this_render.shrink_to_fit();
+        self.cacheable_verdict.shrink_to_fit();
+        #[cfg(feature = "liveview")]
+        self.parsed.shrink_to_fit();
+        self.manifest.shrink_to_fit();
+    }
+
     /// Begin a render: reset the per-render bookkeeping.
     pub fn begin_render(&mut self) {
         self.item_store.begin_render();

@@ -170,6 +170,10 @@ class LiveViewConfig:
         # no longer holds up the sessions sharing its thread. See
         # djust.worker_pool._Lane.
         "worker_pinning": True,
+        # Seconds without a render after which an open page's rendered tree is packed and its
+        # render caches are dropped, to save memory (0 = never). The next render unpacks it and
+        # renders the whole template once. See djust._idle_sleep.
+        "sleep_idle_pages_after": 60,
         # Maximum incoming WebSocket message size in bytes (0 = no limit)
         "max_message_size": 65536,  # 64KB
         # How much a client may put into one form's submitted data over the socket (#3834): the

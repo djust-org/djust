@@ -1486,6 +1486,25 @@ class RustLiveView:
         """The last render's template output, or None when there is none to hand on."""
         ...
 
+    def idle_seconds(self) -> Optional[float]:
+        """
+        Seconds since the first call that found the page as it is now, or None
+        when ``sleep`` has nothing to do (asleep, not rendered, too small).
+        """
+        ...
+
+    def sleep(self, min_bytes: int) -> bool:
+        """
+        Pack the rendered tree and drop the render caches. The next call that
+        needs the tree unpacks it, and that render is a full one. False, with
+        nothing changed, when it packs to fewer than ``min_bytes``.
+        """
+        ...
+
+    def sleeping(self) -> bool:
+        """Whether ``sleep`` packed the tree and nothing has needed it since."""
+        ...
+
     def supply_render(self, render: SharedRender) -> None:
         """
         Have the next ``render_with_diff`` diff ``render`` against this view's

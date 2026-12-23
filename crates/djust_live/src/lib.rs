@@ -469,6 +469,13 @@ pub struct RustLiveViewBackend {
     /// `ScopeFrame::values` documents, one level up.
     state: djust_core::SharedValues,
     last_vdom: Option<VNode>,
+    /// `last_vdom` as MessagePack while the view sleeps (`sleep`); then
+    /// `last_vdom` is `None`. Whatever reads the tree calls `wake` first, or
+    /// reads it through `tree`.
+    sleeping_vdom: Option<Vec<u8>>,
+    /// The epoch `idle_seconds` last saw, since when, and whether the page was
+    /// found too small to sleep.
+    idle_mark: Option<(u64, std::time::Instant, bool)>,
     /// The namespace the parser gave `last_vdom`'s root: HTML, or SVG /
     /// MathML for a `dj-root` inside `<svg>` / `<math>`. The tree is
     /// serialized and diffed in it, so a `<style>` under `<svg><g dj-root>`
@@ -666,6 +673,8 @@ impl RustLiveViewBackend {
             prime_page_root: false,
             last_dj_model_bindings: None,
             supplied_render: None,
+            sleeping_vdom: None,
+            idle_mark: None,
             dj_model_gate: None,
             node_child_cache: Vec::new(),
             changed_keys: None,
@@ -1325,6 +1334,61 @@ impl RustLiveViewBackend {
         })
     }
 
+    /// Hold an idle page in as little memory as it takes to go on from it.
+    ///
+    /// The rendered tree is packed (about a twentieth of its size), and the
+    /// caches that only make the next render faster are dropped. Nothing else
+    /// changes: state, version and epoch stay, and the next call that needs
+    /// the tree unpacks it. That render is a full one. Returns false, and
+    /// changes nothing, when there is no tree or it packs to fewer than
+    /// `min_bytes` (a small page is not worth the full render).
+    fn sleep(&mut self, py: Python<'_>, min_bytes: usize) -> bool {
+        if self.pending_partial_page.is_some() || self.supplied_render.is_some() {
+            return false;
+        }
+        let Some(tree) = self.last_vdom.as_ref() else {
+            return false;
+        };
+        let packed = match py.detach(|| rmp_serde::to_vec(tree)) {
+            Ok(packed) if packed.len() >= min_bytes => packed,
+            _ => {
+                self.idle_mark = Some((self.epoch, std::time::Instant::now(), true));
+                return false;
+            }
+        };
+        self.last_vdom = None;
+        self.sleeping_vdom = Some(packed);
+        self.last_html = None;
+        self.text_node_index = None;
+        self.node_html_cache = Vec::new();
+        self.node_binding_records = Vec::new();
+        self.node_child_cache = Vec::new();
+        self.fragment_text_map = None;
+        self.loop_render_cache.release();
+        true
+    }
+
+    /// How long the page has been seen unchanged, for a caller that asks now
+    /// and then: seconds since the first call that found this epoch. `None`
+    /// when there is nothing for `sleep` to do.
+    fn idle_seconds(&mut self) -> Option<f64> {
+        self.last_vdom.as_ref()?;
+        match self.idle_mark {
+            Some((epoch, since, small)) if epoch == self.epoch => {
+                (!small).then(|| since.elapsed().as_secs_f64())
+            }
+            _ => {
+                self.idle_mark = Some((self.epoch, std::time::Instant::now(), false));
+                Some(0.0)
+            }
+        }
+    }
+
+    /// Whether the view sleeps (`sleep`).
+    fn sleeping(&self) -> bool {
+        self.sleeping_vdom.is_some()
+    }
+
     /// Have the next `render_with_diff` diff `render` against this view's own
     /// page instead of rendering the template. The state is not touched, so
     /// the caller must sync all of it before the render after that one.
@@ -1369,7 +1433,8 @@ impl RustLiveViewBackend {
     }
 
     /// Full-page root proof and lazy proof remain independently typed.
-    fn render_full_root_provenance(&self) -> PyResult<RootRenderOutput> {
+    fn render_full_root_provenance(&mut self) -> PyResult<RootRenderOutput> {
+        self.wake();
         let page = self.prepare_partial_page()?;
         let spans = page
             .rendered
@@ -1390,6 +1455,7 @@ impl RustLiveViewBackend {
     /// only after that validation succeeds. This slot is never serialized.
     fn prepare_authenticated_page(&mut self) -> PyResult<PreparedAuthenticatedPageOutput> {
         guard_panic("prepare_authenticated_page", || {
+            self.wake();
             if !self.potential_authenticated_partial_root {
                 return Err(pyo3::exceptions::PyRuntimeError::new_err(
                     "authenticated page mode is not enabled",
@@ -1471,6 +1537,7 @@ impl RustLiveViewBackend {
         previous_owned_ids: Vec<String>,
     ) -> PyResult<PreparedOwnedDiffOutput> {
         guard_panic("prepare_owned_diff", || {
+            self.wake();
             self.pending_partial_page = None;
             if !self.potential_authenticated_partial_root {
                 return Err(pyo3::exceptions::PyRuntimeError::new_err(
@@ -1617,6 +1684,7 @@ impl RustLiveViewBackend {
     }
 
     fn render_result(&mut self, track_provenance: bool) -> PyResult<LazyRenderOutput> {
+        self.wake();
         self.pending_partial_page = None;
         let prime_requested = std::mem::take(&mut self.prime_page_root);
         let authenticate = self.potential_authenticated_partial_root;
@@ -1779,6 +1847,7 @@ impl RustLiveViewBackend {
 
     /// Render and return patches as MessagePack bytes
     fn render_binary_diff(&mut self, py: Python) -> PyResult<(String, Option<Py<PyAny>>, u64)> {
+        self.wake();
         self.pending_partial_page = None;
         let authenticate = self.potential_authenticated_partial_root;
         let result = guard_panic("render_binary_diff", || {
@@ -2143,6 +2212,7 @@ impl RustLiveViewBackend {
     /// Reset the view state
     fn reset(&mut self) {
         self.pending_partial_page = None;
+        self.sleeping_vdom = None;
         self.last_vdom = None;
         self.last_root_ns = None;
         self.last_html = None;
@@ -2166,6 +2236,7 @@ impl RustLiveViewBackend {
     /// so it returns full HTML and no patches, as a first render does. The
     /// state is left alone (``retain_state_keys([])`` clears it).
     fn release_baseline(&mut self) {
+        self.sleeping_vdom = None;
         self.last_vdom = None;
         self.last_root_ns = None;
         self.last_html = None;
@@ -2200,7 +2271,7 @@ impl RustLiveViewBackend {
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
-            last_vdom: self.last_vdom.clone(),
+            last_vdom: self.tree().map(std::borrow::Cow::into_owned),
             version: self.version,
             timestamp: ts,
             authenticated_partial_root: self.authenticated_partial_root,
@@ -2281,6 +2352,8 @@ impl RustLiveViewBackend {
             prime_page_root: false,
             last_dj_model_bindings: None,
             supplied_render: None,
+            sleeping_vdom: None,
+            idle_mark: None,
             dj_model_gate: None,
             node_child_cache: Vec::new(),
             changed_keys: None,
@@ -2375,7 +2448,7 @@ impl RustLiveViewBackend {
             if self.version != version {
                 return Ok(None);
             }
-            let (Some(vdom), Some(root_ns)) = (self.last_vdom.as_ref(), self.last_root_ns) else {
+            let (Some(vdom), Some(root_ns)) = (self.tree(), self.last_root_ns) else {
                 return Ok(None);
             };
             Ok(Some(py.detach(|| vdom.to_html_in(Some(root_ns)))))
@@ -2392,6 +2465,29 @@ impl RustLiveViewBackend {
 
 // Non-Python entry points
 impl RustLiveViewBackend {
+    fn unpack(packed: &[u8]) -> Option<VNode> {
+        rmp_serde::from_slice(packed).ok()
+    }
+
+    /// The committed tree, also of a sleeping view, which goes on sleeping.
+    fn tree(&self) -> Option<std::borrow::Cow<'_, VNode>> {
+        match &self.sleeping_vdom {
+            Some(packed) => Self::unpack(packed).map(std::borrow::Cow::Owned),
+            None => self.last_vdom.as_ref().map(std::borrow::Cow::Borrowed),
+        }
+    }
+
+    /// Undo `sleep`. A tree that cannot be read back is treated as no
+    /// baseline: the next render sends the whole page.
+    fn wake(&mut self) {
+        if let Some(packed) = self.sleeping_vdom.take() {
+            self.last_vdom = Self::unpack(&packed);
+            if self.last_vdom.is_none() {
+                self.last_root_ns = None;
+            }
+        }
+    }
+
     /// Bind the render-time handle overlay (#3936) in a scope above the state, so a read of a
     /// state model sees its floored handle and the state itself is untouched (no copy of the
     /// shared map). Keys are never marked safe here: `safe_keys` names the state values.
@@ -2785,6 +2881,7 @@ impl RustLiveViewBackend {
     /// or without the interpreter attached (the Rust tests call it
     /// directly). Returns (html, patches_json, version).
     fn render_with_diff_detached(&mut self) -> PyResult<(String, Option<String>, u64)> {
+        self.wake();
         self.pending_partial_page = None;
         self.html_deferred = false;
         let authenticate = self.potential_authenticated_partial_root;
@@ -3403,6 +3500,7 @@ impl RustLiveViewBackend {
         guard_panic("patch_marked_subtree", move || {
             use std::time::Instant;
             let t_start = Instant::now();
+            self.wake();
 
             let accumulate_ids = self.accumulate_ids.clone();
             let (Some(vdom), Some(root_ns)) = (self.last_vdom.as_mut(), self.last_root_ns) else {
@@ -10024,6 +10122,52 @@ mod fast_path_flag_tests {
             assert!(patches.contains(r#""text":"a<b>W""#), "{patches}");
             assert!(!patches.contains(r#""text":"W""#), "{patches}");
         }
+    }
+
+    #[test]
+    fn a_sleeping_view_goes_on_as_one_that_stayed_awake() {
+        let rows: String = (0..60)
+            .map(|i| format!("<li id=\"r{i}\" class=\"row\">row {i} &amp; more</li>"))
+            .collect();
+        let tpl = format!(
+            r#"<div dj-id="0"><p>{{{{ x }}}}</p><textarea>{{{{ x }}}}</textarea><ul>{rows}</ul><svg><style>a</style></svg></div>"#
+        );
+        let mut awake = one_var_view(&tpl, "one");
+        let mut slept = one_var_view(&tpl, "one");
+        let before = slept.retained_bytes()["total"];
+        let version = slept.version;
+        assert!(Python::attach(|py| slept.sleep(py, 1)));
+        assert!(slept.sleeping());
+        assert!(slept.idle_seconds().is_none());
+        assert!(slept.retained_bytes()["total"] * 5 < before);
+        // Asking for the page does not wake it.
+        let html = Python::attach(|py| slept.committed_html(py, version).unwrap());
+        assert_eq!(
+            html,
+            Python::attach(|py| awake.committed_html(py, version).unwrap())
+        );
+        assert!(slept.sleeping());
+
+        for value in ["two", "a <b> & c", "two"] {
+            let _ = Python::attach(|py| slept.sleep(py, 1));
+            assert_eq!(set_x(&mut slept, value), set_x(&mut awake, value));
+            assert!(!slept.sleeping());
+            assert_eq!(slept.last_vdom, awake.last_vdom);
+            assert_eq!(slept.version, awake.version);
+        }
+    }
+
+    #[test]
+    fn a_small_page_is_asked_once_whether_it_can_sleep() {
+        let mut view = one_var_view(r#"<div dj-id="0"><p>{{ x }}</p></div>"#, "one");
+        assert_eq!(view.idle_seconds(), Some(0.0));
+        assert!(view.idle_seconds().is_some());
+        assert!(!Python::attach(|py| view.sleep(py, 1 << 20)));
+        assert!(view.last_vdom.is_some());
+        assert!(view.idle_seconds().is_none());
+        // Until it renders something else.
+        let _ = set_x(&mut view, "two");
+        assert_eq!(view.idle_seconds(), Some(0.0));
     }
 
     #[test]
