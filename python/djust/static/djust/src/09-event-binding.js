@@ -2451,6 +2451,19 @@ function reinitAfterDOMUpdate(scope, changes) {
     // would strip, so an unchanged input is skipped on every pass.
     if (window.djust.bindModelElements) window.djust.bindModelElements(scope || document, scoped);
 
+    // htmx wires only the HTML it loads itself: hand it what this update
+    // inserted, and the elements whose hx-* attributes it changed.
+    if (window.htmx && typeof window.htmx.process === 'function') {
+        const usesHtmx = (el) => el.nodeType === 1
+            && Array.from(el.attributes).some((a) => /^(data-)?hx-/.test(a.name));
+        const roots = scoped
+            ? [...scoped.inserted, ...Array.from(scoped.touched).filter(usesHtmx)]
+            : [!scope || scope === document ? document.body : scope];
+        roots.forEach((root) => {
+            if (root && root.nodeType === 1) window.htmx.process(root);
+        });
+    }
+
     // {% djust_offline_indicator %} text / status class for any indicator
     // this update inserted (#3051, 52-offline-state.js), or whose content or
     // attributes it rewrote.
