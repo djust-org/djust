@@ -342,7 +342,7 @@ def import_removed(root: Path, report: list[str]) -> None:
             k
             for k in runtime
             if k not in covered
-            and re.search(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(k.rsplit(".", 1)[-1]), rem)
+            and re.search(r"(?<![A-Za-z0-9_<])%s(?![A-Za-z0-9_])" % re.escape(k.rsplit(".", 1)[-1]), rem)
         ]
         if cov:
             meta["covers"] = ", ".join(cov)

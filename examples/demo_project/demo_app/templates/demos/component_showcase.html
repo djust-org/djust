@@ -1,3 +1,4 @@
+{% load theme_tags %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -15,8 +16,9 @@
     <!-- Tailwind for utility classes -->
     <script src="https://cdn.tailwindcss.com"></script>
 
-    <!-- Bootstrap Icons -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+    {% theme_head %}
+    <link rel="stylesheet" href="/static/djust_components/components.css">
+    <link rel="stylesheet" href="/static/djust_components/components-classes.css">
 </head>
 <body>
     <div dj-root>
@@ -41,23 +43,15 @@
                     Component <span class="hero-gradient-text">Library</span>
                 </h1>
                 <p class="hero-subtitle fade-in-modern">
-                    26 production-ready components with automatic Rust optimization.
+                    29 components, all built in Python.
                     Build beautiful, interactive UIs with pure Python.
                 </p>
 
                 <!-- Stats Row -->
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6 fade-in-modern">
+                <div class="grid grid-cols-2 gap-4 mt-6 fade-in-modern">
                     <div class="p-4 rounded-lg" style="background: var(--color-bg-elevated); border: 1px solid var(--color-border);">
-                        <div class="text-3xl font-bold" style="color: var(--color-accent);">26</div>
+                        <div class="text-3xl font-bold" style="color: var(--color-accent);">29</div>
                         <div class="text-sm" style="color: var(--color-text-muted);">Components</div>
-                    </div>
-                    <div class="p-4 rounded-lg" style="background: var(--color-bg-elevated); border: 1px solid var(--color-border);">
-                        <div class="text-3xl font-bold" style="color: var(--color-success);">13</div>
-                        <div class="text-sm" style="color: var(--color-text-muted);">Pure Rust</div>
-                    </div>
-                    <div class="p-4 rounded-lg" style="background: var(--color-bg-elevated); border: 1px solid var(--color-border);">
-                        <div class="text-3xl font-bold" style="color: var(--color-warning);">200+</div>
-                        <div class="text-sm" style="color: var(--color-text-muted);">Tests</div>
                     </div>
                     <div class="p-4 rounded-lg" style="background: var(--color-bg-elevated); border: 1px solid var(--color-border);">
                         <div class="text-3xl font-bold" style="color: var(--color-accent);">6</div>
@@ -129,7 +123,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Alert</h5>
-                                    <span class="badge bg-success">Rust ~0.5μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -147,7 +140,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Avatar</h5>
-                                    <span class="badge bg-success">Rust ~0.5μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -167,7 +159,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Badge</h5>
-                                    <span class="badge bg-success">Rust ~0.4μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -177,7 +168,7 @@
                                     {{ badge_success.render }}
                                     {{ badge_danger.render }}
                                 </div>
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Badge("New", variant="primary")</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Badge("New", variant="success")</code></pre>
                             </div>
                         </div>
                     </div>
@@ -188,7 +179,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Button</h5>
-                                    <span class="badge bg-success">Rust ~0.4μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -209,13 +199,12 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Card</h5>
-                                    <span class="badge bg-success">Rust ~0.5μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
                                 <p class="text-sm mb-3" style="color: var(--color-text-muted);">Content containers</p>
                                 {{ card_simple.render }}
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Card(header="Title", body="...")</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Card(header="Title", content="...")</code></pre>
                             </div>
                         </div>
                     </div>
@@ -226,7 +215,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Spinner</h5>
-                                    <span class="badge bg-success">Rust ~0.3μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -246,7 +234,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Progress</h5>
-                                    <span class="badge bg-success">Rust ~0.5μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -254,7 +241,7 @@
                                 {{ progress_75.render }}
                                 <div class="mt-2"></div>
                                 {{ progress_animated.render }}
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Progress(value=75, show_label=True)</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Progress(value=75, show_value=True)</code></pre>
                             </div>
                         </div>
                     </div>
@@ -265,13 +252,12 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Tooltip</h5>
-                                    <span class="badge bg-success">Rust ~0.4μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
                                 <p class="text-sm mb-3" style="color: var(--color-text-muted);">Contextual help text</p>
                                 {{ tooltip_example.render }}
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Tooltip("Hover", text="Help!")</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Tooltip("Help!", content="Hover")</code></pre>
                             </div>
                         </div>
                     </div>
@@ -282,13 +268,12 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Toast</h5>
-                                    <span class="badge bg-success">Rust ~0.7μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
                                 <p class="text-sm mb-3" style="color: var(--color-text-muted);">Notification messages</p>
                                 {{ toast_success.render }}
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Toast("Success", message="...")</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Toast.success("...")</code></pre>
                             </div>
                         </div>
                     </div>
@@ -299,7 +284,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Divider</h5>
-                                    <span class="badge bg-success">Rust ~1μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -317,7 +301,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Icon</h5>
-                                    <span class="badge bg-success">Rust ~1μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -326,7 +309,7 @@
                                     {{ icon_star.render }}
                                     {{ icon_check.render }}
                                 </div>
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Icon(name="star-fill", library="bootstrap")</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Icon("star", size="lg")</code></pre>
                             </div>
                         </div>
                     </div>
@@ -345,7 +328,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Input</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -364,7 +346,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Select</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -381,7 +362,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Checkbox</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -399,7 +379,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">TextArea</h5>
-                                    <span class="badge bg-success">Rust ~1.1μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -416,7 +395,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Radio</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -433,7 +411,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Switch</h5>
-                                    <span class="badge bg-success">Rust ~1μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -450,7 +427,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Range</h5>
-                                    <span class="badge bg-success">Rust ~1μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -475,16 +451,15 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Modal</h5>
-                                    <span class="badge bg-success">Rust ~0.5μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
                                 <p class="text-sm mb-3" style="color: var(--color-text-muted);">Dialog overlays</p>
-                                <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#exampleModal">
+                                <button type="button" class="btn btn-primary" dj-click="open_modal">
                                     Open Modal
                                 </button>
                                 {{ modal_example.render }}
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Modal(title="...", body="...")</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Modal(title="...", content="...", is_open=True)</code></pre>
                             </div>
                         </div>
                     </div>
@@ -501,7 +476,7 @@
                             <div class="p-3" style="background: var(--color-bg);">
                                 <p class="text-sm mb-3" style="color: var(--color-text-muted);">Tabbed interfaces</p>
                                 {{ tabs_example.render }}
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Tabs(tabs=[{'title': '...', 'content': '...'}])</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Tabs(tabs=[{'id': 'home', 'label': 'Home'}], active='home', content='...')</code></pre>
                             </div>
                         </div>
                     </div>
@@ -512,13 +487,12 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Accordion</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
                                 <p class="text-sm mb-3" style="color: var(--color-text-muted);">Collapsible sections</p>
                                 {{ accordion_example.render }}
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Accordion(items=[{'title': '...', 'content': '...'}])</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Accordion(items=[{'id': '...', 'title': '...', 'content': '...'}])</code></pre>
                             </div>
                         </div>
                     </div>
@@ -557,7 +531,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Breadcrumb</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -574,13 +547,12 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Pagination</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
                                 <p class="text-sm mb-3" style="color: var(--color-text-muted);">Page navigation</p>
                                 {{ pagination_example.render }}
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Pagination(current_page=5, total_pages=10)</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Pagination(page=5, total_pages=10)</code></pre>
                             </div>
                         </div>
                     </div>
@@ -591,13 +563,12 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Dropdown</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
                                 <p class="text-sm mb-3" style="color: var(--color-text-muted);">Button menus</p>
                                 {{ dropdown_example.render }}
-                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Dropdown(label="Actions", items=[...])</code></pre>
+                                <pre class="mt-2 p-2 rounded text-xs" style="background: rgba(0,0,0,0.05);"><code>Dropdown(label="Actions", content="...", is_open=True)</code></pre>
                             </div>
                         </div>
                     </div>
@@ -608,7 +579,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">NavBar</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -633,7 +603,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">ButtonGroup</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -650,7 +619,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">ListGroup</h5>
-                                    <span class="badge bg-info">Python ~50μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -675,7 +643,6 @@
                             <div class="p-3 border-b" style="border-color: var(--color-border); background: var(--color-bg-elevated);">
                                 <div class="flex items-center justify-between">
                                     <h5 class="font-bold m-0" style="color: var(--color-text);">Table</h5>
-                                    <span class="badge bg-info">Python ~200μs</span>
                                 </div>
                             </div>
                             <div class="p-3" style="background: var(--color-bg);">
@@ -698,14 +665,5 @@
     <!-- Theme Switcher -->
     <script src="/static/js/theme-switcher.js"></script>
 
-    <!-- Initialize tooltips -->
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'))
-            var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
-                return new bootstrap.Tooltip(tooltipTriggerEl)
-            })
-        });
-    </script>
 </body>
 </html>

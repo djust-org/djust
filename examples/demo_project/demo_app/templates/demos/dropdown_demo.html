@@ -48,9 +48,8 @@
             <h1 class="display-4">Dropdown Component</h1>
             <p class="lead">Button-triggered dropdown menus with Bootstrap 5 styling</p>
             <div>
-                <span class="feature-badge">Stateless</span>
-                <span class="feature-badge">High-Performance</span>
-                <span class="feature-badge">Loop Support</span>
+                <span class="feature-badge">Links</span>
+                <span class="feature-badge">Event handlers</span>
                 <span class="feature-badge">Framework Agnostic</span>
             </div>
         </div>
@@ -64,10 +63,10 @@
             {{ status_alert.render }}
         </div>
 
-        <!-- Interactive Dropdown (Stateful) -->
+        <!-- Dropdown with event handlers -->
         <div class="demo-section">
-            <h2>Stateful Dropdown (Interactive)</h2>
-            <p>This uses <code>DropdownComponent</code> with event handlers:</p>
+            <h2>Items that call event handlers</h2>
+            <p>Each item names a handler with <code>action</code>:</p>
 
             <div class="card">
                 <div class="card-body">
@@ -94,10 +93,10 @@
 
         <hr class="my-5">
 
-        <!-- Basic Dropdown (Stateless) -->
+        <!-- Dropdown of links -->
         <div class="demo-section">
-            <h2>Stateless Dropdown (Display)</h2>
-            <p>This uses the new <code>Dropdown</code> component - stateless and high-performance:</p>
+            <h2>Items that are links</h2>
+            <p>Each item gives its address with <code>url</code>:</p>
 
             <div class="card">
                 <div class="card-body">
@@ -107,13 +106,13 @@
 
             <div class="mt-3 code-block">
                 <strong>Python:</strong><br>
-                dropdown = Dropdown(<br>
+                dropdown = DropdownComponent(<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;label="Basic Menu",<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;items=[<br>
-                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'label': 'Action', 'url': '#action'},<br>
-                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'label': 'Another action', 'url': '#another'},<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'text': 'Action', 'url': '#action'},<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'text': 'Another action', 'url': '#another'},<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'divider': True},<br>
-                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'label': 'Separated link', 'url': '#separated'},<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'text': 'Separated link', 'url': '#separated'},<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;],<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;variant="primary"<br>
                 )
@@ -133,7 +132,7 @@
 
             <div class="mt-3 code-block">
                 <strong>Python:</strong><br>
-                dropdown = Dropdown(<br>
+                dropdown = DropdownComponent(<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;label="Split Button",<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;items=[...],<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;variant="success",<br>
@@ -180,9 +179,9 @@
 
             <div class="mt-3 code-block">
                 <strong>Python:</strong><br>
-                small = Dropdown("Small", items=[...], size="sm")<br>
-                medium = Dropdown("Medium", items=[...], size="md")<br>
-                large = Dropdown("Large", items=[...], size="lg")
+                small = DropdownComponent(label="Small", items=[...], size="sm")<br>
+                medium = DropdownComponent(label="Medium", items=[...], size="md")<br>
+                large = DropdownComponent(label="Large", items=[...], size="lg")
             </div>
         </div>
 
@@ -204,10 +203,10 @@
 
             <div class="mt-3 code-block">
                 <strong>Python:</strong><br>
-                down = Dropdown("Down", items=[...], direction="down")<br>
-                up = Dropdown("Up", items=[...], direction="up")<br>
-                start = Dropdown("Start", items=[...], direction="start")<br>
-                end = Dropdown("End", items=[...], direction="end")
+                down = DropdownComponent(label="Down", items=[...], direction="down")<br>
+                up = DropdownComponent(label="Up", items=[...], direction="up")<br>
+                start = DropdownComponent(label="Start", items=[...], direction="start")<br>
+                end = DropdownComponent(label="End", items=[...], direction="end")
             </div>
         </div>
 
@@ -224,66 +223,15 @@
 
             <div class="mt-3 code-block">
                 <strong>Python:</strong><br>
-                dropdown = Dropdown(<br>
+                dropdown = DropdownComponent(<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;label="Menu with Disabled",<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;items=[<br>
-                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'label': 'Active item', 'url': '#active'},<br>
-                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'label': 'Disabled item', 'url': '#disabled', 'disabled': True},<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'text': 'Active item', 'url': '#active'},<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'text': 'Disabled item', 'url': '#disabled', 'disabled': True},<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'divider': True},<br>
-                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'label': 'Another disabled', 'url': '#disabled2', 'disabled': True},<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{'text': 'Another disabled', 'url': '#disabled2', 'disabled': True},<br>
                 &nbsp;&nbsp;&nbsp;&nbsp;]<br>
                 )
-            </div>
-        </div>
-
-        <!-- Performance & Implementation -->
-        <div class="demo-section">
-            <h2>Performance & Implementation</h2>
-
-            <div class="row">
-                <div class="col-md-6">
-                    <div class="card">
-                        <div class="card-header bg-primary text-white">
-                            <h5 class="mb-0">Dropdown (Stateless)</h5>
-                        </div>
-                        <div class="card-body">
-                            <p><strong>Performance:</strong></p>
-                            <ul>
-                                <li>Pure Python: ~50-100μs</li>
-                                <li>Uses loops (not template_string)</li>
-                                <li>Zero overhead</li>
-                            </ul>
-                            <p><strong>Use Cases:</strong></p>
-                            <ul>
-                                <li>Display-only menus</li>
-                                <li>Static navigation</li>
-                                <li>High-frequency rendering</li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-md-6">
-                    <div class="card">
-                        <div class="card-header bg-success text-white">
-                            <h5 class="mb-0">DropdownComponent (Stateful)</h5>
-                        </div>
-                        <div class="card-body">
-                            <p><strong>Features:</strong></p>
-                            <ul>
-                                <li>Event handlers</li>
-                                <li>State management</li>
-                                <li>Lifecycle methods</li>
-                            </ul>
-                            <p><strong>Use Cases:</strong></p>
-                            <ul>
-                                <li>Interactive menus</li>
-                                <li>Dynamic actions</li>
-                                <li>State-dependent behavior</li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
             </div>
         </div>
 

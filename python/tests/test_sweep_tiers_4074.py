@@ -39,12 +39,13 @@ SWEEP_FILES = {
 #: The ratchet: each full population is at least this big. Raise a number when a sweep grows;
 #: lowering one is a decision to sweep less and belongs in the PR that does it.
 POPULATION_FLOORS = {
-    "marked-safe/classes": 212,
+    # 212 before 2.0 removed the 17 ui classes that had a twin in components.components
+    "marked-safe/classes": 195,
     "marked-safe/tags": 18,
     "marked-safe/item-parameters": 43,
     # #4009: every tag of the seven libraries, every component class, one argument at a time
     "marked-safe-attr/tags": 279,
-    "marked-safe-attr/classes": 212,
+    "marked-safe-attr/classes": 195,
     # 434 before 2.0 removed the Rust-native handlers that had a Python twin (train/2.0)
     "payload-sweep/units": 275,
     "guard-fuzz/seeds": 3,

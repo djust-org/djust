@@ -309,19 +309,6 @@ def _ui_progress(framework: str, **kw: Any) -> Callable[[], str]:
     return render
 
 
-def _progress_simple() -> str:
-    """``ui.Progress`` has one renderer since #4002: ``ProgressComponent``'s (slice 3)."""
-    from djust.components.ui.progress_simple import Progress
-
-    return str(Progress(value=40, height="12px").render())
-
-
-def _avatar_simple() -> str:
-    from djust.components.ui.avatar_simple import Avatar
-
-    return str(Avatar(initials="AB", size="lg").render())
-
-
 def _navbar() -> str:
     from djust.components.layout.navbar import NavbarComponent
 
@@ -461,18 +448,6 @@ SITES: dict[
         ['style="height: 12px;"', 'style="width: 40%"'],
         [("height", "12px")],
         {"both": ["dj-progress-w-40"]},
-    ),
-    "progress_simple": (
-        _progress_simple,
-        ['style="height: 12px;"', 'style="width: 40%"'],
-        [("height", "12px")],
-        {"both": ["dj-progress-w-40"]},
-    ),
-    "avatar_simple": (
-        _avatar_simple,
-        ['style="width: 4rem; height: 4rem;"'],
-        [("width", "4rem"), ("height", "4rem")],
-        {},
     ),
     "navbar logo": (
         _navbar,

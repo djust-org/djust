@@ -428,21 +428,28 @@ registry = list_components()  # {'alert': AlertComponent, 'modal': ModalComponen
 
 ## Stateless UI Components
 
-Quick-use display components. No event handling.
+Quick-use components. They keep no state of their own; those with buttons take the
+name of an event handler of the view.
 
 ```python
-from djust.components.ui import Badge, Button, Card, Alert
+from djust.components.components import Badge, Button, Card
 
-badge = Badge(text="New", variant="success")
-button = Button(text="Click me", variant="primary", disabled=False)
-card = Card(body="Content here", header="My Card")
+badge = Badge("New", variant="success")
+button = Button("Click me", variant="primary", action="save")
+card = Card(content="Content here", header="My Card")
 ```
 
-Full list:
-`Badge`, `Button`, `Card`, `Alert`, `Modal`, `Accordion`, `Avatar`, `Breadcrumb`,
-`Checkbox`, `Divider`, `Dropdown`, `Icon`, `Input`, `ListGroup`, `NavBar`,
-`Pagination`, `Progress`, `Radio`, `Range`, `Select`, `Spinner`, `Switch`,
-`Table`, `Tabs`, `TextArea`, `Toast`, `Tooltip`
+They draw `dj-*` classes in the theme's colors. The page needs two stylesheets:
+`djust_components/components.css` and `djust_components/components-classes.css`.
+
+From `djust.components.components`, among others:
+`Accordion`, `Alert`, `Avatar`, `Badge`, `Breadcrumb`, `Button`, `Card`, `Dropdown`,
+`Icon`, `Modal`, `Pagination`, `Progress`, `Spinner`, `Switch`, `Tabs`, `Toast`,
+`Tooltip`
+
+From `djust.components.ui`, drawn with the project's CSS framework:
+`ButtonGroup`, `Checkbox`, `Divider`, `Input`, `ListGroup`, `NavBar`, `Offcanvas`,
+`Radio`, `Range`, `Select`, `Table`, `TextArea`
 
 ---
 

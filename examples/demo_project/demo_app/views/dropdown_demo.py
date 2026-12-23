@@ -1,24 +1,20 @@
 """
-Dropdown Component Demo - Stateless vs Stateful
+Dropdown Component Demo
 
-Demonstrates both:
-- Dropdown (stateless, high-performance)
-- DropdownComponent (stateful, with lifecycle)
+DropdownComponent with links, and with items that call event handlers.
 """
 
 from djust import LiveView
 from djust.components.ui import (
-    Dropdown,  # Stateless
-    DropdownComponent,  # Stateful
-    Alert,
-    Card,
+    AlertComponent,
+    DropdownComponent,
 )
 from djust import state
 
 
 class DropdownDemo(LiveView):
     """
-    Demo page showcasing both stateless and stateful dropdown components.
+    Demo page for DropdownComponent.
     """
 
     exposure_policy = "explicit"
@@ -46,28 +42,28 @@ class DropdownDemo(LiveView):
         self.last_action = "No action yet"
         self.action_count = 0
 
-        # ===== STATELESS DROPDOWNS (for display) =====
+        # ===== DROPDOWNS OF LINKS =====
 
         # Basic dropdown
-        self.basic_dropdown = Dropdown(
+        self.basic_dropdown = DropdownComponent(
             label="Basic Menu",
             items=[
-                {'label': 'Action', 'url': '#action'},
-                {'label': 'Another action', 'url': '#another'},
-                {'label': 'Something else', 'url': '#something'},
+                {'text': 'Action', 'url': '#action'},
+                {'text': 'Another action', 'url': '#another'},
+                {'text': 'Something else', 'url': '#something'},
                 {'divider': True},
-                {'label': 'Separated link', 'url': '#separated'},
+                {'text': 'Separated link', 'url': '#separated'},
             ],
             variant="primary"
         )
 
         # Split button dropdown
-        self.split_dropdown = Dropdown(
+        self.split_dropdown = DropdownComponent(
             label="Split Button",
             items=[
-                {'label': 'Edit', 'url': '#edit'},
-                {'label': 'Delete', 'url': '#delete'},
-                {'label': 'Archive', 'url': '#archive'},
+                {'text': 'Edit', 'url': '#edit'},
+                {'text': 'Delete', 'url': '#delete'},
+                {'text': 'Archive', 'url': '#archive'},
             ],
             variant="success",
             split=True
@@ -75,98 +71,98 @@ class DropdownDemo(LiveView):
 
         # All variants
         self.dropdown_variants = [
-            Dropdown("Primary", [
-                {'label': 'Item 1', 'url': '#1'},
-                {'label': 'Item 2', 'url': '#2'},
+            DropdownComponent(label="Primary", items=[
+                {'text': 'Item 1', 'url': '#1'},
+                {'text': 'Item 2', 'url': '#2'},
             ], variant="primary", size="sm"),
 
-            Dropdown("Secondary", [
-                {'label': 'Item 1', 'url': '#1'},
-                {'label': 'Item 2', 'url': '#2'},
+            DropdownComponent(label="Secondary", items=[
+                {'text': 'Item 1', 'url': '#1'},
+                {'text': 'Item 2', 'url': '#2'},
             ], variant="secondary", size="sm"),
 
-            Dropdown("Success", [
-                {'label': 'Item 1', 'url': '#1'},
-                {'label': 'Item 2', 'url': '#2'},
+            DropdownComponent(label="Success", items=[
+                {'text': 'Item 1', 'url': '#1'},
+                {'text': 'Item 2', 'url': '#2'},
             ], variant="success", size="sm"),
 
-            Dropdown("Danger", [
-                {'label': 'Item 1', 'url': '#1'},
-                {'label': 'Item 2', 'url': '#2'},
+            DropdownComponent(label="Danger", items=[
+                {'text': 'Item 1', 'url': '#1'},
+                {'text': 'Item 2', 'url': '#2'},
             ], variant="danger", size="sm"),
 
-            Dropdown("Warning", [
-                {'label': 'Item 1', 'url': '#1'},
-                {'label': 'Item 2', 'url': '#2'},
+            DropdownComponent(label="Warning", items=[
+                {'text': 'Item 1', 'url': '#1'},
+                {'text': 'Item 2', 'url': '#2'},
             ], variant="warning", size="sm"),
 
-            Dropdown("Info", [
-                {'label': 'Item 1', 'url': '#1'},
-                {'label': 'Item 2', 'url': '#2'},
+            DropdownComponent(label="Info", items=[
+                {'text': 'Item 1', 'url': '#1'},
+                {'text': 'Item 2', 'url': '#2'},
             ], variant="info", size="sm"),
 
-            Dropdown("Light", [
-                {'label': 'Item 1', 'url': '#1'},
-                {'label': 'Item 2', 'url': '#2'},
+            DropdownComponent(label="Light", items=[
+                {'text': 'Item 1', 'url': '#1'},
+                {'text': 'Item 2', 'url': '#2'},
             ], variant="light", size="sm"),
 
-            Dropdown("Dark", [
-                {'label': 'Item 1', 'url': '#1'},
-                {'label': 'Item 2', 'url': '#2'},
+            DropdownComponent(label="Dark", items=[
+                {'text': 'Item 1', 'url': '#1'},
+                {'text': 'Item 2', 'url': '#2'},
             ], variant="dark", size="sm"),
         ]
 
         # Different sizes
-        self.size_small = Dropdown("Small", [
-            {'label': 'Item 1', 'url': '#1'},
-            {'label': 'Item 2', 'url': '#2'},
+        self.size_small = DropdownComponent(label="Small", items=[
+            {'text': 'Item 1', 'url': '#1'},
+            {'text': 'Item 2', 'url': '#2'},
         ], size="sm")
 
-        self.size_medium = Dropdown("Medium", [
-            {'label': 'Item 1', 'url': '#1'},
-            {'label': 'Item 2', 'url': '#2'},
+        self.size_medium = DropdownComponent(label="Medium", items=[
+            {'text': 'Item 1', 'url': '#1'},
+            {'text': 'Item 2', 'url': '#2'},
         ], size="md")
 
-        self.size_large = Dropdown("Large", [
-            {'label': 'Item 1', 'url': '#1'},
-            {'label': 'Item 2', 'url': '#2'},
+        self.size_large = DropdownComponent(label="Large", items=[
+            {'text': 'Item 1', 'url': '#1'},
+            {'text': 'Item 2', 'url': '#2'},
         ], size="lg")
 
         # Different directions
-        self.direction_down = Dropdown("Down", [
-            {'label': 'Item 1', 'url': '#1'},
-            {'label': 'Item 2', 'url': '#2'},
+        self.direction_down = DropdownComponent(label="Down", items=[
+            {'text': 'Item 1', 'url': '#1'},
+            {'text': 'Item 2', 'url': '#2'},
         ], direction="down")
 
-        self.direction_up = Dropdown("Up", [
-            {'label': 'Item 1', 'url': '#1'},
-            {'label': 'Item 2', 'url': '#2'},
+        self.direction_up = DropdownComponent(label="Up", items=[
+            {'text': 'Item 1', 'url': '#1'},
+            {'text': 'Item 2', 'url': '#2'},
         ], direction="up")
 
-        self.direction_start = Dropdown("Start", [
-            {'label': 'Item 1', 'url': '#1'},
-            {'label': 'Item 2', 'url': '#2'},
+        self.direction_start = DropdownComponent(label="Start", items=[
+            {'text': 'Item 1', 'url': '#1'},
+            {'text': 'Item 2', 'url': '#2'},
         ], direction="start")
 
-        self.direction_end = Dropdown("End", [
-            {'label': 'Item 1', 'url': '#1'},
-            {'label': 'Item 2', 'url': '#2'},
+        self.direction_end = DropdownComponent(label="End", items=[
+            {'text': 'Item 1', 'url': '#1'},
+            {'text': 'Item 2', 'url': '#2'},
         ], direction="end")
 
         # Disabled items
-        self.disabled_dropdown = Dropdown(
+        self.disabled_dropdown = DropdownComponent(
             label="Menu with Disabled",
             items=[
-                {'label': 'Active item', 'url': '#active'},
-                {'label': 'Disabled item', 'url': '#disabled', 'disabled': True},
+                {'text': 'Active item', 'url': '#active'},
+                {'text': 'Disabled item', 'url': '#disabled', 'disabled': True},
                 {'divider': True},
-                {'label': 'Another active', 'url': '#active2'},
-                {'label': 'Another disabled', 'url': '#disabled2', 'disabled': True},
+                {'text': 'Another active', 'url': '#active2'},
+                {'text': 'Another disabled', 'url': '#disabled2', 'disabled': True},
             ],
             variant="secondary"
         )
 
-        # ===== STATEFUL DROPDOWN (interactive) =====
+        # ===== DROPDOWN WITH EVENT HANDLERS =====
 
         # Interactive dropdown with event handlers
         self.actions_dropdown = DropdownComponent(
@@ -181,35 +177,32 @@ class DropdownDemo(LiveView):
             ]
         )
 
-        # Alert for showing component (using stateless Alert)
-        self.status_alert = Alert(
-            text=self.last_action,
-            variant="info"
-        )
+        # Shows the last action
+        self.status_alert = AlertComponent(message=self.last_action, type="info")
 
     def handle_edit(self):
         """Handle edit action"""
         self.action_count += 1
         self.last_action = f"Edit clicked! (Action #{self.action_count})"
-        self.status_alert = Alert(text=self.last_action, variant="info")
+        self.status_alert = AlertComponent(message=self.last_action, type="info")
 
     def handle_duplicate(self):
         """Handle duplicate action"""
         self.action_count += 1
         self.last_action = f"Duplicate clicked! (Action #{self.action_count})"
-        self.status_alert = Alert(text=self.last_action, variant="success")
+        self.status_alert = AlertComponent(message=self.last_action, type="success")
 
     def handle_share(self):
         """Handle share action"""
         self.action_count += 1
         self.last_action = f"Share clicked! (Action #{self.action_count})"
-        self.status_alert = Alert(text=self.last_action, variant="primary")
+        self.status_alert = AlertComponent(message=self.last_action, type="info")
 
     def handle_delete(self):
         """Handle delete action"""
         self.action_count += 1
         self.last_action = f"Delete clicked! (Action #{self.action_count})"
-        self.status_alert = Alert(text=self.last_action, variant="danger")
+        self.status_alert = AlertComponent(message=self.last_action, type="danger")
 
     def get_context_data(self, **kwargs):
         """Pass dropdown components to template"""

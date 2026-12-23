@@ -524,12 +524,9 @@ def _dashboard_paths() -> dict[str, Callable[[Any], str]]:
 
 def _progress_paths() -> dict[str, Callable[[Any], str]]:
     from djust.components.ui.progress import ProgressComponent
-    from djust.components.ui.progress_simple import Progress
 
     return {
         "ui-progress": lambda v: ProgressComponent(value=10, height=v).render(),
-        "progress-simple": lambda v: Progress(value=10, height=v).render(),
-        "progress-simple-python": lambda v: Progress(value=10, height=v)._render_custom(),
     }
 
 

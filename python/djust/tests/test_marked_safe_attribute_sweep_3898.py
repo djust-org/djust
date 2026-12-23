@@ -1753,12 +1753,9 @@ UNREACHED = {
     "data.pagination.PaginationComponent.total_pages": "a number",
     "forms.foreign_key.ForeignKeySelect.queryset": "a queryset",
     "forms.foreign_key.ManyToManySelect.queryset": "a queryset",
-    "ui.pagination_simple.Pagination.current_page": "a number",
-    "ui.pagination_simple.Pagination.total_pages": "a number",
     "ui.progress.ProgressComponent.max_value": "a number",
     "ui.progress.ProgressComponent.min_value": "a number",
     "ui.progress.ProgressComponent.value": "a number",
-    "ui.progress_simple.Progress.value": "a number",
     "ui.offcanvas_simple.Offcanvas.placement": "four allowed words (ValueError)",
 }
 
@@ -2038,7 +2035,7 @@ class TestHybridCellsAreReached:
     def test_a_lazy_string_takes_the_same_path_as_a_plain_one(self) -> None:
         """#4002: the crate is gone and ``Avatar`` has one renderer (no template), so a lazy
         string is drawn exactly like the plain string it stands for."""
-        from djust.components.ui.avatar_simple import Avatar
+        from djust.components.components import Avatar
 
         assert Avatar._rust_impl_class is None and Avatar.template is None
         assert str(Avatar(src=_lazy_safe("/a.png")).render()) == str(Avatar(src="/a.png").render())

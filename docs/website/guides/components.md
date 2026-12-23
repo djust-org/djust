@@ -83,10 +83,9 @@ class Badge(Component):
 
 Define one of the two, not both: `_render_custom()` is reached only when the class has no
 `template` (a template that fails in the Rust engine is re-rendered by Django's engine, not by
-`_render_custom()`). The `djust.components.ui` simple components (`Alert`, `Badge`, `Button` ...)
-draw in `_render_custom()`; the Rust classes that used to back them (`RustBadge` ...) were removed
-in #4002, which measured the Python renderer faster per construct-and-render (see
-`docs/components/RUST_COMPONENTS.md`). A `_rust_impl_class` hook remains on `Component` for a
+`_render_custom()`). djust's own stateless components draw in `_render_custom()`; the Rust classes
+that used to back some of them (`RustBadge` ...) were removed in #4002, which measured the Python
+renderer faster per construct-and-render. A `_rust_impl_class` hook remains on `Component` for a
 project's own native renderer; no djust class uses it.
 
 **Attributes in a `template`.** A `{{ value }}` in the value of an attribute of a start tag (`class="btn-{{ variant }}"`, `<img src="{{ src }}">`) is escaped whatever the value is marked as and however it yields its text (a marked-safe string, a lazy one, an object whose text form is marked safe, a callable). In a URL attribute (`href`, `src`, `action` ...) the value is also judged with the scheme allowlist the Rust instance and `_render_custom()` use; a scheme outside it becomes `#`. That matters most for a lazy string (`gettext_lazy`, `format_lazy`): the Rust constructor takes plain text only, so such a value is drawn by the `template`.
@@ -1050,9 +1049,9 @@ engine (every socket render).
   The track is `role="progressbar"` with `aria-valuenow`, `aria-valuemin`, `aria-valuemax` and an
   `aria-label` (the `label=`; an unlabelled bar has no name, so give one). `value` is clamped to 0-100; the `Progress` class
   draws to the whole percent and keeps the exact value in `aria-valuenow`. The Bootstrap/Tailwind
-  `djust.components.ui.Progress` (and `Progress`) carry the same width class, and
-  by default also their inline width; with `DJUST_CONFIG["csp_strict"]` only the class,
-  and their height as a `data-dj-style-height` the client applies (see "Free-form style values
+  `djust.components.ui.ProgressComponent` carries the same width class, and
+  by default also its inline width; with `DJUST_CONFIG["csp_strict"]` only the class,
+  and its height as a `data-dj-style-height` the client applies (see "Free-form style values
   under a strict CSP" in the security guide).
 - **`{% stepper %}`** is an `<ol class="stepper">` of `<li class="stepper-step">`, each holding a
   `<button type="button">` (focusable, Enter and Space activate it, never submits a form). The

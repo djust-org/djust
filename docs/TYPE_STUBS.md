@@ -104,7 +104,7 @@ Provides type information for Rust-exported functions and classes:
 
 #### UI Components
 - None since #4002: the `RustButton` ... `RustTooltip` classes were removed with the
-  `djust_components` crate; use `djust.components.ui`.
+  `djust_components` crate; use `djust.components.components`.
 
 ### `live_view.pyi` - LiveView Class Methods
 

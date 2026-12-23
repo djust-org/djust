@@ -1,7 +1,7 @@
 """``Avatar`` reads a URL's scheme the way Python's ``urlsplit`` does (#3748).
 
 Since #4002 the avatar is drawn in Python only (the Rust crate is gone) and this differential
-drives ``Avatar(src=...).render()`` against ``url_attr``. History: the crate's
+drives ``djust.components.components.Avatar(src=...).render()`` against ``url_attr``. History: the crate's
 ``simple/avatar.rs`` mirrored ``djust.components.utils.url_attr``
 (``image=True``). Its ``url_scheme`` removed only tab, CR and LF before reading the scheme, so a
 leading C0 control character other than those (``\\x01blob:...``, ``\\x00file:...``) failed the
@@ -34,7 +34,7 @@ import pytest
 
 from djust.components.utils import url_attr
 
-from djust.components.ui import Avatar
+from djust.components.components import Avatar
 
 C0_AND_SPACE = [chr(i) for i in range(0x21)]
 SCHEMES = [
@@ -63,7 +63,7 @@ SCHEMES = [
 def _rust_src(src: str) -> str | None:
     """The ``src`` the avatar prints, or ``None`` when it prints no image."""
     html = str(Avatar(src=src).render())
-    match = re.search(r'<img src="([^"]*)"', html)
+    match = re.search(r'<img class="dj-avatar-img" src="([^"]*)"', html)
     return match.group(1) if match else None
 
 
