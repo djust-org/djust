@@ -9859,6 +9859,10 @@ function _focusInsertedAutofocus(scope, prior) {
     }
 }
 
+function _focusNamesakes(scope, name) {
+    return scope.querySelectorAll(`[name="${CSS.escape(name)}"]`);
+}
+
 function saveFocusState(rootEl = null) {
     const active = document.activeElement;
     if (!active || active === document.body || active === document.documentElement) {
@@ -9877,7 +9881,9 @@ function saveFocusState(rootEl = null) {
         return null;
     }
 
-    const state = { tag: active.tagName };
+    // The element itself: a patch rarely replaces it, and then nothing has to be
+    // looked up. The key below finds its replacement.
+    const state = { tag: active.tagName, el: active };
 
     // Build a matching key: prefer id, then name, then dj-id, then positional index
     if (active.id) {
@@ -9886,6 +9892,11 @@ function saveFocusState(rootEl = null) {
     } else if (active.name) {
         state.findBy = 'name';
         state.key = active.name;
+        // Rows of a formset and radios of a group share a name.
+        const namesakes = Array.from(_focusNamesakes(rootEl || document, active.name));
+        state.djId = active.getAttribute('dj-id');
+        state.index = namesakes.indexOf(active);
+        state.count = namesakes.length;
     } else if (active.getAttribute && active.getAttribute('dj-id')) {
         state.findBy = 'dj-id';
         state.key = active.getAttribute('dj-id');
@@ -9926,12 +9937,20 @@ function restoreFocusState(state, rootEl = null) {
 
     const scope = rootEl || document;
     let el = null;
-    if (state.findBy === 'id') {
+    if (state.el && state.el.isConnected) {
+        el = state.el;
+    } else if (state.findBy === 'id') {
         el = (rootEl && rootEl.querySelector)
             ? rootEl.querySelector('#' + CSS.escape(state.key))
             : document.getElementById(state.key);
     } else if (state.findBy === 'name') {
-        el = scope.querySelector(`[name="${CSS.escape(state.key)}"]`);
+        const namesakes = Array.from(_focusNamesakes(scope, state.key));
+        el = (state.djId && namesakes.find(field => field.getAttribute('dj-id') === state.djId)) || null;
+        // By position only while there are as many as before: otherwise the
+        // field was removed, or the position names another one.
+        if (!el && (state.count === undefined || state.count === namesakes.length)) {
+            el = namesakes[state.index || 0] || null;
+        }
     } else if (state.findBy === 'dj-id') {
         el = scope.querySelector(`[dj-id="${CSS.escape(state.key)}"]`);
     } else {
