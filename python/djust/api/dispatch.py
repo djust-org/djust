@@ -37,6 +37,7 @@ from djust.api.errors import api_error
 from djust.api.registry import resolve_api_view
 from djust.auth.core import check_handler_permission, check_view_auth
 from djust.decorators import is_push_only
+from djust.observability.tracing import phase
 from djust.rate_limit import (
     caller_key_for_request,
     http_handler_rate_check,
@@ -134,11 +135,13 @@ def _instantiate_view(view_cls: type, request: HttpRequest) -> Any:
     instance._api_request = True
     api_mount = getattr(instance, "api_mount", None)
     if callable(api_mount) and api_mount is not getattr(view_cls, "mount", None):
-        _call_possibly_async(api_mount, request)
+        with phase("mount"):
+            _call_possibly_async(api_mount, request)
     else:
         mount = getattr(instance, "mount", None)
         if callable(mount):
-            _call_possibly_async(mount, request)
+            with phase("mount"):
+                _call_possibly_async(mount, request)
     # Dirty-tracking baseline (v0.5.1) so ``is_dirty`` / ``changed_fields``
     # reflect mutations made during the handler run.
     if hasattr(instance, "_capture_dirty_baseline"):
@@ -322,20 +325,20 @@ def _api_turn(
     """Run an authenticated API call as one turn when app middleware is configured."""
     from ..turns import app_chain_configured
 
+    labels: Dict[str, Any] = {
+        "kind": "event",
+        "source": source,
+        "transport": "api",
+        "view_class": view_cls,
+        "event": name if isinstance(name, str) else None,
+    }
     if not app_chain_configured():
-        return body()
+        from ..observability.tracing import run_http
+
+        return run_http(request, body, **labels)
     from .._turn_ports import run_http_turn
 
-    return run_http_turn(
-        request,
-        body,
-        kind="event",
-        source=source,
-        transport="api",
-        view_class=view_cls,
-        event=name if isinstance(name, str) else None,
-        json_body=True,
-    )
+    return run_http_turn(request, body, json_body=True, **labels)
 
 
 def _dispatch_api_authenticated(
@@ -444,7 +447,8 @@ def _dispatch_api_authenticated(
 
     # 12. Invoke the handler.
     try:
-        return_value = _call_possibly_async(handler, *call_args, **call_kwargs)
+        with phase("event", handler):
+            return_value = _call_possibly_async(handler, *call_args, **call_kwargs)
     except PermissionDenied as exc:
         return _permission_denied((view,), exc)
     except Exception as exc:
@@ -696,7 +700,8 @@ def _dispatch_server_function_checked(
 
     # 9. Invoke (supports sync + async def via _call_possibly_async).
     try:
-        result = _call_possibly_async(fn, *call_args, **call_kwargs)
+        with phase("event", fn):
+            result = _call_possibly_async(fn, *call_args, **call_kwargs)
     except PermissionDenied as exc:
         return _permission_denied((view,), exc)
     except Exception as exc:

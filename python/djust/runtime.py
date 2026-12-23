@@ -8163,9 +8163,12 @@ class ViewRuntime(RuntimeTurnPort):
             view._prev_context_fingerprints[name] = deep_digest(context[name])[0]
         except Exception:  # noqa: BLE001 — bookkeeping; a miss only costs a re-sync
             pass
+        from .observability.tracing import record_diff
+
         timing = getattr(rust_view, "get_render_timing", None)
         if timing is not None:
             view._rust_render_timing = timing()
+            record_diff(view._rust_render_timing)
         html_out, patches_json, version = result
         # No page render follows a scoped patch: nothing will take the
         # processor outputs the check recorded, so they are dropped here.
