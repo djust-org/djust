@@ -389,6 +389,8 @@ def run_http_turn(
 
     async def run_body(_turn: Turn) -> None:
         response.append(await sync_to_async(call_body, thread_sensitive=True)())
+        if _turn._trace is not None:
+            _turn._trace.answered(response[0])
 
     refusal = async_to_sync(run_turn)(turn, run_body)
     if denied:
@@ -425,6 +427,8 @@ async def run_async_http_turn(
     async def run_body(_turn: Turn) -> None:
         try:
             response.append(await body())
+            if _turn._trace is not None:
+                _turn._trace.answered(response[0])
         except PermissionDenied as exc:
             denied.append(exc)
 

@@ -21,7 +21,7 @@ from django.urls import include, path
 
 from djust import LiveView, _held_rows, state, turns
 from djust.api.registry import register_api_view, reset_registry
-from djust.decorators import event_handler
+from djust.decorators import event_handler, permission_required
 from djust.observability import timings, tracing
 from djust.sse import sse_urlpatterns
 from djust.testing import open_live_page
@@ -73,6 +73,16 @@ class TracedView(LiveView):
     @event_handler()
     def forbid(self):
         raise PermissionDenied(SECRET)
+
+    @event_handler()
+    @permission_required("auth.no_such_permission")
+    def locked(self):
+        self.n += 1
+
+    @event_handler()
+    def create(self):
+        Group.objects.create(name="created")
+        self.n += 1
 
     @event_handler()
     def work(self):
@@ -514,3 +524,93 @@ def test_a_missing_opentelemetry_is_not_an_error(monkeypatch):
     monkeypatch.setitem(sys.modules, "opentelemetry", None)
     assert tracing._otel() is None
     assert Client().get("/traced/").status_code == 200
+
+
+# --------------------------------------------------------------------------- #
+# Broken telemetry
+# --------------------------------------------------------------------------- #
+
+
+class _Broken:
+    """An OpenTelemetry object of which the named methods raise."""
+
+    def __init__(self, inner, *broken):
+        self._inner, self._broken = inner, broken
+
+    def __getattr__(self, name):
+        if name in self._broken:
+            return self._raise
+        return getattr(self._inner, name)
+
+    def _raise(self, *args, **kwargs):
+        raise RuntimeError(SECRET)
+
+
+class _TracerOfBrokenSpans:
+    def __init__(self, inner, *broken):
+        self._inner, self._broken = inner, broken
+
+    def start_span(self, *args, **kwargs):
+        return _Broken(self._inner.start_span(*args, **kwargs), *self._broken)
+
+
+@pytest.fixture(params=["start", "attributes", "end", "histogram"])
+def broken_otel(request, otel, monkeypatch):
+    api = tracing._bound["api"]
+    if request.param == "start":
+        monkeypatch.setattr(api, "tracer", _Broken(api.tracer, "start_span"))
+    elif request.param == "histogram":
+        for name in ("turn_duration", "phase_duration", "turn_queries"):
+            monkeypatch.setattr(api, name, _Broken(getattr(api, name), "record"))
+    else:
+        methods = ("end",) if request.param == "end" else ("set_attribute", "update_name")
+        monkeypatch.setattr(api, "tracer", _TracerOfBrokenSpans(api.tracer, *methods))
+    tracing._warn_once.cache_clear()
+    yield request.param
+    # The context is clean whatever failed.
+    assert not otel_trace.get_current_span().get_span_context().is_valid
+
+
+async def test_broken_telemetry_does_not_change_a_socket_turn(broken_otel, caplog):
+    live = await _live()
+    assert "n=1" in json.dumps(await live.send_event("create"))
+    assert "n=2" in json.dumps(await live.send_event("bump"))
+    await live.disconnect()
+    assert "error" not in {frame["type"] for frame in live.frames}
+    warnings = [r.getMessage() for r in caplog.records if "OpenTelemetry raised" in r.getMessage()]
+    assert warnings and len(warnings) == len(set(warnings))
+    assert SECRET not in "".join(warnings)
+
+
+def test_broken_telemetry_does_not_change_an_http_turn(broken_otel):
+    client = Client()
+    assert client.get("/traced/").status_code == 200
+    done = _post(client, "create")
+    assert done.status_code == 200
+    assert Group.objects.filter(name="created").count() == 1
+    assert _post(client, "locked").status_code == 403
+
+
+def _post(client, event):
+    return client.post(
+        "/traced/", data=json.dumps({"event": event, "params": {}}), content_type="application/json"
+    )
+
+
+@pytest.mark.parametrize("middleware", [[], [f"{MOD}.pass_through"]])
+def test_a_denial_answered_over_http_is_refused(otel, middleware):
+    client = Client()
+    client.get("/traced/")
+    otel.clear()
+    with override_settings(LIVEVIEW_MIDDLEWARE=middleware):
+        assert _post(client, "locked").status_code == 403
+    (turn,) = [s for s in _spans(otel) if s.name.startswith("djust.event")]
+    assert turn.attributes["djust.turn.outcome"] == "refused"
+
+
+def test_a_late_phase_does_not_disturb_a_reader():
+    trace = tracing.TurnTrace()
+    trace.add("handler", 1.0)
+    for _name in trace.phases:
+        trace.add("late", 1.0)
+    assert trace.phases == {"handler": 1.0, "late": 1.0}

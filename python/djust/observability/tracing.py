@@ -111,7 +111,6 @@ class TurnTrace:
         "refused",
         "cancelled",
         "total_ms",
-        "span",
     )
 
     def __init__(self, request: Any = None) -> None:
@@ -128,7 +127,6 @@ class TurnTrace:
         self.refused = False
         self.cancelled = False
         self.total_ms = 0.0
-        self.span: Any = None
 
     @property
     def outcome(self) -> str:
@@ -139,7 +137,8 @@ class TurnTrace:
         return "refused" if self.refused else "ok"
 
     def add(self, name: str, ms: float) -> None:
-        self.phases[name] = self.phases.get(name, 0.0) + ms
+        # A new dict: a thread the turn left behind may add while the turn's end iterates.
+        self.phases = {**self.phases, name: self.phases.get(name, 0.0) + ms}
 
     def failed(self, exc_type: Any) -> Optional[str]:
         """Note an exception; return its class name when it is an error.
@@ -161,6 +160,11 @@ class TurnTrace:
         if self.error is None:
             self.error = name
         return name
+
+    def answered(self, response: Any) -> None:
+        """Note an HTTP answer: a denial djust returns, rather than raises, is a refusal."""
+        if getattr(response, "status_code", None) in (401, 403, 404):
+            self.refused = True
 
     def server_timing(self) -> str:
         """The ``Server-Timing`` header value."""
@@ -204,8 +208,38 @@ def recording() -> bool:
 # --------------------------------------------------------------------------- #
 
 
+@functools.lru_cache(maxsize=32)
+def _warn_once(where: str, exc_name: str) -> None:
+    logger.warning(
+        "OpenTelemetry raised %s in %s; the turn went on without it (logged once)", exc_name, where
+    )
+
+
+def _never_breaks_the_turn(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """``fn`` returning ``None`` where it raises.
+
+    Samplers, span processors and instruments are the application's, and some
+    OpenTelemetry versions let their exceptions out. By the time a span ends the
+    handler has run: an exception here would tell the client it had not.
+    """
+
+    @functools.wraps(fn)
+    def guarded(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(*args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - telemetry must never break a turn
+            failure = type(exc).__name__
+        _warn_once(fn.__name__, failure)
+        return None
+
+    return guarded
+
+
 class _Otel:
-    """The OpenTelemetry API objects djust uses, bound once."""
+    """The OpenTelemetry API objects djust uses, bound once.
+
+    ``start`` and everything after it never raise.
+    """
 
     def __init__(self, tracer_provider: Any = None, meter_provider: Any = None) -> None:
         from opentelemetry import context, metrics, trace
@@ -235,18 +269,46 @@ class _Otel:
             explicit_bucket_boundaries_advisory=_QUERY_BUCKETS,
         )
 
-    def start(self, name: str, **kwargs: Any) -> Tuple[Any, Any]:
-        """Start a span and make it current: ``(span, token)``."""
+    @_never_breaks_the_turn
+    def start(self, name: str, **kwargs: Any) -> Optional[Tuple[Any, Any]]:
+        """Start a span and make it current: ``(span, token)``, or ``None`` if that failed."""
         span = self.tracer.start_span(name, **kwargs)
         return span, self.context.attach(self.trace.set_span_in_context(span))
 
-    def finish(self, span: Any, token: Any, error: Optional[str]) -> None:
+    def finish(
+        self, started: Tuple[Any, Any], error: Optional[str], attributes: Dict[str, Any]
+    ) -> None:
+        """End a span of :meth:`start`; it stops being current whatever else fails."""
+        span, token = started
         self.context.detach(token)
-        if error is not None:
-            span.set_attribute("error.type", error)
-            # No description: an exception's message can carry view state.
-            span.set_status(self.trace.StatusCode.ERROR)
-        span.end()
+        self._end(span, error, attributes)
+
+    @_never_breaks_the_turn
+    def _end(self, span: Any, error: Optional[str], attributes: Dict[str, Any]) -> None:
+        try:
+            for key, value in attributes.items():
+                span.set_attribute(key, value)
+            if error is not None:
+                span.set_attribute("error.type", error)
+                # No description: an exception's message can carry view state.
+                span.set_status(self.trace.StatusCode.ERROR)
+        finally:
+            span.end()
+
+    @_never_breaks_the_turn
+    def record(self, histogram: Any, value: float, labels: Dict[str, Any]) -> None:
+        histogram.record(value, labels)
+
+    @_never_breaks_the_turn
+    def diff_span(self, ms: float, parse_ms: float, serialize_ms: float) -> None:
+        """A span for a diff that ended ``serialize_ms`` ago."""
+        end = time.time_ns() - int(serialize_ms * 1e6)
+        span = self.tracer.start_span(
+            "djust.diff",
+            start_time=end - int(ms * 1e6),
+            attributes={"djust.diff.parse_ms": round(parse_ms, 3)},
+        )
+        span.end(end_time=end)
 
 
 #: ``{"api": _Otel}`` once bound, ``{"api": None}`` when opentelemetry-api is missing.
@@ -358,7 +420,6 @@ class _Phase:
         "_started",
         "_token",
         "_span",
-        "_span_token",
         "_otel",
     )
 
@@ -372,8 +433,7 @@ class _Phase:
     def __enter__(self) -> "_Phase":
         _time_this_threads_queries()
         self._otel = _otel()
-        if self._otel is not None:
-            self._span, self._span_token = self._otel.start("djust." + self.name)
+        self._span = self._otel.start("djust." + self.name) if self._otel is not None else None
         self._token = _phase.set(self)
         self._started = time.perf_counter()
         return self
@@ -388,11 +448,12 @@ class _Phase:
         error = trace.failed(exc_type) if exc_type is not None else None
         if trace.open:
             trace.add(self.name, max(0.0, elapsed - self.nested_ms))
-        if self._otel is not None:
+        if self._otel is not None and self._span is not None:
+            attributes: Dict[str, Any] = {}
             if self.query_count:
-                self._span.set_attribute("djust.db.query_count", self.query_count)
-                self._span.set_attribute("djust.db.duration_ms", round(self.query_ms, 3))
-            self._otel.finish(self._span, self._span_token, error)
+                attributes["djust.db.query_count"] = self.query_count
+                attributes["djust.db.duration_ms"] = round(self.query_ms, 3)
+            self._otel.finish(self._span, error, attributes)
 
 
 class _Untraced:
@@ -457,13 +518,7 @@ def record_diff(timing: Any) -> None:
         running.nested_ms += ms
     otel = _otel()
     if otel is not None:
-        end = time.time_ns() - int(float(timing.get("serialize_ms", 0.0)) * 1e6)
-        span = otel.tracer.start_span(
-            "djust.diff",
-            start_time=end - int(ms * 1e6),
-            attributes={"djust.diff.parse_ms": round(parse_ms, 3)},
-        )
-        span.end(end_time=end)
+        otel.diff_span(ms, parse_ms, float(timing.get("serialize_ms", 0.0)))
 
 
 # --------------------------------------------------------------------------- #
@@ -474,7 +529,7 @@ def record_diff(timing: Any) -> None:
 class _TurnScope:
     """Trace one turn (a context manager; never suppresses)."""
 
-    __slots__ = ("turn", "trace", "record_total", "_token", "_phase_token", "_otel", "_span_token")
+    __slots__ = ("turn", "trace", "record_total", "_token", "_phase_token", "_otel", "_span")
 
     def __init__(self, turn: Any, record_total: bool) -> None:
         self.turn = turn
@@ -484,14 +539,14 @@ class _TurnScope:
     def __enter__(self) -> TurnTrace:
         _connect_receiver()
         self._otel = _otel()
-        if self._otel is not None:
-            self._start_span(self._otel)
+        self._span = self._start_span(self._otel) if self._otel is not None else None
         # A nested turn's phases are its own, not part of the phase it runs in.
         self._phase_token = _phase.set(None)
         self._token = _trace.set(self.trace)
         return self.trace
 
-    def _start_span(self, otel: _Otel) -> None:
+    @_never_breaks_the_turn
+    def _start_span(self, otel: _Otel) -> Optional[Tuple[Any, Any]]:
         """Start the turn's span: a child, or the root of its own trace.
 
         A page load, an HTTP event and a turn nested in another belong to what
@@ -519,9 +574,7 @@ class _TurnScope:
         view = _view_path(turn.view_class)
         if view:
             attributes["djust.view"] = view
-        self.trace.span, self._span_token = otel.start(
-            self._span_name(), attributes=attributes, **kwargs
-        )
+        return otel.start(self._span_name(), attributes=attributes, **kwargs)
 
     def _span_name(self) -> str:
         view_class = self.turn.view_class
@@ -549,19 +602,21 @@ class _TurnScope:
         record_turn_phases(*key, trace.phases, trace.query_ms, trace.query_count)
 
     def _export(self, otel: _Otel) -> None:
-        turn, trace, span = self.turn, self.trace, self.trace.span
+        turn, trace = self.turn, self.trace
         view = _view_path(turn.view_class)
-        if span.is_recording():
-            # The view class of a mount and the handler are known only by now.
-            span.update_name(self._span_name())
+        if self._span is not None:
+            attributes: Dict[str, Any] = {
+                "djust.turn.outcome": trace.outcome,
+                "djust.db.query_count": trace.query_count,
+                "djust.db.duration_ms": round(trace.query_ms, 3),
+            }
             if view:
-                span.set_attribute("djust.view", view)
+                attributes["djust.view"] = view
             if trace.event is not None:
-                span.set_attribute("djust.event", trace.event)
-            span.set_attribute("djust.turn.outcome", trace.outcome)
-            span.set_attribute("djust.db.query_count", trace.query_count)
-            span.set_attribute("djust.db.duration_ms", round(trace.query_ms, 3))
-        otel.finish(span, self._span_token, trace.error)
+                attributes["djust.event"] = trace.event
+            # The view class of a mount and the handler are known only by now.
+            self._rename_span(self._span[0])
+            otel.finish(self._span, trace.error, attributes)
 
         labels = {
             "djust.turn.kind": turn.kind,
@@ -571,12 +626,18 @@ class _TurnScope:
         phase_labels = dict(labels)
         if trace.event is not None:
             labels["djust.event"] = trace.event
-        otel.turn_queries.record(trace.query_count, labels)
-        otel.turn_duration.record(
-            trace.total_ms / 1000.0, {**labels, "djust.turn.outcome": trace.outcome}
+        otel.record(otel.turn_queries, trace.query_count, labels)
+        otel.record(
+            otel.turn_duration,
+            trace.total_ms / 1000.0,
+            {**labels, "djust.turn.outcome": trace.outcome},
         )
         for name, ms in trace.phases.items():
-            otel.phase_duration.record(ms / 1000.0, {**phase_labels, "djust.phase": name})
+            otel.record(otel.phase_duration, ms / 1000.0, {**phase_labels, "djust.phase": name})
+
+    @_never_breaks_the_turn
+    def _rename_span(self, span: Any) -> None:
+        span.update_name(self._span_name())
 
 
 def _view_path(view_class: Optional[type]) -> str:
@@ -630,5 +691,6 @@ def run_http(request: Any, body: Callable[[], _T], **labels: Any) -> _T:
     scope = _TurnScope(Turn(kind, transport, request=request, **labels), record_total=True)
     with scope as trace:
         response = body()
+        trace.answered(response)
     add_server_timing(response, trace)
     return response

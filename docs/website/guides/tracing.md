@@ -93,8 +93,20 @@ the request's span.
 | `djust.turn.db.queries` | queries | kind, transport, view, event |
 
 A phase's duration leaves out the phases nested in it, so the phases of a turn add up
-without counting anything twice. The outcome is `ok`, `refused` (permission denied,
-not found, or refused by middleware), `error` or `cancelled`.
+without counting anything twice. The outcome is one of:
+
+- `refused`: `PermissionDenied` or `Http404` was raised, middleware refused the turn, or
+  an HTTP turn answered 401, 403 or 404
+- `error`: another exception was raised
+- `cancelled`: the client left before the turn ended
+- `ok`: anything else
+
+Some denials raise nothing and count as `ok`: a redirect to the login page, an event the
+view does not have, and a WebSocket or SSE event that djust answers with an error message.
+Do not use the outcome as an audit log of denied requests.
+
+If a sampler, span processor or instrument raises, the turn goes on without it and djust
+logs one warning.
 
 ### What is never exported
 
