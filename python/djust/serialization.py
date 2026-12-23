@@ -27,7 +27,6 @@ from django.utils.safestring import SafeData
 
 from ._mapping import mapping_items, mapping_values
 from ._class_snapshot import attribute_names, namespace
-from .config import config as _live_config
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +94,11 @@ def _sensitive_field_types() -> frozenset:
     """
     try:
         # Read on every call (never memoized: a stale answer here fails OPEN), so it must be cheap:
-        # the module-level instance, and `peek`, which does not copy the value it is about to freeze.
-        vals = _live_config.peek("sensitive_field_types")
+        # `peek` does not copy the value it is about to freeze. Imported here because the backend's
+        # import must not load the config (#2559).
+        from .config import config
+
+        vals = config.peek("sensitive_field_types")
     except Exception:  # pragma: no cover - misconfigured
         return frozenset()
     if not vals:
