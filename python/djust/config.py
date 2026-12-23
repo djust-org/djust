@@ -771,6 +771,16 @@ class LiveViewConfig:
                     ", ".join(unlimited),
                 )
 
+    def peek(self, key: str) -> Any:
+        """The LIVE value of a top-level *key* (no dot notation), or ``None``: not a copy.
+
+        For a reader on a per-row path that only looks at the value. :meth:`get`
+        detaches what it returns (#3218), which is the right default and too much
+        for a question asked once per attribute of every rendered row. Never edit
+        or keep what this returns; use :meth:`get` for that.
+        """
+        return self._config.get(key)
+
     def get(self, key: str, default: Any = None) -> Any:
         """
         Get a configuration value.
