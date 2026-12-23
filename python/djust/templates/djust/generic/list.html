@@ -11,7 +11,7 @@
         {% if ui.sort %}<input type="hidden" name="{{ ui.sort.name }}" value="{{ ui.sort.value }}">{% endif %}
         {% if ui.search %}
         <label>Search
-            <input type="search" data-key="{{ ui.search.key }}" name="{{ ui.search.name }}" value="{{ ui.search.value }}" maxlength="{{ ui.search.max_length }}" autocomplete="off" dj-input="set_search">
+            <input type="search" dj-key="{{ ui.search.key }}" name="{{ ui.search.name }}" value="{{ ui.search.value }}" maxlength="{{ ui.search.max_length }}" autocomplete="off" dj-input="set_search">
         </label>
         {% endif %}
         {% for filter in ui.filters %}

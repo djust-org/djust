@@ -386,6 +386,7 @@ def _source_violations(path: Path, rel: Optional[str] = None) -> List[str]:
 
 
 class TestNoDataArguments:
+    @pytest.mark.pr_tier
     def test_rendered_framework_markup_has_no_data_arguments(self):
         found = []
         sources = 0
@@ -398,6 +399,7 @@ class TestNoDataArguments:
         assert sources > 300, sources
         assert found == [], found
 
+    @pytest.mark.pr_tier
     def test_framework_source_has_no_data_arguments(self):
         paths = _framework_sources()
         assert len(paths) > 200, len(paths)
