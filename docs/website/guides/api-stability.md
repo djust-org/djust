@@ -116,6 +116,7 @@ today: **T001** (`@click` / `@input` → `dj-click` / `dj-input`) and **T014**
 
 ## See also
 
+- [Core, Extra and Experimental Features](feature-tiers.md) — which features this promise covers, and which to learn first.
 - [`docs/API_STABILITY.md`](https://github.com/djust-org/djust/blob/main/docs/API_STABILITY.md) — the full policy reference.
 - [System Checks Reference](https://github.com/djust-org/djust/blob/main/docs/system-checks.md) — all `djust_check` IDs.
 

@@ -364,6 +364,7 @@ def run_http_turn(
     from asgiref.sync import async_to_sync, sync_to_async
     from django.core.exceptions import PermissionDenied
 
+    from .observability.tracing import add_server_timing
     from .turns import run_turn
 
     turn = Turn(
@@ -388,15 +389,20 @@ def run_http_turn(
 
     async def run_body(_turn: Turn) -> None:
         response.append(await sync_to_async(call_body, thread_sensitive=True)())
+        if _turn._trace is not None:
+            _turn._trace.answered(response[0])
 
     refusal = async_to_sync(run_turn)(turn, run_body)
     if denied:
         raise denied[0]
+    if refusal is not None and refusal.kind == "deny" and not json_body:
+        raise PermissionDenied(refusal.message or "")
     if refusal is not None:
-        if refusal.kind == "deny" and not json_body:
-            raise PermissionDenied(refusal.message or "")
-        return http_refusal_response(turn, refusal, json_body=json_body)
-    return response[0] if response else None
+        answer = http_refusal_response(turn, refusal, json_body=json_body)
+    else:
+        answer = response[0] if response else None
+    add_server_timing(answer, turn._trace)
+    return answer
 
 
 async def run_async_http_turn(
@@ -411,6 +417,7 @@ async def run_async_http_turn(
     """:func:`run_http_turn` for async view code (``aget``): ``await body()``."""
     from django.core.exceptions import PermissionDenied
 
+    from .observability.tracing import add_server_timing
     from .turns import run_turn
 
     turn = Turn(kind, "http", source=source, view=view, request=request)
@@ -420,14 +427,19 @@ async def run_async_http_turn(
     async def run_body(_turn: Turn) -> None:
         try:
             response.append(await body())
+            if _turn._trace is not None:
+                _turn._trace.answered(response[0])
         except PermissionDenied as exc:
             denied.append(exc)
 
     refusal = await run_turn(turn, run_body)
     if denied:
         raise denied[0]
+    if refusal is not None and refusal.kind == "deny" and not json_body:
+        raise PermissionDenied(refusal.message or "")
     if refusal is not None:
-        if refusal.kind == "deny" and not json_body:
-            raise PermissionDenied(refusal.message or "")
-        return http_refusal_response(turn, refusal, json_body=json_body)
-    return response[0] if response else None
+        answer = http_refusal_response(turn, refusal, json_body=json_body)
+    else:
+        answer = response[0] if response else None
+    add_server_timing(answer, turn._trace)
+    return answer

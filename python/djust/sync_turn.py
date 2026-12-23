@@ -70,6 +70,7 @@ from ._held_rows import (
     writes_by,
 )
 from ._query_budget import budgeted, hop
+from .observability import tracing
 
 logger = logging.getLogger(__name__)
 
@@ -198,7 +199,18 @@ def run_sync_step(view: Any, step: str, fn: Callable[..., _T], /, *args: Any, **
     ``"render"`` step first decides whether to empty everything it holds; the
     mark is cleared when that render returns (only if no newer mark was made
     meanwhile), and kept when it raises (``djust._held_rows``, #4112).
+
+    The step is a phase of a traced turn (``djust.observability.tracing``).
     """
+    if not tracing.recording() or (
+        step == "render" and view is not None and _rendering.get() is view
+    ):
+        return _enter_step(view, step, fn, *args, **kwargs)
+    with tracing.phase(step, fn):
+        return _enter_step(view, step, fn, *args, **kwargs)
+
+
+def _enter_step(view: Any, step: str, fn: Callable[..., _T], /, *args: Any, **kwargs: Any) -> _T:
     if step == "render":
         if view is not None and _rendering.get() is view:
             # Nested in this view's own render step: that step already entered
@@ -271,8 +283,8 @@ def sync_step(view: Any, step: str, fn: Callable[..., _T]) -> Callable[..., _T]:
         return rendering
     if _wrapper() is None and not budgeted(view):
         if step in RECORDED_STEPS:
-            return attributed(view, fn)
-        return fn
+            return tracing.traced(step, attributed(view, fn))
+        return tracing.traced(step, fn)
 
     @functools.wraps(fn)
     def stepped(*args: Any, **kwargs: Any) -> _T:
@@ -301,7 +313,8 @@ def run_guarded_step(
         # when ``view`` declares a ``query_budget``.
         if budgeted(view):
             return run_sync_step(view, step, fn, *args, **kwargs)
-        return fn(*args, **kwargs)
+        with tracing.phase(step):
+            return fn(*args, **kwargs)
     completed: list = []
 
     def verdict() -> _T:
@@ -323,8 +336,10 @@ def guarded_step(view: Any, step: str, fn: Callable[..., _T]) -> Callable[..., _
     Returns ``fn`` itself when no wrapper is configured and ``view`` declares no
     ``query_budget``, or ``fn`` is ``async def``.
     """
-    if (_wrapper() is None and not budgeted(view)) or _is_async(fn):
+    if _is_async(fn):
         return fn
+    if _wrapper() is None and not budgeted(view):
+        return tracing.traced(step, fn)
 
     @functools.wraps(fn)
     def stepped(*args: Any, **kwargs: Any) -> _T:

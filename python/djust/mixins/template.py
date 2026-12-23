@@ -2795,6 +2795,8 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         release_render_baseline(self)
         from .._render_provenance import RenderedDiffHTML
 
+        from ..observability.tracing import record_diff
+
         pending_owned = isinstance(html, RenderedDiffHTML)
 
         # Record the dj-model auto-allowlist (CWE-915 mass-assignment guard).
@@ -2810,6 +2812,9 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
 
         # Capture per-phase Rust timing (render, parse, diff, serialize)
         self._rust_render_timing = self._rust_view.get_render_timing()
+        if type(renderer) is HtmlRenderer and not pending_owned:
+            # Otherwise Rust did not diff here: its timing is an earlier render's.
+            record_diff(self._rust_render_timing)
         # #3071: stop caching loops whose items change on every render.
         self._observe_loop_render_cache()
 
