@@ -159,7 +159,7 @@ class TestThemeFormRenderer:
         content = tmpl.template.source
         assert "theme-label" in content
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_form_renders_with_renderer(self):
         """A Django form should render using ThemeFormRenderer."""
         form = _make_themed_form(SimpleForm)
@@ -167,13 +167,13 @@ class TestThemeFormRenderer:
         assert html is not None
         assert len(html) > 0
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_form_render_contains_input_class(self):
         form = _make_themed_form(SimpleForm)
         html = form.render()
         assert "theme-input" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_form_render_contains_textarea_class(self):
         form = _make_themed_form(SimpleForm)
         html = form.render()
@@ -188,7 +188,7 @@ class TestThemeFormRenderer:
 class TestWidgetTemplates:
     """Tests for themed widget templates (6.2)."""
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_text_input_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -197,7 +197,7 @@ class TestWidgetTemplates:
         html = widget.render("test", "value", renderer=renderer)
         assert "theme-input" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_email_input_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -206,7 +206,7 @@ class TestWidgetTemplates:
         html = widget.render("email", "test@example.com", renderer=renderer)
         assert "theme-input" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_password_input_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -215,7 +215,7 @@ class TestWidgetTemplates:
         html = widget.render("pass", "", renderer=renderer)
         assert "theme-input" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_number_input_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -224,7 +224,7 @@ class TestWidgetTemplates:
         html = widget.render("num", "42", renderer=renderer)
         assert "theme-input" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_url_input_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -233,7 +233,7 @@ class TestWidgetTemplates:
         html = widget.render("url", "https://example.com", renderer=renderer)
         assert "theme-input" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_date_input_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -242,7 +242,7 @@ class TestWidgetTemplates:
         html = widget.render("date", "2024-01-01", renderer=renderer)
         assert "theme-input" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_textarea_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -251,7 +251,7 @@ class TestWidgetTemplates:
         html = widget.render("msg", "hello", renderer=renderer)
         assert "theme-textarea" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_select_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -260,7 +260,7 @@ class TestWidgetTemplates:
         html = widget.render("sel", "a", renderer=renderer)
         assert "theme-select" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_checkbox_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -269,7 +269,7 @@ class TestWidgetTemplates:
         html = widget.render("check", True, renderer=renderer)
         assert "theme-checkbox" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_radio_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -278,7 +278,7 @@ class TestWidgetTemplates:
         html = widget.render("radio", "a", renderer=renderer)
         assert "theme-radio" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_file_input_has_theme_class(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -287,7 +287,7 @@ class TestWidgetTemplates:
         html = widget.render("file", None, renderer=renderer)
         assert "theme-file-input" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_hidden_input_no_theme_class(self):
         """Hidden inputs should NOT get themed classes."""
         from djust.theming.forms import ThemeFormRenderer
@@ -297,7 +297,7 @@ class TestWidgetTemplates:
         html = widget.render("hidden", "val", renderer=renderer)
         assert "theme-input" not in html
 
-    @patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}})
     def test_css_prefix_applied_to_input(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -306,7 +306,7 @@ class TestWidgetTemplates:
         html = widget.render("test", "value", renderer=renderer)
         assert "dj-theme-input" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}})
     def test_css_prefix_applied_to_textarea(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -315,7 +315,7 @@ class TestWidgetTemplates:
         html = widget.render("msg", "hello", renderer=renderer)
         assert "dj-theme-textarea" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}})
     def test_css_prefix_applied_to_select(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -324,7 +324,7 @@ class TestWidgetTemplates:
         html = widget.render("sel", "a", renderer=renderer)
         assert "dj-theme-select" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}})
     def test_css_prefix_applied_to_checkbox(self):
         from djust.theming.forms import ThemeFormRenderer
 
@@ -342,31 +342,31 @@ class TestWidgetTemplates:
 class TestFormLevelTemplates:
     """Tests for themed form-level templates."""
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_form_div_wraps_in_form_group(self):
         form = _make_themed_form(SimpleForm)
         html = form.render()
         assert "theme-form-group" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_field_has_label_class(self):
         form = _make_themed_form(SimpleForm)
         html = form.render()
         assert "theme-label" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_field_help_text_has_class(self):
         form = _make_themed_form(SimpleForm)
         html = form.render()
         assert "theme-help-text" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_hidden_fields_rendered(self):
         form = _make_themed_form(FullForm)
         html = form.render()
         assert 'type="hidden"' in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_all_field_types_render(self):
         """FullForm with all widget types should render without errors."""
         form = _make_themed_form(FullForm)
@@ -389,7 +389,7 @@ class TestThemeFormTag:
 
     def _render_tag(self, template_str, context_dict=None):
         context_dict = context_dict or {}
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             tmpl = Template(template_str)
             return tmpl.render(Context(context_dict))
 
@@ -475,7 +475,7 @@ class TestThemeFormTag:
         assert "theme-form-field" in html
 
     def test_theme_form_with_css_prefix(self):
-        with patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}}):
             tmpl = Template("{% load theme_form_tags %}{% theme_form form %}")
             html = tmpl.render(Context({"form": SimpleForm()}))
         assert "dj-theme-form-stacked" in html
@@ -491,7 +491,7 @@ class TestErrorDisplay:
 
     def _render_tag(self, template_str, context_dict=None):
         context_dict = context_dict or {}
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             tmpl = Template(template_str)
             return tmpl.render(Context(context_dict))
 
@@ -576,7 +576,7 @@ class TestErrorDisplay:
 
     def test_error_display_with_css_prefix(self):
         form = self._get_invalid_form()
-        with patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}}):
             tmpl = Template("{% load theme_form_tags %}{% theme_form form %}")
             html = tmpl.render(Context({"form": form}))
         assert "dj-theme-field-error" in html
@@ -591,13 +591,13 @@ class TestGetCssPrefixTag:
     """Tests for {% get_css_prefix %} template tag."""
 
     def test_get_css_prefix_no_prefix(self):
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             tmpl = Template("{% load theme_form_tags %}{% get_css_prefix as p %}[{{ p }}]")
             html = tmpl.render(Context({}))
         assert "[]" in html
 
     def test_get_css_prefix_with_prefix(self):
-        with patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {"theme": {"css_prefix": "dj-"}}):
             tmpl = Template("{% load theme_form_tags %}{% get_css_prefix as p %}[{{ p }}]")
             html = tmpl.render(Context({}))
         assert "[dj-]" in html
@@ -611,7 +611,7 @@ class TestGetCssPrefixTag:
 class TestFormIntegration:
     """End-to-end integration tests."""
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_full_form_render_cycle(self):
         """Render FullForm through ThemeFormRenderer — all widget types themed."""
         form = _make_themed_form(FullForm)
@@ -622,7 +622,7 @@ class TestFormIntegration:
         assert "theme-checkbox" in html
         assert "theme-radio" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_form_with_errors_through_renderer(self):
         """Render form with errors through ThemeFormRenderer."""
         form = _make_themed_form(ErrorForm, data={})
@@ -630,7 +630,7 @@ class TestFormIntegration:
         html = form.render()
         assert "theme-field-errors" in html
 
-    @patch.object(settings, "DJUST_CONFIG", {}, create=True)
+    @patch.object(settings, "DJUST_CONFIG", {})
     def test_form_with_initial_data(self):
         form = _make_themed_form(SimpleForm, initial={"name": "John", "email": "j@e.com"})
         html = form.render()
@@ -639,7 +639,7 @@ class TestFormIntegration:
 
     def test_theme_form_tag_with_select_and_radio(self):
         """theme_form tag handles select and radio widgets."""
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             tmpl = Template("{% load theme_form_tags %}{% theme_form form %}")
             html = tmpl.render(Context({"form": FullForm()}))
         assert "<select" in html

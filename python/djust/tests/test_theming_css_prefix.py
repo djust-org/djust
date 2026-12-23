@@ -48,7 +48,7 @@ class TestDefaultPrefixEmpty:
 
     def test_get_theme_config_returns_empty_prefix(self):
         """get_theme_config() returns empty prefix when nothing is set."""
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             config = get_theme_config()
         assert config["css_prefix"] == ""
 
@@ -58,7 +58,6 @@ class TestDefaultPrefixEmpty:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
-            create=True,
         ):
             config = get_theme_config()
         assert config["css_prefix"] == "dj-"
@@ -263,7 +262,6 @@ class TestComponentTemplateContextHasPrefix:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
-            create=True,
         ):
             html = theme_button(ctx, "Click me")
         assert "dj-btn" in html
@@ -276,7 +274,6 @@ class TestComponentTemplateContextHasPrefix:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
-            create=True,
         ):
             html = theme_card(ctx, title="Test")
         assert "dj-card" in html
@@ -289,7 +286,6 @@ class TestComponentTemplateContextHasPrefix:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
-            create=True,
         ):
             html = theme_badge(ctx, "New")
         assert "dj-badge" in html
@@ -302,7 +298,6 @@ class TestComponentTemplateContextHasPrefix:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
-            create=True,
         ):
             html = theme_alert(ctx, "Error occurred")
         assert "dj-alert" in html
@@ -315,7 +310,6 @@ class TestComponentTemplateContextHasPrefix:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
-            create=True,
         ):
             html = theme_input(ctx, "email")
         assert "dj-input" in html
@@ -325,7 +319,7 @@ class TestComponentTemplateContextHasPrefix:
         from djust.theming.templatetags.theme_components import theme_button
 
         ctx = self._make_context()
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             html = theme_button(ctx, "Click me")
         assert "btn " in html or "btn-" in html
 
@@ -345,7 +339,6 @@ class TestSwitcherComponentsPrefix:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
-            create=True,
         ):
             switcher = ThemeSwitcher()
             ctx = switcher.get_context()
@@ -358,7 +351,6 @@ class TestSwitcherComponentsPrefix:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
-            create=True,
         ):
             button = ThemeModeButton()
             ctx = button.get_context()
@@ -375,7 +367,7 @@ class TestThemeHeadInlineCSS:
 
     def test_include_component_link_true_when_no_prefix(self):
         """When no prefix, include_component_link is True (static link)."""
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             config = get_theme_config()
             css_prefix = config.get("css_prefix", "")
         assert css_prefix == ""
@@ -391,7 +383,6 @@ class TestThemeHeadInlineCSS:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
-            create=True,
         ):
             config = get_theme_config()
             css_prefix = config.get("css_prefix", "")
@@ -409,7 +400,7 @@ class TestThemeHeadInlineCSS:
 
     def test_no_component_css_block_when_no_prefix(self):
         """When no prefix, component_css_block is empty."""
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             config = get_theme_config()
             css_prefix = config.get("css_prefix", "")
         # Logic from theme_head
@@ -437,7 +428,6 @@ class TestSystemCheckCSSPrefix:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj"}},
-            create=True,
         ):
             warnings = check_css_prefix(app_configs=None)
         assert len(warnings) == 1
@@ -448,7 +438,7 @@ class TestSystemCheckCSSPrefix:
         """Empty prefix does not trigger a warning."""
         from djust.theming.checks import check_css_prefix
 
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             warnings = check_css_prefix(app_configs=None)
         assert len(warnings) == 0
 
@@ -460,7 +450,6 @@ class TestSystemCheckCSSPrefix:
             settings,
             "DJUST_CONFIG",
             {"theme": {"css_prefix": "dj-"}},
-            create=True,
         ):
             warnings = check_css_prefix(app_configs=None)
         assert len(warnings) == 0

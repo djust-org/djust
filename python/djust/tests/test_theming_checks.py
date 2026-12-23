@@ -518,7 +518,6 @@ class TestCheckPresetValid:
             settings,
             "DJUST_CONFIG",
             {"theme": {"preset": "nonexistent"}},
-            create=True,
         ):
             errors = check_preset_valid(app_configs=None)
         assert len(errors) == 1
@@ -533,7 +532,6 @@ class TestCheckPresetValid:
             settings,
             "DJUST_CONFIG",
             {"theme": {"preset": "default"}},
-            create=True,
         ):
             errors = check_preset_valid(app_configs=None)
         assert len(errors) == 0
@@ -542,7 +540,7 @@ class TestCheckPresetValid:
         """E002 passes when no DJUST_CONFIG is set (defaults are valid)."""
         from djust.theming.checks import check_preset_valid
 
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             errors = check_preset_valid(app_configs=None)
         assert len(errors) == 0
 
@@ -554,7 +552,6 @@ class TestCheckPresetValid:
             settings,
             "DJUST_CONFIG",
             {"theme": {"preset": "bogus"}},
-            create=True,
         ):
             errors = check_preset_valid(app_configs=None)
         assert len(errors) == 1
@@ -572,7 +569,6 @@ class TestCheckDesignSystemValid:
             settings,
             "DJUST_CONFIG",
             {"theme": {"theme": "nonexistent"}},
-            create=True,
         ):
             errors = check_design_system_valid(app_configs=None)
         assert len(errors) == 1
@@ -587,7 +583,6 @@ class TestCheckDesignSystemValid:
             settings,
             "DJUST_CONFIG",
             {"theme": {"theme": "material"}},
-            create=True,
         ):
             errors = check_design_system_valid(app_configs=None)
         assert len(errors) == 0
@@ -596,7 +591,7 @@ class TestCheckDesignSystemValid:
         """E003 passes when no DJUST_CONFIG is set (defaults are valid)."""
         from djust.theming.checks import check_design_system_valid
 
-        with patch.object(settings, "DJUST_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             errors = check_design_system_valid(app_configs=None)
         assert len(errors) == 0
 
@@ -608,7 +603,6 @@ class TestCheckDesignSystemValid:
             settings,
             "DJUST_CONFIG",
             {"theme": {"theme": "bogus"}},
-            create=True,
         ):
             errors = check_design_system_valid(app_configs=None)
         assert len(errors) == 1
