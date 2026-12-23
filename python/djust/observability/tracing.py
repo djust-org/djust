@@ -336,10 +336,9 @@ def _connect_receiver() -> None:
 
 
 def install_at_startup() -> None:
-    """Called from ``DjustConfig.ready()``."""
-    if enabled():
-        _connect_receiver()
-        _time_this_threads_queries()
+    """Called from ``DjustConfig.ready()`` when tracing is on."""
+    _connect_receiver()
+    _time_this_threads_queries()
 
 
 # --------------------------------------------------------------------------- #
