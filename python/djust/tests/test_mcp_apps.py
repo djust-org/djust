@@ -294,6 +294,29 @@ class TestUsers:
         assert "Member ada" in mount["html"]
         assert next(f for f in reply["frames"] if f.get("ref") == 1)["patches"]
 
+    async def test_a_deactivated_user_is_anonymous_as_on_a_page(self):
+        user = await self._user("gone")
+        user.is_active = False
+        await user.asave()
+        async with _client(_server(MembersApp, get_user=lambda context: user)) as client:
+            shown = await client.call_tool("show", {})
+            reply = await _socket(client)
+            mounted = await _socket(client, connection=reply["connection"], frames=[_mount()])
+        assert shown.isError
+        assert "gone" not in shown.content[0].text
+        assert not [frame for frame in mounted["frames"] if frame["type"] == "mount"]
+        assert "gone" not in json.dumps(mounted["frames"])
+
+    async def test_a_failing_get_user_does_not_tell_the_client_why(self):
+        def get_user(context):
+            raise RuntimeError("secret detail")
+
+        async with _client(_server(MembersApp, get_user=get_user)) as client:
+            shown = await client.call_tool("show", {})
+        assert shown.isError
+        assert "could not determine the user" in shown.content[0].text
+        assert "secret detail" not in shown.content[0].text
+
     async def test_another_users_connection_is_unknown(self):
         users = [await self._user("ada"), await self._user("eve")]
         current = {"user": users[0]}

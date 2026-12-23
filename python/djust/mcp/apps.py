@@ -40,10 +40,23 @@ import secrets
 import time
 from collections import deque
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Dict,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 from asgiref.sync import sync_to_async
 
+from .._exposure_diagnostics import log_failure
 from .._protocol import PROTOCOL_VERSION
 
 if TYPE_CHECKING:
@@ -273,6 +286,24 @@ def _inline_style(source: str) -> str:
     return re.sub(r"</(style)", r"<\\/\1", source, flags=re.IGNORECASE)
 
 
+def _open_session(user: Any) -> Tuple[Any, Any]:
+    """A session logged in as ``user``, and the user it holds.
+
+    Read back through the authentication backend, as ``AuthenticationMiddleware``
+    does for a page: a deactivated user becomes ``AnonymousUser``.
+    """
+    from types import SimpleNamespace
+
+    from django.contrib.auth import get_user
+
+    # The helper djust.testing uses: it writes the keys login() writes, which
+    # every turn's re-authorization reads back.
+    from .._testing_live import live_session
+
+    session = live_session(user)
+    return session, get_user(SimpleNamespace(session=session))
+
+
 def _delete_session(session: Any) -> None:
     session.delete()
 
@@ -360,17 +391,18 @@ class _App:
 
         if self.get_user is None:
             return AnonymousUser()
-        if inspect.iscoroutinefunction(self.get_user):
-            user = await self.get_user(context)
-        else:
-            user = await sync_to_async(self.get_user)(context)
+        try:
+            if inspect.iscoroutinefunction(self.get_user):
+                user = await self.get_user(context)
+            else:
+                user = await sync_to_async(self.get_user)(context)
+        except Exception as exc:
+            # FastMCP would send the exception's text to the chat client.
+            log_failure(logger, exc, "MCP App get_user failed", traceback=True)
+            raise ValueError("could not determine the user") from None
         return user if user is not None else AnonymousUser()
 
     async def connect(self, context: Any, arguments: Mapping[str, Any]) -> _Connection:
-        # The session helper djust.testing uses: it writes the keys login()
-        # writes, which every turn's re-authorization reads back.
-        from .._testing_live import live_session
-
         params = self.mount_params(arguments)
         user = await self._user(context)
         self._expire()
@@ -378,7 +410,7 @@ class _App:
             raise ValueError("too many open views; close one and try again")
         self._opening += 1
         try:
-            session = await sync_to_async(live_session)(user)
+            session, principal = await sync_to_async(_open_session)(user)
             host = self.host.encode("ascii")
             scope = {
                 "type": "websocket",
@@ -390,7 +422,7 @@ class _App:
                 "headers": [(b"host", host), (b"origin", b"https://" + host)],
                 "scheme": "wss",
                 "subprotocols": [],
-                "user": user,
+                "user": principal,
                 "session": session,
             }
             connection = _Connection(scope, user.pk, params)
@@ -452,8 +484,9 @@ class _App:
         if frame.get("type") not in _ALLOWED_FRAMES or frame.get("target_id") is not None:
             return None
         if frame["type"] == "mount":
-            # The page names neither the view nor its arguments: whatever ran
-            # in the sandbox can only reach the view the model's tool shows.
+            # The page names neither the view nor its URL, and its arguments
+            # are those the connection was opened with, validated as the
+            # model's are: it reaches only what the model's tool could show.
             frame.update(self._mount_fields(connection))
         return frame
 

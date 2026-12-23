@@ -89,15 +89,26 @@ calling, from whatever authenticated the MCP request:
 ```python
 def current_user(context):
     token = get_access_token()  # mcp.server.auth.middleware.auth_context
-    return User.objects.get(username=token.client_id) if token else None
+    return User.objects.get(username=token.subject) if token and token.subject else None
 
 add_live_view(server, OrderBoard, name="show_orders",
               description="Show your open orders.", get_user=current_user)
 ```
 
-It is called for every tool call. A view opened by one user does not answer
-another. The page cannot choose the view, its URL or its arguments: the server
-sets them on the mount.
+Use what identifies the person (`subject`), not `client_id`: that names the chat
+app, which many people share. If the server accepts more than one token issuer,
+check the issuer too, because a subject is unique only within one.
+
+It is called for every tool call. As on a web page, the user is then read back
+through Django's authentication backend, so a deactivated user is anonymous. A
+view opened by one user does not answer another. The page cannot choose the view
+or its URL. It can open the view with other arguments, as the model can, so
+`mount()` must treat them as it treats a page's query parameters.
+
+The view's own checks run (`login_required`, `permission_required`,
+`check_permissions`, object permissions). ASGI middleware of your
+`ASGI_APPLICATION`, such as an IP allowlist, does not: the consumer is run
+directly.
 
 ## Options
 

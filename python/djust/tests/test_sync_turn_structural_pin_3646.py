@@ -565,7 +565,7 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
         "the project's own MCP callback that names the caller, before any view or turn "
         "exists; " + _SCOPE_INPUT
     ),
-    ("mcp/apps.py", "_App.connect", "live_session"): plumbing(_SESSION),
+    ("mcp/apps.py", "_App.connect", "_open_session"): plumbing(_SESSION),
     ("mcp/apps.py", "_App._disconnect.disconnect", "_delete_session"): plumbing(_SESSION),
     ("mixins/request.py", "_start_background_run", "body"): entry(_HTTP_BACKGROUND),
     ("mixins/request.py", "RequestMixin._aget_turn_body", "self.get"): entry(_HTTP_ENTRY),
