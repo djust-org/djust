@@ -24,6 +24,9 @@
 > (`mounted` / `updated` / `destroyed`), `dj-update="ignore"` and
 > `dj-ignore-attrs`, which #3656 defines and tests as the supported contract.
 > The text below is kept as the record of what was proposed.
+>
+> `djust.islands` (2.0) is something else that shares the word: a region of a
+> LiveView's page that loads its own data and is updated alone.
 
 ## Summary
 

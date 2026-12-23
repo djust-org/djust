@@ -241,6 +241,7 @@ class _Reads:
         "token",
         "since",
         "tables",
+        "rendered",
         "unknown",
         "complete",
         "known",
@@ -253,6 +254,7 @@ class _Reads:
         self.token = next(_token_counter)  # stamps the QuerySets its view fills; never reused
         self.since = time.monotonic()  # nothing was read before this
         self.tables: Set[str] = set()
+        self.rendered: Set[str] = set()  # those of ``tables`` a render read, not a step
         self.unknown = False  # a read could not be followed, or the set overflowed
         self.complete = False  # one render finished under recording
         self.known: FrozenSet[str] = frozenset()  # cached properties filled while recording
@@ -765,7 +767,7 @@ def _recorder(execute: Callable[..., Any], sql: Any, params: Any, many: Any, con
     if writer is None or view is None:
         return result
     if kind == "read":
-        note_reads(view, tables)
+        note_reads(view, tables, rendered=not writer.writes)
     elif kind == "write":
         if writer.writes:
             _note_write(writer, view, tables)
@@ -951,8 +953,9 @@ def reading_since(view: Any) -> Optional[float]:
     return entry.since if entry is not None and entry.ref() is view else None
 
 
-def note_reads(view: Any, tables: Optional[FrozenSet[str]]) -> None:
+def note_reads(view: Any, tables: Optional[FrozenSet[str]], *, rendered: bool = False) -> None:
     """Add what a read named to ``view``'s read set (``None``: UNKNOWN).
+    ``rendered``: a render of the view ran it.
 
     Under ``_lock``: on a free-threaded build two threads of one view (a
     handler's ``sync_to_async(thread_sensitive=False)`` and the render) may add
@@ -967,6 +970,8 @@ def note_reads(view: Any, tables: Optional[FrozenSet[str]]) -> None:
             entry.tables = set()
             return
         entry.tables |= tables
+        if rendered:
+            entry.rendered |= tables
 
 
 def reads_unknown(view: Any) -> None:
@@ -1241,14 +1246,22 @@ def _renders_itself(view: Any) -> bool:
     return callable(getattr(type(view), "render_with_diff", None))
 
 
-def read_set(view: Any, rows: bool = True) -> Tuple[FrozenSet[str], bool]:
+def _is_island(node: Any) -> bool:
+    """A :class:`djust.islands.BoundIsland`: it reads, and is read again, on its own."""
+    return getattr(type(node), "_djust_island", False) is True
+
+
+def read_set(view: Any, rows: bool = True, *, islands: bool = True) -> Tuple[FrozenSet[str], bool]:
     """``(tables, unknown)`` read by ``view`` and the views it shares a page with.
 
     With ``rows`` false the held QuerySets are not walked: what is returned as
     known holds only if :func:`_unrecorded_rows` finds nothing for each node.
+    With ``islands`` false what only an island read is left out.
     """
     tables: Set[str] = set()
     nodes = _tree(view)
+    if not islands:
+        nodes = [node for node in nodes if not _is_island(node)]
     found = []
     for node in nodes:
         node_tables, unknown, known, token = _view_reads(node)
@@ -1313,7 +1326,7 @@ def _parent_of(node: Any) -> Any:
 def _children_of(node: Any) -> List[Any]:
     state = getattr(node, "__dict__", None) or {}
     found: List[Any] = []
-    for name in ("_child_views", "_components"):
+    for name in ("_child_views", "_components", "_islands"):
         registry = state.get(name)
         if isinstance(registry, dict):
             # A copy (#3151): a child may register or unregister on another thread meanwhile.
@@ -1393,8 +1406,45 @@ def unmark(view: Any, generation: Optional[int] = None) -> None:
             _marked.pop(id(view), None)
 
 
+def node_written(node: Any) -> bool:
+    """The decision of the module docstring for one marked node by itself (an island):
+    it holds no rows, only the markup made from what it read."""
+    if not is_marked(node):
+        return False
+    written = written_tables(node)
+    if written is None or _any_write_refreshes():
+        return True
+    reads, unknown, _known, _token = _view_reads(node)
+    return unknown or bool(written & reads)
+
+
+def page_shows_written(view: Any) -> bool:
+    """Whether a render of ``view`` could show the write that marked it, when nothing
+    it holds has changed: a render of it read the table, or it holds rows.
+
+    Narrower than :func:`_refresh_needed`, which also counts what a handler read
+    on its own account (``Order.objects.get(...)`` before the ``save()``).
+    """
+    written = written_tables(view)
+    if written is None or _any_write_refreshes():
+        return True
+    for node in _tree(view):
+        if _is_island(node):
+            continue
+        reads, unknown, _known, _token = _view_reads(node)
+        if unknown or _filled_properties(node) or any(True for _ in _held_querysets(node)):
+            return True
+        if reads:
+            with _lock:
+                entry = _reads_entry(node)
+                if entry is None or written & entry.rendered:
+                    return True
+    return False
+
+
 def _refresh_needed(view: Any) -> bool:
-    """The decision of the module docstring, for a marked view."""
+    """The decision of the module docstring, for a marked view. Its islands decide
+    for themselves (:func:`node_written`)."""
     if _any_write_refreshes():
         fallback_counts["DJUST_REFRESH_ON_ANY_WRITE"] += 1
         return True
@@ -1402,14 +1452,14 @@ def _refresh_needed(view: Any) -> bool:
     if written is None:
         _fallback("a write whose table is UNKNOWN", view)
         return True
-    reads, unknown = read_set(view, rows=False)
+    reads, unknown = read_set(view, rows=False, islands=False)
     if unknown:
         _fallback("a read set that is UNKNOWN", view)
         return True
     if written & reads:
         return True  # no walk to decide; the reset walks
     # W and R look disjoint: only true if no held rows came from elsewhere.
-    if read_set(view)[1]:
+    if read_set(view, islands=False)[1]:
         _fallback("held rows filled outside the view's steps", view)
         return True
     return False
@@ -1432,13 +1482,16 @@ def rows_written(view: Any) -> bool:
     of the module docstring). Otherwise the mark is forgotten and the turn
     stays a ``noop``. An explicit ``skip_render()`` still wins (the mark then
     waits for the next render).
+
+    Also true when an island of the page is stale. If only islands are, the
+    render that follows is theirs alone (:mod:`djust.islands`).
     """
-    if not is_marked(view):
-        return False
-    if _refresh_needed(view):
-        return True
-    unmark(view)
-    return False
+    page_changed = is_marked(view) and _refresh_needed(view)
+    if not page_changed:
+        unmark(view)
+    from .islands import note_turn
+
+    return note_turn(view, page_changed) or page_changed
 
 
 def refresh_for_render(view: Any) -> None:
