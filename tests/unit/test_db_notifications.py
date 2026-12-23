@@ -17,7 +17,7 @@ when PG isn't available.
 
 import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from django.db.models.signals import post_delete, post_save
@@ -548,6 +548,7 @@ class TestConsumerWithoutNotificationMixin:
                 "type": "db_notify",
                 "channel": "orders",
                 "payload": {"pk": 1, "event": "save"},
+                "share_id": ANY,  # one NOTIFY, one render (djust._shared_render)
             },
         )
 

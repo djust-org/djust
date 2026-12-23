@@ -470,6 +470,11 @@ class LiveView(
     live_queries: Any = False
     # Seconds between two such refreshes of one page.
     live_queries_interval: float = 0.5
+    # ``True``: the page is the same for every viewer in the same state, so a push
+    # or a live-query refresh renders it once per process and sends it to all of
+    # them. djust renders per viewer after all when the page reads the user, the
+    # session or a CSRF token. See ``docs/website/guides/shared-render.md``.
+    shared_render: bool = False
 
     # Class-level marker for abstract base LiveView classes (#1605).
     # When a subclass sets ``abstract = True`` on its own class body, the djust

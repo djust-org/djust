@@ -31,6 +31,7 @@ from .._exposure_providers import (
     require_no_provider_keys,
 )
 from .._accumulating_containers import view_accumulating_container_ids
+from .. import _shared_render
 from ..decorators import push_handler
 from ..change_detection import (
     ChangedKeys,
@@ -1492,6 +1493,8 @@ class RustBridgeMixin:
         if self._rust_view:
             # Per-render, before anything is formatted (#2209, #2221).
             self._apply_render_env()
+            if _shared_render.wants(self):
+                _shared_render.synced(self)
 
             # The post-event snapshot's walks, taken before the context is
             # built (#3999). None unless no application code runs from the
@@ -1737,7 +1740,7 @@ class RustBridgeMixin:
             # request is None, so it is safe on the WS path. The vars are
             # sent once on the first sync and Rust's merging update_state
             # retains them across subsequent partial syncs.
-            request = getattr(self, "request", None)
+            request = _shared_render.real_request(getattr(self, "request", None))
             if request is not None:
                 full_context = self._apply_context_processors(full_context, request)
 
@@ -1769,7 +1772,7 @@ class RustBridgeMixin:
             # Cache it to avoid creating a new string object each call,
             # which would cause the change tracker to see it as "changed".
             if "csrf_token" not in full_context:
-                token = self._csrf_token_for_render()
+                token = self._csrf_token_for_render(request)
                 if token is not None:
                     full_context["csrf_token"] = token
 
@@ -2481,6 +2484,9 @@ class RustBridgeMixin:
             # skip its region and serve the OLD text from the node cache.
             if removed_keys:
                 user_changed = [*(user_changed or []), *removed_keys]
+
+            if sidecar and _shared_render.wants(self):
+                _shared_render.watch_sidecar(self, sidecar, _request_scoped_keys)
 
             # Always call set_raw_py_values (even when empty) so stale
             # objects from a previous render are cleared.

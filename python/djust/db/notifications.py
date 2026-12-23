@@ -38,6 +38,7 @@ import json
 import logging
 import os
 import threading
+import uuid
 from typing import Any, ClassVar, Dict, Optional, Set
 
 from django.conf import settings
@@ -478,5 +479,12 @@ class PostgresNotifyListener:
             return
         await layer.group_send(
             f"djust_db_notify_{channel}",
-            {"type": "db_notify", "channel": channel, "payload": payload},
+            {
+                "type": "db_notify",
+                "channel": channel,
+                "payload": payload,
+                # One NOTIFY, whoever receives it (``_shared_render``); not given to
+                # ``handle_info()``.
+                "share_id": uuid.uuid4().hex,
+            },
         )

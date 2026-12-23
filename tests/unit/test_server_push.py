@@ -1,7 +1,7 @@
 """Tests for server-push API (#230)."""
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -34,6 +34,7 @@ class TestPushToView:
                 "payload": None,
                 "group": "djust_view_myapp_views_DashboardView",  # #3252
                 "sender_channel": None,  # #1677: None outside an event handler
+                "share_id": ANY,  # one push, one render (djust._shared_render)
             },
         )
 
@@ -85,6 +86,7 @@ class TestPushToView:
                 "payload": None,
                 "group": "djust_view_app_views_V",  # #3252
                 "sender_channel": None,  # #1677
+                "share_id": ANY,  # one push, one render (djust._shared_render)
             },
         )
 
