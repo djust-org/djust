@@ -106,6 +106,33 @@ async def test_every_byte_has_an_owner(label, view_class, event):
     assert report["rust.template_source"] == 0
 
 
+async def test_a_view_measures_the_same_however_many_were_made_before():
+    """The first view of the process and the fifth report the same bytes: an
+    instance's attributes are not sized as the shared key table that earlier
+    instances of the class left (the nightly matrix failed on it, by order)."""
+
+    class Shape:
+        pass
+
+    def sizes() -> Tuple[int, int]:
+        made = Shape()
+        made.first = made.second = None
+        return (
+            sys.getsizeof(vars(made)),
+            vm.deep_bytes(made, set(), sizeof=vm.reference_sizeof),
+        )
+
+    before = sizes()
+    grown = Shape()
+    for n in range(20):
+        setattr(grown, f"extra_{n}", None)
+    vars(grown)
+    after = sizes()
+    assert after[1] == before[1]
+    reports = [(await measured(scenarios.Counter, ("inc", None)))["py.state"] for _ in range(5)]
+    assert len(set(reports)) == 1, reports
+
+
 async def test_a_counter_is_tens_of_kilobytes():
     """The floor: a view with two numbers and a five-node page."""
     report = await measured(scenarios.Counter, ("inc", None))

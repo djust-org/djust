@@ -325,6 +325,19 @@ def _is_framework_internal_class(cls: type) -> bool:
     return "test" not in module and "example" not in module
 
 
+def _is_lazy_object(member: Any) -> bool:
+    """Whether a class-body *member* is a lazy object (``SimpleLazyObject``).
+
+    Decided on the real type. ``isinstance(member, X)``, ``inspect.isfunction``
+    and ``getattr`` all go through the proxy and evaluate it, so a check that
+    asked them would run the project's own setup function (a database query, a
+    settings read) during ``manage.py check``, and stop on its exception.
+    """
+    from django.utils.functional import LazyObject
+
+    return issubclass(type(member), LazyObject)
+
+
 def _walk_subclasses(cls: type) -> Iterator[type]:
     """Recursively yield all subclasses of cls."""
     for sub in cls.__subclasses__():

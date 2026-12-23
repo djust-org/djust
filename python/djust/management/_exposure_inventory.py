@@ -28,6 +28,8 @@ import inspect
 import textwrap
 from typing import Any, Iterable, Optional
 
+from django.utils.functional import LazyObject
+
 #: Destination names and what each meant under djust 1.3's legacy policy.
 DESTINATIONS: dict[str, str] = {
     "template_context": "1.3: rendered into the template from every public attribute",
@@ -294,7 +296,7 @@ def inventory_view(view_class: type) -> dict[str, Any]:
             )
 
     for name, types in sorted(stored.items()):
-        if name in attrs and isinstance(attrs[name], StateProperty):
+        if name in attrs and issubclass(type(attrs[name]), StateProperty):
             continue
         type_name = scan.annotations.get(name) or _join_types(types)
         if name.startswith("_"):
@@ -315,7 +317,19 @@ def inventory_view(view_class: type) -> dict[str, Any]:
             )
 
     for name, obj in sorted(attrs.items()):
-        if name.startswith("_") or isinstance(obj, StateProperty):
+        if name.startswith("_"):
+            continue
+        if issubclass(type(obj), LazyObject):
+            # Its type is the proxy's: asking for more would evaluate it.
+            add(
+                name,
+                kind="class_value",
+                type=type(obj).__name__,
+                destinations=[],
+                suggestion=_suggest(name, "class_value", None, False),
+            )
+            continue
+        if isinstance(obj, StateProperty):
             continue
         if isinstance(obj, (staticmethod, classmethod)) or inspect.isfunction(obj):
             continue
