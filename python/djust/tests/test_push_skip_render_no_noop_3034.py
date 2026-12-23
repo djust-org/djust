@@ -73,13 +73,13 @@ class TestPushSkipRenderSendsNoNoop:
         monkeypatch.setattr(worker_pool, "offload_enabled", lambda: True)
         consumer = await _mounted_consumer(QuietPushView)
         taken = []
-        offloaded = consumer._run_server_push_turn_offloaded
+        offloaded = consumer._run_offloaded_turn
 
         async def spy(*args, **kwargs):
             taken.append(1)
             return await offloaded(*args, **kwargs)
 
-        consumer._run_server_push_turn_offloaded = spy
+        consumer._run_offloaded_turn = spy
 
         await consumer.server_push({"handler": "handle_skip", "payload": {}})
 

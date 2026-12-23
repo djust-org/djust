@@ -13,13 +13,12 @@ Responsibilities:
 * Expose :meth:`set_activity_visible` / :meth:`is_activity_visible` as the
   server-side API for flipping activities from event handlers.
 * Queue client-triggered events that fire inside a hidden (non-eager)
-  activity via :meth:`_queue_deferred_activity_event`. The WebSocket
-  consumer drains the queue via :meth:`_flush_deferred_activity_events`
-  after any handler that flips an activity to ``visible=True``. The
-  flush is an ``async`` method; it ``await``s each deferred event via
-  ``consumer._dispatch_single_event`` so every drained event completes
-  inside the same WebSocket round-trip as the handler that flipped the
-  panel visible — not after the response has already been sent.
+  activity via :meth:`_queue_deferred_activity_event`. The queue is
+  drained via :meth:`_flush_deferred_activity_events` after any handler,
+  server push, NOTIFY or tick that flips an activity to ``visible=True``.
+  The flush is an ``async`` method; it ``await``s each deferred event via
+  ``_dispatch_single_event`` so every drained event completes inside the
+  same turn as the code that flipped the panel visible — not after the response has already been sent.
 * Declarative opt-in for always-active activities via the class attribute
   ``eager_activities: frozenset[str]``.
 

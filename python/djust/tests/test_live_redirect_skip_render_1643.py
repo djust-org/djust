@@ -156,9 +156,7 @@ async def test_state_changing_handler_with_live_redirect_still_navigates():
 TURN_END_DRAINS = (
     "_flush_all_pending",
     "_send_update",
-    "_send_noop",
     "_send_render",
-    "_send_tick_render",
 )
 
 
@@ -175,29 +173,23 @@ def test_turn_end_paths_use_single_flush_helper():
     notify / async / the deferred-activity re-dispatcher) are pinned here; the
     runtime's event + skip-render turn-end paths are pinned in the runtime block
     below — together they cover every turn-end drain (#1646)."""
+    import djust._server_turn as server_turn
     import djust.runtime as rt_mod
     import djust.websocket as ws_mod
 
-    # WS-only turn-end paths (no runtime equivalent — server_push / db_notify are
-    # the WS tick/broadcast loops; _run_async_work + _dispatch_single_event run on
-    # the consumer).
-    # ADR-044: each of these is now a turn wrapper; the body it runs is pinned.
-    for name in (
-        "_dispatch_single_event_body",
-        # server_push's apply + render + flush body lives in the turn helper
-        # shared with the deferred-push drain (#3001).
-        "_run_server_push_turn_body",
-        # db_notify routes to each listening view (#3252); the per-view body
-        # does the apply + render + flush.
-        "_db_notify_locked",
-        # The worker pool's one-hop tick and db_notify turns (#4166).
-        "_run_db_notify_turn_offloaded",
-        "_run_tick_turn_offloaded",
-        "_run_async_work_body",
-    ):
+    # A push, NOTIFY, tick or upload hook ends in ``run_server_turn`` when it
+    # renders nothing, on every transport, and in its caller's
+    # ``_send_server_turn`` when it does. ``_run_async_work`` is the consumer's.
+    src = inspect.getsource(server_turn.run_server_turn)
+    assert "_flush_all_pending" in src and "_send_server_turn" in src
+    assert "_send_background_render(" in inspect.getsource(
+        ws_mod.LiveViewConsumer._send_server_turn
+    )
+    assert "_render_async_result(" in inspect.getsource(rt_mod.ViewRuntime._send_server_turn)
+    for name in ("_send_background_render", "_run_async_work_body"):
         src = inspect.getsource(getattr(ws_mod.LiveViewConsumer, name))
         # #3658: a render or ack frame carries the turn's effects itself
-        # (``_send_update`` / ``_send_noop`` / ``_send_render``), so either drain counts.
+        # (``_send_update`` / ``_send_render``), so either drain counts.
         assert any(drain in src for drain in TURN_END_DRAINS), (
             f"{name} (WS) must flush via _flush_all_pending so queued navigation/"
             f"i18n/accessibility commands aren't dropped (#1643)."
@@ -207,7 +199,12 @@ def test_turn_end_paths_use_single_flush_helper():
     # _render_and_send; the SKIP-RENDER (noop) drain lives in _dispatch_event_render
     # — both must call _flush_all_pending so a state-unchanging handler that queues
     # navigation (live_redirect) still emits its navigation frame (#1646 / #1643).
-    for name in ("_render_and_send", "_dispatch_event_render"):
+    for name in (
+        "_render_and_send",
+        "_render_async_result",
+        "_dispatch_event_render",
+        "_dispatch_single_event_body",
+    ):
         src = inspect.getsource(getattr(rt_mod.ViewRuntime, name))
         assert any(drain in src for drain in TURN_END_DRAINS), (
             f"{name} (runtime) must flush via _flush_all_pending so the WS event "

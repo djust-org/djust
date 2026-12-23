@@ -7,7 +7,7 @@ Regression test for issue #60.
 
 import pytest
 from djust.decorators import event_handler
-from djust.websocket import _call_handler
+from djust.websocket_utils import _call_handler
 
 
 # Track handler calls for verification

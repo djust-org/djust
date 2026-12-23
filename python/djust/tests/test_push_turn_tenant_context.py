@@ -101,13 +101,13 @@ def pool(request, monkeypatch):
 
     monkeypatch.setattr(worker_pool, "_pool", [])
     paths = _Paths(request.param)
-    real = LiveViewConsumer._run_server_push_turn_offloaded
+    real = LiveViewConsumer._run_offloaded_turn
 
     async def offloaded(self, *args, **kwargs):
         paths.offloaded += 1
         return await real(self, *args, **kwargs)
 
-    monkeypatch.setattr(LiveViewConsumer, "_run_server_push_turn_offloaded", offloaded)
+    monkeypatch.setattr(LiveViewConsumer, "_run_offloaded_turn", offloaded)
     SEEN.clear()
     with override_settings(
         **dict(SETTINGS, DJUST_CONFIG={**CONFIG, "worker_threads": request.param})

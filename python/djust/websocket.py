@@ -15,6 +15,7 @@ import uuid
 import weakref
 import zlib
 from typing import (
+    TYPE_CHECKING,
     AbstractSet,
     Any,
     Awaitable,
@@ -32,9 +33,9 @@ from typing import (
 from asgiref.sync import sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 
-from ._view_hooks import call_async_result, call_hook, call_tick, is_async_hook
+from ._view_hooks import call_async_result
 from . import _shared_render
-from ._held_rows import recorded_child_render, rows_written
+from ._held_rows import recorded_child_render
 from ._background_render import (
     BackgroundRender,
     _discard_baseline,
@@ -65,20 +66,15 @@ from .change_detection import (
     warn_fingerprint_truncated,
 )
 from .serialization import DjangoJSONEncoder, fast_json_loads
-from .validation import validate_handler_params, validated_call_arguments
-from .profiler import profiler
 from ._exposure_diagnostics import owned_diagnostic_scope
 from .security import handle_exception, sanitize_for_log
 from .config import config as djust_config
 from .rate_limit import ConnectionRateLimiter, ip_tracker
 from .websocket_utils import (
-    _call_handler,
     _check_event_security,  # noqa: F401 - re-exported for tests
     _ensure_handler_rate_limit,  # noqa: F401 - re-exported for tests
     _post_only_rules_deny,
     _safe_error,
-    _validate_event_security,
-    get_handler_coerce_setting,
 )
 from .signals import full_html_update, liveview_server_error
 from ._view_lanes import ViewLane
@@ -86,6 +82,9 @@ from ._view_slots import ViewSlot, valid_target_id
 from ._outbound_buffer import OutboundBuffer, outbound_buffer_limit
 from ._turn_ports import ConsumerTurnPort
 from .turns import Turn, run_turn
+
+if TYPE_CHECKING:
+    from ._server_turn import ServerWork
 
 logger = logging.getLogger(__name__)
 hotreload_logger = logging.getLogger("djust.hotreload")
@@ -645,34 +644,20 @@ def _compute_changed_keys(pre: Dict[str, Any], post: Dict[str, Any]) -> set[str]
 
 
 class _OffloadedTurn(NamedTuple):
-    """What one worker-pool hop of a server-originated turn produced (#4166)."""
+    """The render one worker-pool hop of a server-originated turn made (#4166)."""
 
-    failures: List[BaseException]
-    applied: bool
-    render: bool
-    #: The hop's render: None (none ran), False (parameter contracts
-    #: unavailable) or a :class:`BackgroundRender`.
+    #: None (none ran), False (parameter contracts unavailable) or a
+    #: :class:`BackgroundRender`.
     rendered: Any
     render_error: Optional[BaseException]
-
-
-def _has_async_push_hook(view: Any, event: Dict[str, Any]) -> bool:
-    """Whether the hook a server push names is an ``async def``.
-
-    Only a peek, for choosing where the turn runs: whether the hook may be
-    called at all is still decided by ``_prepare_server_push``.
-    """
-    name = event.get("handler")
-    return isinstance(name, str) and is_async_hook(getattr(view, name, None))
 
 
 def _resolve_skip_render(view_instance: Any) -> bool:
     """Resolve the per-turn skip-render decision — the single owner of the
     ``_skip_render`` vs ``_force_full_html`` precedence (#2834).
 
-    Every render turn (runtime event spine, server_push, db_notify, tick, and
-    both deferred-activity re-dispatch twins — ``ViewRuntime._dispatch_single_event``
-    and the WS consumer's ``_dispatch_single_event``, joined in #2847) ends in
+    Every render turn (the runtime's event spine and its replay of a released
+    activity event, server_push, db_notify and the tick) ends in
     either a render or a skip; this helper is the shared owner of that decision
     so the parallel paths cannot drift (#1646). It reads both flags and
     consumes ``_skip_render`` (resets it when set) so a stale True never leaks
@@ -1200,36 +1185,6 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                     level="warning",
                     traceback=True,
                 )
-
-    async def _send_noop(
-        self,
-        async_batch: Optional[str] = None,
-        ref: Optional[int] = None,
-        snapshot_fields: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        """
-        Send a lightweight noop acknowledgment to the client.
-
-        Tells the client the event was processed but no DOM update is needed.
-        The client clears loading state (spinners, disabled buttons) without
-        touching the DOM.
-
-        Args:
-            async_batch: The token of the background batch this turn started.
-                Sends ``async_pending`` with it, so the client keeps its loading
-                state until that batch's ``async_complete`` (#4309).
-            ref: Event reference number echoed back from the client's request (#560).
-            snapshot_fields: Session-bound snapshot refresh after a committed turn.
-        """
-        msg: Dict[str, Any] = {}
-        if async_batch:
-            msg["async_pending"] = True
-            msg["async_batch"] = async_batch
-        if ref is not None:
-            msg["ref"] = ref
-        msg.update(snapshot_fields or {})
-        # One frame: the acknowledgement and the turn's effects (#3658).
-        await self._send_render(msg)
 
     async def _send_child_update(
         self,
@@ -2254,36 +2209,15 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         params: Dict[str, Any],
         event_ref: Optional[int] = None,
     ) -> None:
-        """Minimal event dispatch used by the activity-deferral flush path.
+        """Dispatch one event released outside a runtime turn (``db_notify``'s drain).
 
-        Invariants vs ``ViewRuntime.dispatch_event``:
+        The dispatch is the runtime's: validation, handler, commit, render and
+        frame. What is the consumer's is that no turn authorized this one, so
+        each released event is authorized here first (ADR-038).
 
-        * The caller MUST already hold ``self._render_lock``. This method
-          does NOT acquire or release it — ``asyncio.Lock`` is non-reentrant
-          and the flush is driven from inside the main event handler
-          which already owns the lock.
-        * The activity-gate check is NOT re-run. Events reach this path
-          only because the flush already decided they should dispatch;
-          re-triggering the gate would re-queue them indefinitely.
-        * ``params`` MUST have any ``_activity`` marker stripped by the
-          caller.
-        * Exceptions from the handler are logged and swallowed so a single
-          bad event cannot break the remainder of the flush.
-
-        The method still runs the standard security validation pipeline
-        (unsafe name → reject, missing handler → reject, rate limit,
-        permission check) so deferred events have the same auth posture
-        as live events. After a successful handler call it re-renders
-        the view and emits exactly one patch/HTML frame (matching the
-        main ``dispatch_event`` output shape), then flushes push events /
-        flash / metadata / layout so downstream side-effects reach the
-        client in the same round-trip.
+        The caller already holds ``self._render_lock``, which is not reentrant,
+        and has stripped the ``_activity`` marker from ``params``.
         """
-        import time
-
-        # ADR-038: events queued on a hidden activity are validated when they
-        # are dispatched. That includes fresh authorization, which this drain (run from db_notify, outside any
-        # authorized runtime turn) must apply itself.
         root = self.view_instance
         if target_view is not root:
             # #4179: an event queued on an embedded child's activity goes
@@ -2292,210 +2226,13 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             return
         if not await self._authorize_released_explicit_event(target_view):
             return
-
-        # --- security / validation (shared with dispatch_event) -----------
-        handler = await _validate_event_security(
-            self, event_name, target_view, self._rate_limiter, root_view=self.view_instance
-        )
-        if handler is None:
-            return
-
-        positional_args = (params or {}).pop("_args", []) if isinstance(params, dict) else []
-        coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
-            handler,
-            params or {},
-            event_name,
-            coerce=coerce,
-            positional_args=positional_args,
-        )
-        if not validation["valid"]:
-            logger.warning(
-                "Deferred-activity event %r failed param validation: %s",
-                sanitize_for_log(event_name or ""),
-                validation["error"],
-            )
-            return
-        coerced_params = validation.get("coerced_params", params)
-        call_args, call_kwargs = validated_call_arguments(validation)
-
-        # --- handler invocation ----------------------------------------
-        pre_assigns = _snapshot_assigns(self.view_instance)
+        # Authorized only with a runtime that holds this view.
         try:
-            await _call_handler(handler, call_kwargs or None, positional_args=call_args)
-        except Exception as exc:  # noqa: BLE001 — never break the flush
-            self._log_view_hook_failure(
-                target_view,
-                exc,
-                "Deferred-activity event %r on %s raised during dispatch",
-                sanitize_for_log(event_name or ""),
-                type(target_view).__name__,
-                traceback=True,
+            await self._runtime._dispatch_single_event_body(
+                target_view, event_name, params, event_ref
             )
-            return
-
-        # Waiter notification (ADR-002) — same posture as the main path.
-        if hasattr(target_view, "_notify_waiters"):
-            try:
-                target_view._notify_waiters(event_name, coerced_params or {})
-            except Exception as exc:  # noqa: BLE001
-                self._log_view_hook_failure(
-                    target_view,
-                    exc,
-                    "Waiter notification for deferred %r failed: %s",
-                    event_name,
-                    exc,
-                    level="warning",
-                )
-
-        # --- render + emit one update frame ----------------------------
-        # Bind the mounted view to a non-None local for the direct-attribute
-        # accesses below. The caller (the activity-deferral flush) only reaches
-        # this method with a mounted view + held render lock; the guard narrows
-        # Optional[Any] and is behavior-equivalent.
-        view = self.view_instance
-        if view is None:  # pragma: no cover — caller guarantees a mounted view
-            return
-        # Auto-skip when no public assigns changed (same rule as
-        # dispatch_event). This keeps a deferred side-effect-only handler
-        # from triggering an unnecessary render frame on the client.
-        # _resolve_skip_render owns the skip decision (#2834/#2847) — this
-        # twin previously read the two flags inline and resolved the
-        # collision the pre-#2834 way: with BOTH flags set the noop branch
-        # won, silently dropping the forced full render AND leaking
-        # ``_force_full_html`` into a later unrelated turn (the #1646
-        # "hatch dropped" class). The helper consumes ``_skip_render``
-        # whenever set and lets ``_force_full_html`` win.
-        skip_render = _resolve_skip_render(view)
-        force_html = getattr(view, "_force_full_html", False)
-        if not skip_render and not force_html:
-            post_assigns = _snapshot_assigns(view)
-            if pre_assigns == post_assigns and not rows_written(view):
-                skip_render = True
-            else:
-                view._changed_keys = _compute_changed_keys(pre_assigns, post_assigns)
-
-        # The released event was authorized at entry; the root's declared
-        # state is committed before its frame (ADR-038 E3).
-        snapshot_fields: Dict[str, Any] = {}
-        runtime = getattr(self, "_runtime", None)
-        try:
-            committed = runtime is not None and await runtime.commit_explicit_turn(
-                view, source="event"
-            )
-            if committed and runtime is not None:
-                snapshot_fields = await runtime._explicit_event_snapshot(view)
         finally:
-            self._end_explicit_turn(view)
-        if not committed or runtime is None:
-            return
-
-        from ._async_batch import AsyncBatch
-
-        if skip_render:
-            # (_skip_render was already consumed by _resolve_skip_render —
-            # it is the single owner of that reset, #2834/#2847.)
-            # The answer advertises the captured batch by its token, which the
-            # client completes on ``async_complete`` (#4309).
-            async_batch = AsyncBatch(view)
-            # One frame: the acknowledgement and the queued effects (#3658).
-            await self._send_noop(
-                async_batch=async_batch.token, ref=event_ref, snapshot_fields=snapshot_fields
-            )
-            # Unconditional, like the runtime twin (#1887): this is what
-            # actually starts the work ``start_async`` queued (#2946). No-op
-            # when nothing is queued.
-            runtime._dispatch_async_work(event_name, async_batch)
-            return
-
-        # Render + diff (mirrors the simpler arm of dispatch_event).
-        from .sync_turn import run_sync_step
-
-        _gcd = view.get_context_data
-        _skip_thread = inspect.iscoroutinefunction(_gcd) or getattr(view, "sync_safe", False)
-        t0 = time.perf_counter()
-        try:
-            if _skip_thread:
-                if inspect.iscoroutinefunction(_gcd):
-                    await _gcd()
-                else:
-                    run_sync_step(view, "render", _gcd)
-                with profiler.profile(profiler.OP_RENDER):
-                    html, patches, version = view.render_with_diff()
-            else:
-
-                def _sync_context_and_render() -> Any:
-                    run_sync_step(view, "render", _gcd)
-                    with profiler.profile(profiler.OP_RENDER):
-                        return view.render_with_diff()
-
-                html, patches, version = await sync_to_async(_sync_context_and_render)()
-        except Exception as exc:  # noqa: BLE001
-            self._log_view_hook_failure(
-                view, exc, "Deferred-activity render failed for %s", event_name, traceback=True
-            )
-            return
-        # Consume the force flag (one render per set_changed_keys()/_force_full_html,
-        # #1981) — mirrors the runtime's reset in _render_and_send; without it the
-        # flag leaks and every subsequent turn force-renders.
-        if getattr(view, "_force_full_html", False):
-            view._force_full_html = False
-        _render_ms = (time.perf_counter() - t0) * 1000
-
-        patch_list = None
-        if patches is not None:
-            patch_list = fast_json_loads(patches) if patches else []
-
-        async_batch = AsyncBatch(view)
-        if patch_list is not None:
-            # Render-send: arm recovery so _recovery_version tracks this deferred
-            # render's version (#1817). ``html`` is the pre-strip render.
-            await self._send_update(
-                patches=patch_list,
-                version=self._next_version_armed(html),
-                event_name=event_name,
-                async_batch=async_batch.token,
-                source="event",
-                ref=event_ref,
-                timing={"render": _render_ms},
-                snapshot_fields=snapshot_fields,
-            )
-        else:
-            # VDOM diff returned no patches — send full HTML like the
-            # main path does. Mirrors the fallback branch so clients
-            # behave identically for deferred vs live events.
-            # Capture the PRE-STRIP html for recovery arming BEFORE the
-            # strip/extract reassigns ``html`` (#1817 — _arm_recovery expects
-            # the unstripped render, which handle_request_html strips on demand).
-            recovery_html = html
-            try:
-
-                def _sync_strip_and_extract(raw_html: str) -> tuple[Any, Any]:
-                    stripped = view._strip_comments_and_whitespace(raw_html)
-                    content = view._extract_liveview_content(stripped)
-                    return stripped, content
-
-                html, html_content = await sync_to_async(_sync_strip_and_extract)(html)
-            except Exception as exc:  # noqa: BLE001
-                self._log_view_hook_failure(
-                    view,
-                    exc,
-                    "Deferred-activity HTML strip/extract failed for %s",
-                    event_name,
-                    traceback=True,
-                )
-                return
-            await self._send_update(
-                html=html_content,
-                version=self._next_version_armed(recovery_html),
-                event_name=event_name,
-                async_batch=async_batch.token,
-                source="event",
-                ref=event_ref,
-                snapshot_fields=snapshot_fields,
-            )
-        # Unconditional for the same reason as the noop arm above (#2946).
-        runtime._dispatch_async_work(event_name, async_batch)
+            self._end_explicit_turn(target_view)
 
     def _attach_debug_payload(
         self,
@@ -4134,67 +3871,17 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         has dropped meanwhile (cancelled or consumed by a turn that held the
         lock).
         """
-        from .worker_pool import offload_enabled
+        from ._server_turn import UploadWork
 
+        def live(view: Any) -> bool:
+            if hook == _UPLOAD_FAILED:
+                return True
+            mgr = getattr(view, "_upload_manager", None)
+            return mgr is not None and mgr._entries.get(entry.ref) is entry
+
+        work = UploadWork(hook, (entry.upload_name, entry, *extra), live)
         try:
-            dispatch_work = False
-            try:
-                if offload_enabled():
-                    # ``dispatch`` skipped Channels' per-message DB-connection
-                    # check (#3074): run it before the hook touches the DB.
-                    from channels.db import aclose_old_connections
-
-                    await aclose_old_connections()
-                if self.view_instance is not view:
-                    return
-                mgr = getattr(view, "_upload_manager", None)
-                if hook != _UPLOAD_FAILED and (
-                    mgr is None or mgr._entries.get(entry.ref) is not entry
-                ):
-                    return
-                if not await self._authorize_explicit_consumer_turn(view):
-                    return
-                fn = getattr(view, hook, None)
-                if fn is None or not callable(fn):
-                    return
-                try:
-                    await call_hook(fn, entry.upload_name, entry, *extra)
-                except Exception as exc:  # noqa: BLE001
-                    self._log_view_hook_failure(
-                        view,
-                        exc,
-                        "Upload hook %s raised on %s: %s",
-                        hook,
-                        view.__class__.__name__,
-                        exc,
-                        traceback=True,
-                    )
-                    return
-                # start_async work the hook queued runs once the lock is
-                # released (#2955).
-                dispatch_work = True
-                if self.view_instance is not view:
-                    return
-                from .push import sync_push_scope_groups
-
-                await sync_push_scope_groups(self, view)
-                if self.view_instance is not view:
-                    return
-                if _resolve_skip_render(view):
-                    # No frame of its own (#3034); queued side effects still
-                    # go out and session writes are stored (#4168).
-                    await self._store_no_frame_session_writes(view, "upload")
-                    await self._flush_all_pending("push")
-                    return
-                rendered = await self._render_background(view)
-                if rendered is None:
-                    return
-                await self._send_broadcast_render(rendered)
-            finally:
-                self._end_explicit_turn(view)
-                self._render_lock.release()
-                if dispatch_work and self.view_instance is view:
-                    await self._dispatch_async_work(event_name=None)
+            await self._locked_server_turn(view, work)
         except Exception as e:  # noqa: BLE001
             self._log_view_hook_failure(
                 view, e, "Error in upload hook %s: %s", hook, e, traceback=True
@@ -5905,252 +5592,89 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         captured before the lock wait; if another view replaced it meanwhile,
         nothing is applied.
         """
+        from ._server_turn import PushWork
+
         _shared_render.expect(view, events)
         try:
-            await self._run_server_push_turn_body(view, events)
+            await self._locked_server_turn(view, PushWork(events))
+        except Exception as e:  # noqa: BLE001
+            self._log_view_hook_failure(view, e, "Error in server_push: %s", e, traceback=True)
         finally:
             _shared_render.settle(view)
 
-    async def _run_server_push_turn_body(
-        self, view: Any, events: Tuple[Dict[str, Any], ...]
-    ) -> None:
-        """:meth:`_run_server_push_turn`, once what its render must show is noted."""
+    async def _locked_server_turn(self, view: Any, work: "ServerWork") -> bool:
+        """Run a server-originated turn under the render lock the caller took.
+
+        The turn is :func:`djust._server_turn.run_server_turn`. Whatever it
+        raises, the lock is released, and then the ``start_async`` work its
+        hooks queued is started (#2955). Whether a frame was sent.
+        """
+        from ._server_turn import run_server_turn
+
+        try:
+            return await run_server_turn(self, view, work)
+        finally:
+            self._end_explicit_turn(view)
+            self._render_lock.release()
+            if work.ran and self.view_instance is view:
+                await self._dispatch_async_work(event_name=None)
+
+    # What ``run_server_turn`` asks of a socket (``_server_turn.ServerTurnPort``).
+
+    async def _start_server_turn(self, view: Any, work: "ServerWork") -> bool:
+        """Authorize the turn and run its hooks: in one worker hop with the
+        render when the pool can take them, else each from the loop."""
         from .worker_pool import offload_enabled
 
         if offload_enabled():
-            from .auth.core import has_async_check_permissions
+            if work.fits_one_hop(view):
+                work.offloaded = await self._run_offloaded_turn(view, work)
+                return work.offloaded is not None
+            # ``dispatch`` skipped Channels' per-message DB-connection check
+            # (#3074), so it runs here, once, before a hook touches the DB.
+            from channels.db import aclose_old_connections
 
-            # An ``async def`` hook must run on the loop, so a turn with one
-            # keeps the stock path, which awaits it there; so does a root
-            # whose ``check_permissions`` is ``async def`` (its fresh
-            # authorization is awaited on the loop, before the hooks).
-            if (
-                view is not None
-                and not has_async_check_permissions(view)
-                and not any(_has_async_push_hook(view, event) for event in events)
-            ):
-                await self._run_server_push_turn_offloaded(view, events)
-                return
-        try:
-            dispatch_work = False
-            try:
-                if offload_enabled():
-                    # This path's hooks hop to the worker one by one.
-                    # ``dispatch`` skipped Channels' per-message DB-connection
-                    # check for this push (#3074), so run it here, once,
-                    # before any hook touches the DB -- inside the ``try`` so
-                    # the render lock is released whatever it raises.
-                    from channels.db import aclose_old_connections
+            await aclose_old_connections()
+            if self.view_instance is not view:
+                return False
+        if not await self._authorize_explicit_consumer_turn(view):
+            return False
+        await work.run(self, view)
+        return True
 
-                    await aclose_old_connections()
-                if view is None:
-                    return
-                if self.view_instance is not view:
-                    return
-                # One fresh authority for the whole push turn (ADR-038 E3-3).
-                if not await self._authorize_explicit_consumer_turn(view):
-                    return
-                render = False
-                for event in events:
-                    # Every hook awaits: re-check the view before each push,
-                    # whether or not the previous hook raised.
-                    if self.view_instance is not view:
-                        return
-                    try:
-                        await self._apply_server_push(view, event)
-                    except Exception as e:  # noqa: BLE001
-                        self._log_view_hook_failure(
-                            view, e, "Error in server_push: %s", e, traceback=True
-                        )
-                        continue
-                    # The hook succeeded: start_async work it queued runs once
-                    # the lock is released (#2955). A raising hook queues nothing.
-                    dispatch_work = True
-                    # Views can set _skip_render = True in a handler to
-                    # suppress the re-render cycle (e.g. sender ignoring its own
-                    # broadcast). _resolve_skip_render owns the decision (#2834):
-                    # _force_full_html (#1981, set_changed_keys()) wins — the
-                    # explicitly requested forced render must not be silently
-                    # dropped (#1646 class), and the skip flag is consumed here
-                    # either way, per push.
-                    if not _resolve_skip_render(view):
-                        render = True
-                if self.view_instance is not view or not dispatch_work:
-                    return
-                # A hook that changed ``push_scope`` moves the session's
-                # scoped-push groups now, under the render lock (#3004).
-                from .push import sync_push_scope_groups
+    async def _sync_server_turn_groups(self, view: Any) -> None:
+        """A hook that changed ``push_scope`` moves the session's scoped-push
+        groups under the render lock (#3004)."""
+        from .push import sync_push_scope_groups
 
-                await sync_push_scope_groups(self, view)
-                if self.view_instance is not view:
-                    return
-                if not render:
-                    # No frame of its own (#3034): a push has no ``ref`` to
-                    # acknowledge, and a bare noop let the client end an
-                    # in-flight user event's loading state early. Queued side
-                    # effects still go out, and the hooks' session writes are
-                    # stored (#4168).
-                    await self._store_no_frame_session_writes(view, "push")
-                    await self._flush_all_pending("push")
-                    return
+        await sync_push_scope_groups(self, view)
 
-                # Sync state and re-render
-                # TODO: add patch compression (PATCH_COUNT_THRESHOLD) matching dispatch_event
-                rendered = await self._render_background(view)
-                if rendered is None:
-                    return
-                html, patches = rendered.html, rendered.patches
-
-                if patches is not None:
-                    if isinstance(patches, str):
-                        patches = fast_json_loads(patches)
-                    # Store rendered HTML for on-demand recovery, mirroring
-                    # dispatch_event. Without this, request_html after a failed
-                    # broadcast-triggered patch finds _recovery_html=None and
-                    # forces a page reload. See #1202.
-                    # Consumer-owned wire version + recovery arm in one step
-                    # (#1788, #1817): _recovery_version == this frame's version.
-                    wire_version = self._next_version_armed(html)
-                    await self._send_update(
-                        patches=patches,
-                        version=wire_version,
-                        broadcast=True,
-                        source="broadcast",
-                        **rendered.send_fields,
-                    )
-                else:
-                    await self._send_update(
-                        html=rendered.content,
-                        version=self._next_version_armed(html),
-                        broadcast=True,
-                        source="broadcast",
-                        **rendered.send_fields,
-                    )
-            finally:
-                self._end_explicit_turn(view)
-                self._render_lock.release()
-                if dispatch_work and self.view_instance is view:
-                    await self._dispatch_async_work(event_name=None)
-
-        except Exception as e:
-            self._log_view_hook_failure(view, e, "Error in server_push: %s", e, traceback=True)
-
-    async def _run_server_push_turn_offloaded(
-        self, view: Any, events: Tuple[Dict[str, Any], ...]
-    ) -> None:
-        """One worker hop for a whole server-push turn (#3074, worker pool on).
-
-        :meth:`_run_server_push_turn` with the per-frame work moved off the
-        asyncio event loop onto the session's pool thread: Django's stale
-        DB-connection check, every push's state and hook, the skip decision,
-        the state sync, the render and diff all run in ONE ``sync_to_async``
-        hop, where the stock path makes one hop per hook, one for the render
-        and one (in ``dispatch``) for the connection check. On the loop, the
-        Rust patch JSON is spliced into the frame as is, instead of being
-        parsed and re-serialised, whenever the frame carries nothing else.
-
-        Same contract as the stock turn: the caller holds ``_render_lock``,
-        which this releases; the wire version is allocated on the loop after
-        the hop and before the send, under the lock, so frames stay in
-        order; a raising hook is logged and skipped; nothing renders unless
-        some hook asked for it.
-
-        The root (#4152, ADR-038) is authorized against a fresh session INSIDE
-        the hop, after the connection check and before any hook; a refusal
-        runs no hook and gets the stock turn's denial. Its declared state is
-        then committed on the loop, after the hop and before the frame: the
-        render already ran in the hop, so a commit that fails or is deferred
-        withholds the frame and discards the unseen diff baseline (the next
-        update is full HTML), as a withheld stock frame does. A root whose
-        ``check_permissions`` is ``async def`` keeps the stock path.
-        """
-        from ._view_hooks import _hook_step
-        from .sync_turn import run_sync_step
-
-        try:
-            dispatch_work = False
-            try:
-                if self.view_instance is not view:
-                    return
-
-                def push_turn() -> Tuple[List[BaseException], bool, bool]:
-                    failures: List[BaseException] = []
-                    applied = render = False
-                    for event in events:
-                        if self.view_instance is not view:
-                            break
-                        try:
-                            hook = self._prepare_server_push(view, event)
-                            if hook is not None:
-                                handler_fn, payload = hook
-                                # The stock turn reaches the handler through ``call_hook``
-                                # (a ``hook`` step); this one-hop turn must enter the same
-                                # step, or the handler runs without the wrapper (#3646).
-                                run_sync_step(view, _hook_step(handler_fn), handler_fn, **payload)
-                        except Exception as exc:  # noqa: BLE001 - logged on the loop
-                            failures.append(exc)
-                            continue
-                        applied = True
-                        if not _resolve_skip_render(view):
-                            render = True
-                    return failures, applied, render
-
-                result = await self._run_offloaded_turn(view, push_turn)
-                if result is None:
-                    return
-                for exc in result.failures:
-                    self._log_view_hook_failure(
-                        view, exc, "Error in server_push: %s", exc, traceback=True
-                    )
-                # Set before a render error surfaces, as the stock turn does:
-                # start_async work the hooks queued still runs (finally below).
-                dispatch_work = result.applied
-                if self.view_instance is not view or not result.applied:
-                    return
-                # A hook that changed ``push_scope`` moves the session's
-                # scoped-push groups now, under the render lock (#3004) --
-                # before a render error surfaces, as in the stock turn.
-                from .push import sync_push_scope_groups
-
-                await sync_push_scope_groups(self, view)
-                if self.view_instance is not view:
-                    return
-                if not result.render:
-                    # No frame of its own (#3034): a push has no ``ref`` to
-                    # acknowledge, and a bare noop let the client end an
-                    # in-flight user event's loading state early. Queued side
-                    # effects still go out, and the hooks' session writes are
-                    # stored (#4168).
-                    await self._store_no_frame_session_writes(view, "push")
-                    await self._flush_all_pending("push")
-                    return
-                rendered = await self._finish_offloaded_render(view, result)
-                if rendered is not None:
-                    await self._send_broadcast_render(rendered)
-            finally:
-                self._end_explicit_turn(view)
-                self._render_lock.release()
-                if dispatch_work and self.view_instance is view:
-                    await self._dispatch_async_work(event_name=None)
-        except Exception as e:
-            self._log_view_hook_failure(view, e, "Error in server_push: %s", e, traceback=True)
+    async def _send_server_turn(self, view: Any, work: "ServerWork") -> bool:
+        if work.offloaded is not None:
+            rendered = await self._finish_offloaded_render(view, work.offloaded)
+        else:
+            rendered = await self._render_background(view)
+        if rendered is None:
+            return False
+        await self._send_background_render(rendered, work.frame)
+        return True
 
     async def _run_offloaded_turn(
-        self, view: Any, body: Callable[[], Tuple[List[BaseException], bool, bool]]
+        self, view: Any, work: "ServerWork"
     ) -> Optional["_OffloadedTurn"]:
         """Run one server-originated turn in ONE worker hop (#3074, #4152, #4166).
 
-        The shared core of the worker pool's push, tick and ``db_notify``
-        turns. On the session's thread, in a single ``sync_to_async`` hop:
+        On the session's thread, in a single ``sync_to_async`` hop, instead of
+        one hop per hook, one for the render and one for the connection check:
         Django's stale DB-connection check; a fresh authorization of the root
-        (ADR-038; a refusal runs nothing else); ``body()``, the
-        turn's own hooks, which returns ``(failures, applied, render)``; then,
-        when something applied and asked for a render, the render and diff.
+        (ADR-038; a refusal runs nothing else); the turn's hooks; then, when
+        one completed and asked for a render, the render and diff.
 
-        Returns None when the root was refused (the stock denial has
-        been sent), else an :class:`_OffloadedTurn`. A cancelled hop drops the
-        diff baseline, since its render may have run. The caller holds the
-        render lock and finishes with :meth:`_finish_offloaded_render`.
+        Returns None when the root was refused (the denial has been sent).
+        Raises what the hooks raised; a render that raised is returned, for
+        :meth:`_finish_offloaded_render`, which the caller finishes with. A
+        cancelled hop drops the diff baseline, since its render may have run.
+        The caller holds the render lock.
         """
         runtime = getattr(self, "_runtime", None)
         tenant = getattr(view, "_tenant", None)
@@ -6160,23 +5684,23 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
 
             close_old_connections()
             # One fresh authority for the whole turn (ADR-038 E3-3),
-            # before any hook, as the stock turn does.
+            # before any hook, as a turn run from the loop does.
             try:
                 if runtime is None:
                     raise PermissionError("no runtime owns this view")
                 runtime.authorize_explicit_turn_sync(view)
             except Exception:  # noqa: BLE001 — never stringified
                 return None
-            failures, applied, render = body()
+            work.run_sync(self, view)
             rendered: Any = None
             render_error: Optional[BaseException] = None
-            if applied and render and self.view_instance is view:
+            if work.ran and work.render and self.view_instance is view:
                 try:
                     with _tenant_context(tenant):
                         rendered = render_background_sync(view, runtime) or False
                 except Exception as exc:  # noqa: BLE001 - re-raised on the loop
                     render_error = exc
-            return _OffloadedTurn(failures, applied, render, rendered, render_error)
+            return _OffloadedTurn(rendered, render_error)
 
         try:
             result = await settle_render_operation(sync_to_async(turn)())
@@ -6203,7 +5727,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         runtime = getattr(self, "_runtime", None)
         rendered: Any = result.rendered
         snapshot_fields: Dict[str, Any] = {}
-        if result.render and self.view_instance is view:
+        if self.view_instance is view:
             committed = await self._commit_explicit_background_turn(view)
             if committed is None:
                 if rendered:
@@ -6260,31 +5784,27 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             return None
         return snapshot_fields
 
-    async def _send_broadcast_render(self, rendered: BackgroundRender) -> None:
-        """Send a server-push render as the stock turn does, but splice the
-        Rust patch JSON into the frame when the frame carries nothing else.
+    async def _send_background_render(
+        self, rendered: BackgroundRender, frame: Dict[str, Any]
+    ) -> None:
+        """Send a server-originated turn's render, tagged with ``frame``.
 
-        The spliced frame is the same JSON object ``_send_update`` builds
-        (``type``, ``patches``, ``version``, ``broadcast``, ``source``,
-        ``effects``; see :func:`broadcast_render_text`); it
-        skips a ``fast_json_loads`` + ``json.dumps`` round trip of the patches
-        on the event loop. Anything that adds fields (DEBUG's debug payload,
-        parameter contracts, a signed snapshot) takes the
-        ``_send_update`` path unchanged. One wire version per frame, allocated
-        (and recovery armed) before any branch.
+        A broadcast's Rust patch JSON is spliced into the frame when the frame
+        carries nothing else. It is then the same JSON object ``_send_update``
+        builds (:func:`broadcast_render_text`), without a ``fast_json_loads`` +
+        ``json.dumps`` round trip of the patches on the event loop. Anything
+        that adds fields (DEBUG's debug payload, parameter contracts, a signed
+        snapshot) takes ``_send_update``. One wire version per frame, allocated
+        (and recovery armed with the pre-strip HTML, #1817) before any branch.
         """
         html, patches = rendered.html, rendered.patches
         version = self._next_version_armed(html)
         if patches is None:
             await self._send_update(
-                html=rendered.content,
-                version=version,
-                broadcast=True,
-                source="broadcast",
-                **rendered.send_fields,
+                html=rendered.content, version=version, **frame, **rendered.send_fields
             )
             return
-        if isinstance(patches, str) and not rendered.send_fields:
+        if isinstance(patches, str) and frame.get("broadcast") and not rendered.send_fields:
             from django.conf import settings
 
             if not getattr(settings, "DEBUG", False):
@@ -6306,13 +5826,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 return
         if isinstance(patches, str):
             patches = fast_json_loads(patches)
-        await self._send_update(
-            patches=patches,
-            version=version,
-            broadcast=True,
-            source="broadcast",
-            **rendered.send_fields,
-        )
+        await self._send_update(patches=patches, version=version, **frame, **rendered.send_fields)
 
     async def _broadcast_effects(
         self, errors: Optional[List[BaseException]] = None
@@ -6320,15 +5834,6 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         from ._render_frame import adrain_effects
 
         return await adrain_effects(self.view_instance, errors=errors)
-
-    async def _apply_server_push(self, view: Any, event: Dict[str, Any]) -> None:
-        """Apply one push's ``state`` and call its handler (the push's hook)."""
-        hook = self._prepare_server_push(view, event)
-        if hook is not None:
-            handler_fn, payload = hook
-            # An ``async def`` hook is awaited on the loop; a sync one runs
-            # off it, as it always has.
-            await call_hook(handler_fn, **payload)
 
     @staticmethod
     def _prepare_server_push(
@@ -6605,119 +6110,15 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
     async def _db_notify_locked(self, view: Any, message: Dict[str, Any]) -> None:
         """The locked part of :meth:`_db_notify_to_view` (a ``push``/``db_notify`` turn).
 
-        Caller holds ``_render_lock``; this always releases it. With the
-        worker pool on, a sync ``handle_info`` on a view whose
-        ``check_permissions`` is sync takes the one-hop turn
-        (:meth:`_run_db_notify_turn_offloaded`, #4166).
+        Caller holds ``_render_lock``; this always releases it.
         """
-        from .worker_pool import offload_enabled
+        from ._server_turn import NotifyWork
 
-        pooled = offload_enabled()
-        if pooled and self._offloads_server_turn(view, "info"):
-            await self._run_db_notify_turn_offloaded(view, message)
-            return
-        dispatch_work = False
-        try:
-            if pooled:
-                # ``dispatch`` skipped Channels' per-message DB-connection
-                # check for this message (#4166): run it once, before any
-                # hook touches the DB, inside the ``try`` so the render lock
-                # is released whatever it raises.
-                from channels.db import aclose_old_connections
+        await self._locked_server_turn(view, NotifyWork(message))
 
-                await aclose_old_connections()
-            if self.view_instance is not view:
-                return
-            if not await self._authorize_explicit_consumer_turn(view):
-                return
-            handler = getattr(self.view_instance, "handle_info", None)
-            if handler and callable(handler):
-                try:
-                    await call_hook(handler, message)
-                    # start_async work handle_info queued runs once the
-                    # lock is released (#2955).
-                    dispatch_work = True
-                except Exception as exc:  # noqa: BLE001
-                    self._log_handle_info_failure(view, exc)
-                    return
-
-            if self.view_instance is not view:
-                return
-            # handle_info may have moved the session (#3004).
-            from .push import sync_push_scope_groups
-
-            await sync_push_scope_groups(self, view)
-            if self.view_instance is not view:
-                return
-            # _resolve_skip_render owns the decision (#2834):
-            # _force_full_html (#1981, set_changed_keys()) wins over
-            # _skip_render — the explicitly requested forced render must
-            # not be silently dropped (#1646 class), and the skip flag
-            # is consumed here either way.
-            if _resolve_skip_render(self.view_instance):
-                # No noop frame for a notification (#3034), as for
-                # server_push; queued side effects still go out, and the
-                # hook's session writes are stored (#4168).
-                await self._store_no_frame_session_writes(view, "db_notify")
-                await self._flush_all_pending("notify")
-                return
-
-            rendered = await self._render_background(view)
-            if rendered is None:
-                return
-            html, patches = rendered.html, rendered.patches
-
-            if patches is not None:
-                if isinstance(patches, str):
-                    patches = fast_json_loads(patches)
-                # Render-send: arm recovery so _recovery_version tracks this
-                # db_notify broadcast's version (#1817), mirroring server_push.
-                # ``html`` is the pre-strip render from render_with_diff() above.
-                await self._send_update(
-                    patches=patches,
-                    version=self._next_version_armed(html),
-                    broadcast=True,
-                    source="broadcast",
-                    **rendered.send_fields,
-                )
-            else:
-                await self._send_update(
-                    html=rendered.content,
-                    version=self._next_version_armed(html),
-                    broadcast=True,
-                    source="broadcast",
-                    **rendered.send_fields,
-                )
-            await self._flush_notify_activity(view)
-        finally:
-            self._end_explicit_turn(view)
-            self._render_lock.release()
-            if dispatch_work and self.view_instance is view:
-                await self._dispatch_async_work(event_name=None)
-
-    @staticmethod
-    async def _store_no_frame_session_writes(view: Any, source: str) -> None:
-        """A server-originated turn that renders nothing has no commit: store
-        what its hooks wrote to ``request.session`` anyway, for both exposure
-        policies (#4168). Free when nothing was written."""
-        from .runtime import store_turn_session_writes
-
-        await store_turn_session_writes(view, source)
-
-    def _log_handle_info_failure(self, view: Any, exc: BaseException) -> None:
-        self._log_view_hook_failure(
-            view,
-            exc,
-            "db_notify: handle_info raised on %s: %s",
-            view.__class__.__name__,
-            exc,
-            traceback=True,
-        )
-
-    async def _flush_notify_activity(self, view: Any) -> None:
-        """After a ``db_notify`` frame: drain the deferred events of an
-        activity ``handle_info`` flipped to visible, in the same round-trip
-        (v0.7.0). A safe no-op when no deferred events exist."""
+    async def _release_activity_events(self, view: Any) -> None:
+        """After a server turn's frame: dispatch the events that waited for an
+        activity its hooks made visible (v0.7.0). A no-op when none did."""
         current = self.view_instance
         if current is not None and hasattr(current, "_flush_deferred_activity_events"):
             try:
@@ -6736,94 +6137,9 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 self._log_view_hook_failure(
                     view,
                     exc,
-                    "dj_activity: deferred-event flush raised (db_notify path)",
+                    "dj_activity: deferred-event flush raised (server turn)",
                     traceback=True,
                 )
-
-    @staticmethod
-    def _offloads_server_turn(view: Any, hook_role: str) -> bool:
-        """Whether a tick or ``db_notify`` turn takes the pool's one hop (#4166).
-
-        ``hook_role`` is ``"tick"`` or ``"info"`` (the view's ``handle_<role>``).
-        Called with the pool on. An ``async def`` hook must run on the loop,
-        and a root whose ``check_permissions`` is ``async def`` is
-        authorized on the loop before its hook: both keep the stock path, as
-        for the push turn (#4152).
-        """
-        from .auth.core import has_async_check_permissions
-
-        if view is None:
-            return False
-        if has_async_check_permissions(view):
-            return False
-        hook = getattr(view, "handle_" + hook_role, None)
-        return not (hook is not None and callable(hook) and is_async_hook(hook))
-
-    async def _run_db_notify_turn_offloaded(self, view: Any, message: Dict[str, Any]) -> None:
-        """One worker hop for a ``db_notify`` turn (#4166, worker pool on).
-
-        :meth:`_db_notify_locked` through :meth:`_run_offloaded_turn`: the
-        connection check, an explicit root's authorization, ``handle_info``,
-        the skip decision and the render run in ONE hop; an explicit root's
-        commit runs on the loop before the frame, and a failed commit
-        withholds the frame and drops the diff baseline. Same contract as the
-        stock turn: releases ``_render_lock``; a raising ``handle_info`` is
-        logged, renders nothing and dispatches no work.
-        """
-        from ._view_hooks import _hook_step
-        from .sync_turn import run_sync_step
-
-        dispatch_work = False
-        try:
-            if self.view_instance is not view:
-                return
-            handler = getattr(view, "handle_info", None)
-            has_handler = bool(handler and callable(handler))
-
-            def notify_turn() -> Tuple[List[BaseException], bool, bool]:
-                if handler is not None and has_handler:
-                    try:
-                        # The stock turn reaches it through ``call_hook``: the
-                        # same ``hook`` step (#3646).
-                        run_sync_step(view, _hook_step(handler), handler, message)
-                    except Exception as exc:  # noqa: BLE001 - logged on the loop
-                        return [exc], False, False
-                return [], True, not _resolve_skip_render(view)
-
-            result = await self._run_offloaded_turn(view, notify_turn)
-            if result is None:
-                return
-            if result.failures:
-                self._log_handle_info_failure(view, result.failures[0])
-                return
-            # start_async work handle_info queued runs once the lock is
-            # released (#2955).
-            dispatch_work = has_handler
-            if self.view_instance is not view:
-                return
-            # handle_info may have moved the session (#3004).
-            from .push import sync_push_scope_groups
-
-            await sync_push_scope_groups(self, view)
-            if self.view_instance is not view:
-                return
-            if not result.render:
-                # No noop frame for a notification (#3034); queued side
-                # effects still go out, and the hook's session writes are
-                # stored (#4168).
-                await self._store_no_frame_session_writes(view, "db_notify")
-                await self._flush_all_pending("notify")
-                return
-            rendered = await self._finish_offloaded_render(view, result)
-            if rendered is None:
-                return
-            await self._send_broadcast_render(rendered)
-            await self._flush_notify_activity(view)
-        finally:
-            self._end_explicit_turn(view)
-            self._render_lock.release()
-            if dispatch_work and self.view_instance is view:
-                await self._dispatch_async_work(event_name=None)
 
     async def _render_background(
         self, view: Any, *, skip_unchanged: bool = False
@@ -6989,188 +6305,11 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
     async def _tick_locked(self, view: Any) -> bool:
         """The locked part of :meth:`_tick_once` (a ``push``/``tick`` turn).
 
-        Caller holds ``_render_lock``; this always releases it. With the
-        worker pool on, a sync ``handle_tick`` on a view whose
-        ``check_permissions`` is sync takes the one-hop turn
-        (:meth:`_run_tick_turn_offloaded`, #4166).
+        Caller holds ``_render_lock``; this always releases it.
         """
-        from .worker_pool import offload_enabled
+        from ._server_turn import TickWork
 
-        if offload_enabled() and self._offloads_server_turn(view, "tick"):
-            return await self._run_tick_turn_offloaded(view)
-        dispatch_work = False
-        try:
-            if self.view_instance is not view:
-                return False
-            if not await self._authorize_explicit_consumer_turn(view):
-                return False
-            # Snapshot state before tick to detect changes
-            pre_assigns = _snapshot_assigns(self.view_instance)
-
-            await call_tick(self.view_instance)
-            # start_async work handle_tick queued runs once the lock is
-            # released (#2955).
-            dispatch_work = True
-
-            if self.view_instance is not view:
-                return False
-            # handle_tick may have moved the session (#3004).
-            from .push import sync_push_scope_groups
-
-            await sync_push_scope_groups(self, view)
-            if self.view_instance is not view:
-                return False
-            # Views can set _skip_render = True inside handle_tick to
-            # suppress the re-render cycle entirely (e.g. an early return
-            # for a non-host session), which also skips the second
-            # _snapshot_assigns() call below — the expensive half of the
-            # tick's change-detection cost (#2822). _resolve_skip_render
-            # owns the decision (#2834): it consumes the flag so a stale
-            # True never leaks into the next tick, and _force_full_html
-            # (#1981) wins over _skip_render — a handler that explicitly
-            # asked for a forced full-HTML render must not be silently
-            # dropped by a concurrently-set _skip_render.
-            if _resolve_skip_render(self.view_instance):
-                logger.debug(
-                    "[djust] Tick on %s skipped render via _skip_render",
-                    self.view_instance.__class__.__name__,
-                )
-                await self._store_no_frame_session_writes(view, "tick")  # #4168
-                await self._flush_all_pending("tick")
-                return False
-
-            # Skip render if tick handler didn't change any state.
-            # Honor _force_full_html (set by set_changed_keys(), #1981)
-            # like the event paths do (runtime.py) — an
-            # in-place mutation inside handle_tick is invisible to the
-            # snapshot, so without this guard the hatch would be
-            # silently dropped on the tick path (#1646 parallel-path).
-            force_full_html = getattr(self.view_instance, "_force_full_html", False)
-            post_assigns = _snapshot_assigns(self.view_instance)
-            if (
-                pre_assigns == post_assigns
-                and not force_full_html
-                and not rows_written(self.view_instance)
-            ):
-                logger.debug(
-                    "[djust] Tick on %s produced no state changes, skipping render",
-                    self.view_instance.__class__.__name__,
-                )
-                await self._store_no_frame_session_writes(view, "tick")  # #4168
-                await self._flush_all_pending("tick")
-                return False
-
-            rendered = await self._render_background(view)
-            if rendered is None:
-                return False
-            await self._send_tick_render(rendered)
-            return True
-        finally:
-            self._end_explicit_turn(view)
-            self._render_lock.release()
-            if dispatch_work and self.view_instance is view:
-                await self._dispatch_async_work(event_name=None)
-
-    async def _run_tick_turn_offloaded(self, view: Any) -> bool:
-        """One worker hop for a tick turn (#4166, worker pool on).
-
-        :meth:`_tick_locked` through :meth:`_run_offloaded_turn`: an explicit
-        root's authorization, the change-detection snapshots around
-        ``handle_tick``, the skip decision and the render run in ONE hop (the
-        render lock is held across it, so nothing else changes the view
-        between the snapshots and the call); an explicit root's commit runs on
-        the loop before the frame, and a failed commit withholds the frame and
-        drops the diff baseline. Same contract as the stock tick: releases
-        ``_render_lock``; ``handle_tick`` raising propagates and dispatches no
-        work; a failure after it ran dispatches its work, then propagates.
-        """
-        from .sync_turn import run_sync_step
-
-        dispatch_work = False
-        try:
-            if self.view_instance is not view:
-                return False
-            decision = {"skip": False}
-
-            def tick_turn() -> Tuple[List[BaseException], bool, bool]:
-                before = _snapshot_assigns(view)
-                run_sync_step(view, "tick", view.handle_tick)
-                # handle_tick ran: a later failure is reported after the
-                # caller marks its queued work for dispatch, as in the stock
-                # path.
-                try:
-                    if _resolve_skip_render(view):
-                        decision["skip"] = True
-                        return [], True, False
-                    if getattr(view, "_force_full_html", False):
-                        return [], True, True
-                    unchanged = before == _snapshot_assigns(view) and not rows_written(view)
-                    return [], True, not unchanged
-                except Exception as exc:  # noqa: BLE001 - re-raised on the loop
-                    return [exc], True, False
-
-            result = await self._run_offloaded_turn(view, tick_turn)
-            if result is None:
-                return False
-            # start_async work handle_tick queued runs once the lock is
-            # released (#2955).
-            dispatch_work = True
-            if result.failures:
-                raise result.failures[0]
-            if self.view_instance is not view:
-                return False
-            # handle_tick may have moved the session (#3004).
-            from .push import sync_push_scope_groups
-
-            await sync_push_scope_groups(self, view)
-            if self.view_instance is not view:
-                return False
-            if not result.render:
-                logger.debug(
-                    "[djust] Tick on %s %s",
-                    view.__class__.__name__,
-                    "skipped render via _skip_render"
-                    if decision["skip"]
-                    else "produced no state changes, skipping render",
-                )
-                await self._store_no_frame_session_writes(view, "tick")  # #4168
-                await self._flush_all_pending("tick")
-                return False
-            rendered = await self._finish_offloaded_render(view, result)
-            if rendered is None:
-                return False
-            await self._send_tick_render(rendered)
-            return True
-        finally:
-            self._end_explicit_turn(view)
-            self._render_lock.release()
-            if dispatch_work and self.view_instance is view:
-                await self._dispatch_async_work(event_name=None)
-
-    async def _send_tick_render(self, rendered: BackgroundRender) -> None:
-        """Send a tick's render, tagged ``source="tick"`` (#560)."""
-        html, patches = rendered.html, rendered.patches
-        if patches is not None:
-            if isinstance(patches, str):
-                patches = fast_json_loads(patches)
-            # Render-send: arm recovery so _recovery_version tracks this
-            # tick's version (#1817). ``html`` is the pre-strip render from
-            # render_with_diff().
-            await self._send_update(
-                patches=patches,
-                version=self._next_version_armed(html),
-                event_name="tick",
-                source="tick",
-                **rendered.send_fields,
-            )
-            return
-        await self._send_update(
-            html=rendered.content,
-            version=self._next_version_armed(html),
-            event_name="tick",
-            source="tick",
-            **rendered.send_fields,
-        )
+        return await self._locked_server_turn(view, TickWork())
 
     @classmethod
     async def broadcast_reload(cls, file_path: str) -> None:

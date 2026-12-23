@@ -247,10 +247,10 @@ class TestTick:
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
 class TestSseTick:
-    """``ViewRuntime._tick_body``, the SSE twin of the WebSocket tick (#3809, slice 1).
+    """The tick over SSE (#3809, slice 1).
 
-    It makes the same "did ``handle_tick`` change anything" decision as ``TestTick`` with its own
-    ``_snapshot_assigns`` pair, so a stream insert has to count there too: with a plain
+    It is the turn ``TestTick`` runs (``_server_turn.TickWork``), sent another way, so a stream
+    insert has to count there too: with a plain
     ``dict`` compare of the assigns a stream-only tick would be dropped as idle and the row would
     never reach an SSE client.
     """
@@ -445,12 +445,8 @@ class TestCallSiteInventory:
         # passes the function rather than calling it)
         ("python/djust/runtime.py", "_dispatch_event_render"): 2,
         ("python/djust/runtime.py", "_dispatch_single_event_body"): 2,
-        # the SSE tick (``TestSseTick``): the pre/post pair of ``handle_tick``
-        ("python/djust/runtime.py", "_tick_body"): 2,
-        # the consumer: its deferred twin and the tick
-        ("python/djust/websocket.py", "_dispatch_single_event_body"): 2,
-        ("python/djust/websocket.py", "_tick_locked"): 2,
-        ("python/djust/websocket.py", "tick_turn"): 2,
+        # the tick, over both transports: the pre/post pair of ``handle_tick``
+        ("python/djust/_server_turn.py", "calls"): 2,
     }
 
     def test_the_call_sites_are_exactly_the_ones_this_file_covers(self):

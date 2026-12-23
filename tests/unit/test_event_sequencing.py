@@ -174,43 +174,6 @@ class TestSendUpdateSourceAndRef:
         assert msg["ref"] == 7
 
 
-class TestSendNoopRef:
-    """Test that _send_noop passes ref field."""
-
-    @pytest.mark.asyncio
-    async def test_noop_includes_ref(self):
-        consumer = LiveViewConsumer()
-        sent_messages = []
-
-        async def mock_send_json(msg):
-            sent_messages.append(msg)
-
-        consumer.send_json = mock_send_json
-
-        await consumer._send_noop(ref=99)
-
-        assert len(sent_messages) == 1
-        msg = sent_messages[0]
-        assert legacy_type(msg) == "noop"
-        assert msg["ref"] == 99
-
-    @pytest.mark.asyncio
-    async def test_noop_omits_ref_when_none(self):
-        consumer = LiveViewConsumer()
-        sent_messages = []
-
-        async def mock_send_json(msg):
-            sent_messages.append(msg)
-
-        consumer.send_json = mock_send_json
-
-        await consumer._send_noop()
-
-        assert len(sent_messages) == 1
-        msg = sent_messages[0]
-        assert "ref" not in msg
-
-
 class TestTickYieldsToEvents:
     """Test that ticks skip when a user event is being processed."""
 

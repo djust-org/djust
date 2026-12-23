@@ -80,6 +80,7 @@ from ._background_render import snapshot_delivers_nothing, sync_reports_render_n
 if TYPE_CHECKING:
     from ._async_batch import AsyncBatch
     from ._exposure_children import ChildStateSession
+    from ._server_turn import ServerWork
 
 from ._class_snapshot import attribute_names
 from ._late_save import LateSaveDropped
@@ -5152,13 +5153,14 @@ class ViewRuntime(RuntimeTurnPort):
         params: Dict[str, Any],
         event_ref: Optional[int] = None,
     ) -> None:
-        """Lock-free single queued-event re-dispatch (the WS ``_dispatch_single_event`` twin).
+        """Dispatch one released activity event, on every transport, without taking a lock.
 
         Re-runs validate → handler → render for ONE deferred ``(event_name, params)``
         pair WITHOUT acquiring a lock and WITHOUT re-entering ``event_context`` —
         the caller (``_flush_deferred_activity_events`` → the ActivityMixin flush)
         already runs inside ``event_context`` (which on WS holds the borrowed
-        ``_render_lock``). Invariants mirror the WS path (websocket.py:1456-1626):
+        ``_render_lock``). On a socket, a server turn's drain comes here through
+        the consumer, which authorizes each event first. Invariants:
 
         * The activity gate is NOT re-run — events reach this path only because
           the flush already decided they should dispatch (re-gating would re-queue
@@ -5254,11 +5256,7 @@ class ViewRuntime(RuntimeTurnPort):
         snapshot_fields = await self._explicit_event_snapshot(view)
 
         # _resolve_skip_render owns the skip decision (#2834/#2847) — the same
-        # resolution as dispatch_event / server_push / db_notify / tick. This
-        # twin previously read the two flags inline and resolved the collision
-        # the pre-#2834 way: with BOTH flags set the noop branch won, silently
-        # dropping the forced full render AND leaking ``_force_full_html``
-        # into a later unrelated turn (the #1646 "hatch dropped" class). The
+        # resolution as dispatch_event / server_push / db_notify / tick. The
         # helper consumes ``_skip_render`` whenever set (a stale True never
         # leaks) and lets ``_force_full_html`` win.
         skip_render = _resolve_skip_render(view)
@@ -8806,21 +8804,17 @@ class ViewRuntime(RuntimeTurnPort):
         await self._flush_all_pending(source)
 
     # ------------------------------------------------------------------ #
-    # Server-originated turns without a channel layer: SSE (#3809).
+    # Server-originated turns over SSE (#3809).
     #
-    # The WebSocket consumer owns the server push, the tick and their render
-    # lock (``LiveViewConsumer._server_push_to_view`` / ``_run_tick``); both are
-    # wired to the channel layer and to the consumer's own lock, so the runtime
-    # cannot run them for a socket. An SSE session has no channel layer: its
-    # sessions live in this process, and the view's own code is the only caller.
-    # These are the SSE twins of those two turns, on the session's render lock
-    # borrowed through ``transport.event_context`` (the #560 version-interleave
+    # The turn itself is the WebSocket's: ``_server_turn.run_server_turn``. What
+    # is here is what differs. A socket's consumer owns its lock, its queue of
+    # deferred pushes and its worker-pool hop; an SSE session borrows its render
+    # lock through ``transport.event_context`` (the #560 version-interleave
     # guard; a runtime-local lock would not serialize against the event spine).
     # ``push_to_view`` groups, push scopes and ``db_notify`` arrive through the
     # channel layer: each SSE view's ``SSEChannelMember`` (``_sse_channels``)
     # joins the same groups as the WebSocket consumer and hands each message to
-    # :meth:`server_push` / :meth:`db_notify` below (#3885). What stays
-    # WebSocket-only over SSE is the worker-pool offload of a push turn.
+    # :meth:`server_push` / :meth:`db_notify` below (#3885).
     #
     # Back-pressure. A WebSocket tick or push awaits ``send`` under the render
     # lock, so a client that does not read slows them. An SSE frame is a
@@ -9021,11 +9015,17 @@ class ViewRuntime(RuntimeTurnPort):
         free (#2955), even when the render failed. Returns ``False`` only when
         ``lock_wait`` ran out before the locks were free (nothing ran).
         """
-        applied = [False]
+        from ._server_turn import NotifyWork, PushWork
+
+        work: Optional[ServerWork] = None
         try:
             async with self._server_turn_locks(view, lock_wait):
                 events = take()
                 if events and self.view_instance is view:
+                    if source == "db_notify":
+                        work = NotifyWork(events[0])
+                    else:
+                        work = PushWork(events)
                     turn = Turn(
                         "push",
                         self.turn_transport,
@@ -9038,7 +9038,13 @@ class ViewRuntime(RuntimeTurnPort):
                     turn._locked = True
 
                     async def body(_turn: Turn) -> None:
-                        await self._server_push_body(view, events, applied)
+                        # NOTIFY messages are the application's: nothing is
+                        # added to those.
+                        _shared_render.expect(view, [dict(event) for event in events])
+                        try:
+                            await self._locked_server_turn(view, work)
+                        finally:
+                            _shared_render.settle(view)
 
                     await run_turn(turn, body)
         except _TurnLockBusy:
@@ -9055,93 +9061,47 @@ class ViewRuntime(RuntimeTurnPort):
                 level="warning",
                 traceback=True,
             )
-        if applied[0] and self.view_instance is view:
+        if work is not None and work.ran and self.view_instance is view:
             self._dispatch_async_work(None)
         return True
 
-    async def _server_push_body(
-        self, view: Any, events: List[Dict[str, Any]], applied: List[bool]
-    ) -> None:
-        """Apply the pushes, render once, send. Sets ``applied[0]`` once a hook ran.
+    async def _locked_server_turn(self, view: Any, work: "ServerWork") -> bool:
+        """Run a server-originated turn under the locks the caller holds, with
+        the view's tenant bound: :func:`djust._server_turn.run_server_turn`,
+        as on the socket. Whether a frame was sent."""
+        from ._server_turn import run_server_turn
 
-        The caller holds the render lock and has checked ``view`` is mounted.
-        ``LiveViewConsumer._run_server_push_turn``'s stock path: the handler is
-        the one ``_prepare_server_push`` allows (``handle_*``, ``@event_handler``
-        or ``@push_handler``; anything else is refused with a warning, and a
-        payload cannot name another), each hook runs in arrival order and a
-        raising one is logged and skipped, and the turn renders unless every
-        applied hook asked to skip. A push stamped for another tenant is
-        dropped here as well as on arrival: the turn that held the lock may
-        have moved the view (``push_tenant_matches``, as the WebSocket's drain
-        re-checks). A ``{"type": "db_notify", ...}`` entry is a NOTIFY: its
-        hook is ``handle_info(message)`` (#3885).
-        """
-        from .push import push_tenant_matches
-        from .websocket import LiveViewConsumer, _resolve_skip_render
+        try:
+            with _tenant_context(getattr(view, "_tenant", None)):
+                return await run_server_turn(self, view, work)
+        finally:
+            view.__dict__.pop("_djust_event_request", None)
 
+    # What ``run_server_turn`` asks of a runtime (``_server_turn.ServerTurnPort``).
+
+    async def _start_server_turn(self, view: Any, work: "ServerWork") -> bool:
         try:
             await self.authorize_explicit_turn(view)
         except Exception:  # noqa: BLE001 — no auth provider values on the wire/log
             if self.view_instance is view:
                 await self.deny_explicit_turn()
-            view.__dict__.pop("_djust_event_request", None)
-            return
-        try:
-            with _tenant_context(getattr(view, "_tenant", None)):
-                render = False
-                for event in events:
-                    try:
-                        if event.get("type") == "db_notify":
-                            handle_info = getattr(view, "handle_info", None)
-                            if not callable(handle_info):
-                                continue
-                            await call_hook(handle_info, event)
-                        elif not push_tenant_matches(view, event):
-                            continue
-                        else:
-                            hook = LiveViewConsumer._prepare_server_push(view, event)
-                            if hook is not None:
-                                handler_fn, payload = hook
-                                await call_hook(handler_fn, **payload)
-                    except Exception as exc:  # noqa: BLE001 — logged, the next push still runs
-                        from ._exposure_diagnostics import log_failure_for
+            return False
+        await work.run(self, view)
+        return True
 
-                        log_failure_for(
-                            logger,
-                            (view,),
-                            exc,
-                            "Error in server_push: %s",
-                            type(exc).__name__,
-                            level="warning",
-                            traceback=True,
-                        )
-                        if self.view_instance is not view:
-                            return
-                        continue
-                    applied[0] = True
-                    if not _resolve_skip_render(view):
-                        render = True
-                    if self.view_instance is not view:
-                        return
-                if not applied[0]:
-                    return
-                if not render:
-                    # No frame of its own (#3034): a push has no ``ref`` to acknowledge.
-                    # Its hooks' session writes are still stored (#4168).
-                    await store_turn_session_writes(view, "push")
-                    await self._flush_all_pending("push")
-                    return
-                if not await self.commit_explicit_turn(view, source="async"):
-                    return
-                snapshot_fields = await self._explicit_event_snapshot(view)
-                # NOTIFY messages are the application's: nothing is added to those.
-                _shared_render.expect(view, [dict(event) for event in events])
-                await self._render_async_result(
-                    None, snapshot_fields=snapshot_fields, source="broadcast", broadcast=True
-                )
-        finally:
-            _shared_render.settle(view)
-            view.__dict__.pop("_djust_event_request", None)
+    async def _sync_server_turn_groups(self, view: Any) -> None:
+        """Nothing: ``SSESessionTransport.event_context`` does it as each turn ends."""
+
+    async def _send_server_turn(self, view: Any, work: "ServerWork") -> bool:
+        if not await self.commit_explicit_turn(view, source="async"):
+            return False
+        snapshot_fields = await self._explicit_event_snapshot(view)
+        frame = {"event_name": None, **work.frame}
+        await self._render_async_result(snapshot_fields=snapshot_fields, **frame)
+        return True
+
+    async def _release_activity_events(self, view: Any) -> None:
+        await self._flush_deferred_activity_events()
 
     async def _run_tick(self, interval_ms: int) -> None:
         """The SSE twin of ``LiveViewConsumer._run_tick``: one :meth:`_tick_once`
@@ -9184,8 +9144,10 @@ class ViewRuntime(RuntimeTurnPort):
         if self._server_turn_busy(view) or self._client_backlogged():
             logger.debug("[djust] Tick on %s skipped — session busy", type(view).__name__)
             return False
+        from ._server_turn import TickWork
+
         sent = False
-        ran = [False]
+        work = TickWork()
         explicit_lock = self._explicit_event_lock
         try:
             async with explicit_lock, self.transport.event_context(view):
@@ -9204,60 +9166,15 @@ class ViewRuntime(RuntimeTurnPort):
 
                 async def body(_turn: Turn) -> None:
                     nonlocal sent
-                    sent = await self._tick_body(view, ran)
+                    sent = await self._locked_server_turn(view, work)
 
                 await run_turn(turn, body)
         finally:
             # start_async work handle_tick queued runs once the lock is free
             # (#2955), even when the render failed.
-            if ran[0] and self.view_instance is view:
+            if work.ran and self.view_instance is view:
                 self._dispatch_async_work(None)
         return sent
-
-    async def _tick_body(self, view: Any, ran: List[bool]) -> bool:
-        """The locked part of a tick: whether a frame was sent. ``ran[0]`` is set
-        once ``handle_tick`` has run."""
-        from ._view_hooks import call_tick
-        from .websocket import _resolve_skip_render, _snapshot_assigns
-
-        try:
-            await self.authorize_explicit_turn(view)
-        except Exception:  # noqa: BLE001 — no auth provider values on the wire/log
-            if self.view_instance is view:
-                await self.deny_explicit_turn()
-            view.__dict__.pop("_djust_event_request", None)
-            return False
-        try:
-            with _tenant_context(getattr(view, "_tenant", None)):
-                pre_assigns = _snapshot_assigns(view)
-                await call_tick(view)
-                ran[0] = True
-                if self.view_instance is not view:
-                    return False
-                if _resolve_skip_render(view):
-                    # No frame, no commit: the hook's session writes are
-                    # still stored (#4168).
-                    await store_turn_session_writes(view, "tick")
-                    await self._flush_all_pending("tick")
-                    return False
-                force_full_html = getattr(view, "_force_full_html", False)
-                if (
-                    pre_assigns == _snapshot_assigns(view)
-                    and not force_full_html
-                    and not rows_written(view)
-                ):
-                    await store_turn_session_writes(view, "tick")
-                    await self._flush_all_pending("tick")
-                    return False
-                if not await self.commit_explicit_turn(view, source="async"):
-                    return False
-                snapshot_fields = await self._explicit_event_snapshot(view)
-                await self._render_async_result(
-                    "tick", snapshot_fields=snapshot_fields, source="tick"
-                )
-                return True
-        finally:
-            view.__dict__.pop("_djust_event_request", None)
 
     def stop_server_work(self, view: Any = None) -> None:
         """Stop the tick and drop the queued pushes of ``view`` (every one when

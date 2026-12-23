@@ -81,7 +81,9 @@ RUNNERS = {"run_sync_step", "run_guarded_step", "run_teardown_step"}
 #: Helpers whose step is implied: name -> step.
 IMPLIED_STEP = {"call_teardown_hook": "lifecycle", "_lifecycle_step": "lifecycle"}
 #: The hook-calling helpers of ``_view_hooks``: the step comes from the hook's name.
-HOOK_CALLERS = {"call_hook", "call_hook_sync"}
+#: ``HookCall`` is one step of a server turn (``_server_turn``): what a ``ServerWork``
+#: yields is made with ``call_hook``, or in the hook's step inside the worker pool's hop.
+HOOK_CALLERS = {"call_hook", "call_hook_sync", "HookCall"}
 #: ``call_async_result`` / ``call_tick`` take the view and call one fixed hook.
 FIXED_HOOK_CALLERS = {
     "call_async_result": ("handle_async_result", "async"),
@@ -799,16 +801,6 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
         "websocket.py",
         "LiveViewConsumer._handle_request_html_locked",
         "self.view_instance._extract_liveview_content",
-    ): plumbing(_RENDER),
-    (
-        "websocket.py",
-        "LiveViewConsumer._dispatch_single_event_body",
-        "_sync_context_and_render",
-    ): plumbing(_RENDER),
-    (
-        "websocket.py",
-        "LiveViewConsumer._dispatch_single_event_body",
-        "_sync_strip_and_extract",
     ): plumbing(_RENDER),
     ("websocket.py", "LiveViewConsumer._hotreload_view", "_render_hot"): plumbing(_RENDER),
     ("websocket.py", "LiveViewConsumer._untrack_presence_of", "untrack_view_presence"): leaf(),

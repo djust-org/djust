@@ -715,13 +715,13 @@ async def test_a_push_turn_saves_like_any_turn_on_both_push_paths(
         monkeypatch.setattr(worker_pool, "configured_pool_size", lambda: pool)
     monkeypatch.setattr(worker_pool, "_pool", [])
     offloaded = []
-    real = LiveViewConsumer._run_server_push_turn_offloaded
+    real = LiveViewConsumer._run_offloaded_turn
 
     async def one_hop(self, *args, **kwargs):
         offloaded.append(1)
         return await real(self, *args, **kwargs)
 
-    monkeypatch.setattr(LiveViewConsumer, "_run_server_push_turn_offloaded", one_hop)
+    monkeypatch.setattr(LiveViewConsumer, "_run_offloaded_turn", one_hop)
     with _settings(DJUST_STATE_SAVE_INTERVAL=interval):
         key = await _page()
         comm, _ = await harness.mount_view(Deferred, key)
