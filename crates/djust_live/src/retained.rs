@@ -170,6 +170,7 @@ pub(super) fn report(view: &RustLiveViewBackend) -> HashMap<String, usize> {
             handles.capacity() * size_of::<(String, Value)>()
                 + handles.iter().map(|(k, _)| k.capacity()).sum::<usize>()
         })
+        + view.sleeping_vdom.as_ref().map_or(0, Vec::capacity)
         + pending;
     out.insert("template_source".to_string(), template_source);
     out.insert("state".to_string(), state);

@@ -207,6 +207,20 @@ These are counted bytes. What the allocator takes for them is higher: block roun
 
 **What changed in 2.0.** Until 2.0 a view held two whole fingerprint trees of its containers (the dirty-tracking baseline and the last render's), each about three times the size of the rows, and its own copy of the template source. The 1,000-row table above was 7.3 MB, of which 2.5 MB was those two trees; a 50 KB static page was 0.81 MB. Each fingerprint is now a 16-byte digest (#3998), which took the 1,000-row table to 4.8 MB, and the source text is shared. The smaller Rust tree and state copy of #4319 took it to 3.1 MB.
 
+### Idle pages
+
+The figures above are for a page in use. When nothing has rendered on an open page for a minute, djust packs the rendered tree and drops the render caches. The view stays as it is: attributes, timers, pushes, subscriptions and presence go on, and nothing in your code can tell. The next render unpacks the tree and renders the whole template once.
+
+For a table of 1,000 rows (`scripts/bench_turn_transports.py`'s table with a saved state, CPython 3.12, 20 open pages, one run on a shared 4-vCPU container), resident memory went from 8.1 to 4.5 MB per page, and the Rust side of it from 3.5 to 1.0 MB. The first event after that took about 47 ms instead of 9 ms, and the one after it 9 ms again. A small page (about 100 table rows or less) is left alone, because there is little to save.
+
+```python
+LIVEVIEW_CONFIG = {
+    "sleep_idle_pages_after": 300,  # seconds without a render; default 60, 0 = never
+}
+```
+
+djust looks at each page when its client sends a ping (every 30 seconds, WebSocket) or when the stream sends a keepalive (every 25 seconds, SSE), so a page sleeps up to half a minute or so later than the setting says.
+
 **What you can do about it**
 
 - **Render less of the list.** Memory follows the rows in state and the nodes on the page. Paginate, or follow [Large lists](large-lists.md): streams and `temporary_assigns` keep the rows out of the view's state.

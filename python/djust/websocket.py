@@ -2981,6 +2981,10 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 if any(getattr(v, "_presence_tracked", False) for v in self._mounted_views()):
                     await self.handle_presence_heartbeat(data)
                 await self.send_json({"type": "pong"})
+                from ._idle_sleep import sleep_if_idle
+
+                for consumer in self._view_consumers():
+                    await sleep_if_idle(consumer.view_instance, consumer._render_lock)
             elif msg_type == "live_redirect_mount":
                 await self.handle_live_redirect_mount(data)
             elif msg_type == "upload_register":
