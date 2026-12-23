@@ -107,7 +107,8 @@ time (`getattr(self, name)`) cannot be seen, so list it:
 Rows written elsewhere, by another visitor or a background job, are not seen by
 themselves. Use `poll`, or tell the view as you would for
 any rows it shows (`self.rows_changed()` from a push, a broadcast or a
-notification handler).
+notification handler). A push from the server renders the page too, but only the
+islands whose rows changed run their queries again.
 
 ## Lazy islands
 
