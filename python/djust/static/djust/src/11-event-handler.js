@@ -76,6 +76,32 @@ function _renderTokenToSend() {
     return _httpRenderDigest + '.' + _httpRenderShape;
 }
 
+// The token of the page GET's render, for the socket's first page mount: the
+// server then answers "unchanged" instead of sending the same HTML again. Only
+// while the DOM still has that render's shape. The page has no dj-id
+// attributes, and the mount's patches address nodes by them, so they are
+// written here, while the DOM is known to be the render: numbered from 1 in
+// document order, as a fresh render numbers them (to_base62, djust_vdom). A
+// server that sends the HTML after all overwrites them.
+function _mountRenderToken() {
+    const root = getLiveViewRoot();
+    const meta = document.querySelector(_RENDER_DIGEST_META);
+    const token = meta && meta.getAttribute('content');
+    // A <body> root also holds what is not the view's (this script, for one).
+    if (!token || !root || root === document.body || root.querySelector('[dj-id]')) return null;
+    if (domShape(root) !== token.split('.')[1]) return null;
+    let at = 0;
+    for (const element of root.querySelectorAll('*')) element.setAttribute('dj-id', _toBase62(++at));
+    return { token, elements: at };
+}
+
+function _toBase62(number) {
+    const digits = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    let out = '';
+    for (; number > 0; number = Math.floor(number / 62)) out = digits[number % 62] + out;
+    return out;
+}
+
 // Record what a fallback answer says about the render now on the page.
 function _noteRenderDigest(data, sent) {
     const whole = typeof data.html === 'string';

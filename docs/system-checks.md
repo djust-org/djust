@@ -2,7 +2,7 @@
 
 <!-- BEGIN GENERATED check-count: do not edit by hand; edit docs/checks/<ID>.md and run make generated-docs -->
 
-Quick reference for all 136 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
+Quick reference for all 137 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
 
 <!-- END GENERATED check-count -->
 
@@ -103,6 +103,7 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | V036 | LiveView | Retired | Retired in 2.0 when the spellings were refused (#4199): `parameter_policy="legacy"` or `cancel_async_on_disconnect`. Never emitted; the ID is not reused |
 | V037 | LiveView | Warning | A view that sets `sw_cacheable = True` reads the user, the session or persisted state |
 | V038 | LiveView | Error | A routed LiveView inherits a state field with a persistence or client grant |
+| V039 | LiveView | Warning | A view sets `live_queries` while `DJUST_LIVE_QUERIES` is off |
 | S001 | Security | Error | mark_safe() with f-string (XSS risk) |
 | S002 | Security | Warning | @csrf_exempt without justification comment |
 | S003 | Security | Warning | Bare except: pass swallows all exceptions |
@@ -753,6 +754,12 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 - **Method**: Compile the exposure contract of each concrete URL-routed LiveView.
 - **What it detects**: A base class or mixin grants persistence or client access to a state field. The concrete view must declare its own permissions. Render-only fields can be inherited.
 - **Fix**: Redeclare the named field on the concrete view with only the permissions it needs.
+
+### V039 — Live queries are not turned on
+- **Severity**: Warning
+- **Method**: Read `live_queries` from the class body of each LiveView, and the `DJUST_LIVE_QUERIES` setting.
+- **What it detects**: A view that sets `live_queries` in a project whose `DJUST_LIVE_QUERIES` setting is missing or false. No write is reported, so the page never refreshes by itself.
+- **Fix**: Set `DJUST_LIVE_QUERIES = True` for every process that writes the data, or remove `live_queries` from the view.
 
 <!-- END GENERATED check-sections:V -->
 
