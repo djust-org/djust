@@ -163,8 +163,8 @@ An undone guess fires `djust:local-rollback` on the scope element. It bubbles,
 and `event.detail` has the `key` and a `reason`: `error`, `rejected`,
 `rate_limited`, `disconnected`, `cancelled` or `timeout`. It does not fire when
 the handler answered and kept the old value, because the handler can say why. A
-failure inside background work does not fire it either: report that one from the
-callback, or listen for `djust:error`.
+failure inside background work does not fire it either. Catch the exception in
+the callback, or define `handle_async_result()`, and show the message from there.
 
 ```javascript
 document.addEventListener('djust:local-rollback', (event) => {
