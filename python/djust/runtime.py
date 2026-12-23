@@ -4253,6 +4253,7 @@ class ViewRuntime(RuntimeTurnPort):
             html, render_patches, rust_version = await sync_to_async(render_view_with_diff)(
                 view_instance
             )
+            rendered_root = html
             if hasattr(view_instance, "_strip_comments_and_whitespace"):
                 html = await sync_to_async(view_instance._strip_comments_and_whitespace)(html)
             if hasattr(view_instance, "_extract_liveview_content"):
@@ -4341,11 +4342,29 @@ class ViewRuntime(RuntimeTurnPort):
             # which a mount (content only) leaves as the previous view had it.
             mount_msg["root_poll"] = root_poll
 
-        # The mount frame always carries the freshly rendered HTML: restored
-        # declared state can combine fresh server state and a client snapshot,
-        # and HTML the client already holds is not proof that it matches.
+        # The mount frame carries the freshly rendered HTML: restored declared
+        # state can combine fresh server state and a client snapshot, and HTML
+        # the client already holds is not proof that it matches. The one proof
+        # is the token of the page GET's render (``_render_digest``), echoed by
+        # a client whose DOM still has that render's shape: when this render is
+        # the same one, the frame names it instead of repeating it.
         if html is not None:
-            mount_msg["html"] = html
+            unchanged = False
+            if data.get("render_digest") and not slot_target:
+                from ._render_digest import unchanged_mount
+
+                unchanged = await sync_to_async(unchanged_mount)(
+                    view_instance,
+                    request,
+                    rendered_root,
+                    html,
+                    data["render_digest"],
+                    data.get("render_elements"),
+                )
+            if unchanged:
+                mount_msg["unchanged"] = True
+            else:
+                mount_msg["html"] = html
             mount_msg["has_ids"] = "dj-id=" in html
             if getattr(view_instance, "_component_bindings", {}):
                 # This fresh HTML establishes the current diff baseline; an
