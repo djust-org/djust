@@ -911,11 +911,16 @@ class FormMixin:
         # A secret-like field is not synced back: the saved column (or what was typed) must not
         # land in ``form_data`` and so in the state the framework reports.
         withheld = form_withheld_field_names(form)
-        for field_name in form.fields:
+        many = {field.name for field in source._meta.many_to_many} if source is not None else ()
+        for field_name, field in form.fields.items():
             if field_name in withheld:
                 self.form_data[field_name] = ""
                 continue
-            if source is not None and hasattr(source, field_name):
+            if field_name in many or isinstance(field, forms.ModelMultipleChoiceField):
+                # The instance holds a manager here, not a value: keep what a page
+                # shows and posts back, the list of keys.
+                val = field.prepare_value(getattr(form, "cleaned_data", {}).get(field_name))
+            elif source is not None and hasattr(source, field_name):
                 val = getattr(source, field_name)
                 # FK fields: store PK, not the related object
                 if hasattr(val, "pk"):
