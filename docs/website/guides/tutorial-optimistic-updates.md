@@ -113,8 +113,15 @@ class Todo(models.Model):
 # myapp/views.py
 from djust import LiveView, state
 from djust.decorators import event_handler
+from djust.js import JS
 
 from .models import Todo
+
+
+def _toggle_chain(todo):
+    # Flip the row's value in the browser now, then ask the server.
+    chain = JS.toggle_local("done", optimistic=True)
+    return chain.push("toggle_todo", value={"todo_id": todo.id}).to_json()
 
 
 class TodoListView(LiveView):
@@ -128,7 +135,8 @@ class TodoListView(LiveView):
 
     def _refresh(self):
         self.todos = [
-            {"id": t.id, "title": t.title, "done": t.done}
+            {"id": t.id, "title": t.title, "done": t.done,
+             "toggle": _toggle_chain(t)}
             for t in Todo.objects.filter(user=self.request.user)
         ]
 
@@ -170,7 +178,7 @@ renders that value, and the browser drops its guess.
         class="todo-toggle"
         aria-pressed="{{ todo.done|yesno:'true,false' }}"
         data-dj-local-bind='{"aria-pressed":"done"}'
-        dj-click='[["toggle_local",{"key":"done","optimistic":true}],["push",{"event":"toggle_todo","value":{"todo_id":{{ todo.id }}}}]]'
+        dj-click="{{ todo.toggle }}"
       >
         <span class="todo-check" aria-hidden="true"></span>
         <span class="todo-title">{{ todo.title }}</span>
@@ -188,11 +196,11 @@ The pieces that make the optimistic flip work:
 | `dj-root` on the outer `<div>` | Marks the reactive region. djust stamps `dj-view` onto it when it renders the page, and the client connects to that element. Without it the page renders but never connects, and no click reaches the server. |
 | `data-dj-local='{"done":…}'` | Declares the row's value **from the server's state**. This is what the guess is checked against: after each answer, the row shows the value declared here. |
 | `data-dj-local-bind` on the button | Derives `aria-pressed` from the value, so assistive technology hears the flip too. The template also renders the matching `aria-pressed` for the first paint. |
-| `dj-click='[["toggle_local",…],["push",…]]'` | A JSON command list runs in the browser instead of sending a plain event. The optimistic write belongs to the next `push` in the list. |
+| `dj-click="{{ todo.toggle }}"` | A JSON command list runs in the browser instead of sending a plain event. The optimistic write belongs to the next `push` in the list. Building it in Python keeps the id valid JSON, and the template escapes it. |
 | `dj-key="{{ todo.id }}"` | A stable key, so the diff matches rows by todo rather than by position when the list reorders (`ordering = ["done", "-id"]` moves a toggled todo). |
 
-In Python, the same chain is
-`JS.toggle_local("done", optimistic=True).push("toggle_todo", value={"todo_id": todo.id})`.
+`data-dj-local` holds only a boolean here. To put text in it, follow the
+[escaping rule](js-commands.md#limits-of-local-state) for JSON in attributes.
 
 ---
 

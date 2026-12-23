@@ -15,6 +15,9 @@
     const overlays = new Map();
     // Event ref, or async batch token, -> the optimistic writes it answers.
     const awaiting = new Map();
+    // Event params -> the optimistic writes the event will answer. Kept beside
+    // the params, so no payload key is reserved and nothing reaches the server.
+    const claims = new WeakMap();
     let pageEpoch = 0;
 
     function isBounded(raw) {
@@ -236,7 +239,8 @@
      * End one optimistic write. Its layer is removed either way. Answered
      * (`ok`), the key takes the value the server declares, which the answer's
      * DOM change has already updated; otherwise the value from before the guess
-     * shows again. A newer guess for the key stays on top in both cases.
+     * shows again. A newer guess for the key stays on top in both cases; an
+     * older one ends with an answer, which is newer than it.
      */
     function finish(guess, status) {
         clearTimeout(guess.timer);
@@ -244,26 +248,35 @@
         const scope = scopes.get(element);
         const index = scope ? scope.guesses.indexOf(guess) : -1;
         if (index < 0) return;
-        // An older guess whose event was never sent (a debounced or throttled
-        // handler sends only the last one) has no answer of its own.
+        const answered = status === 'ok';
+        const newer = scope.guesses.some((item, at) => at > index && item.key === key);
         scope.guesses = scope.guesses.filter((item, at) =>
-            at > index || (at < index && (item.key !== key || item.sent)));
-        if (status === 'ok') scope.values.set(key, scope.seed.get(key));
+            at > index || (at < index && !(answered && item.key === key)));
+        if (answered) scope.values.set(key, scope.seed.get(key));
         refresh(scope, key);
-        if (status !== 'ok' && element.isConnected) {
+        // A dropped event whose guess a later one replaced took nothing back.
+        if (!answered && element.isConnected && !(status === 'cancelled' && newer)) {
             element.dispatchEvent(new CustomEvent('djust:local-rollback', {
                 bubbles: true, detail: { key, reason: status },
             }));
         }
     }
 
-    /** The event carrying these writes went out as `ref`. */
-    function track(guesses, ref) {
+    /** These writes are for the event about to be sent with `params`. */
+    function claim(params, guesses) {
+        claims.set(params, guesses);
+    }
+
+    /** The event with `params` went out as `ref`, if it carries any writes. */
+    function track(params, ref) {
+        const guesses = claims.get(params);
+        if (!guesses) return false;
         for (const guess of guesses) {
             guess.sent = true;
             startTimer(guess);
         }
         awaiting.set(ref, guesses);
+        return true;
     }
 
     /** `ref` (an event ref or an async batch token) is over. */
@@ -276,12 +289,15 @@
 
     /**
      * The answer to event `data.ref` is in the page. While its handler still
-     * works in the background, the answer that counts is the batch's end.
+     * works in the background, the answer that counts is the batch's end;
+     * `batchHeld` is false when the connection took the batch with it.
      */
-    function answered(data) {
+    function answered(data, batchHeld) {
         const guesses = awaiting.get(data.ref);
         if (!guesses) return;
-        if (data.async_pending) {
+        if (data.async_pending && !batchHeld) {
+            settle(data.ref, 'disconnected');
+        } else if (data.async_pending) {
             awaiting.delete(data.ref);
             guesses.forEach((guess) => clearTimeout(guess.timer));
             awaiting.set(data.async_batch, guesses);
@@ -292,11 +308,13 @@
 
     /** Undo writes whose event never went out (a chain without a push, a dropped event). */
     function release(guesses) {
-        guesses.forEach((guess) => { if (!guess.sent) finish(guess, 'cancelled'); });
+        guesses?.forEach((guess) => { if (!guess.sent) finish(guess, 'cancelled'); });
     }
 
     window.addEventListener('djust:before-navigate', () => { pageEpoch += 1; });
     window.djust._localBindings = {
-        sync, capture, captureMorph, write, track, settle, answered, release,
+        sync, capture, captureMorph, write, claim, track, settle, answered, release,
+        drop: (params) => release(claims.get(params)),
+        claimed: (params) => claims.has(params),
     };
 })();

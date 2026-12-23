@@ -1172,7 +1172,7 @@ async function finishRenderFrame(transport, data) {
     if (Array.isArray(data.effects) && data.effects.some(e => e && e.kind === 'navigate')) {
         transport?._finishPageMount?.(false);
     }
-    window.djust._localBindings?.answered(data);
+    window.djust._localBindings?.answered(data, _pendingAsyncBatches.has(data.async_batch));
     applyEffects(data.effects);
     if (!hasPendingEventRequests(transport) && _tickBuffer.length > 0) {
         if (globalThis.djustDebug) djLog('[LiveView] Flushing %d buffered frames', _tickBuffer.length);
@@ -4342,10 +4342,13 @@ let teardownEventTransport = null;
 
 function cancelPendingRateLimits() {
     pendingElementRateLimits.forEach(wrapper => wrapper.cancel());
+    const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
     debounceTimers.forEach(state => clearTimeout(state.timerId));
     throttleState.forEach(state => clearTimeout(state.timeoutId));
     debounceTimers.clear();
     throttleState.clear();
+    // Never sent now: undo their optimistic local writes.
+    held.forEach(params => { if (params) window.djust._localBindings?.drop(params); });
 }
 
 function flushPendingRateLimits() {
@@ -4590,6 +4593,24 @@ function _handlerThrottleGate(eventName, params, dispatch, cfg) {
 function applyHandlerRateLimit(eventName, params, dispatch) {
     const cfg = _configFor(eventName);
     if (!cfg) return false;
+    // The last payload wins: the one it replaces is never sent, so its
+    // optimistic local writes are undone.
+    const replaced = _heldParams(eventName);
+    const stop = _applyRateGate(eventName, params, dispatch, cfg);
+    if (replaced && !isRateLimitPending(eventName, replaced)) window.djust._localBindings?.drop(replaced);
+    return stop;
+}
+
+function _heldParams(eventName) {
+    return debounceTimers.get(eventName)?.pendingData || throttleState.get(eventName)?.pendingData;
+}
+
+/** True while the gate holds exactly this payload for a later send. */
+function isRateLimitPending(eventName, params) {
+    return _heldParams(eventName) === params;
+}
+
+function _applyRateGate(eventName, params, dispatch, cfg) {
     if (cfg.debounce) {
         return _handlerDebounceGate(eventName, params, dispatch, cfg.debounce);
     }
@@ -8978,10 +8999,9 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
     }
 }
 
-/** The optimistic local writes of a command chain (26-js-commands.js) are event `ref`'s to answer. */
-function _trackGuesses(guesses, ref) {
-    if (!guesses) return;
-    window.djust._localBindings.track(guesses, ref);
+/** The optimistic local writes claimed for `params` (55-local-bindings.js) are event `ref`'s to answer. */
+function _trackGuesses(params, ref) {
+    if (!window.djust._localBindings?.track(params, ref)) return;
     // The send failed at once: its request is settled already.
     if (!_pendingEventRefs.has(ref)) window.djust._localBindings.settle(ref, 'disconnected');
 }
@@ -8997,6 +9017,18 @@ const HOLD_EXPIRED = Symbol('expired');
 // params key on purpose — anything written into `params` would have to be
 // stripped again before the payload is serialized to the server.
 async function handleEvent(eventName, params = {}, _rateBypass = false) {
+    const local = window.djust._localBindings;
+    if (!local?.claimed(params)) return _handleEvent(eventName, params, _rateBypass);
+    // The event carries optimistic local writes: undo them if it ends here
+    // unsent, unless the @debounce / @throttle gate holds it for later.
+    try {
+        return await _handleEvent(eventName, params, _rateBypass);
+    } finally {
+        if (!isRateLimitPending(eventName, params)) local.drop(params);
+    }
+}
+
+async function _handleEvent(eventName, params, _rateBypass) {
     // Snapshot before any await: teardown's scope ends after synchronous dispatch.
     const teardown = teardownEventTransport;
     if (teardown && teardown.collecting) {
@@ -9052,8 +9084,6 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // anything else so a deferred event costs no loading state, no cache
     // lookup and no DOM work.
     if (!teardown && !_rateBypass && applyHandlerRateLimit(eventName, params, handleEvent)) {
-        // Its optimistic local writes wait for the deferred send.
-        if (params._guesses) params._guesses.deferred = true;
         return;
     }
 
@@ -9108,7 +9138,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // Build clean server params (strip underscore-prefixed internal properties)
     const serverParams = {};
     for (const key of Object.keys(params)) {
-        if (key === '_targetElement' || key === '_slotId' || key === '_optimisticUpdateId' || key === '_skipLoading' || key === '_djTargetSelector' || key === '_onRequest' || key === '_guesses') {
+        if (key === '_targetElement' || key === '_slotId' || key === '_optimisticUpdateId' || key === '_skipLoading' || key === '_djTargetSelector' || key === '_onRequest') {
             continue;
         }
         // eslint-disable-next-line security/detect-object-injection
@@ -9172,6 +9202,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         if (!skipLoading) globalLoadingManager.startLoading(eventName, triggerElement);
 
         const cachedRequest = registerEventRequest(_localEventTransport, eventName, triggerElement);
+        _trackGuesses(params, cachedRequest.ref);
         try {
             // Apply cached patches
             if (cached.patches && cached.patches.length > 0) {
@@ -9181,7 +9212,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
                 reinitAfterDOMUpdate();
             }
         } finally {
-            cancelEventRequests(_localEventTransport, cachedRequest.ref);
+            cancelEventRequests(_localEventTransport, cachedRequest.ref, {status: 'ok'});
         }
         return;
     }
@@ -9227,7 +9258,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         ? (liveViewWS.sendTeardownEvent && liveViewWS.sendTeardownEvent(eventName, paramsToSend, triggerElement))
         : liveViewWS.sendEvent(eventName, paramsToSend, triggerElement, params._slotId));
     if (wsPromise) {
-        _trackGuesses(params._guesses, wsPromise.ref);
+        _trackGuesses(params, wsPromise.ref);
         await wsPromise;
         return;
     }
@@ -9286,7 +9317,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // read, so the hook's pushEvent settles `cancelled` (hooks.md).
     let httpOutcome = null;
     if (httpRequest && typeof params._onRequest === 'function') params._onRequest(httpRequest.promise.outcome);
-    if (httpRequest) _trackGuesses(params._guesses, httpRequest.ref);
+    if (httpRequest) _trackGuesses(params, httpRequest.ref);
     // Keepalive teardown sends deliberately outlive the outgoing page.
     const httpController = teardown ? null : new AbortController();
     if (httpController) _pendingHttpControllers.add(httpController);
@@ -18573,7 +18604,7 @@ window.djust.bindModelElements = bindModelElements;
         // validates it against the handler's contract.
         // The chain's optimistic local writes so far are this event's to answer.
         const owned = guesses.splice(0);
-        if (owned.length) params._guesses = owned;
+        if (owned.length) window.djust._localBindings.claim(params, owned);
         if (args.page_loading && window.djust.pageLoading && window.djust.pageLoading.start) {
             try { window.djust.pageLoading.start(); } catch (_) {}
         }
@@ -18583,7 +18614,6 @@ window.djust.bindModelElements = bindModelElements;
                 await window.djust.handleEvent(event, params);
             }
         } finally {
-            if (owned.length && !owned.deferred) window.djust._localBindings.release(owned);
             // pageLoading exposes start/finish — there is no stop(), so the
             // old `.stop` check left the bar at 90% forever (#2965).
             if (args.page_loading && window.djust.pageLoading && window.djust.pageLoading.finish) {
@@ -26088,6 +26118,9 @@ globalThis.djust.djStyle = { props: _DJ_STYLE_PROPS, scan: _djStyleScan, ok: _dj
     const overlays = new Map();
     // Event ref, or async batch token, -> the optimistic writes it answers.
     const awaiting = new Map();
+    // Event params -> the optimistic writes the event will answer. Kept beside
+    // the params, so no payload key is reserved and nothing reaches the server.
+    const claims = new WeakMap();
     let pageEpoch = 0;
 
     function isBounded(raw) {
@@ -26309,7 +26342,8 @@ globalThis.djust.djStyle = { props: _DJ_STYLE_PROPS, scan: _djStyleScan, ok: _dj
      * End one optimistic write. Its layer is removed either way. Answered
      * (`ok`), the key takes the value the server declares, which the answer's
      * DOM change has already updated; otherwise the value from before the guess
-     * shows again. A newer guess for the key stays on top in both cases.
+     * shows again. A newer guess for the key stays on top in both cases; an
+     * older one ends with an answer, which is newer than it.
      */
     function finish(guess, status) {
         clearTimeout(guess.timer);
@@ -26317,26 +26351,35 @@ globalThis.djust.djStyle = { props: _DJ_STYLE_PROPS, scan: _djStyleScan, ok: _dj
         const scope = scopes.get(element);
         const index = scope ? scope.guesses.indexOf(guess) : -1;
         if (index < 0) return;
-        // An older guess whose event was never sent (a debounced or throttled
-        // handler sends only the last one) has no answer of its own.
+        const answered = status === 'ok';
+        const newer = scope.guesses.some((item, at) => at > index && item.key === key);
         scope.guesses = scope.guesses.filter((item, at) =>
-            at > index || (at < index && (item.key !== key || item.sent)));
-        if (status === 'ok') scope.values.set(key, scope.seed.get(key));
+            at > index || (at < index && !(answered && item.key === key)));
+        if (answered) scope.values.set(key, scope.seed.get(key));
         refresh(scope, key);
-        if (status !== 'ok' && element.isConnected) {
+        // A dropped event whose guess a later one replaced took nothing back.
+        if (!answered && element.isConnected && !(status === 'cancelled' && newer)) {
             element.dispatchEvent(new CustomEvent('djust:local-rollback', {
                 bubbles: true, detail: { key, reason: status },
             }));
         }
     }
 
-    /** The event carrying these writes went out as `ref`. */
-    function track(guesses, ref) {
+    /** These writes are for the event about to be sent with `params`. */
+    function claim(params, guesses) {
+        claims.set(params, guesses);
+    }
+
+    /** The event with `params` went out as `ref`, if it carries any writes. */
+    function track(params, ref) {
+        const guesses = claims.get(params);
+        if (!guesses) return false;
         for (const guess of guesses) {
             guess.sent = true;
             startTimer(guess);
         }
         awaiting.set(ref, guesses);
+        return true;
     }
 
     /** `ref` (an event ref or an async batch token) is over. */
@@ -26349,12 +26392,15 @@ globalThis.djust.djStyle = { props: _DJ_STYLE_PROPS, scan: _djStyleScan, ok: _dj
 
     /**
      * The answer to event `data.ref` is in the page. While its handler still
-     * works in the background, the answer that counts is the batch's end.
+     * works in the background, the answer that counts is the batch's end;
+     * `batchHeld` is false when the connection took the batch with it.
      */
-    function answered(data) {
+    function answered(data, batchHeld) {
         const guesses = awaiting.get(data.ref);
         if (!guesses) return;
-        if (data.async_pending) {
+        if (data.async_pending && !batchHeld) {
+            settle(data.ref, 'disconnected');
+        } else if (data.async_pending) {
             awaiting.delete(data.ref);
             guesses.forEach((guess) => clearTimeout(guess.timer));
             awaiting.set(data.async_batch, guesses);
@@ -26365,12 +26411,14 @@ globalThis.djust.djStyle = { props: _DJ_STYLE_PROPS, scan: _djStyleScan, ok: _dj
 
     /** Undo writes whose event never went out (a chain without a push, a dropped event). */
     function release(guesses) {
-        guesses.forEach((guess) => { if (!guess.sent) finish(guess, 'cancelled'); });
+        guesses?.forEach((guess) => { if (!guess.sent) finish(guess, 'cancelled'); });
     }
 
     window.addEventListener('djust:before-navigate', () => { pageEpoch += 1; });
     window.djust._localBindings = {
-        sync, capture, captureMorph, write, track, settle, answered, release,
+        sync, capture, captureMorph, write, claim, track, settle, answered, release,
+        drop: (params) => release(claims.get(params)),
+        claimed: (params) => claims.has(params),
     };
 })();
 // Widget adapters own the contents of an ignored child. Their mount method

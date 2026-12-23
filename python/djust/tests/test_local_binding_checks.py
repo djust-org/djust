@@ -90,6 +90,7 @@ def test_an_optimistic_command_needs_a_later_push() -> None:
       <button dj-click='[{write},{push}]'></button>
       <button dj-click='[{push},{write}]'></button>
       <button dj-click='[{write}]'></button>
+      <button dj-click='[["toggle_local",{{"key":"liked","optimistic":"true"}}],{push}]'></button>
     </section>"""
     engine = Engine()
     scan = scan_source(engine, engine.from_string(source), "test", "test.html", source)
@@ -97,4 +98,4 @@ def test_an_optimistic_command_needs_a_later_push() -> None:
         LocalDeclarationAuditView, "test", "test.html", local_declarations=scan.local_declarations
     )
     messages = _local_messages([report])
-    assert [message.line_number for message in messages] == [3, 4]
+    assert [message.line_number for message in messages] == [3, 4, 5]

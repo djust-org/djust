@@ -164,7 +164,10 @@ def _check_commands(element: Element, declaration: LocalDeclaration, raw: str) -
             unanswered = False
         if op not in ("set_local", "toggle_local"):
             continue
-        unanswered |= args.get("optimistic") is True
+        optimistic = args.get("optimistic", False)
+        if not isinstance(optimistic, bool):
+            declaration.problems.append("Use true or false for optimistic.")
+        unanswered |= optimistic is True
         key = args.get("key")
         value = args.get("value")
         if (isinstance(key, str) and is_dynamic(key)) or (

@@ -230,6 +230,90 @@ describe('optimistic local writes over the socket', () => {
         expect(p.liked()).toBe('false');
     });
 
+    it('an answer to a later click ends an older background guess', async () => {
+        const p = await page();
+        await p.like();
+        await p.reply(p.events()[0].ref, { async_pending: true, async_batch: 'b1' });
+        await p.like();
+        expect(p.liked()).toBe('false');
+        await p.reply(p.events()[1].ref);
+        expect(p.liked()).toBe('false');
+        await p.ws.handleMessage({ type: 'async_complete', async_batch: 'b1' });
+        expect(p.liked()).toBe('false');
+        expect(p.rollbacks).toEqual([]);
+    });
+
+    it('a connection lost while a background answer is applied undoes the guess', async () => {
+        const p = await page();
+        await p.like();
+        const applying = p.reply(p.events()[0].ref, {
+            async_pending: true, async_batch: 'b1', patches: [{ type: 'SetAttr', path: [0], d: '1', key: 'title', value: 'x' }],
+        });
+        for (let i = 0; i < 3; i += 1) await Promise.resolve();
+        p.ws.ws.onclose({ code: 1006 });
+        await applying;
+        expect(p.liked()).toBe('false');
+        expect(p.rollbacks).toEqual([{ key: 'liked', reason: 'disconnected' }]);
+    });
+
+    it('a throttled handler without a trailing send undoes the dropped click', async () => {
+        const p = await page();
+        p.djust.setHandlerConfig({ toggle_like: { throttle: { interval: 60, trailing: false } } });
+        await p.like();
+        await p.reply(p.events()[0].ref, { patches: declares(true) });
+        await p.like();
+        await tick();
+        expect(p.events()).toHaveLength(1);
+        expect(p.liked()).toBe('true');
+        expect(p.rollbacks).toEqual([{ key: 'liked', reason: 'cancelled' }]);
+    });
+
+    it('a debounced click replaced by one in another scope is undone at once', async () => {
+        const p = await page();
+        p.djust.setHandlerConfig({ toggle_like: { debounce: { wait: 0.01 } } });
+        const other = p.get('post').cloneNode(true);
+        p.get('post').after(other);
+        p.djust.reinitAfterDOMUpdate();
+        const chain = p.djust.js.toggleLocal('liked', optimistic).push('toggle_like');
+        chain.exec(p.get('like'));
+        await tick();
+        chain.exec(other.querySelector('button'));
+        await tick();
+        expect(p.liked()).toBe('false');
+        expect(other.querySelector('button').getAttribute('aria-pressed')).toBe('true');
+        await tick(40);
+        expect(p.events()).toHaveLength(1);
+        expect(other.querySelector('button').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('a page mount that cancels a held event undoes its guess', async () => {
+        const p = await page();
+        p.djust.setHandlerConfig({ toggle_like: { debounce: { wait: 60 } } });
+        await p.like();
+        await p.ws.handleMessage({ type: 'mount', view: VIEW, version: 1, html: body(), has_ids: true, protocol: p.djust.PROTOCOL });
+        await tick();
+        expect(p.liked()).toBe('false');
+    });
+
+    it('a cached answer settles the guess to its declaration', async () => {
+        const p = await page();
+        p.djust.setCacheConfig({ toggle_like: { ttl: 60 } });
+        await p.like();
+        const { ref, params } = p.events()[0];
+        await p.reply(ref, { patches: declares(true), cache_request_id: params._cacheRequestId });
+        await p.djust.js.setLocal('liked', false).exec(p.get('like'));
+        await (await p.like()).done;
+        expect(p.events()).toHaveLength(1);
+        expect(p.liked()).toBe('true');
+        expect(p.rollbacks).toEqual([]);
+    });
+
+    it('reserves no payload key', async () => {
+        const p = await page();
+        p.djust.handleEvent('x', { _guesses: 5 });
+        expect(p.events()[0].params).toEqual({ _guesses: 5 });
+    });
+
     it('a scope removed while waiting is ignored', async () => {
         const p = await page();
         await p.like();

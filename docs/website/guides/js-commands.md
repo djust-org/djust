@@ -151,7 +151,8 @@ takes the same argument.
 - **When the event fails**, the value from before the guess comes back. That
   covers a server error, a refusal, a rate limit, a lost connection, and no
   answer within 10 seconds. An answer that arrives later still counts.
-- **While `start_async()` or `@background` work runs**, the guess stays until the work ends.
+- **While `start_async()` or `@background` work runs**, the guess stays until the
+  work ends. The key then shows the declared value, also when the work failed.
 - Several guesses for one key can wait at once. The latest one shows, and each
   is settled by its own answer.
 - When `data-dj-local` changes, every key in that scope starts again from its
@@ -161,7 +162,9 @@ takes the same argument.
 An undone guess fires `djust:local-rollback` on the scope element. It bubbles,
 and `event.detail` has the `key` and a `reason`: `error`, `rejected`,
 `rate_limited`, `disconnected`, `cancelled` or `timeout`. It does not fire when
-the handler answered and kept the old value, because the handler can say why.
+the handler answered and kept the old value, because the handler can say why. A
+failure inside background work does not fire it either: report that one from the
+callback, or listen for `djust:error`.
 
 ```javascript
 document.addEventListener('djust:local-rollback', (event) => {

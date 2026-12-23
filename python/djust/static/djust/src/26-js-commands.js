@@ -173,7 +173,7 @@
         // validates it against the handler's contract.
         // The chain's optimistic local writes so far are this event's to answer.
         const owned = guesses.splice(0);
-        if (owned.length) params._guesses = owned;
+        if (owned.length) window.djust._localBindings.claim(params, owned);
         if (args.page_loading && window.djust.pageLoading && window.djust.pageLoading.start) {
             try { window.djust.pageLoading.start(); } catch (_) {}
         }
@@ -183,7 +183,6 @@
                 await window.djust.handleEvent(event, params);
             }
         } finally {
-            if (owned.length && !owned.deferred) window.djust._localBindings.release(owned);
             // pageLoading exposes start/finish — there is no stop(), so the
             // old `.stop` check left the bar at 90% forever (#2965).
             if (args.page_loading && window.djust.pageLoading && window.djust.pageLoading.finish) {
