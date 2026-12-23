@@ -19,7 +19,7 @@ from django.template import engines
 from django.test import RequestFactory
 from django.urls import include, path
 
-from djust import LiveView, event_handler, sse, state
+from djust import LiveView, _live_queries, event_handler, sse, state
 from djust.islands import BoundIsland, Island, declared, island
 from djust.sse import sse_urlpatterns
 from djust.testing import open_live_page
@@ -158,6 +158,10 @@ class Twice(_Counted):
         Group.objects.create(name="added")
 
 
+class Live(Board):
+    live_queries = True
+
+
 class Guarded(LiveView):
     template = "<div dj-root>{{ title }}{{ person }}</div>"
     title = state("page-only")
@@ -173,6 +177,7 @@ class Guarded(LiveView):
 
 
 urlpatterns = [
+    path("live/", Live.as_view()),
     path("guarded/", Guarded.as_view()),
     path("board/", Board.as_view()),
     path("reads/", PageReads.as_view()),
@@ -200,6 +205,8 @@ def _setup(settings, monkeypatch, tmp_path):
     PAGE.clear()
     LOADS.clear()
     yield
+    _live_queries._dispatcher.flush()
+    _live_queries._registered.clear()
     engines._engines = {}
 
 
@@ -354,6 +361,17 @@ async def test_the_answer_does_not_wait_for_the_lazy_island_it_makes_stale(trans
     await _until(live, "slow 1")
     assert "two" in await _event(live, "rename")
     assert PAGE == ["Lazy"]
+    await live.close()
+
+
+@both
+@pytest.mark.asyncio
+async def test_live_queries_reload_only_the_island_that_read_the_table(transport, settings):
+    settings.DJUST_LIVE_QUERIES = True
+    live = await _open("/live/", transport)
+    await sync_to_async(Group.objects.create)(name="elsewhere")
+    await _until(live, "elsewhere")
+    assert LOADS == ["groups"]
     await live.close()
 
 

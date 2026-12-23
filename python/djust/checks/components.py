@@ -191,6 +191,35 @@ def check_routed_exposure(app_configs: Any, **kwargs: Any) -> list[CheckMessage]
     return messages
 
 
+@register("djust")
+def check_live_queries_setting(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
+    """V039 -- a view asks for live queries that the project has not turned on."""
+    from django.conf import settings
+
+    if getattr(settings, "DJUST_LIVE_QUERIES", False) or _is_check_suppressed("djust.V039"):
+        return []
+    from djust.live_view import LiveView
+
+    routed = set(_routed_liveview_classes())  # first: it imports the view modules
+    found = sorted(
+        "%s.%s" % (cls.__module__, cls.__qualname__)
+        for cls in routed | set(_walk_subclasses(LiveView))
+        if not _is_framework_internal_class(cls)
+        and cls.__dict__.get("live_queries") not in (None, False)
+    )
+    if not found:
+        return []
+    return [
+        DjustWarning(
+            "live_queries is set on %s, but DJUST_LIVE_QUERIES is off, so these pages do not "
+            "refresh when their data changes." % ", ".join(found),
+            hint="Set DJUST_LIVE_QUERIES = True in the settings of every process that writes "
+            "the data (web, task workers, management commands), or remove live_queries.",
+            id="djust.V039",
+        )
+    ]
+
+
 def _check_routed_djust_views_allowlisted(errors: list, routed: "set[type]") -> None:
     """V015 -- djust's own URL-routed LiveViews blocked by an explicit allowlist (#2889).
 
@@ -652,6 +681,7 @@ def check_liveviews(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
                 "handle_presence_join",  # presence.py track_presence()
                 "handle_presence_leave",  # presence.py untrack_presence()
                 "handle_cursor_move",  # presence.py LiveCursorMixin, called by the app
+                "handle_live_change",  # mixins/rust_bridge.py live queries
                 "handle_tick",  # websocket.py tick loop (LiveView)
                 "handle_async_result",  # websocket.py/sse.py background-work completion
                 "handle_component_event",  # mixins/components.py child-component callback

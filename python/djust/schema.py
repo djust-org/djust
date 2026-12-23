@@ -810,6 +810,14 @@ LIFECYCLE_METHODS: List[Dict[str, Any]] = [
         "required": False,
     },
     {
+        "name": "handle_live_change",
+        "signature": "def handle_live_change(self, tables):",
+        "description": "Called before a live_queries view renders because a table it reads was "
+        "written. Reload rows the view copied; QuerySets are read again without it.",
+        "phase": "lifecycle",
+        "required": False,
+    },
+    {
         "name": "disconnected",
         "signature": "def disconnected(self):",
         "description": "Called once for each view that got connected(), when its live mount "
@@ -844,6 +852,18 @@ CLASS_ATTRIBUTES: List[Dict[str, Any]] = [
         "name": "tick_interval",
         "type": "Optional[int]",
         "description": "Periodic tick interval in milliseconds (e.g., 2000 for 2s polling)",
+    },
+    {
+        "name": "live_queries",
+        "type": "Union[bool, list]",
+        "description": "Render again when a table the view reads is written by any code in the "
+        "project: True, or the models to watch. Needs DJUST_LIVE_QUERIES = True in settings.",
+        "example": "live_queries = True",
+    },
+    {
+        "name": "live_queries_interval",
+        "type": "float",
+        "description": "Least seconds between two live-query refreshes of one page (default 0.5)",
     },
     {
         "name": "temporary_assigns",

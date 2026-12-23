@@ -20,7 +20,8 @@ Rules:
 
 - It loads again when a `self` value the method reads changes, when a table it read is written in
   this view, on `self.revenue.refresh()`, on `poll`, and on
-  `dj-click="refresh_island" dj-value-name="revenue"`. Do not write a refresh handler or a flag.
+  `dj-click="refresh_island" dj-value-name="revenue"`. With `live_queries = True` it also does
+  when another request or a task writes the table. Do not write a refresh handler or a flag.
 - When only islands changed, `get_context_data()` does not run. Do not rely on it for them.
 - `lazy=True`: loads when scrolled into view, always after the event's answer. The placeholder
   gets `failed`.

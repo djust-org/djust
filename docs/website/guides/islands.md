@@ -104,11 +104,11 @@ the methods and properties of the view that it calls. A name it builds at run
 time (`getattr(self, name)`) cannot be seen, so list it:
 `@island("...", depends_on=["period"])`.
 
-Rows written elsewhere, by another visitor or a background job, are not seen by
-themselves. Use `poll`, or tell the view as you would for
-any rows it shows (`self.rows_changed()` from a push, a broadcast or a
-notification handler). A push from the server renders the page too, but only the
-islands whose rows changed run their queries again.
+Rows written elsewhere, by another visitor or a background job, are seen when the
+view sets `live_queries = True` (see [Live queries](live-queries.md)): the page
+refreshes, and of its islands only those that read the written table run their
+queries again. Without it, use `poll`, or call `self.rows_changed()` from the
+push or notification handler that tells the view.
 
 ## Lazy islands
 
