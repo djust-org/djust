@@ -51,7 +51,7 @@ from django.utils.safestring import SafeString, mark_safe
 from . import _held_rows
 from ._class_snapshot import namespace
 from ._exposure import RESERVED_STATE_NAMES, ProviderContract
-from .change_detection import deep_digest, fingerprints_by_content
+from .change_detection import deep_digest, fingerprints_by_content, object_leaf
 from .turns import Turn, current_turn
 
 __all__ = ["BoundIsland", "Island", "island"]
@@ -309,7 +309,7 @@ class BoundIsland:
             elif fingerprints_by_content(value):
                 parts.append((name, id(value), deep_digest(value)[0]))
             else:
-                parts.append((name, id(value)))
+                parts.append((name, object_leaf(value)))
         return tuple(parts)
 
     # -- loading ------------------------------------------------------------

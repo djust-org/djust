@@ -96,6 +96,14 @@ async def test_a_decimal_in_a_context_dict_is_updated_every_time():
     assert [texts for texts in seen if len(texts) != 1] == []
 
 
+@pytest.mark.django_db
+@pytest.mark.asyncio
+async def test_a_date_assigned_twice_in_one_event_updates_what_is_computed_from_it():
+    seen = await _texts("previous_month", 12)
+    assert seen[:2] == [["2026-11"], ["2026-10"]]
+    assert seen[-1] == ["2025-12"]
+
+
 STEPS = [
     pytest.param(lambda n: Decimal(n) / 4, id="decimal"),
     pytest.param(lambda n: date(2026, 1, 1) + timedelta(days=n), id="date"),
@@ -114,6 +122,20 @@ def test_a_replaced_value_never_has_its_predecessors_fingerprint(make):
 
     seen = [digest(n) for n in range(200)]
     assert all(before != after for before, after in zip(seen, seen[1:]))
+
+
+@pytest.mark.parametrize("make", STEPS)
+def test_computed_follows_a_dependency_assigned_twice(make):
+    class View:
+        @computed("dep")
+        def seen(self):
+            return self.dep.n if isinstance(self.dep, Row) else self.dep
+
+    view = View()
+    for n in range(100):
+        view.dep = None
+        view.dep = make(n)
+        assert view.seen == (n if make is Row else make(n))
 
 
 def test_equal_values_have_equal_fingerprints_and_unlike_ones_do_not():

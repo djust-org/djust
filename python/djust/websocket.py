@@ -63,6 +63,7 @@ from .change_detection import (
     deep_fingerprint,
     fingerprints_by_content,
     native_digest,
+    object_leaf,
     warn_fingerprint_truncated,
 )
 from .serialization import DjangoJSONEncoder, fast_json_loads
@@ -609,9 +610,11 @@ def _snapshot_assigns(
         elif isinstance(v, _IMMUTABLE_TYPES):
             snapshot[k] = v
         else:
-            # For other objects, just use id — reassignment is detected,
-            # in-place mutation is not (same as Phoenix LiveView).
-            snapshot[k] = vid
+            # A date, Decimal or UUID by value, any other object by identity:
+            # reassignment is detected, in-place mutation is not (same as
+            # Phoenix LiveView). Not ``id()``: a handler that assigns twice can
+            # put its second object at the first one's address.
+            snapshot[k] = object_leaf(v)
     # Streams (#3639). ``_streams`` is a framework attribute, so the walk above
     # skips it, and a handler whose ONLY effect was ``stream_insert`` /
     # ``stream_delete`` / ``stream_prune`` / ``stream_reset`` changed nothing it
