@@ -39,6 +39,7 @@ import datetime
 import decimal
 import enum
 import logging
+import sys
 import threading
 import time
 import uuid
@@ -372,6 +373,12 @@ def _content(value: Any, evaluated: bool = False, depth: int = 0) -> Any:
             sql,
             _content(tuple(params), evaluated, depth + 1),
         )
+    resolvers = sys.modules.get("djust.tenants.resolvers")
+    if resolvers is not None and kind is resolvers.TenantInfo:
+        # It equals another of the same id, but its other fields can be shown too.
+        return kind, tuple(
+            _content(getattr(value, name), evaluated, depth + 1) for name in kind.__slots__
+        )
     raise _Unshareable("a %s" % kind.__name__)
 
 
@@ -473,6 +480,19 @@ def _processor_values(view: Any, request: Any) -> Dict[str, Any]:
     return values
 
 
+def _tenants(view: Any) -> Tuple[Any, ...]:
+    """The view's tenant and the one that tenant-scoped managers filter by."""
+    module = sys.modules.get("djust.tenants.middleware")
+    current = module.get_current_tenant() if module is not None else None
+    ids = []
+    for tenant in (getattr(view, "_tenant", None), current):
+        tenant_id = getattr(tenant, "id", None)
+        if tenant is not None and tenant_id is None:
+            raise _Unshareable("its tenant has no id")
+        ids.append(None if tenant_id is None else str(tenant_id))
+    return tuple(ids)
+
+
 def _place(view: Any, request: Any) -> Tuple[Any, ...]:
     """What two viewers must share before their state is worth comparing."""
     from django.urls import get_script_prefix
@@ -486,7 +506,7 @@ def _place(view: Any, request: Any) -> Tuple[Any, ...]:
         get_script_prefix(),
         request.get_full_path(),
         repr(sorted(resolved.kwargs.items())) if resolved is not None else None,
-        str(getattr(getattr(view, "_tenant", None), "id", None)),
+        _tenants(view),
         translation.get_language(),
         timezone.get_current_timezone_name(),
     )

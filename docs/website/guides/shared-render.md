@@ -20,10 +20,7 @@ class Scoreboard(LiveView):
     shared_render = True
 
     def get_context_data(self, **kwargs):
-        return {
-            **super().get_context_data(**kwargs),
-            "games": Game.objects.filter(live=True),
-        }
+        return super().get_context_data(games=Game.objects.filter(live=True), **kwargs)
 ```
 
 It works with [live queries](live-queries.md) and with

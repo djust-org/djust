@@ -19,6 +19,7 @@ from djust import LiveView, _live_queries, _shared_render, event_handler, sse, s
 from djust.decorators import push_handler
 from djust.push import apush_to_view
 from djust.sse import sse_urlpatterns
+from djust.tenants import TenantInfo, TenantMixin, get_current_tenant
 from djust.testing import open_live_page
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.asyncio]
@@ -39,7 +40,7 @@ class _Base(LiveView):
 
     def get_context_data(self, **kwargs):
         RENDERS.append(self)
-        return {**super().get_context_data(**kwargs), "groups": Group.objects.order_by("id")}
+        return super().get_context_data(groups=Group.objects.order_by("id"), **kwargs)
 
     @push_handler
     def refresh(self, **kwargs):
@@ -59,7 +60,7 @@ class ReadsUserInCode(_Base):
     template = "<div dj-root><i>{{ me }}</i>" + LIST + "</div>"
 
     def get_context_data(self, **kwargs):
-        return {**super().get_context_data(**kwargs), "me": self.request.user.username}
+        return super().get_context_data(me=self.request.user.username, **kwargs)
 
 
 class ReadsSessionInCode(_Base):
@@ -79,7 +80,7 @@ class ReadsRequestDict(_Base):
 
     def get_context_data(self, **kwargs):
         user = vars(self.request).get("user") or self.request.user
-        return {**super().get_context_data(**kwargs), "me": user.username}
+        return super().get_context_data(me=user.username, **kwargs)
 
 
 class ReadsUserInTemplate(_Base):
@@ -140,7 +141,7 @@ class ChangesItself(_Base):
 
     def get_context_data(self, **kwargs):
         self._seen += 1
-        return {**super().get_context_data(**kwargs), "seen": self._seen}
+        return super().get_context_data(seen=self._seen, **kwargs)
 
 
 class PublicRequest(_Base):
@@ -149,7 +150,21 @@ class PublicRequest(_Base):
     template = "<div dj-root><i>{{ where }}</i>" + LIST + "</div>"
 
     def get_context_data(self, **kwargs):
-        return {**super().get_context_data(**kwargs), "where": self.request.path}
+        return super().get_context_data(where=self.request.path, **kwargs)
+
+
+class PerTenant(TenantMixin, _Base):
+    """Two tenants on one host and URL, told apart by something outside the render."""
+
+    template = "<div dj-root><i>{{ mine }}</i>" + LIST + "</div>"
+
+    def resolve_tenant(self, request):
+        return TenantInfo("acme" if request.user.username == "ann" else "zeta")
+
+    def get_context_data(self, **kwargs):
+        current = get_current_tenant()
+        mine = "%s/%s" % (self.tenant.id, current.id if current else "")
+        return super().get_context_data(mine=mine, **kwargs)
 
 
 PER_VIEWER = [
@@ -166,7 +181,15 @@ PER_VIEWER = [
 urlpatterns = [
     *(
         path("%s/" % view.__name__.lower(), view.as_view())
-        for view in [*PER_VIEWER, Shared, BranchesOnUser, ReadsPerms, HasCsrf, ChangesItself]
+        for view in [
+            *PER_VIEWER,
+            Shared,
+            BranchesOnUser,
+            ReadsPerms,
+            HasCsrf,
+            ChangesItself,
+            PerTenant,
+        ]
     ),
     path("publicrequest/<int:board>/", PublicRequest.as_view()),
     path("djust/", include(sse_urlpatterns)),
@@ -332,6 +355,16 @@ async def test_a_permission_check_is_never_shared():
     await add_group("row")
     await _push(ReadsPerms, pages)
     assert ["may-add" in _held(v) for v in _live_views()] == [True, False]
+    await _close(pages)
+
+
+async def test_tenants_are_rendered_apart():
+    pages = await _open(PerTenant)
+    await add_group("row")
+    await _push(PerTenant, pages)
+    shown = [_held(v).split("<i>")[1].split("/")[0] for v in _live_views()]
+    assert shown == ["acme", "zeta", "zeta"]
+    assert len(RENDERS) == 2
     await _close(pages)
 
 
