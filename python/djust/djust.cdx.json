@@ -1001,16 +1001,16 @@
       "version": "2.3.0"
     },
     {
-      "bom-ref": "rust:pkg:cargo/indexmap@2.14.2",
+      "bom-ref": "rust:pkg:cargo/indexmap@2.15.0",
       "licenses": [
         {
           "expression": "Apache-2.0 OR MIT"
         }
       ],
       "name": "indexmap",
-      "purl": "pkg:cargo/indexmap@2.14.2",
+      "purl": "pkg:cargo/indexmap@2.15.0",
       "type": "library",
-      "version": "2.14.2"
+      "version": "2.15.0"
     },
     {
       "bom-ref": "rust:pkg:cargo/itoa@1.0.18",
