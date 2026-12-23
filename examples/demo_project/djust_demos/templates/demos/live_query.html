@@ -1,0 +1,31 @@
+{% load live_tags static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% djust_client_config %}
+    <title>Live queries · djust</title>
+    <link rel="icon" href="{% static 'images/djust-icon.png' %}">
+    <link rel="stylesheet" href="{% static 'demos/live-query.css' %}">
+</head>
+<body>
+    <main dj-root class="live-query-demo">
+        <header>
+            <h1>Live queries</h1>
+            <p>Open <a href="/admin/djust_rentals/maintenancerequest/" target="_blank" rel="noopener">these requests in the Django admin</a> in a second window. Change a title or a status there, save, and watch this page.</p>
+        </header>
+        <button type="button" dj-click="add_sample" dj-loading.disable>Add a sample request</button>
+        <table>
+            <thead><tr><th scope="col">Request</th><th scope="col">Priority</th><th scope="col">Status</th></tr></thead>
+            <tbody>
+            {% for request in requests %}
+                <tr dj-key="{{ request.id }}" id="request-{{ request.id }}"><td>{{ request.title }}</td><td>{{ request.priority }}</td><td>{{ request.status }}</td></tr>
+            {% empty %}
+                <tr><td colspan="3">No requests yet. Add one.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </main>
+</body>
+</html>
