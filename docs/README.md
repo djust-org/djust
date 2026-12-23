@@ -60,6 +60,7 @@ This directory contains comprehensive documentation for djust organized by topic
 - [Tooltip](components/TOOLTIP_COMPONENT_REPORT.md)
 
 ### 📝 Forms
+- **[Ready-made views](website/guides/generic-views.md)** - List, detail, create, update and form pages
 - **[Forms Implementation](website/guides/forms.md)** - Django Forms integration
 
 ### 🔄 State Management

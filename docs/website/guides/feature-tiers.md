@@ -47,6 +47,7 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 
 | When you need | Read |
 |---|---|
+| List, record and form pages without writing them | [Ready-Made Views](generic-views.md) |
 | Thousands of rows | [Large Lists](large-lists.md), [Virtual Lists](virtual-lists.md) |
 | Several views on one page | [Several LiveViews on One Page](multiple-views.md) |
 | A view that stays while the page changes | [Sticky LiveViews](sticky-liveviews.md), [their saved state](sticky-child-persistence.md) |

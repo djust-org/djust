@@ -375,6 +375,7 @@ module = [
     "djust.components.base",
     "djust.decorators",
     "djust.forms",
+    "djust.generic",
     "djust.islands",
 ]
 ignore_errors = false

@@ -127,6 +127,7 @@ Real-time form validation and submission with Django Forms.
 | ------------------------------------ | ----------------------------------------------------------- |
 | **[Forms Overview](forms/index.md)** | `dj-submit`, `FormMixin`, real-time validation              |
 | **[Forms Guide](guides/forms.md)**   | Full guide with `as_live`, model forms, reset, confirmation |
+| **[Ready-Made Views](guides/generic-views.md)** | List, detail, create, update and form pages in a few lines |
 | **[Markdown Editor](guides/markdown-editor.md)** | Visual/Markdown editing with native form fields |
 
 ---

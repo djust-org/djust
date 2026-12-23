@@ -76,6 +76,12 @@ EXPLICIT = {
     "components/gallery/live_views.py:OverlayGalleryView",
     "components/gallery/live_views.py:TypographyGalleryView",
     "components/interactive_examples.py:DropdownMenuExample",
+    # Base classes: a subclass declares its own state.
+    "generic.py:LiveCreateView",
+    "generic.py:LiveDetailView",
+    "generic.py:LiveFormView",
+    "generic.py:LiveListView",
+    "generic.py:LiveUpdateView",
     # Built per request by the function-based @live_view decorator (#4183).
     "live_view.py:DynamicLiveView",
     # #4185: a documented base class; a subclass lists what its own template

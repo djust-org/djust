@@ -1012,11 +1012,14 @@ HOOKS: Dict[str, str] = {
         "unwrapped:not-threaded:called by the add_row / remove_row event handlers, in their event "
         "step, and by the app's own mount(); no thread hand-off names it"
     ),
-    "ModelFormMixin.get_object_lookup": (
-        "unwrapped:not-threaded:called by ModelFormMixin.get_object inside the auth step, and by "
+    "SingleObjectMixin.get_object_lookup": (
+        "unwrapped:not-threaded:called by SingleObjectMixin.get_object inside the auth step, and by "
         "the view's own selection and reuse checks in the thread of the check that asked; it "
         "reads view state (its docstring says not to query) and no thread hand-off names it"
     ),
+    # ---- the ready-made views ----
+    "LiveListView.handle_params": "stepped:handle_params",
+    "_GenericViewMixin.get_cell": "inside:render@generic.py::LiveListView._generic_context",
     # ---- the data table ----
     "DataTableMixin.handle_cell_edit": (
         "inside:event@components/mixins/data_table.py::DataTableMixin.on_table_cell_edit"

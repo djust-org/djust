@@ -1,5 +1,7 @@
 # Form Handling
 
+For a whole create, edit or form page, start with [generic-views.md](generic-views.md).
+
 ## Public construction hooks (unreleased)
 
 `FormMixin` supplies Django-style `get_form_class()`, `get_initial()`,

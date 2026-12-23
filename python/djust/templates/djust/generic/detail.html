@@ -1,0 +1,16 @@
+{% extends "djust/generic/base.html" %}
+{% load djust_attrs %}
+{% block content %}
+<main dj-root class="dj-generic">
+    <header class="dj-generic-head">
+        <h1>{{ ui.title }}</h1>
+        {% if ui.edit_url %}<a class="dj-generic-button" href="{{ ui.edit_url|djust_url_attr }}">Edit</a>{% endif %}
+    </header>
+    <dl class="dj-generic-fields">
+        {% for field in ui.fields %}
+        <div><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
+        {% endfor %}
+    </dl>
+    {% if ui.list_url %}<p><a href="{{ ui.list_url|djust_url_attr }}">Back to the list</a></p>{% endif %}
+</main>
+{% endblock %}

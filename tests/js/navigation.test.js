@@ -420,6 +420,25 @@ describe('navigation', () => {
             expect(pushed.pathname).toBe('/');
         });
 
+        for (const [name, wsMock] of [
+            ['HTTP-only mode', null],
+            ['before the mount', { viewMounted: false, ws: { readyState: 1 }, sendMessage: () => { throw new Error('sent'); } }],
+        ]) {
+            it(`dj-patch without a mounted transport (${name}) loads the URL`, () => {
+                const { document, historyCalls, safeNav } = createNavSourceEnv(
+                    '<a href="?page=2" dj-patch>Next</a>', wsMock, { wsConnected: false },
+                );
+                // The bundle declares it; this harness defines it only for a mock.
+                if (!wsMock) document.defaultView.eval('var liveViewWS = null;');
+                document.defaultView.djust.navigation.bindDirectives();
+                document.querySelector('[dj-patch]').click();
+
+                expect(safeNav).toHaveBeenCalledTimes(1);
+                expect(safeNav.mock.calls[0][0]).toMatch(/\?page=2$/);
+                expect(historyCalls.length).toBe(0);
+            });
+        }
+
         it('dj-patch="/some/path/" updates pathname correctly (existing behaviour)', () => {
             const wsMock = { viewMounted: true, ws: { readyState: 1 }, sendMessage: () => {} };
             const { document, historyCalls } = createNavSourceEnv(

@@ -744,6 +744,23 @@ def _admin_field_value(mp):
     get(FormPage)
 
 
+@scenario("_GenericViewMixin.get_cell")
+def _generic_cell(mp):
+    from django.contrib.auth.models import Group
+
+    from djust.generic import LiveListView
+
+    class GroupList(LiveListView):
+        model = Group
+        list_display = ["name"]
+
+    GroupList.__module__ = MOD
+    Group.objects.create(name="audited")
+    watch(mp, GroupList, "get_cell", "_GenericViewMixin.get_cell")
+    _request_, response = get(GroupList)
+    assert b"audited" in response.content
+
+
 # --------------------------------------------------------------------------- #
 # get_template (template-time), and the teardown hooks (covered by the lifecycle tests)
 # --------------------------------------------------------------------------- #

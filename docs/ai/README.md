@@ -13,6 +13,7 @@ these references. The topic sections below are concise API examples.
 - [jit.md](jit.md) -- JIT serialization: handing QuerySets to the template
 - [templates.md](templates.md) -- Template directives (dj-click, dj-model, etc.)
 - [security.md](security.md) -- Authorization and input validation patterns
+- [generic-views.md](generic-views.md) -- Ready-made list, detail, create, update and form pages; start here for CRUD
 - [forms.md](forms.md) -- FormMixin and form handling
 - [components.md](components.md) -- Components: the two component types and how views use them
 - [loading-states.md](loading-states.md) -- Loading directives and background work

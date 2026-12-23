@@ -1355,6 +1355,38 @@ BEST_PRACTICES = {
             "self._items = list(Item.objects.all())  # never convert to list — disables JIT",
         ],
     },
+    "crud_pages": {
+        "description": (
+            "For a list, record or form page, start with djust.generic: LiveListView, "
+            "LiveDetailView, LiveCreateView, LiveUpdateView and LiveFormView have default "
+            "templates, and the list keeps search, filters, sorting and paging in the URL. "
+            "Scope get_queryset() on every view. Write a plain LiveView for any other page."
+        ),
+        "example": (
+            "from djust.generic import LiveListView, LiveUpdateView\n"
+            "from .models import Article\n"
+            "\n"
+            "class ArticleListView(LiveListView):\n"
+            "    model = Article\n"
+            '    list_display = ["title", "status"]\n'
+            '    search_fields = ["title"]\n'
+            '    filter_fields = ["status"]\n'
+            '    object_url = "article-edit"  # a URL name, given the row\'s pk\n'
+            "    login_required = True\n"
+            "\n"
+            "    def get_queryset(self):\n"
+            "        return super().get_queryset().filter(author=self.request.user)\n"
+            "\n"
+            "class ArticleEditView(LiveUpdateView):\n"
+            "    model = Article\n"
+            '    fields = ["title", "body", "status"]\n'
+            '    success_url = "article-list"\n'
+            "    login_required = True\n"
+            "\n"
+            "    def get_queryset(self):\n"
+            "        return super().get_queryset().filter(author=self.request.user)"
+        ),
+    },
     "islands": {
         "description": (
             "Give a slow or busy region of a page its own queries with @island: the method "

@@ -1206,57 +1206,29 @@ def _managed_object_provider(view_class: type) -> ProviderContract:
     return ProviderContract(_MANAGED_OBJECT_PROVIDER, rendered=frozenset(keys))
 
 
-class ModelFormMixin(FormMixin, Generic[_ModelT]):
-    """Edit one authorized model instance with a ``ModelForm`` (ADR-035).
+def configured_queryset(view: Any) -> "models.QuerySet[Any]":
+    """A fresh queryset from the view's ``queryset`` or ``model``, as Django's views read them."""
+    queryset: Optional["models.QuerySet[Any]"] = view.queryset
+    if queryset is not None:
+        return queryset.all()
+    if view.model is not None:
+        rows: "models.QuerySet[Any]" = view.model._default_manager.all()
+        return rows
+    raise ImproperlyConfigured(
+        "%(cls)s is missing a QuerySet. Define %(cls)s.model, %(cls)s.queryset, "
+        "or override %(cls)s.get_queryset()." % {"cls": type(view).__name__}
+    )
 
-    Usage::
 
-        class EditProjectView(ModelFormMixin[Project], LiveView):
-            template_name = "projects/edit.html"
-            model = Project
-            form_class = ProjectForm  # a ModelForm naming its editable fields
-            login_required = True
+class SingleObjectMixin(Generic[_ModelT]):
+    """One record the route selects, authorized before anything reads it (ADR-035).
 
-            def get_queryset(self):
-                return super().get_queryset().filter(owner=self.request.user)
-
-            def has_object_permission(self, request, obj):
-                return obj.owner_id == request.user.pk
-
-            def form_valid(self, form):
-                self.object = form.save()
-                self.success_message = "Saved!"
-
-    The route supplies the lookup (``pk_url_kwarg`` / ``slug_url_kwarg``);
-    ``self.kwargs`` is the route's resolved URL kwargs on every transport, never
-    client mount parameters. Before the form exists, ``mount()`` resolves the
-    object through ``get_queryset()``/``get_object()`` and authorizes it with
-    ``has_object_permission()`` (ADR-017). Every later event resolves and
-    authorizes it again before the form is built. A missing, filtered-out or
-    forbidden object is the same ``PermissionDenied``; nothing is created in
-    its place.
-
-    ``self.object`` is the object authorized for the current dispatch. It
-    renders as ``object`` (plus ``context_object_name``, if set) and is never
-    persisted: only the route identifies the record. It can be replaced by the
-    same record (``self.object = form.save()``); anything else is a
-    ``ValueError``. ``form_valid`` decides whether and how to save.
-
-    Two opt-ins loosen that for views that need it (#3967); neither changes the
-    default, and neither lets a WRITE skip the check.
-
-    * ``object_recheck = "writes"``: an event that cannot write reuses the record
-      authorized earlier on the same connection instead of resolving and
-      authorizing it again. Only the framework's own ``validate_field`` and the
-      events named in ``object_read_only_events`` qualify; every other event
-      (``submit_form``, ``reset_form``, any handler of yours) is a write and gets
-      the full check, exactly as under the default ``"every_event"``.
-    * ``get_object_lookup()`` / ``object_optional``: the record is selected by
-      something other than the route, for example a ``?open=<id>`` query
-      parameter a page keeps in ``handle_params``, and "no record selected" is a
-      supported state: ``object`` is ``None`` and there is no form, rather than a
-      denial. A record that IS selected but missing, filtered out or forbidden is
-      still the same ``PermissionDenied``.
+    The object half of :class:`ModelFormMixin`, without a form:
+    ``djust.generic.LiveDetailView`` shows a record with it. The lookup is
+    ``get_queryset()`` / ``get_object()``, fed by the route's kwargs and never by
+    client parameters, and ``has_object_permission()`` (ADR-017) judges the result
+    before every render and every event. A missing, filtered-out or forbidden record
+    is the same ``PermissionDenied``.
     """
 
     model: Optional[Type[_ModelT]] = None
@@ -1267,19 +1239,6 @@ class ModelFormMixin(FormMixin, Generic[_ModelT]):
     query_pk_and_slug: bool = False
     context_object_name: Optional[str] = None
 
-    #: How an event re-checks the record (ADR-017; #3967). ``"every_event"`` (the default):
-    #: resolve and authorize it again before every event. ``"writes"``: events declared
-    #: read-only reuse the record authorized earlier on this connection, while it is
-    #: unchanged and the route, the lookup, the user, the session and the tenant are the
-    #: same (#4153); every other event resolves and authorizes it again. Access revoked
-    #: between two read-only events is then seen at the next event that is not one: the
-    #: trade a view makes by choosing it.
-    object_recheck: str = "every_event"
-    #: Handlers (by method name) the view declares read-only, in addition to
-    #: ``validate_field``: with ``object_recheck = "writes"`` they reuse the authorized
-    #: record. List one only if it neither writes nor shows the person anything the
-    #: record's authorization is meant to protect; an event not listed is a write.
-    object_read_only_events: FrozenSet[str] = frozenset()
     #: Whether "no record selected" is a state of this view rather than a denial
     #: (``object`` is ``None``, there is no form). See :meth:`get_object_lookup`.
     object_optional: bool = False
@@ -1287,67 +1246,19 @@ class ModelFormMixin(FormMixin, Generic[_ModelT]):
     kwargs: Dict[str, Any]
 
     _djust_configuration_names = _MODEL_FORM_CONFIGURATION
-    _djust_injects_context = FormMixin._djust_injects_context | frozenset(
-        {"object", "form_object_key"}
-    )
-
-    #: Which record ``form_data`` was built for (``"app.Model:pk"``, ``""`` while no record is
-    #: selected). Public so that it is saved and restored WITH the form input it describes: a
-    #: restored view must not bind record A's input to record B (#3967).
-    form_object_key: str
-    #: The functions ``object_read_only_events`` named, resolved where the set was declared.
-    _djust_read_only_funcs: FrozenSet[Any] = frozenset()
-    _djust_context_providers = (_managed_object_provider,)
+    _djust_injects_context = frozenset({"object"})
+    _djust_context_providers: Tuple[
+        Union[ProviderContract, Callable[[type], ProviderContract]], ...
+    ] = (_managed_object_provider,)
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         # Allocated before LiveView records its framework slots, so the saved
         # state never mistakes the verdict for user private state.
         self._djust_authorized_object: Optional[tuple] = None
-        # What a read-only event may reuse (``object_recheck = "writes"``). A framework slot:
-        # never persisted, so a restored view re-resolves its record before it reuses one.
-        self._djust_object_stamp: Optional[tuple] = None
         super().__init__(*args, **kwargs)
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        for owner in cls.__mro__:
-            if owner is ModelFormMixin:
-                break
-            if "_model_instance" in vars(owner):
-                raise ImproperlyConfigured(
-                    "%s uses ModelFormMixin and _model_instance together. "
-                    "ModelFormMixin resolves self.object from the route; "
-                    "remove _model_instance." % cls.__name__
-                )
-        if cls.object_recheck not in _OBJECT_RECHECK_MODES:
-            raise ImproperlyConfigured(
-                "%s.object_recheck must be one of %s, not %r."
-                % (cls.__name__, " or ".join(map(repr, _OBJECT_RECHECK_MODES)), cls.object_recheck)
-            )
-        read_only = cls.object_read_only_events
-        if (
-            isinstance(read_only, str)
-            or not hasattr(read_only, "__iter__")
-            or not all(type(name) is str for name in read_only)
-        ):
-            raise ImproperlyConfigured(
-                "%s.object_read_only_events must be a collection of handler names, "
-                "not %r." % (cls.__name__, read_only)
-            )
-        if "object_read_only_events" in vars(cls):
-            # Resolve the names to the functions they mean HERE; an override in a subclass
-            # that does not declare its own set is then a different function, and a write.
-            funcs = []
-            for name in read_only:
-                attr = getattr(cls, name, None)
-                func = getattr(attr, "__func__", attr)
-                if not callable(func):
-                    raise ImproperlyConfigured(
-                        "%s.object_read_only_events names %r, which is not a method of the view."
-                        % (cls.__name__, name)
-                    )
-                funcs.append(func)
-            cls._djust_read_only_funcs = frozenset(funcs)
         alias = cls.context_object_name
         if alias is not None and (
             type(alias) is not str
@@ -1443,14 +1354,7 @@ class ModelFormMixin(FormMixin, Generic[_ModelT]):
 
     def get_queryset(self) -> "models.QuerySet[_ModelT]":
         """A fresh queryset from ``queryset`` or ``model``."""
-        if self.queryset is not None:
-            return self.queryset.all()
-        if self.model is not None:
-            return self.model._default_manager.all()
-        raise ImproperlyConfigured(
-            "%(cls)s is missing a QuerySet. Define %(cls)s.model, %(cls)s.queryset, "
-            "or override %(cls)s.get_queryset()." % {"cls": type(self).__name__}
-        )
+        return configured_queryset(self)
 
     def get_slug_field(self) -> str:
         """The model field a route slug is matched against."""
@@ -1534,16 +1438,11 @@ class ModelFormMixin(FormMixin, Generic[_ModelT]):
     # -- lifecycle -----------------------------------------------------------
 
     def mount(self, request: Any, **kwargs: Any) -> None:
-        """Resolve and authorize the object, then build the form around it."""
-        if self._model_instance is not None:
-            raise ImproperlyConfigured(
-                "%s sets _model_instance; ModelFormMixin resolves self.object from "
-                "the route instead." % type(self).__name__
-            )
+        """Resolve and authorize the object, then run the rest of ``mount()``."""
         if "kwargs" not in self.__dict__:
             # Nothing bound the route: never fall back to the mount parameters.
             self.kwargs = {}
-        if type(self).get_object_lookup is not ModelFormMixin.get_object_lookup:
+        if type(self).get_object_lookup is not SingleObjectMixin.get_object_lookup:
             # The view selects its record from state it may only set after mount (a query
             # parameter read in ``handle_params``): authorizing the record before that would
             # authorize the wrong one. The check that follows mount and ``handle_params`` on
@@ -1554,7 +1453,7 @@ class ModelFormMixin(FormMixin, Generic[_ModelT]):
             # Denied: no object and no form. The object-permission check that
             # follows mount on every transport reports the denial.
             return
-        super().mount(request, **kwargs)
+        super().mount(request, **kwargs)  # type: ignore[misc]  # mixin: LiveView provides mount()
 
     def _authorize_object(self, request: Any) -> bool:
         from .auth.core import enforce_object_permission
@@ -1572,6 +1471,154 @@ class ModelFormMixin(FormMixin, Generic[_ModelT]):
             (request, self._object) if self._object is not None else None
         )
         return True
+
+    def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
+        context: Dict[str, Any] = super().get_context_data(**kwargs)  # type: ignore[misc]  # mixin: LiveView provides get_context_data()
+        provide_context_items(
+            self, context, _MANAGED_OBJECT_PROVIDER, self._djust_render_only_context()
+        )
+        return context
+
+
+class ModelFormMixin(SingleObjectMixin[_ModelT], FormMixin):
+    """Edit one authorized model instance with a ``ModelForm`` (ADR-035).
+
+    Usage::
+
+        class EditProjectView(ModelFormMixin[Project], LiveView):
+            template_name = "projects/edit.html"
+            model = Project
+            form_class = ProjectForm  # a ModelForm naming its editable fields
+            login_required = True
+
+            def get_queryset(self):
+                return super().get_queryset().filter(owner=self.request.user)
+
+            def has_object_permission(self, request, obj):
+                return obj.owner_id == request.user.pk
+
+            def form_valid(self, form):
+                self.object = form.save()
+                self.success_message = "Saved!"
+
+    The route supplies the lookup (``pk_url_kwarg`` / ``slug_url_kwarg``);
+    ``self.kwargs`` is the route's resolved URL kwargs on every transport, never
+    client mount parameters. Before the form exists, ``mount()`` resolves the
+    object through ``get_queryset()``/``get_object()`` and authorizes it with
+    ``has_object_permission()`` (ADR-017). Every later event resolves and
+    authorizes it again before the form is built. A missing, filtered-out or
+    forbidden object is the same ``PermissionDenied``; nothing is created in
+    its place.
+
+    ``self.object`` is the object authorized for the current dispatch. It
+    renders as ``object`` (plus ``context_object_name``, if set) and is never
+    persisted: only the route identifies the record. It can be replaced by the
+    same record (``self.object = form.save()``); anything else is a
+    ``ValueError``. ``form_valid`` decides whether and how to save.
+
+    Two opt-ins loosen that for views that need it (#3967); neither changes the
+    default, and neither lets a WRITE skip the check.
+
+    * ``object_recheck = "writes"``: an event that cannot write reuses the record
+      authorized earlier on the same connection instead of resolving and
+      authorizing it again. Only the framework's own ``validate_field`` and the
+      events named in ``object_read_only_events`` qualify; every other event
+      (``submit_form``, ``reset_form``, any handler of yours) is a write and gets
+      the full check, exactly as under the default ``"every_event"``.
+    * ``get_object_lookup()`` / ``object_optional``: the record is selected by
+      something other than the route, for example a ``?open=<id>`` query
+      parameter a page keeps in ``handle_params``, and "no record selected" is a
+      supported state: ``object`` is ``None`` and there is no form, rather than a
+      denial. A record that IS selected but missing, filtered out or forbidden is
+      still the same ``PermissionDenied``.
+    """
+
+    #: How an event re-checks the record (ADR-017; #3967). ``"every_event"`` (the default):
+    #: resolve and authorize it again before every event. ``"writes"``: events declared
+    #: read-only reuse the record authorized earlier on this connection, while it is
+    #: unchanged and the route, the lookup, the user, the session and the tenant are the
+    #: same (#4153); every other event resolves and authorizes it again. Access revoked
+    #: between two read-only events is then seen at the next event that is not one: the
+    #: trade a view makes by choosing it.
+    object_recheck: str = "every_event"
+    #: Handlers (by method name) the view declares read-only, in addition to
+    #: ``validate_field``: with ``object_recheck = "writes"`` they reuse the authorized
+    #: record. List one only if it neither writes nor shows the person anything the
+    #: record's authorization is meant to protect; an event not listed is a write.
+    object_read_only_events: FrozenSet[str] = frozenset()
+    _djust_configuration_names = _MODEL_FORM_CONFIGURATION
+    _djust_injects_context = FormMixin._djust_injects_context | frozenset(
+        {"object", "form_object_key"}
+    )
+
+    #: Which record ``form_data`` was built for (``"app.Model:pk"``, ``""`` while no record is
+    #: selected). Public so that it is saved and restored WITH the form input it describes: a
+    #: restored view must not bind record A's input to record B (#3967).
+    form_object_key: str
+    #: The functions ``object_read_only_events`` named, resolved where the set was declared.
+    _djust_read_only_funcs: FrozenSet[Any] = frozenset()
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # What a read-only event may reuse (``object_recheck = "writes"``). A framework slot:
+        # never persisted, so a restored view re-resolves its record before it reuses one.
+        self._djust_object_stamp: Optional[tuple] = None
+        super().__init__(*args, **kwargs)
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        for owner in cls.__mro__:
+            if owner is ModelFormMixin:
+                break
+            if "_model_instance" in vars(owner):
+                raise ImproperlyConfigured(
+                    "%s uses ModelFormMixin and _model_instance together. "
+                    "ModelFormMixin resolves self.object from the route; "
+                    "remove _model_instance." % cls.__name__
+                )
+        if cls.object_recheck not in _OBJECT_RECHECK_MODES:
+            raise ImproperlyConfigured(
+                "%s.object_recheck must be one of %s, not %r."
+                % (cls.__name__, " or ".join(map(repr, _OBJECT_RECHECK_MODES)), cls.object_recheck)
+            )
+        read_only = cls.object_read_only_events
+        if (
+            isinstance(read_only, str)
+            or not hasattr(read_only, "__iter__")
+            or not all(type(name) is str for name in read_only)
+        ):
+            raise ImproperlyConfigured(
+                "%s.object_read_only_events must be a collection of handler names, "
+                "not %r." % (cls.__name__, read_only)
+            )
+        if "object_read_only_events" in vars(cls):
+            # Resolve the names to the functions they mean HERE; an override in a subclass
+            # that does not declare its own set is then a different function, and a write.
+            funcs = []
+            for name in read_only:
+                attr = getattr(cls, name, None)
+                func = getattr(attr, "__func__", attr)
+                if not callable(func):
+                    raise ImproperlyConfigured(
+                        "%s.object_read_only_events names %r, which is not a method of the view."
+                        % (cls.__name__, name)
+                    )
+                funcs.append(func)
+            cls._djust_read_only_funcs = frozenset(funcs)
+
+    # -- lifecycle -----------------------------------------------------------
+
+    def mount(self, request: Any, **kwargs: Any) -> None:
+        """Resolve and authorize the object, then build the form around it.
+
+        :class:`SingleObjectMixin` does the first half; a denial stops there, so no
+        form is built.
+        """
+        if self._model_instance is not None:
+            raise ImproperlyConfigured(
+                "%s sets _model_instance; ModelFormMixin resolves self.object from "
+                "the route instead." % type(self).__name__
+            )
+        super().mount(request, **kwargs)
 
     # -- the record the form and a read-only event rely on (#3967) -----------------------
 
@@ -1707,10 +1754,3 @@ class ModelFormMixin(FormMixin, Generic[_ModelT]):
         kwargs = super().get_form_kwargs()
         kwargs["instance"] = obj
         return kwargs
-
-    def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
-        context = super().get_context_data(**kwargs)
-        provide_context_items(
-            self, context, _MANAGED_OBJECT_PROVIDER, self._djust_render_only_context()
-        )
-        return context

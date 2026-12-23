@@ -15607,7 +15607,10 @@ window.djust.getActiveStreams = getActiveStreams;
         }
 
         // dj-patch-reload attribute forces full page navigation (opt-in escape hatch).
-        if (el.hasAttribute('dj-patch-reload')) {
+        // Without a mounted socket or SSE stream (HTTP-only mode, or a click before
+        // the mount) nothing could answer a url_change, and the click's default was
+        // already prevented: load the URL, whose GET runs handle_params.
+        if (el.hasAttribute('dj-patch-reload') || !liveViewWS || !liveViewWS.viewMounted) {
             // newUrl is derived from the dj-patch attribute value — validate via
             // the shared guard so an attacker-influenced dj-patch can't pivot to
             // javascript:/data: DOM-XSS or open-redirect (finding #16).
@@ -15621,7 +15624,6 @@ window.djust.getActiveStreams = getActiveStreams;
         }
 
         // WebSocket patch — pushState + url_change for selects, inputs, links, buttons
-        if (!liveViewWS || !liveViewWS.viewMounted) return;
         window.history.pushState({ djust: true }, '', newUrl.toString());
         _setRenderedPathname(newUrl.pathname, newUrl.search);
 
