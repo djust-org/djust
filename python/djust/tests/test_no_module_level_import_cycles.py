@@ -31,6 +31,8 @@ import ast
 import pathlib
 from typing import Dict, List, Set
 
+import pytest
+
 PYTHON_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
@@ -146,6 +148,7 @@ def cycles(edges: Dict[str, Set[str]]) -> List[List[str]]:
     return found
 
 
+@pytest.mark.pr_tier
 def test_djust_has_no_module_level_import_cycle():
     graph = import_graph(PYTHON_ROOT, "djust")
     assert len(graph) > 100, "the scanner found almost no modules; the guard would be vacuous"
