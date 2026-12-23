@@ -551,7 +551,11 @@ def supplied_token(request: Any) -> tuple[str, str] | None:
     computed from its own DOM. ``None`` if the header is absent or either half
     is not shaped like one.
     """
-    value = request.headers.get(HEADER) if hasattr(request, "headers") else None
+    return parse_token(request.headers.get(HEADER) if hasattr(request, "headers") else None)
+
+
+def parse_token(value: Any) -> tuple[str, str] | None:
+    """``(digest, shape)`` of a token a client sent, or ``None`` if it is not one."""
     if not isinstance(value, str) or len(value) != _TAG_CHARS + 1 + _SHAPE_CHARS:
         return None
     digest, separator, shape = value.partition(".")
@@ -577,6 +581,55 @@ def tokens_match(
     if not hmac.compare_digest(expected_digest.encode("ascii"), digest.encode("ascii")):
         return False
     return dom_shape(canonical_html(html, request)) == shape
+
+
+_BASE62 = string.digits + string.ascii_lowercase + string.ascii_uppercase
+_DJ_ID_VALUE = re.compile(r' dj-id="([0-9A-Za-z]+)"')
+
+
+def _to_base62(number: int) -> str:
+    """``to_base62`` of the renderer (``crates/djust_vdom/src/lib.rs``), for ``number`` > 0."""
+    out = ""
+    while number:
+        number, digit = divmod(number, 62)
+        out = _BASE62[digit] + out
+    return out
+
+
+def unchanged_mount(
+    view: Any, request: Any, rendered: Any, content: Any, token: Any, elements: Any
+) -> bool:
+    """Whether a mount's render is the one the browser already shows.
+
+    The page GET delivered a render with its ``token``; the live mount renders
+    again. When the two are the same render, the mount frame says so instead
+    of carrying the HTML. ``rendered`` is the mount's root as the GET's
+    digest was computed over it, ``content`` the HTML the frame would carry.
+
+    The page the GET sent has no ``dj-id`` attributes, and the patches to come
+    address nodes by them. A fresh render numbers its elements 1, 2, 3, ... in
+    document order, so the client has written the same ids on its ``elements``
+    elements; a render numbered in any other way, or with another number of
+    elements, is sent in full. Sent in full too:
+
+    * content the client owns (``dj-update``, ``dj-virtual``): the token says
+      nothing about its nodes;
+    * an embedded view, whose wrapper the client binds from the HTML;
+    * a ``<script>``: the mount runs a page's scripts again, which it can only
+      do for the ones it receives.
+    """
+    supplied = parse_token(token)
+    if supplied is None or not isinstance(rendered, str) or not isinstance(content, str):
+        return False
+    if "<script" in content or "data-djust-embedded" in content or "<template" in content:
+        return False
+    if not tokens_match(rendered, request, render_digest(view, request, rendered), supplied):
+        return False
+    found = answer_shape(request, rendered)
+    if found is None or found.client_owned or found.opaque_paths:
+        return False
+    ids = _DJ_ID_VALUE.findall(content)
+    return len(ids) == elements and all(have == _to_base62(at) for at, have in enumerate(ids, 1))
 
 
 def path_addressed(patches: list[Any]) -> list[Any]:
