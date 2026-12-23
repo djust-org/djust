@@ -31,7 +31,7 @@ Deep dives into how djust works.
 
 ## Guides
 
-How to build specific features.
+How to build specific features. There are many, and most apps need few: [Core, Extra and Experimental Features](guides/feature-tiers.md) says which to learn first.
 
 ### Real-Time Features
 

@@ -773,8 +773,18 @@ class RequestMixin:
         from ..turns import app_chain_configured, current_turn
 
         running = current_turn()
-        if not app_chain_configured() or (running is not None and running.request is request):
+        if running is not None and running.request is request:
             return self._get_turn_body(request, *args, **kwargs)
+        if not app_chain_configured():
+            from ..observability.tracing import run_http
+
+            return run_http(
+                request,
+                lambda: self._get_turn_body(request, *args, **kwargs),
+                kind="mount",
+                source="page",
+                view=self,
+            )
         from .._turn_ports import run_http_turn
 
         return run_http_turn(
@@ -1727,9 +1737,11 @@ class RequestMixin:
         for a lazy slot's mount. The turn-middleware chain runs around
         :meth:`_post_turn_body` when ``LIVEVIEW_MIDDLEWARE`` lists any.
         """
+        from ..observability import tracing
         from ..turns import app_chain_configured
 
-        if not app_chain_configured():
+        chained = app_chain_configured()
+        if not chained and not tracing.enabled():
             return self._post_turn_body(request, *args, **kwargs)
         from .._lazy_containers import MOUNT_EVENT
         from .._turn_ports import run_http_turn
@@ -1746,16 +1758,20 @@ class RequestMixin:
         if not isinstance(event_name, str):
             event_name = None
         lazy = event_name == MOUNT_EVENT
-        return run_http_turn(
-            request,
-            lambda: self._post_turn_body(request, *args, **kwargs),
-            kind="mount" if lazy else "event",
-            source="lazy" if lazy else "client",
-            view=self,
-            event=event_name,
-            params=MappingProxyType(params) if isinstance(params, dict) else None,
-            json_body=True,
-        )
+        labels: Dict[str, Any] = {
+            "kind": "mount" if lazy else "event",
+            "source": "lazy" if lazy else "client",
+            "view": self,
+            "event": event_name,
+            "params": MappingProxyType(params) if isinstance(params, dict) else None,
+        }
+
+        def body() -> HttpResponse:
+            return self._post_turn_body(request, *args, **kwargs)
+
+        if not chained:
+            return tracing.run_http(request, body, **labels)
+        return run_http_turn(request, body, json_body=True, **labels)
 
     def _post_turn_body(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> HttpResponse:
         """Handle POST requests - event handling"""
@@ -2243,7 +2259,10 @@ class RequestMixin:
                     if inspect.iscoroutinefunction(handler):
                         from asgiref.sync import async_to_sync
 
-                        async_to_sync(handler)(*call_args, **call_kwargs)
+                        from ..observability.tracing import phase
+
+                        with phase("event", handler):
+                            async_to_sync(handler)(*call_args, **call_kwargs)
                     else:
                         from ..sync_turn import run_sync_step
 

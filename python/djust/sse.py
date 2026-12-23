@@ -991,7 +991,10 @@ class SSESession:
         """
         if self._closed_sentinel_queued:
             return
-        self._put(msg)
+        from .observability.tracing import phase
+
+        with phase("send"):
+            self._put(msg)
 
     def _put(self, msg: Optional[Dict[str, Any]]) -> None:
         """``queue.put_nowait`` on the session's loop (#3128).
