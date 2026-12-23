@@ -10,7 +10,7 @@ xdist worker saw ``'tenant_scope': 'tenant:42'`` in its group message.
 from __future__ import annotations
 
 import sys
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 from django.test import RequestFactory
 
@@ -102,4 +102,5 @@ def test_the_next_test_pushes_without_a_tenant_scope():
         "payload": None,
         "group": "djust_view_myapp_views_DashboardView",
         "sender_channel": None,
+        "share_id": ANY,  # one push, one render (djust._shared_render)
     }

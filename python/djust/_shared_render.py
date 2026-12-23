@@ -728,7 +728,7 @@ def _changed(view: Any, before: Dict[str, Any], effects: Any) -> Optional[str]:
         if _attributes(view, rendered=True) == before:
             return None
     except _Unshareable:
-        pass
+        pass  # An attribute that cannot be compared counts as changed.
     return "get_context_data() changes the view"
 
 
