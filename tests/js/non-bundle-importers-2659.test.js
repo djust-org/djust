@@ -43,6 +43,8 @@ const STANDALONE_WITH_LOADER = {
     'bug_capture_replay.js': 'python/djust/templates/djust/bug_capture/replay.html',
     // DEBUG-only helper injected by mixins/post_processing.py.
     'client-dev.js': 'python/djust/mixins/post_processing.py',
+    // Inlined into the page of a LiveView served as an MCP App.
+    'mcp-app-bridge.js': 'python/djust/mcp/apps.py',
 };
 
 const PATH_RE = /static\/djust\/([A-Za-z0-9_./-]+\.js)/g;
