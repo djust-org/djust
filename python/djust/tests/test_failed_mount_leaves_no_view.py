@@ -41,6 +41,13 @@ from djust.presence import PresenceManager, PresenceMixin
 from djust.sse import DjustSSEMessageView, DjustSSEStreamView, _sse_sessions
 from djust.testing import live_session
 from djust.tests._frames import frame_matches, legacy_type
+from djust.tests._ws_frames import (
+    drain_extra,
+    has_frame,
+    has_type,
+    receive_settled,
+    stall_the_consumer_at_the_next_mount,
+)
 from djust.websocket import LiveViewConsumer
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
@@ -181,32 +188,43 @@ async def _connect(user=None):
     return communicator
 
 
-async def _outputs(communicator, quiet=0.5):
-    """Every frame (and a close) until the socket is quiet."""
-    seen = []
-    while not await communicator.receive_nothing(timeout=quiet):
-        output = await communicator.receive_output()
-        if output["type"] == "websocket.close":
-            seen.append({"type": "websocket.close", "code": output.get("code")})
-        else:
-            seen.append(json.loads(output.get("text") or "{}"))
-    return seen
+#: What answers a mount that leaves the socket open.
+_MOUNT_ANSWER = has_type("mount", "error", "view_refused")
+#: A refused page view: its error frame, then the close.
+_CLOSED = has_type("websocket.close")
 
 
-async def _mount(communicator, cls, target_id=None):
+async def _mount(communicator, cls, target_id=None, done=_MOUNT_ANSWER):
+    """The frames up to the mount's answer, and whatever else follows it."""
     frame = {"type": "mount", "view": MOD + "." + cls.__name__, "url": "/g/"}
     if target_id:
         frame["target_id"] = target_id
     await communicator.send_json_to(frame)
-    return await _outputs(communicator)
+    return await receive_settled(communicator, done, what="the answer to the mount")
 
 
-async def _reveal(communicator, target_id=None, ref=1):
+async def _send_reveal(communicator, target_id=None, ref=1):
     frame = {"type": "event", "event": "reveal", "params": {}, "ref": ref}
     if target_id:
         frame["target_id"] = target_id
     await communicator.send_json_to(frame)
-    return await _outputs(communicator)
+
+
+async def _reveal(communicator, target_id=None, ref=1):
+    """The frames up to the event's answer, and whatever else follows it."""
+    await _send_reveal(communicator, target_id, ref)
+
+    def answered(frames):
+        # A presence re-render can come first; it is not the event's answer.
+        return has_type("error")(frames) or has_frame("render", ref=ref)(frames)
+
+    return await receive_settled(communicator, answered, what="the answer to the event")
+
+
+async def _reveal_after_close(communicator):
+    """An event on a socket the server closed: an answer is not required."""
+    await _send_reveal(communicator)
+    return await drain_extra(communicator)
 
 
 def _types(frames):
@@ -227,18 +245,30 @@ def _assert_left_nothing(consumer=None):
 async def test_page_mount_denied_in_mount_is_refused_and_closes_4403():
     communicator = await _connect()
     try:
-        frames = await _mount(communicator, Guarded)
+        frames = await _mount(communicator, Guarded, done=_CLOSED)
         errors = [f for f in frames if f.get("type") == "error"]
         assert [e.get("code") for e in errors] == ["permission_denied"], frames
-        assert {"type": "websocket.close", "code": 4403} in frames, frames
+        assert has_frame("websocket.close", code=4403)(frames), frames
         assert "mount" not in _types(frames)
         # The event after the refusal reaches no view.
-        after = await _reveal(communicator)
+        after = await _reveal_after_close(communicator)
         assert SECRET not in json.dumps(after), after
         ticks = len(TICKS)
         await asyncio.sleep(0.1)
         assert len(TICKS) == ticks, "the refused view keeps ticking"
         _assert_left_nothing(CONSUMERS[-1])
+    finally:
+        await communicator.disconnect()
+
+
+async def test_a_refusal_later_than_half_a_second_is_still_read(monkeypatch):
+    """A loaded runner answers late; reading until 0.5 s of quiet returned []."""
+    communicator = await _connect()
+    try:
+        stall = stall_the_consumer_at_the_next_mount(monkeypatch, 1.0)
+        frames = await _mount(communicator, Guarded, done=_CLOSED)
+        stall.assert_delayed()
+        assert [f.get("code") for f in frames if f.get("type") == "error"] == ["permission_denied"]
     finally:
         await communicator.disconnect()
 
@@ -257,7 +287,7 @@ async def test_page_mount_that_raises_otherwise_leaves_no_view(cls):
         assert SECRET not in json.dumps(after)
         # Pushes to the view's group no longer reach the socket.
         await apush_to_view(MOD + "." + cls.__name__, payload={"x": 1}, handler="reveal")
-        assert await _outputs(communicator) == []
+        assert await drain_extra(communicator) == []
         _assert_left_nothing(CONSUMERS[-1])
     finally:
         await communicator.disconnect()
@@ -300,7 +330,7 @@ async def test_a_batch_entry_whose_mount_raises_is_refused_alone():
                 ],
             }
         )
-        frames = await _outputs(communicator)
+        frames = await receive_settled(communicator, has_type("mount_batch"))
         reply = [f for f in frames if f.get("type") == "mount_batch"][-1]
         assert [v["target_id"] for v in reply["views"]] == ["ok"], reply
         assert [(r["target_id"], r["reason"]) for r in reply["refused"]] == [
@@ -328,12 +358,12 @@ async def test_an_object_refusal_after_mount_leaves_no_view():
         await communicator.send_json_to(
             {"type": "mount", "view": MOD + ".GuardedObject", "url": "/g/"}
         )
-        frames = await _outputs(communicator, quiet=1.0)
+        frames = await receive_settled(communicator, _CLOSED)
         errors = [f for f in frames if f.get("type") == "error"]
         assert [e.get("code") for e in errors] == ["permission_denied"], frames
-        assert {"type": "websocket.close", "code": 4403} in frames, frames
+        assert has_frame("websocket.close", code=4403)(frames), frames
         assert "mount" not in _types(frames)
-        after = await _reveal(communicator)
+        after = await _reveal_after_close(communicator)
         assert SECRET not in json.dumps(after), after
         _assert_left_nothing(CONSUMERS[-1])
     finally:
@@ -347,7 +377,7 @@ async def test_an_object_refusal_beside_the_page_leaves_no_view():
         await communicator.send_json_to(
             {"type": "mount", "view": MOD + ".GuardedObject", "url": "/g/", "target_id": "o"}
         )
-        frames = await _outputs(communicator, quiet=1.0)
+        frames = await receive_settled(communicator, has_type("view_refused"))
         for_slot = [f for f in frames if f.get("target_id") == "o"]
         assert _types(for_slot) == ["view_refused"], json.dumps(frames)
         assert for_slot[0]["reason"] == "permission_denied"
