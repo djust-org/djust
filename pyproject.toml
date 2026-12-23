@@ -77,6 +77,15 @@ redis = [
 sealed-state = [
     "cryptography>=42",
 ]
+# Background tasks a page can watch (djust.live_tasks): a database-backed task
+# queue with its worker command, `manage.py db_worker`. It brings the
+# django-tasks backport, which @live_task needs before Django 6.0 (and which
+# is unused from 6.0 on). A project with another Django Tasks backend does not
+# need this extra.
+tasks = [
+    "django-tasks>=0.12,<1",
+    "django-tasks-db>=0.13,<1",
+]
 compression = [
     "zstandard>=0.22.0,<1",  # zstd compression for state backend
 ]
@@ -132,6 +141,8 @@ all = [
 dev = [
     "maturin>=1.12.1,<2.0",
     "django-allauth>=65.0,<66",
+    "django-tasks>=0.12,<1",
+    "django-tasks-db>=0.13,<1",  # djust.live_tasks on Django 5.2 and its real worker
     "pytest>=7.0,<10",
     "pytest-django>=4.5,<6",
     "pytest-asyncio>=0.21,<2",

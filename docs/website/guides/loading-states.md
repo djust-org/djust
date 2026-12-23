@@ -337,7 +337,7 @@ This method is optional. If it is not implemented, tasks still re-render when th
 
 A job started with `start_async()` or `@background` belongs to the connection that started it. If the browser reconnects, or the worker restarts, the job's result is not delivered to the new connection.
 
-A disconnect cancels the work, and cancelled work keeps nothing (#4211): a result that had not been stored before the connection's teardown stores no `request.session` write, no view state and sends no frame, whether the work succeeded or failed, over the WebSocket and SSE alike. Results stored before the teardown stand. Side effects outside djust (database rows, API calls) are not rolled back. Work that must finish after the user leaves opts in with `survive_disconnect=True` (below), or belongs in a task queue.
+A disconnect cancels the work, and cancelled work keeps nothing (#4211): a result that had not been stored before the connection's teardown stores no `request.session` write, no view state and sends no frame, whether the work succeeded or failed, over the WebSocket and SSE alike. Results stored before the teardown stand. Side effects outside djust (database rows, API calls) are not rolled back. Work that must finish after the user leaves opts in with `survive_disconnect=True` (below), or belongs in a task queue: see [Background Tasks with Progress](live-tasks.md) for progress, cancelling and a page that finds the task again after a reload.
 
 #### Work that must finish: `survive_disconnect=True`
 

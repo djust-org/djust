@@ -167,6 +167,11 @@ navigation:
         file: guides/loading-states.md
         order: 4
         level: beginner
+      - title: Background Tasks with Progress
+        slug: live-tasks
+        file: guides/live-tasks.md
+        order: 4.5
+        level: intermediate
       - title: Navigation
         slug: navigation
         file: guides/navigation.md

@@ -697,6 +697,50 @@ wheels = [
 ]
 
 [[package]]
+name = "django-stubs-ext"
+version = "6.1.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "django" },
+    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
+    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fc/e7/d76c6260f4e6cd44c63779c297db9c54367995e70cc72d2ff9e3a21f09b2/django_stubs_ext-6.1.3.tar.gz", hash = "sha256:b6eda763b19f469a7baefc434b0a2bfea5cf5760be7c1cadc5d63a6f10f13091", size = 8245, upload-time = "2026-12-05T18:37:58.509Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/60/9f/991968d23b80413fc75b602a60afb90c068c0a9f4a701d913d59ad3ccb15/django_stubs_ext-6.1.3-py3-none-any.whl", hash = "sha256:ff528a9b42d8b44e84b6bc4c6256995d852ca66defc41ca76d91af0af37596dc", size = 11140, upload-time = "2026-12-05T18:37:57.476Z" },
+]
+
+[[package]]
+name = "django-tasks"
+version = "0.12.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "django" },
+    { name = "django-stubs-ext" },
+    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
+    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/1d/6e/34d4e77bb7951e5a5acbd846f43240f062c68bb04d9c246cb446a55d4cbc/django_tasks-0.12.0.tar.gz", hash = "sha256:58be66c1e487da32a3ce7320bd1949d0d1dc381b9004819f92591eb37fb2c1b8", size = 15445, upload-time = "2026-02-06T16:15:33.593Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/e7/40c45768e84efd77e3ae6ffdcd2b5540011036cbb00c6df6ef2a2ad69551/django_tasks-0.12.0-py3-none-any.whl", hash = "sha256:ffcc1d7bdfad3bc5ef9c2d498596c6546484c9ec6b182fb9709c691eb66a8709", size = 15758, upload-time = "2026-02-06T16:15:32.168Z" },
+]
+
+[[package]]
+name = "django-tasks-db"
+version = "0.13.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "django" },
+    { name = "django-stubs-ext" },
+    { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
+    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6c/e9/fd12dc51bb25c52658bbf329a6f2454b215d063fca8c8342458a474dae16/django_tasks_db-0.13.0.tar.gz", hash = "sha256:09630d417cf722b07e1439b837403e18e86455908ba532fa6795b0d23dc3ff23", size = 29608, upload-time = "2026-08-28T15:05:32.098Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/d2/8b10117fca37a2d1f2e45f4878ffa07cf6c0c8df1920e250db30e2228b9e/django_tasks_db-0.13.0-py3-none-any.whl", hash = "sha256:a3a47250b09d40e9b289851d2a550d840d29e59ee3e7115129831e291bb35576", size = 31991, upload-time = "2026-08-28T15:05:30.767Z" },
+]
+
+[[package]]
 name = "djust"
 version = "2.0.0rc9"
 source = { editable = "." }
@@ -748,6 +792,8 @@ dev = [
     { name = "channels-redis" },
     { name = "click" },
     { name = "django-allauth" },
+    { name = "django-tasks" },
+    { name = "django-tasks-db" },
     { name = "fakeredis" },
     { name = "maturin" },
     { name = "mcp", extra = ["cli"] },
@@ -783,6 +829,10 @@ s3 = [
 sealed-state = [
     { name = "cryptography" },
 ]
+tasks = [
+    { name = "django-tasks" },
+    { name = "django-tasks-db" },
+]
 tenants-postgres = [
     { name = "psycopg", extra = ["binary"] },
 ]
@@ -805,6 +855,10 @@ requires-dist = [
     { name = "django", specifier = ">=4.2.29,<6.2" },
     { name = "django-allauth", marker = "extra == 'auth-allauth'", specifier = ">=65.0,<66" },
     { name = "django-allauth", marker = "extra == 'dev'", specifier = ">=65.0,<66" },
+    { name = "django-tasks", marker = "extra == 'dev'", specifier = ">=0.12,<1" },
+    { name = "django-tasks", marker = "extra == 'tasks'", specifier = ">=0.12,<1" },
+    { name = "django-tasks-db", marker = "extra == 'dev'", specifier = ">=0.13,<1" },
+    { name = "django-tasks-db", marker = "extra == 'tasks'", specifier = ">=0.13,<1" },
     { name = "djust", extras = ["daphne", "redis", "compression", "performance", "admin", "deploy", "theming", "components", "s3", "gcs", "azure"], marker = "extra == 'all'" },
     { name = "fakeredis", marker = "extra == 'dev'", specifier = ">=2.20,<3" },
     { name = "google-cloud-storage", marker = "extra == 'gcs'", specifier = ">=2.10,<4" },
@@ -840,7 +894,7 @@ requires-dist = [
     { name = "zstandard", marker = "extra == 'dev'", specifier = ">=0.22.0,<1" },
     { name = "zstandard", marker = "extra == 'performance'", specifier = ">=0.22.0,<1" },
 ]
-provides-extras = ["daphne", "redis", "sealed-state", "compression", "performance", "auth", "auth-allauth", "tenants", "tenants-redis", "tenants-postgres", "theming", "admin", "deploy", "components", "s3", "gcs", "azure", "a11y", "all", "dev"]
+provides-extras = ["daphne", "redis", "sealed-state", "tasks", "compression", "performance", "auth", "auth-allauth", "tenants", "tenants-redis", "tenants-postgres", "theming", "admin", "deploy", "components", "s3", "gcs", "azure", "a11y", "all", "dev"]
 
 [[package]]
 name = "execnet"

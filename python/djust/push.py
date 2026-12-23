@@ -292,6 +292,43 @@ def view_push_scopes(view: Any) -> FrozenSet[str]:
     )
 
 
+#: Where ``consumer._push_scope_groups`` records the live-task group. No scope
+#: an application would write contains a NUL.
+_LIVE_TASK_SCOPE = "\x00djust.live_tasks"
+
+
+async def _live_task_group(view: Any) -> Optional[str]:
+    """The group that tells ``view`` its background tasks changed, or ``None``
+    for a view without :class:`djust.live_tasks.LiveTaskMixin`."""
+    if getattr(type(view), "_djust_live_tasks", False) is not True:
+        return None
+    if "_live_task_scope_id" in vars(view):
+        # Settled by an earlier turn: a name to format, no thread hop.
+        settled: Optional[str] = view._live_task_group()
+        return settled
+    from asgiref.sync import sync_to_async
+
+    from .sync_turn import sync_step
+
+    try:
+        # On the session's thread: it reads the user, which may be lazy.
+        group: Optional[str] = await sync_to_async(sync_step(view, "hook", view._live_task_group))()
+        return group
+    except Exception as exc:  # noqa: BLE001 - the page works without live progress
+        from ._exposure_diagnostics import log_failure_for
+
+        log_failure_for(
+            logger,
+            (view,),
+            exc,
+            "%s gets no live task updates: %s",
+            type(view).__name__,
+            exc,
+            level="warning",
+        )
+        return None
+
+
 async def sync_push_scope_groups(consumer: Any, view: Any) -> None:
     """Make ``consumer``'s scoped-push group membership match ``view.push_scope``.
 
@@ -345,10 +382,13 @@ async def sync_push_scope_groups(consumer: Any, view: Any) -> None:
     channel_layer = getattr(consumer, "channel_layer", None)
     if channel_layer is not None:
         await _sync_presence_scope_group(consumer, view, view_path, channel_layer)
-    if channel_layer is None or (not wanted and not joined):
+    task_group = await _live_task_group(view) if channel_layer is not None else None
+    if channel_layer is None or (not wanted and not joined and not task_group):
         return
     current = dict(joined)
     wanted_groups = {key: push_scope_group_name(view_path, key, tenant_scope) for key in wanted}
+    if task_group:
+        wanted_groups[_LIVE_TASK_SCOPE] = task_group
     # A group another view of the socket still names stays joined: the channel
     # is one member of it for every view (#3252). A scope whose group name
     # changed (the view's tenant did) is left and joined again below.
@@ -370,6 +410,13 @@ async def sync_push_scope_groups(consumer: Any, view: Any) -> None:
             continue
         current[key] = group
     consumer._push_scope_groups = current
+    if task_group and joined.get(_LIVE_TASK_SCOPE) != task_group and view._has_active_live_tasks():
+        # The page was rendered before this join: a task that finished in
+        # between was announced to nobody here, so look once more.
+        try:
+            await channel_layer.send(consumer.channel_name, live_tasks_changed_message(task_group))
+        except Exception:  # noqa: BLE001 - the next change is announced as usual
+            logger.warning("Error refreshing the live tasks of %s", view_path)
 
 
 def _groups_of_other_views(consumer: Any) -> set:
@@ -558,6 +605,15 @@ def _server_push_message(
     # so a message for no tenant is the message it always was.
     if tenant_scope:
         message["tenant_scope"] = tenant_scope
+    return message
+
+
+def live_tasks_changed_message(group: str) -> dict[str, Any]:
+    """The push that makes a page read its background tasks again
+    (:mod:`djust.live_tasks`). It carries no data, so a burst of them waiting
+    for a busy page coalesces into one."""
+    message = _server_push_message(None, "_on_live_tasks_changed", {}, group)
+    message["sender_channel"] = None  # never skipped as the page's own echo
     return message
 
 

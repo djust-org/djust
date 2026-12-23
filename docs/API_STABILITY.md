@@ -83,7 +83,7 @@ The **public API** — the surface SemVer covers — is exactly the following:
    re-exported from `djust.__init__.py`'s `__all__`** — for example
    `FormMixin`, `WizardMixin`, `DraftModeMixin`, `PresenceMixin`,
    `LiveCursorMixin`, `StreamingMixin`, `UploadMixin`, `FlashMixin`,
-   `PageMetadataMixin`, `NotificationMixin`,
+   `PageMetadataMixin`, `NotificationMixin`, `LiveTaskMixin`,
    `LoginRequiredMixin`, and `PermissionRequiredMixin`. These are the opt-in
    mixins applications add to their own `LiveView` subclasses.
 
@@ -1003,4 +1003,4 @@ API is evaluated. Existing per-session ticks and push/presence behavior retain
 their stability commitments. Phases 1–3 are process-local; distributed ownership
 is deferred.
 
-<!-- generated-doc prose-sha256: 10d92fd3cd47 -->
+<!-- generated-doc prose-sha256: 6c2ec46a3b57 -->
