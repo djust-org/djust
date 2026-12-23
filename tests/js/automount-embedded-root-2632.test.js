@@ -138,7 +138,7 @@ describe('structural pin: ONE page-container helper across src/ (#2632, #1646)',
         '11-event-handler.js': 2, // ADR-036 page contract scope + binder contract resolution
         '12-vdom-patch.js': 2,  // positional-fallback root, dj-id stamping root
         '14-init.js': 1,        // _switchToSSETransport
-        '18-navigation.js': 2,  // getCurrentViewPath fallback, SW fast-path container
+        '18-navigation.js': 3,  // page-view check, getCurrentViewPath fallback, SW fast-path container
         '46-state-snapshot.js': 1, // snapshot view-path fallback
     };
 

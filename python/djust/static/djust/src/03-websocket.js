@@ -1652,6 +1652,8 @@ class LiveViewWebSocket {
     remountSlots() {
         const urlParams = djustQueryParams(window.location.search);
         for (const [targetId, slot] of Array.from(_mountedSlots.entries())) {
+            // Asked for when this socket opened, before the server's greeting.
+            if (slot.socket && slot.socket === this.ws) continue;
             const container = slotContainer(targetId);
             if (!container) {
                 forgetSlot(targetId);

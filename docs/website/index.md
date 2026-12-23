@@ -50,6 +50,7 @@ How to build specific features.
 | **[Runtime Layout Switching](guides/layouts.md)** | `self.set_layout(path)` — swap outer layout without losing inner state |
 | **[Sticky LiveViews](guides/sticky-liveviews.md)**     | `sticky=True` child LiveViews that survive `live_redirect` — audio players, sidebars, notification centers |
 | **[Several LiveViews on One Page](guides/multiple-views.md)** | An eager page view, `dj-lazy` views and a `mount_batch` on one socket, each independently live |
+| **[Add a LiveView to an htmx Page](guides/htmx.md)** | One LiveView in an ordinary Django page that uses htmx: setup, who owns which HTML, swaps, `hx-boost` and Back |
 | **[Sticky-Child State Persistence](guides/sticky-child-persistence.md)** | What a sticky child keeps across a WebSocket reconnect in 2.0: its declared `persist="server"` fields |
 | **[Loading States](guides/loading-states.md)**         | Spinners, skeleton screens, disabled states               |
 
