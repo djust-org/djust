@@ -268,7 +268,7 @@ class TestWriterLifecycle:
 
     def test_close_return_stored_on_writer_result(self):
         mgr = self._make_mgr()
-        entry = _register(mgr, "avatar", size=500)
+        entry = _register(mgr, "avatar", size=4)
         entry_added = mgr.add_chunk(entry.ref, 0, b"data")
         assert entry_added is not None
         # Set a distinctive return value.
@@ -294,7 +294,7 @@ class TestWriterLifecycle:
 
         mgr = UploadManager()
         mgr.configure(name="avatar", max_file_size=1024, writer=ClientHandleWriter)
-        entry = _register(mgr, "avatar", size=50)
+        entry = _register(mgr, "avatar", size=4)
         mgr.add_chunk(entry.ref, 0, b"data")
         # Return a non-serializable value — a bare object instance.
         entry.writer_instance.close_return = object()
@@ -422,7 +422,7 @@ class TestWriterErrorPaths:
 
     def test_close_exception_triggers_abort(self):
         mgr = self._mgr_for(CloseRaisesWriter)
-        entry = _register(mgr, "avatar", size=100)
+        entry = _register(mgr, "avatar", size=3)
         mgr.add_chunk(entry.ref, 0, b"xyz")
         result = mgr.complete_upload(entry.ref)
         assert result is None
@@ -430,6 +430,16 @@ class TestWriterErrorPaths:
         assert len(w.aborted_with) == 1
         assert isinstance(w.aborted_with[0], RuntimeError)
         assert entry.complete is False
+
+    def test_missing_bytes_abort_the_writer_instead_of_closing_it(self):
+        mgr = self._mgr_for(RecordingWriter)
+        entry = _register(mgr, "avatar", size=6)
+        mgr.add_chunk(entry.ref, 0, b"xyz")
+        assert mgr.complete_upload(entry.ref) is None
+        w = entry.writer_instance
+        assert w.closed is False
+        assert len(w.aborted_with) == 1
+        assert entry.error == "Upload incomplete: 3 of 6 bytes arrived; try again."
 
     def test_abort_swallows_its_own_exceptions(self):
         class AbortRaisesWriter(RecordingWriter):
@@ -485,7 +495,7 @@ class TestWriterErrorPaths:
     def test_completed_upload_not_re_aborted_on_cleanup(self):
         mgr = UploadManager()
         mgr.configure(name="avatar", max_file_size=1024, writer=RecordingWriter)
-        entry = _register(mgr, "avatar", size=20)
+        entry = _register(mgr, "avatar", size=3)
         mgr.add_chunk(entry.ref, 0, b"abc")
         mgr.complete_upload(entry.ref)
         w = entry.writer_instance
@@ -530,7 +540,7 @@ class TestIsolationAndRegression:
     def test_no_temp_file_created_on_writer_path(self):
         mgr = UploadManager()
         mgr.configure(name="avatar", max_file_size=1024, writer=RecordingWriter)
-        entry = _register(mgr, "avatar", size=20)
+        entry = _register(mgr, "avatar", size=5)
         with patch("djust.uploads.tempfile.mkstemp") as mock_mkstemp:
             mgr.add_chunk(entry.ref, 0, b"hello")
             mgr.complete_upload(entry.ref)
@@ -583,7 +593,7 @@ class TestIsolationAndRegression:
 
         mgr = UploadManager()
         mgr.configure(name="avatar", max_file_size=1024, writer=MyBuffered)
-        entry = _register(mgr, "avatar", size=20)
+        entry = _register(mgr, "avatar", size=7)
         mgr.add_chunk(entry.ref, 0, b"abcde")  # 5 bytes → part 1 = 4, buf=1
         mgr.add_chunk(entry.ref, 1, b"fg")  # 3 bytes buffered, no part
         mgr.complete_upload(entry.ref)

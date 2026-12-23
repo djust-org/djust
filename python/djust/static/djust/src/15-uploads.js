@@ -244,6 +244,28 @@
         return bytes;
     }
 
+    // Per socket: the frames the server's upload rate limit still allows.
+    // Past the limit the server stops the upload, so a fast link must wait. Half
+    // of the burst and 90% of the rate leave room for frames that arrive bunched.
+    const frameBudgets = new WeakMap();
+
+    /** Take one upload frame from the socket's budget; else the ms until there is one. */
+    function frameDelay(ws, socket) {
+        const limits = ws.uploadLimits || {};
+        const rate = (typeof limits.rate === 'number' ? limits.rate : 200) * 0.9;
+        const burst = Math.max(1, (typeof limits.burst === 'number' ? limits.burst : 400) / 2);
+        // A server that refills nothing: waiting would not help.
+        if (!(rate > 0)) return 0;
+        const now = performance.now();
+        const budget = frameBudgets.get(socket) || { frames: burst, at: now };
+        budget.frames = Math.min(burst, budget.frames + (now - budget.at) / 1000 * rate);
+        budget.at = now;
+        frameBudgets.set(socket, budget);
+        if (budget.frames < 1) return Math.ceil((1 - budget.frames) / rate * 1000);
+        budget.frames -= 1;
+        return 0;
+    }
+
     /**
      * Upload a single file via chunked binary WebSocket frames.
      *
@@ -353,6 +375,11 @@
                     // Settled meanwhile (cancelled, failed, timed out on the
                     // server, #4118, or the connection was lost): send nothing more.
                     if (!activeUploads.has(ref)) return;
+                    const delay = frameDelay(ws, socket);
+                    if (delay > 0) {
+                        setTimeout(sendNextChunk, delay);
+                        return;
+                    }
                     if (offset >= buffer.byteLength) {
                         // All chunks sent — send complete frame
                         const completeFrame = buildFrame(FRAME_COMPLETE, refBytes);

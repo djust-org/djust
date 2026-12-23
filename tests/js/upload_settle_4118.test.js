@@ -236,3 +236,44 @@ describe('a connection lost during an upload', () => {
         expect(progress.map((d) => d.status)).toEqual(['cancelled']);
     });
 });
+
+describe('the server\'s upload limits', () => {
+    async function send(limits, bytes) {
+        const page = createPage();
+        await tick();
+        const socket = page.sockets[0];
+        socket.bufferedAmount = 0;
+        socket.onmessage({ data: JSON.stringify({
+            type: 'connect', protocol: PROTOCOL, session_id: 's1', ...limits,
+        }) });
+        await tick();
+        socket.onmessage({ data: JSON.stringify({
+            type: 'mount', view: 'app.Page', version: 1, html: '<p dj-id="1">page</p>', has_ids: true,
+        }) });
+        await tick();
+        page.win.djust.uploads.setConfigs({ doc: { chunk_size: 1, max_file_size: 1000 } });
+        const start = Date.now();
+        page.win.djust.uploads.uploadFile(new page.win.File(['x'.repeat(bytes)], 'a.txt'), 'doc', {}).catch(() => {});
+        return { socket, start };
+    }
+
+    it('are not exceeded: half a burst at once, then the rate', async () => {
+        const { socket, start } = await send({ upload_rate: 100, upload_burst: 20 }, 40);
+        await tick(50);
+        const first = chunksSent(socket);
+        expect(first).toBeGreaterThanOrEqual(10);
+        // 10 at once, then 90 a second.
+        expect(first).toBeLessThanOrEqual(10 + 0.09 * (Date.now() - start) + 1);
+        while (!completeSent(socket) && Date.now() - start < 3000) await tick(10);
+        expect(completeSent(socket)).toBe(true);
+        expect(chunksSent(socket)).toBe(40);
+        expect(Date.now() - start).toBeGreaterThan(300);
+    });
+
+    it('a server that names none is sent at the default ones', async () => {
+        const { socket } = await send({}, 1000);
+        await tick(50);
+        expect(chunksSent(socket)).toBeGreaterThanOrEqual(200);
+        expect(chunksSent(socket)).toBeLessThan(1000);
+    });
+});

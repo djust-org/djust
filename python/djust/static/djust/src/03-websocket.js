@@ -868,6 +868,8 @@ class LiveViewWebSocket {
                 // The server refuses a frame over this size; 0 = no limit.
                 this.maxMessageSize = typeof data.max_message_size === 'number'
                     ? data.max_message_size : 0;
+                // What the server accepts of binary upload frames (15-uploads.js).
+                this.uploadLimits = { rate: data.upload_rate, burst: data.upload_burst };
                 if (globalThis.djustDebug) console.log('[LiveView] Session ID:', this.sessionId);
                 this.autoMount();
                 // The views hydrated beside the page view lived on the socket

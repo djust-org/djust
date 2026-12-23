@@ -628,6 +628,12 @@ When the connection is lost, the browser client ends the running upload: `upload
 
 There is no separate progress status for the handshake: `djust:upload:progress` keeps reporting `uploading` / `complete` (and `error` / `cancelled`).
 
+## Transfer rate
+
+The server accepts upload frames at `rate_limit.upload_rate` per second (default 200) after a burst of `rate_limit.upload_burst` (default 400), per connection. It names both in its `connect` frame, and the browser client stays below them: with the default 63 KB chunks an upload runs at up to about 11 MB/s. Raise `upload_rate` for faster transfers on a fast network.
+
+An upload that a client sends faster than that is stopped with an `error` ("The upload was sent faster than the server accepts; try again."), and an upload whose last frame arrives while bytes of the announced size are missing fails with "Upload incomplete". Neither is ever reported as complete.
+
 ## Best Practices
 
 - **Set `max_file_size`** based on your needs. Client-side validation rejects oversized files before upload begins; server-side validates after all chunks arrive.
