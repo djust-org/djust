@@ -20,9 +20,14 @@ so a later in-place mutation cannot retroactively change it. Leaves:
 
 * immutables (``str`` / ``int`` / ``float`` / ``bool`` / ``bytes`` / ``None``)
   by value, tagged with their type so ``1`` / ``True`` / ``1.0`` differ;
-* everything else by ``id()`` — a model instance, a form, a queryset. A
+* ``Decimal``, ``date``, ``datetime``, ``time``, ``timedelta`` and ``UUID``
+  by value too (:data:`_VALUE_LEAVES`);
+* everything else by identity — a model instance, a form, a queryset. A
   reassignment is seen, an in-place attribute write on such an object is not
   (the Phoenix LiveView contract; ``set_changed_keys`` remains the hatch).
+  Identity is a serial number, not ``id()``: nothing here keeps the object, so
+  a new one can get the freed address of the one it replaces
+  (:func:`_identity_serial`).
 
 Cost is bounded by ``budget`` visited nodes (default 20 000). On exhaustion
 the fingerprint collapses to the root identity and callers must conservatively
@@ -58,11 +63,15 @@ of a value :func:`native_digest` refused.
 
 from __future__ import annotations
 
+import datetime as _dt
 import hashlib
+import itertools
 import marshal
 import weakref
+from decimal import Decimal
 from math import copysign as _copysign
-from typing import Any, Dict, Hashable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Hashable, List, Optional, Tuple
+from uuid import UUID
 
 from . import _per_turn
 from .turns import current_turn
@@ -98,6 +107,7 @@ _IMMUTABLE_LEAVES = (str, int, float, bool, bytes, type(None))
 # equals ("v", "b", True) (``_TYPE_CODE``).
 _TAG_VALUE = "v"
 _TAG_ID = "i"
+_TAG_OBJECT = "o"
 _TAG_LIST = "L"
 _TAG_TUPLE = "T"
 _TAG_DICT = "D"
@@ -153,11 +163,75 @@ STATE_MARKER = "_djust_fingerprint_state"
 FINGERPRINT_FIELDS = "fingerprint_fields"
 
 
+def _clock_leaf(value: Any) -> Hashable:
+    """A datetime's or time's fields (``fold`` included) and its zone."""
+    state = value.__reduce_ex__(4)[1]
+    return state if len(state) == 1 else (state[0], repr(state[1]))
+
+
+#: Immutable values compared by content, and how each is spelled as plain data.
+#: Exact types only: a subclass may carry more than its base does. Everything a
+#: template can show is in the spelling (a Decimal's trailing zeros, a datetime's zone).
+_VALUE_LEAVES: Dict[type, Callable[[Any], Any]] = {
+    Decimal: str,
+    _dt.date: _dt.date.toordinal,
+    _dt.datetime: _clock_leaf,
+    _dt.time: _clock_leaf,
+    _dt.timedelta: repr,
+    UUID: lambda value: value.int,
+}
+
+
+class _SerialRef(weakref.ref):  # type: ignore[type-arg]
+    """A weak reference to an object, with the serial number it was given."""
+
+    __slots__ = ("address", "serial")
+    address: int
+    serial: int
+
+
+_serials = itertools.count(1)
+_serial_refs: Dict[int, _SerialRef] = {}
+
+
+def _forget_serial(ref: Any, refs: Dict[int, _SerialRef] = _serial_refs) -> None:
+    if refs.get(ref.address) is ref:
+        del refs[ref.address]
+
+
+def _identity_serial(value: Any) -> Hashable:
+    """A number no other object ever gets, unlike ``id()``, which is reused.
+
+    An object without weak references (a ``range``, an extension type) keeps
+    its ``id()``.
+    """
+    address = id(value)
+    ref = _serial_refs.get(address)
+    if ref is None or ref() is not value:
+        try:
+            ref = _SerialRef(value, _forget_serial)
+        except TypeError:
+            return (_TAG_ID, address)
+        ref.address = address
+        ref.serial = next(_serials)
+        _serial_refs[address] = ref
+    return (_TAG_OBJECT, ref.serial)
+
+
+def object_leaf(value: Any) -> Hashable:
+    """The fingerprint of a value that is neither a scalar nor walked."""
+    t = type(value)
+    spell = _VALUE_LEAVES.get(t)
+    if spell is not None:
+        return (_TAG_VALUE, t.__name__, spell(value))
+    return _identity_serial(value)
+
+
 def _leaf(value: Any) -> Hashable:
-    """The one-node fingerprint of *value*: scalars by value, else identity."""
+    """The one-node fingerprint of *value*: scalars by value, else :func:`object_leaf`."""
     if value is None or isinstance(value, _IMMUTABLE_LEAVES):
         return _tagged_scalar(value)
-    return (_TAG_ID, id(value))
+    return object_leaf(value)
 
 
 def _tagged_scalar(value: Any) -> Hashable:
@@ -692,7 +766,7 @@ def _walk_general(
             if counter[0] < 0:
                 return (_TAG_TRUNCATED, vid)
         return (_TAG_LIST if isinstance(value, list) else _TAG_TUPLE, tuple(out))
-    return (_TAG_ID, id(value))
+    return object_leaf(value)
 
 
 #: Names on a view's instance dict that the pre/post event snapshot
@@ -892,6 +966,7 @@ CHANGE_DETECTION_IGNORED: frozenset = frozenset(
         # new connection's values with the previous connection's (#3248).
         "_websocket_session_id",
         "_websocket_path",
+        "_djust_page_path",
         "_websocket_query_string",
         "_websocket_host",
         "_websocket_secure",
@@ -908,4 +983,3 @@ CHANGE_DETECTION_IGNORED: frozenset = frozenset(
         "_sse_session_id",
     }
 )
-        "_djust_page_path",

@@ -8,14 +8,22 @@ address (which the next one often reuses), and so was a dependency of
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+import gc
+import uuid
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
 import pytest
 
 from djust import LiveView, state
+from djust.change_detection import _serial_refs, content_digest, deep_fingerprint
 from djust.decorators import computed, event_handler
 from djust.tests.test_in_place_mutation_2664 import _mounted
+
+
+class Row:
+    def __init__(self, n):
+        self.n = n
 
 
 class _ValuesView(LiveView):
@@ -79,3 +87,65 @@ async def _texts(event, times):
 async def test_a_count_named_after_a_list_is_updated():
     seen = await _texts("add", 2)
     assert "1 left" in seen[0] and "2 left" in seen[1]
+
+
+@pytest.mark.django_db
+@pytest.mark.asyncio
+async def test_a_decimal_in_a_context_dict_is_updated_every_time():
+    seen = await _texts("pay", 18)
+    assert [texts for texts in seen if len(texts) != 1] == []
+
+
+STEPS = [
+    pytest.param(lambda n: Decimal(n) / 4, id="decimal"),
+    pytest.param(lambda n: date(2026, 1, 1) + timedelta(days=n), id="date"),
+    pytest.param(lambda n: datetime(2026, 1, 1) + timedelta(seconds=n), id="datetime"),
+    pytest.param(lambda n: time(1, n // 60, n % 60), id="time"),
+    pytest.param(lambda n: timedelta(seconds=n), id="timedelta"),
+    pytest.param(lambda n: uuid.UUID(int=n), id="uuid"),
+    pytest.param(Row, id="object"),
+]
+
+
+@pytest.mark.parametrize("make", STEPS)
+def test_a_replaced_value_never_has_its_predecessors_fingerprint(make):
+    def digest(n):
+        return content_digest([{"value": make(n)}])[0]
+
+    seen = [digest(n) for n in range(200)]
+    assert all(before != after for before, after in zip(seen, seen[1:]))
+
+
+def test_equal_values_have_equal_fingerprints_and_unlike_ones_do_not():
+    def fp(value):
+        return deep_fingerprint({"v": value})[0]
+
+    assert fp(Decimal("1.50")) == fp(Decimal("1.50"))
+    assert fp(uuid.UUID(int=5)) == fp(uuid.UUID(int=5))
+    unlike = [
+        Decimal("1.5"),
+        Decimal("1.50"),
+        "1.5",
+        date(2026, 1, 1),
+        date(2026, 1, 1).toordinal(),
+        datetime(2026, 1, 1),
+        datetime(2026, 1, 1, fold=1),
+        datetime(2026, 1, 1, tzinfo=timezone.utc),
+        datetime(2026, 1, 1, 1, tzinfo=timezone(timedelta(hours=1), "CET")),
+        time(0, 0),
+        timedelta(0),
+        uuid.UUID(int=5),
+        5,
+    ]
+    assert len({fp(value) for value in unlike}) == len(unlike)
+
+
+def test_an_unchanged_object_keeps_its_fingerprint_and_is_not_kept_alive():
+    row = Row(1)
+    assert deep_fingerprint([row]) == deep_fingerprint([row])
+    held = len(_serial_refs)
+    del row
+    gc.collect()
+    assert len(_serial_refs) < held
+    # No weak references: still compared, by address.
+    assert deep_fingerprint([range(3)])[1] is False
