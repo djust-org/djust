@@ -32,7 +32,7 @@ Example usage:
 Template usage (``p.color`` is the user's colour checked in the view with
 ``djust.components.utils.style_value("background-color", p["meta"]["color"])``: a value
 from data is never written into a style unchecked, #3979; under a strict CSP use
-``style_attrs`` and ``LIVEVIEW_CONFIG["csp_strict"]`` instead):
+``style_attrs`` and ``DJUST_CONFIG["csp_strict"]`` instead):
 
     <div class="presence-bar">
       {{ presence_count }} users online
@@ -949,7 +949,7 @@ async def leave_presence_groups(consumer: Any) -> None:
 
 # Cursor tracking for live cursors (bonus feature)
 # Guards the cache get -> modify -> set sequences below within this process
-# (#3074): with ``LIVEVIEW_CONFIG["worker_threads"]`` two sessions' cursor
+# (#3074): with ``DJUST_CONFIG["worker_threads"]`` two sessions' cursor
 # updates can run at the same time, and one would overwrite the other's.
 # Only for the in-process (local-memory) cache: a shared cache (Redis,
 # memcached) is last-writer-wins across processes anyway, and holding a

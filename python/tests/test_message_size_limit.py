@@ -1,7 +1,7 @@
 """A WebSocket frame over ``max_message_size`` gets an actionable error.
 
 The consumer refuses an incoming frame larger than
-``LIVEVIEW_CONFIG["max_message_size"]`` (64 KB by default). The error frame
+``DJUST_CONFIG["max_message_size"]`` (64 KB by default). The error frame
 names the limit, carries the machine-readable code ``message_too_large`` and
 points at ``UploadMixin``, and the ``connect`` frame announces the limit so
 the client can refuse such a frame before sending it.

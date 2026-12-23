@@ -1623,7 +1623,7 @@ class LiveViewWebSocket {
                     // large (N bytes)" prefix clients parse (signature-pad.js).
                     error: `Message too large (${size} bytes); the server's max_message_size is ${limit}. ` +
                         'Not sent. Send files with UploadMixin, or raise ' +
-                        "LIVEVIEW_CONFIG['max_message_size'].",
+                        "DJUST_CONFIG['max_message_size'].",
                     event: data.event || null,
                     ref: data.ref ?? null,
                 });

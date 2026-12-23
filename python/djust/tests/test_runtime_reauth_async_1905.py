@@ -69,7 +69,7 @@ class _CounterSSEView(LiveView):
 # PR #3159 had an autouse fixture here that reset djust's config after each
 # test's ``override_settings`` exited: the tests' own ``config.reset()`` ran
 # inside the override and leaked ``reauth_on_event=True``. The config now
-# reloads itself on every ``LIVEVIEW_CONFIG`` change, exit included
+# reloads itself on every ``DJUST_CONFIG`` change, exit included
 # (``djust.config._reload_on_setting_change``, #3217), so the fixture went.
 
 

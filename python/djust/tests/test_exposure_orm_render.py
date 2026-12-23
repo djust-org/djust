@@ -55,7 +55,6 @@ SETTINGS = {
     "LIVEVIEW_ALLOWED_MODULES": [__name__],
     "DEBUG": True,
     "DJUST_CONFIG": {},
-    "DJUST_TENANTS": {},
 }
 
 

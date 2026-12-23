@@ -3,7 +3,7 @@
 ``_flush_pending_layout`` (the consumer's and the runtime's twin) ran
 ``view.get_context_data()`` and ``render_to_string`` on the loop thread. Both
 now run in ONE ``sync_to_async`` hop, like every other render path: on the
-session's pinned worker thread when ``LIVEVIEW_CONFIG["worker_threads"]`` is
+session's pinned worker thread when ``DJUST_CONFIG["worker_threads"]`` is
 on, else on asgiref's shared thread-sensitive thread.
 """
 

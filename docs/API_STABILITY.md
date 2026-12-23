@@ -94,7 +94,7 @@ The **public API** — the surface SemVer covers — is exactly the following:
    `live_render`, `dj_flash`, `djust_markdown`, `djust_client_config`,
    PWA-head tags, etc.).
 
-6. **Documented configuration keys.** The documented `LIVEVIEW_CONFIG` /
+6. **Documented configuration keys.** The documented `DJUST_CONFIG` /
    `DJUST_CONFIG` settings keys.
 
 7. **The WebSocket wire protocol** — treated as a versioned contract. It is
@@ -779,7 +779,7 @@ history (the debug panel's **State** tab lists each event with the state after
 it and what changed), the Events tab's "Replay this event" button, and Share,
 which moved to the State tab and now builds the capture in the browser with
 the event's real patches, leaving out the names in
-`LIVEVIEW_CONFIG['bug_capture_default_scrub']`.
+`DJUST_CONFIG['bug_capture_default_scrub']`.
 
 A view that sets `time_travel_enabled` or `time_travel_excluded_fields` to a
 true value is refused with `ImproperlyConfigured` when the class is created,
@@ -923,6 +923,29 @@ import a module stating the removed spellings. A module imported while Django
 starts (a URLconf, an `AppConfig.ready()`) is refused before the command runs,
 so delete its line by hand.
 
+### `LIVEVIEW_CONFIG`, `DJUST_TENANTS` and `DJUST_PWA_*` → `DJUST_CONFIG`
+
+djust `2.0.0` reads one settings dictionary. Startup raises
+`ImproperlyConfigured` while an old name is set, and for any key of
+`DJUST_CONFIG` that djust does not read. The keys nothing read
+(`websocket_compression`, `loading_grouping_classes`, `service_worker`) and the
+second name `csp_strict_styles` are refused too. The system checks
+`djust.C301`, `djust.C302`, `djust.C303` and `djust.C039`, which looked at those
+keys, are retired; their IDs are not reused.
+
+<!-- doc-snippet-check: anti-pattern -->
+```python
+# Before (removed: raises ImproperlyConfigured)
+LIVEVIEW_CONFIG = {"worker_threads": True}
+DJUST_TENANTS = {"REQUIRED": True}
+DJUST_PWA_NAME = "Orders"
+```
+
+```python
+# After
+DJUST_CONFIG = {"worker_threads": True, "TENANT_REQUIRED": True, "PWA_NAME": "Orders"}
+```
+
 <!-- END GENERATED removed-sections:2.0 -->
 
 ## Template-Syntax Deprecations
@@ -1003,4 +1026,4 @@ API is evaluated. Existing per-session ticks and push/presence behavior retain
 their stability commitments. Phases 1–3 are process-local; distributed ownership
 is deferred.
 
-<!-- generated-doc prose-sha256: 6c2ec46a3b57 -->
+<!-- generated-doc prose-sha256: c347aae70cd2 -->

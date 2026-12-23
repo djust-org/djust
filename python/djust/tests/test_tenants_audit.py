@@ -93,12 +93,12 @@ class TestGetAuditBackend:
         backend = get_audit_backend()
         assert isinstance(backend, LoggingAuditBackend)
 
-    @override_settings(DJUST_TENANTS={"AUDIT_BACKEND": "logging"})
+    @override_settings(DJUST_CONFIG={"TENANT_AUDIT_BACKEND": "logging"})
     def test_explicit_logging(self):
         backend = get_audit_backend()
         assert isinstance(backend, LoggingAuditBackend)
 
-    @override_settings(DJUST_TENANTS={"AUDIT_BACKEND": "callback"})
+    @override_settings(DJUST_CONFIG={"TENANT_AUDIT_BACKEND": "callback"})
     def test_callback_missing_path_raises(self):
         with pytest.raises(ValueError, match="AUDIT_CALLBACK"):
             get_audit_backend()

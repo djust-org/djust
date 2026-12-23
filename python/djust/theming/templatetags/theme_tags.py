@@ -134,7 +134,7 @@ def build_theme_head_context(
             ``None`` takes ``request.csp_nonce`` (django-csp) when there is
             one; an explicit value, including ``""`` for none, wins over it.
         component_catalog: Link ``djust_components/components.css``. ``None``
-            follows ``LIVEVIEW_CONFIG["theme"]["component_catalog_css"]``
+            follows ``DJUST_CONFIG["theme"]["component_catalog_css"]``
             (off by default since 2.0, #4003); ``True`` or ``False`` decides
             for this page. Either way the link needs ``djust.components``
             installed.
@@ -224,7 +224,7 @@ def build_theme_head_context(
     # #1624 linked djust-components's components.css whenever the app was
     # installed. Since 2.0 (#4003) the link is opt-in: the file is about 330 KB
     # and only pages that render catalog tags need it, so a project states
-    # ``LIVEVIEW_CONFIG["theme"]["component_catalog_css"] = True``, or a page
+    # ``DJUST_CONFIG["theme"]["component_catalog_css"] = True``, or a page
     # passes ``component_catalog=True`` (the catalogue and gallery pages do).
     # The app must still be installed: without it the static file is not
     # served. Detection is defensive — apps.is_installed() raises if the app
@@ -354,7 +354,7 @@ def theme_head(
     - Theme CSS (either inline <style> or <link> tag)
     - Component CSS (``components.css`` via <link> tag)
     - The component catalog's ``djust_components/components.css``, only when
-      the project opts in with ``LIVEVIEW_CONFIG["theme"]["component_catalog_css"]
+      the project opts in with ``DJUST_CONFIG["theme"]["component_catalog_css"]
       = True`` or the page passes ``component_catalog=True`` (#4003)
     - Optionally, the theme.js script tag
 
@@ -571,7 +571,7 @@ def theme_preset_selector(
     Args:
         presets: Limit the list to these presets, in this order: a
             comma-separated string or a list of names. Defaults to
-            ``LIVEVIEW_CONFIG["theme"]["selectable_presets"]``, then to every
+            ``DJUST_CONFIG["theme"]["selectable_presets"]``, then to every
             registered preset; the tag argument wins over the setting. An
             unknown name raises ``ValueError``.
 

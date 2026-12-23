@@ -248,7 +248,7 @@ async def test_real_websocket():
     view = "DispatchView"
     cases = {**METADATA, **FORGED}
     cases.pop("activity")  # the runtime's deferral gate
-    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DJUST_TENANTS=None):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"]):
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
         assert (await socket.connect())[0]
@@ -279,7 +279,7 @@ async def test_real_sse():
     from djust.tests.test_exposure_sse_navigation import drain, request_for
 
     sid = str(uuid.uuid4())
-    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DJUST_TENANTS=None):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"]):
         request = await sync_to_async(request_for)(
             "GET", f"/djust/sse/{sid}/", {"view": __name__ + ".DispatchView", "_djust_url": "/t/"}
         )

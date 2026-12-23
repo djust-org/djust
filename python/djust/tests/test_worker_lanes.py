@@ -1,4 +1,4 @@
-"""Worker pool lanes (``LIVEVIEW_CONFIG["worker_pinning"] = False``).
+"""Worker pool lanes (``DJUST_CONFIG["worker_pinning"] = False``).
 
 Pinned (the default), each WebSocket connection keeps one pool thread, and a
 slow hop of one connection holds up every connection pinned to the same thread

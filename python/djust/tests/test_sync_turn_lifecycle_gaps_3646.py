@@ -237,7 +237,7 @@ def setup(monkeypatch):
         LIVEVIEW_ALLOWED_MODULES=["djust", __name__],
         DEBUG=False,
         # An explicit view's failure is logged without detail unless asked for.
-        LIVEVIEW_CONFIG={"log_exception_detail": True},
+        DJUST_CONFIG={"log_exception_detail": True},
     ):
         yield
     djust_config.set("sync_turn_wrapper", previous)

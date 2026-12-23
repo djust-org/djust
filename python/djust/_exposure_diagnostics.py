@@ -133,7 +133,7 @@ def diagnostics_allowed() -> bool:
 
 
 def server_exception_detail_enabled() -> bool:
-    """Whether ``LIVEVIEW_CONFIG["log_exception_detail"]`` is on (#4180).
+    """Whether ``DJUST_CONFIG["log_exception_detail"]`` is on (#4180).
 
     The opt-in reaches server sinks only: log records and the
     ``got_request_exception`` signal read by error trackers. It never grants
@@ -196,7 +196,7 @@ def log_failure(
     occur in an exception's message and traceback. ``msg``/``args``/``level`` are
     what the call site passed to its logger and ``traceback=True`` stands for
     ``logger.exception``, so output is unchanged wherever details are allowed,
-    or when ``LIVEVIEW_CONFIG['log_exception_detail']`` is on (server log only,
+    or when ``DJUST_CONFIG['log_exception_detail']`` is on (server log only,
     #4180).
     """
     from ._exposure import ExposureConfigurationError
@@ -321,7 +321,7 @@ def protected_server_error(
     ``outcome`` of ``"bad_request"`` (see :func:`protected_http_outcome`)
     returns a plain 400 instead, without the signal, as Django does.
 
-    ``exc`` is passed only under ``LIVEVIEW_CONFIG["log_exception_detail"]``
+    ``exc`` is passed only under ``DJUST_CONFIG["log_exception_detail"]``
     (#4180): the log line then carries the traceback, and the signal is sent
     with the real exception. The response stays generic either way.
     """

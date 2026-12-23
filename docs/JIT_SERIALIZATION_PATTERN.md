@@ -371,7 +371,7 @@ You should see records like:
 [JIT] Cache HIT for 'requests' - using cached paths: ['created_at', 'property.name', 'tenant.user.get_full_name']
 ```
 
-`LIVEVIEW_CONFIG['jit_debug'] = True` adds a record per serialization with the
+`DJUST_CONFIG['jit_debug'] = True` adds a record per serialization with the
 row count and the first row's keys.
 
 ## JIT Serialization Behavior
@@ -532,7 +532,7 @@ class Product(models.Model):
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'jit_serialization': False,
 }
 ```
@@ -608,7 +608,7 @@ Python serializer only calls a leaf that is callable).
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'queryset_all_row_cap': 100_000,   # the default; 0 removes the cap
 }
 ```
@@ -630,7 +630,7 @@ If data isn't appearing in your template, check:
 1. **Enable JIT debug mode:**
    ```python
    # settings.py
-   LIVEVIEW_CONFIG = {
+   DJUST_CONFIG = {
        'jit_debug': True,  # Shows detailed serialization info
    }
    ```

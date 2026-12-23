@@ -53,7 +53,7 @@ Writing a store::
             return rows.delete()[0]
 
 ``load``, ``save`` and ``delete`` are sync and run on the Django thread, each
-as a ``"state_store"`` step of ``LIVEVIEW_CONFIG["sync_turn_wrapper"]``
+as a ``"state_store"`` step of ``DJUST_CONFIG["sync_turn_wrapper"]``
 (``djust.sync_turn``), so a wrapper that opens a caller-scoped transaction is
 open around them. ``djust clear`` and ``djust stats`` call the store inside
 the wrapper too, with ``view=None`` and ``turn=None``.

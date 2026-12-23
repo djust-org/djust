@@ -280,7 +280,7 @@ Customize via CSS custom properties:
 
 **djust.theming** — Design system with 11 themes x 12 color presets = 132 combos:
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "theme": {"theme": "material", "preset": "blue", "default_mode": "system"}
 }
 ```

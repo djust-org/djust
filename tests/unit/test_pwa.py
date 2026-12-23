@@ -63,9 +63,11 @@ class TestDjustPwaManifest:
         assert manifest["display"] == "fullscreen"
 
     @override_settings(
-        DJUST_PWA_NAME="Settings App",
-        DJUST_PWA_SHORT_NAME="SetApp",
-        DJUST_PWA_THEME_COLOR="#123456",
+        DJUST_CONFIG={
+            "PWA_NAME": "Settings App",
+            "PWA_SHORT_NAME": "SetApp",
+            "PWA_THEME_COLOR": "#123456",
+        },
     )
     def test_manifest_uses_django_settings(self):
         """Test manifest respects Django settings."""
@@ -81,7 +83,7 @@ class TestDjustPwaManifest:
 
     def test_manifest_explicit_values_override_settings(self):
         """Test that explicit values override Django settings."""
-        with override_settings(DJUST_PWA_NAME="Settings Name"):
+        with override_settings(DJUST_CONFIG={"PWA_NAME": "Settings Name"}):
             template = Template('{% load djust_pwa %}{% djust_pwa_manifest name="Explicit Name" %}')
             result = template.render(Context({}))
 

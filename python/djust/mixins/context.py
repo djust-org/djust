@@ -175,7 +175,7 @@ def _holds_db_value(value: Any, depth: int = 0) -> bool:
 
 
 def state_models_as_handles_enabled() -> bool:
-    """``LIVEVIEW_CONFIG["state_models_as_handles"]`` (#3936, default on since 2.0)."""
+    """``DJUST_CONFIG["state_models_as_handles"]`` (#3936, default on since 2.0)."""
     try:
         from ..config import get_config
 
@@ -224,7 +224,7 @@ def _state_model_values(context: Any, proved_plain: Any = None) -> Dict[str, Any
 
 
 def _jit_serialization_enabled() -> bool:
-    """``LIVEVIEW_CONFIG['jit_serialization']`` (default ``True``).
+    """``DJUST_CONFIG['jit_serialization']`` (default ``True``).
 
     ``False`` skips JIT serialization (#2984; the key used to be read by
     nothing): top-level Models, QuerySets and model lists then skip the JIT

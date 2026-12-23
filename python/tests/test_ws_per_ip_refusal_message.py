@@ -1,6 +1,6 @@
 """The per-IP WebSocket refusal (close code 4429) says which limit applied.
 
-``LIVEVIEW_CONFIG["rate_limit"]["max_connections_per_ip"]`` (default 10)
+``DJUST_CONFIG["rate_limit"]["max_connections_per_ip"]`` (default 10)
 caps the sockets one client address holds open on one process, and
 ``reconnect_cooldown`` (default 5 s) bars an address for a while after a
 rate-limit disconnect. Behind a proxy whose ``X-Forwarded-For`` is not

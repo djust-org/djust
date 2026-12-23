@@ -1147,7 +1147,7 @@ impl Context {
 
     /// Enable/disable Django-parity auto-call in the sidecar walk
     /// (ADR-024 kill-switch; wired from
-    /// `LIVEVIEW_CONFIG["template_auto_call"]`).
+    /// `DJUST_CONFIG["template_auto_call"]`).
     pub fn set_auto_call(&mut self, enabled: bool) {
         self.auto_call = enabled;
     }

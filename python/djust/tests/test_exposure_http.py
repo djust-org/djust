@@ -185,6 +185,6 @@ def test_missing_auth_or_configured_tenant_resolution_fails_closed(staged, rf, s
         request_binding(req)
     req.user = AnonymousUser()
     del req.tenant
-    settings.DJUST_TENANTS = {"REQUIRED": True}
+    settings.DJUST_CONFIG = {"TENANT_REQUIRED": True}
     with pytest.raises(ExposureError, match="tenant resolution"):
         request_binding(req)

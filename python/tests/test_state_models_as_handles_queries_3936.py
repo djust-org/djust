@@ -173,7 +173,7 @@ def _measure(source: str, factory, flag: bool, twice: bool = False) -> tuple[str
         with CaptureQueriesContext(connection) as ctx:
             out = _render(source, factory, flag=flag)
         return out, len(ctx.captured_queries)
-    with override_settings(LIVEVIEW_CONFIG=FLAG_ON if flag else FLAG_OFF):
+    with override_settings(DJUST_CONFIG=FLAG_ON if flag else FLAG_OFF):
         with CaptureQueriesContext(connection) as ctx:
             client = LiveViewTestClient(_view(source, factory))
             client.mount()

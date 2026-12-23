@@ -218,7 +218,7 @@ def enable_hot_reload():
 
         To opt out (e.g. you orchestrate the file watcher externally), set::
 
-            LIVEVIEW_CONFIG = {"hot_reload_auto_enable": False}
+            DJUST_CONFIG = {"hot_reload_auto_enable": False}
 
     Manual usage (advanced — only needed if auto-enable is disabled):
         # In your Django app's AppConfig.ready() method:
@@ -234,7 +234,7 @@ def enable_hot_reload():
             enable_hot_reload()
 
     Configuration (in settings.py):
-        LIVEVIEW_CONFIG = {
+        DJUST_CONFIG = {
             'hot_reload': True,  # Enable/disable hot reload
             'hot_reload_watch_dirs': None,  # Directories to watch (None = auto-detect BASE_DIR)
             'hot_reload_exclude_dirs': None,  # Additional directories to exclude
@@ -314,7 +314,7 @@ def enable_hot_reload():
             "[HotReload] channels is not installed; file changes are watched but not broadcast"
         )
 
-    # HVR is opt-out via LIVEVIEW_CONFIG["hvr_enabled"] (default True).
+    # HVR is opt-out via DJUST_CONFIG["hvr_enabled"] (default True).
     # When disabled we fall back to the pre-v0.6.1 behavior (template +
     # full page reload for every file change).
     hvr_enabled = bool(config.get("hvr_enabled", True))

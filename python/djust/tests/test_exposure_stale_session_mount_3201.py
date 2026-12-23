@@ -60,7 +60,6 @@ def _settings():
         LIVEVIEW_ALLOWED_MODULES=["djust.tests.test_exposure_runtime"],
         DEBUG=False,
         DJUST_CONFIG={},
-        DJUST_TENANTS={},
     )
 
 

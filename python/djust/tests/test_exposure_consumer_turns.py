@@ -103,16 +103,12 @@ class _PushPaths:
     worker pool's one-hop turns, so a "pool" case cannot silently run stock."""
 
     def __init__(self, size):
-        from django.conf import settings
-
         self.size = size
         # ``override_settings`` reloads djust's config, so the pool is set
         # there, not by patching the loaded config.
         self.settings = {
-            "LIVEVIEW_CONFIG": {
-                **(getattr(settings, "LIVEVIEW_CONFIG", None) or {}),
-                "worker_threads": size,
-            }
+            # No tenancy: the demo project's settings turn it on.
+            "DJUST_CONFIG": {"worker_threads": size}
         }
         self.offloaded = 0
         #: The one-hop tick and db_notify turns (#4166).
@@ -155,7 +151,7 @@ def pool(request, monkeypatch):
     return paths
 
 
-SETTINGS = dict(DEBUG=False, DJUST_TENANTS=None, DJUST_CONFIG={})
+SETTINGS = dict(DEBUG=False)
 
 
 async def _connect(request, view_class):

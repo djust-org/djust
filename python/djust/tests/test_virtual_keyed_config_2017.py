@@ -1,6 +1,6 @@
 """`[dj-virtual]` keyed VDOM ops are unconditional (#2017, ADR-026).
 
-2.0 removed the ``LIVEVIEW_CONFIG['virtual_keyed_ops']`` kill switch and then
+2.0 removed the ``DJUST_CONFIG['virtual_keyed_ops']`` kill switch and then
 the Rust switch behind it (``set_virtual_keyed_ops`` /
 ``virtual_keyed_ops_enabled``): the differ emits key-addressed ops for every
 ``[dj-virtual]`` parent. The history below explains why ON is the right, and

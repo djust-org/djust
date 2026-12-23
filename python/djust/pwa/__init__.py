@@ -28,26 +28,19 @@ Configuration in settings.py::
 
     DJUST_CONFIG = {
         # PWA configuration
-        'PWA_ENABLED': True,
         'PWA_NAME': 'My App',
         'PWA_SHORT_NAME': 'MyApp',
-        'PWA_THEME_COLOR': '#000000',
+        'PWA_THEME_COLOR': '#007bff',
         'PWA_BACKGROUND_COLOR': '#ffffff',
         'PWA_DISPLAY': 'standalone',  # 'fullscreen', 'minimal-ui', 'browser'
 
         # Service worker
-        'PWA_SERVICE_WORKER_PATH': '/sw.js',
         'PWA_CACHE_STRATEGY': 'cache_first',  # 'network_first', 'stale_while_revalidate'
         'PWA_CACHE_DURATION': 86400,  # 24 hours
 
         # Offline storage
         'PWA_OFFLINE_STORAGE': 'indexeddb',  # 'localstorage', 'sessionstorage'
         'PWA_SYNC_ENDPOINT': '/api/sync/',
-        'PWA_MAX_OFFLINE_ACTIONS': 100,
-
-        # Network detection
-        'PWA_CONNECTION_TIMEOUT': 5000,  # ms
-        'PWA_RETRY_INTERVAL': 30000,  # 30 seconds
     }
 
 Template usage::

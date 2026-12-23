@@ -1,4 +1,4 @@
-"""``LIVEVIEW_CONFIG["log_exception_detail"]``: exception detail to server sinks only (#4180).
+"""``DJUST_CONFIG["log_exception_detail"]``: exception detail to server sinks only (#4180).
 
 In production an explicit view's failures are value-free everywhere by
 default. The opt-in keeps the exception text and traceback in the server log
@@ -124,7 +124,7 @@ async def test_opt_in_logs_detail_and_signals_but_the_client_answer_stays_generi
     transport, caplog, received
 ):
     caplog.set_level(logging.DEBUG)
-    with override_settings(LIVEVIEW_CONFIG=OPT_IN):
+    with override_settings(DJUST_CONFIG=OPT_IN):
         answer = await _fail(transport)
     logged = _logged(caplog)
     assert SECRET in logged and "Traceback" in logged, logged
@@ -148,7 +148,7 @@ def test_djust_config_spelling_enables_it():
 
 
 def test_string_false_is_false():
-    with override_settings(LIVEVIEW_CONFIG={"log_exception_detail": "false"}):
+    with override_settings(DJUST_CONFIG={"log_exception_detail": "false"}):
         assert server_exception_detail_enabled() is False
     assert server_exception_detail_enabled() is False
 
@@ -166,7 +166,7 @@ def test_the_async_page_view_is_async():
 @pytest.mark.parametrize("url", PAGE_VIEWS)
 def test_http_page_view_opt_in(url, caplog, received):
     caplog.set_level(logging.DEBUG)
-    with override_settings(LIVEVIEW_CONFIG=OPT_IN):
+    with override_settings(DJUST_CONFIG=OPT_IN):
         response = Client(raise_request_exception=False).get(url)
     assert response.status_code == 500
     assert SECRET not in response.content.decode()
@@ -195,7 +195,7 @@ def test_log_failure_opt_in(caplog):
     log_failure_for(log, (view,), exc, "x %s", exc, traceback=True)
     assert SECRET not in _logged(caplog)
     caplog.clear()
-    with override_settings(LIVEVIEW_CONFIG=OPT_IN):
+    with override_settings(DJUST_CONFIG=OPT_IN):
         log_failure_for(log, (view,), exc, "x %s", exc, traceback=True)
     assert SECRET in _logged(caplog)
 
@@ -222,7 +222,7 @@ def test_an_unprintable_exception_keeps_the_generic_answer(caplog):
             raise RuntimeError("no")
 
     caplog.set_level(logging.DEBUG)
-    with override_settings(LIVEVIEW_CONFIG=OPT_IN):
+    with override_settings(DJUST_CONFIG=OPT_IN):
         answer = handle_exception(
             Unprintable(),
             error_type="event",

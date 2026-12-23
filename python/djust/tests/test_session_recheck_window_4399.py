@@ -2,7 +2,7 @@
 
 Every explicit event reread the session from the store (one ``SELECT`` per
 event on the default backend). Now a socket reuses the session it read within
-the last ``LIVEVIEW_CONFIG["session_recheck_interval"]`` seconds (5 by default).
+the last ``DJUST_CONFIG["session_recheck_interval"]`` seconds (5 by default).
 A session deleted or given to another user meanwhile is still refused the
 moment the turn would save it, and is never written back.
 """
@@ -111,7 +111,7 @@ async def test_the_setting_reads_liveview_config(settings):
 
     assert config.get("session_recheck_interval") == 5
     assert _exposure_auth.session_recheck_interval() == 5.0
-    settings.LIVEVIEW_CONFIG = {"session_recheck_interval": 0}
+    settings.DJUST_CONFIG = {"session_recheck_interval": 0}
     assert _exposure_auth.session_recheck_interval() == 0.0
-    settings.LIVEVIEW_CONFIG = {"session_recheck_interval": "soon"}
+    settings.DJUST_CONFIG = {"session_recheck_interval": "soon"}
     assert _exposure_auth.session_recheck_interval() == 0.0

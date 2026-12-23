@@ -47,7 +47,7 @@ def _presets_to_check() -> Iterator[tuple[str, Any]]:
 
     Honors the scope returned by ``_contrast_check_scope()``: in
     ``"active"`` mode only the configured preset is yielded (resolved
-    via the same ``LIVEVIEW_CONFIG["theme"]["preset"]`` setting that
+    via the same ``DJUST_CONFIG["theme"]["preset"]`` setting that
     ``check_preset_valid`` reads); in ``"all"`` mode every registered
     preset is yielded.
 
@@ -220,7 +220,7 @@ def check_preset_valid(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
         valid_names = ", ".join(sorted(registry.list_presets().keys()))
         errors.append(
             Error(
-                f'LIVEVIEW_CONFIG["theme"]["preset"] is set to "{preset}", '
+                f'DJUST_CONFIG["theme"]["preset"] is set to "{preset}", '
                 f"which is not a registered theme preset.",
                 hint=f"Valid preset names are: {valid_names}",
                 id="djust_theming.E002",
@@ -242,7 +242,7 @@ def check_design_system_valid(app_configs: Any, **kwargs: Any) -> list[CheckMess
         valid_names = ", ".join(sorted(registry.list_themes().keys()))
         errors.append(
             Error(
-                f'LIVEVIEW_CONFIG["theme"]["theme"] is set to "{theme}", '
+                f'DJUST_CONFIG["theme"]["theme"] is set to "{theme}", '
                 f"which is not a registered design system.",
                 hint=f"Valid design system names are: {valid_names}",
                 id="djust_theming.E003",
@@ -254,7 +254,7 @@ def check_design_system_valid(app_configs: Any, **kwargs: Any) -> list[CheckMess
 
 @register(Tags.compatibility)
 def check_selectable_presets(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
-    """Validate ``LIVEVIEW_CONFIG["theme"]["selectable_presets"]``.
+    """Validate ``DJUST_CONFIG["theme"]["selectable_presets"]``.
 
     At render time a bad value is logged and ignored (the setting is read on
     every request, and a preset can be renamed or removed in a later release, so
@@ -267,7 +267,7 @@ def check_selectable_presets(app_configs: Any, **kwargs: Any) -> list[CheckMessa
     except ValueError as exc:
         return [
             Warning(
-                f'LIVEVIEW_CONFIG["theme"]["selectable_presets"] is invalid: {exc}',
+                f'DJUST_CONFIG["theme"]["selectable_presets"] is invalid: {exc}',
                 hint=hint,
                 id="djust_theming.W003",
             )
@@ -278,7 +278,7 @@ def check_selectable_presets(app_configs: Any, **kwargs: Any) -> list[CheckMessa
         return []
     return [
         Warning(
-            f'LIVEVIEW_CONFIG["theme"]["selectable_presets"] names unknown preset(s) '
+            f'DJUST_CONFIG["theme"]["selectable_presets"] names unknown preset(s) '
             f"{', '.join(map(repr, unknown))}, which are ignored.",
             hint=hint,
             id="djust_theming.W003",
@@ -292,7 +292,7 @@ def check_component_catalog_css(app_configs: Any, **kwargs: Any) -> list[CheckMe
 
     Until 2.0 ``{% theme_head %}`` linked the catalog's ``djust_components/components.css``
     (about 330 KB) whenever ``djust.components`` was installed. In 2.0 it links it only when
-    ``LIVEVIEW_CONFIG["theme"]["component_catalog_css"]`` is ``True`` (#4003), so a project
+    ``DJUST_CONFIG["theme"]["component_catalog_css"]`` is ``True`` (#4003), so a project
     that renders catalog tags and relied on the automatic link loses their styles. Stating
     either value silences this.
     """
@@ -300,7 +300,7 @@ def check_component_catalog_css(app_configs: Any, **kwargs: Any) -> list[CheckMe
 
     if not django_apps.is_installed("djust.components"):
         return []
-    theme = getattr(settings, "LIVEVIEW_CONFIG", {}).get("theme", {})
+    theme = getattr(settings, "DJUST_CONFIG", {}).get("theme", {})
     if "component_catalog_css" in theme:
         return []
     return [
@@ -310,7 +310,7 @@ def check_component_catalog_css(app_configs: Any, **kwargs: Any) -> list[CheckMe
             "render catalog tags such as {% modal %}, {% data_table %} or {% app_shell %} "
             "lose their styles.",
             hint=(
-                'Set LIVEVIEW_CONFIG["theme"]["component_catalog_css"] = True to keep linking '
+                'Set DJUST_CONFIG["theme"]["component_catalog_css"] = True to keep linking '
                 "it on every page, or False if no page needs it (or the pages that do link it "
                 "themselves). See the 2.0 migration guide."
             ),
@@ -335,7 +335,7 @@ def check_dismiss_needs_components_js(app_configs: Any, **kwargs: Any) -> list[C
     """Report a strict-CSP project whose alert or toast close button may have no script (#4146).
 
     By default the close button of ``{% theme_alert dismissible=True %}`` and ``{% theme_toast %}``
-    is an inline ``onclick``, which needs no script. Under ``LIVEVIEW_CONFIG["csp_strict"]`` (a
+    is an inline ``onclick``, which needs no script. Under ``DJUST_CONFIG["csp_strict"]`` (a
     ``script-src`` without ``'unsafe-inline'`` refuses it) it is a ``data-theme-dismiss`` marker
     handled by ``djust_theming/js/components.js``, which ``{% theme_head %}`` loads unless it is
     given ``include_js=False``. A strict page that does that, renders one of the two tags and
@@ -425,7 +425,7 @@ def check_dismiss_needs_components_js(app_configs: Any, **kwargs: Any) -> list[C
         return [
             Warning(
                 "%s. Their close button is handled by djust_theming/js/components.js, which "
-                'that page does not load, so it does nothing there under LIVEVIEW_CONFIG["csp_strict"].'
+                'that page does not load, so it does nothing there under DJUST_CONFIG["csp_strict"].'
                 % where,
                 hint=(
                     "Load {% static 'djust_theming/js/components.js' %} on that page (a <script "

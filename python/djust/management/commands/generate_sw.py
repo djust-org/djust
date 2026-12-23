@@ -17,6 +17,8 @@ from django.conf import settings
 from django.core.management.base import CommandParser, BaseCommand
 from django.template import Template, Context
 
+from djust.config import get_djust_config
+
 
 class Command(BaseCommand):
     help = "Generate a service worker for PWA/offline support"
@@ -481,15 +483,15 @@ _log('[djust SW] Service worker loaded, version {{ version }}');
         import json
 
         manifest = {
-            "name": getattr(settings, "DJUST_PWA_NAME", "djust App"),
-            "short_name": getattr(settings, "DJUST_PWA_SHORT_NAME", "djust"),
-            "description": getattr(
-                settings, "DJUST_PWA_DESCRIPTION", "A djust-powered progressive web app"
+            "name": get_djust_config().get("PWA_NAME", "djust App"),
+            "short_name": get_djust_config().get("PWA_SHORT_NAME", "djust"),
+            "description": get_djust_config().get(
+                "PWA_DESCRIPTION", "A djust-powered progressive web app"
             ),
             "start_url": "/",
             "display": "standalone",
-            "background_color": getattr(settings, "DJUST_PWA_BACKGROUND_COLOR", "#ffffff"),
-            "theme_color": getattr(settings, "DJUST_PWA_THEME_COLOR", "#007bff"),
+            "background_color": get_djust_config().get("PWA_BACKGROUND_COLOR", "#ffffff"),
+            "theme_color": get_djust_config().get("PWA_THEME_COLOR", "#007bff"),
             "icons": [
                 {
                     "src": "/static/icons/icon-192.png",

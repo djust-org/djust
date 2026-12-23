@@ -1,7 +1,7 @@
 """djust's config singleton follows ``override_settings`` (#3217).
 
 ``test_event_reauth_1777`` called ``config.reset()`` inside
-``@override_settings(LIVEVIEW_CONFIG={"reauth_on_event": True})``. The reset
+``@override_settings(DJUST_CONFIG={"reauth_on_event": True})``. The reset
 re-read the override into the process-wide cache, and nothing re-read it when
 the override exited. ``reauth_on_event=True`` then closed the socket on the
 first event of ``test_model_form_acceptance_adr035``'s reconnect test whenever
@@ -23,7 +23,7 @@ from djust.config import config
 def test_a_reset_inside_an_override_does_not_outlive_it():
     """The polluter's exact shape, in-process."""
     before = config.get("auto_navigate")
-    with override_settings(LIVEVIEW_CONFIG={"auto_navigate": not before}):
+    with override_settings(DJUST_CONFIG={"auto_navigate": not before}):
         config.reset()
         assert config.get("auto_navigate") is (not before)
     assert config.get("auto_navigate") == before
@@ -31,7 +31,7 @@ def test_a_reset_inside_an_override_does_not_outlive_it():
 
 def test_an_override_takes_effect_without_a_manual_reset():
     before = config.get("auto_navigate")
-    with override_settings(LIVEVIEW_CONFIG={"auto_navigate": not before}):
+    with override_settings(DJUST_CONFIG={"auto_navigate": not before}):
         assert config.get("auto_navigate") is (not before)
     assert config.get("auto_navigate") == before
 
@@ -60,11 +60,11 @@ def test_an_unrelated_setting_change_does_not_reload_the_config():
 
 def test_a_code_set_value_survives_an_override_of_liveview_config():
     """The re-review probe: ``config.set`` stands in for a project's
-    ``AppConfig.ready()``. One override of LIVEVIEW_CONFIG itself must not
+    ``AppConfig.ready()``. One override of DJUST_CONFIG itself must not
     drop it, neither inside nor after."""
     config.set("css_framework", "tailwind_probe")
     try:
-        with override_settings(LIVEVIEW_CONFIG={"reauth_on_event": False}):
+        with override_settings(DJUST_CONFIG={"reauth_on_event": False}):
             assert config.get("css_framework") == "tailwind_probe"
         assert config.get("css_framework") == "tailwind_probe"
     finally:
@@ -74,7 +74,7 @@ def test_a_code_set_value_survives_an_override_of_liveview_config():
 def test_an_override_that_sets_the_key_wins_inside_and_the_code_value_returns():
     config.set("css_framework", "tailwind_probe")
     try:
-        with override_settings(LIVEVIEW_CONFIG={"css_framework": "plain"}):
+        with override_settings(DJUST_CONFIG={"css_framework": "plain"}):
             assert config.get("css_framework") == "plain"
         assert config.get("css_framework") == "tailwind_probe"
     finally:
@@ -82,14 +82,14 @@ def test_an_override_that_sets_the_key_wins_inside_and_the_code_value_returns():
 
 
 def test_an_override_copying_the_base_settings_keeps_the_code_value():
-    """``{**settings.LIVEVIEW_CONFIG, other: x}`` repeats the base value for
+    """``{**settings.DJUST_CONFIG, other: x}`` repeats the base value for
     the key; that is not the override setting it."""
     from django.conf import settings
 
     config.set("css_framework", "tailwind_probe")
     try:
-        base = dict(getattr(settings, "LIVEVIEW_CONFIG", None) or {})
-        with override_settings(LIVEVIEW_CONFIG={**base, "reauth_on_event": True}):
+        base = dict(getattr(settings, "DJUST_CONFIG", None) or {})
+        with override_settings(DJUST_CONFIG={**base, "reauth_on_event": True}):
             assert config.get("css_framework") == "tailwind_probe"
     finally:
         config.reset()
@@ -99,7 +99,7 @@ def test_update_and_dotted_set_survive_too():
     config.update({"render_labels": False})
     config.set("bootstrap5.field_class", "probe-control")
     try:
-        with override_settings(LIVEVIEW_CONFIG={"reauth_on_event": True}):
+        with override_settings(DJUST_CONFIG={"reauth_on_event": True}):
             assert config.get("render_labels") is False
             assert config.get("bootstrap5.field_class") == "probe-control"
         assert config.get("render_labels") is False
@@ -119,7 +119,7 @@ def test_an_explicit_reset_still_discards_code_set_values():
     config.set("css_framework", "tailwind_probe")
     config.reset()
     assert config.get("css_framework") == before
-    with override_settings(LIVEVIEW_CONFIG={"reauth_on_event": True}):
+    with override_settings(DJUST_CONFIG={"reauth_on_event": True}):
         assert config.get("css_framework") == before
 
 
@@ -249,14 +249,6 @@ def test_the_scan_refuses_a_read_it_cannot_resolve():
         _settings_reads(source)
 
 
-def test_a_flat_alias_override_reaches_the_config_and_is_undone():
-    # DJUST_STATE_SNAPSHOT_ENABLED is the one flat alias 2.0 kept.
-    before = config.get("service_worker.state_snapshot_enabled")
-    with override_settings(DJUST_STATE_SNAPSHOT_ENABLED=not before):
-        assert config.get("service_worker.state_snapshot_enabled") is (not before)
-    assert config.get("service_worker.state_snapshot_enabled") == before
-
-
 def test_a_reload_swaps_the_config_in_one_step():
     """Readers on other threads must never see defaults mid-reload: while the
     new config is being built, the live one still holds the old values."""
@@ -271,7 +263,7 @@ def test_a_reload_swaps_the_config_in_one_step():
         seen.append(config.get("reauth_on_event"))
         return real(self, target)
 
-    with override_settings(LIVEVIEW_CONFIG={"reauth_on_event": True}):
+    with override_settings(DJUST_CONFIG={"reauth_on_event": True}):
         with patch.object(LiveViewConfig, "_apply_settings", spy):
             config.reset()  # inside the override the live value is True
     assert seen == [True]
@@ -282,7 +274,7 @@ def test_debug_vdom_trace_env_var_is_undone_when_the_override_exits(monkeypatch)
 
     monkeypatch.delenv("DJUST_VDOM_TRACE", raising=False)
     config.reset()
-    with override_settings(LIVEVIEW_CONFIG={"debug_vdom": True}):
+    with override_settings(DJUST_CONFIG={"debug_vdom": True}):
         assert os.environ.get("DJUST_VDOM_TRACE") == "1"
     assert "DJUST_VDOM_TRACE" not in os.environ
 
@@ -291,7 +283,7 @@ def test_debug_vdom_trace_set_by_the_environment_is_left_alone(monkeypatch):
     import os
 
     monkeypatch.setenv("DJUST_VDOM_TRACE", "1")
-    with override_settings(LIVEVIEW_CONFIG={"debug_vdom": True}):
+    with override_settings(DJUST_CONFIG={"debug_vdom": True}):
         pass
     assert os.environ.get("DJUST_VDOM_TRACE") == "1"
 
@@ -308,9 +300,9 @@ def test_editing_a_returned_dict_in_place_does_not_change_the_config():
     returned = config.get("rate_limit")
     returned["rate"] = rate + 4242
     assert config.get("rate_limit.rate") == rate
-    classes = config.get("loading_grouping_classes")
+    classes = config.get("sensitive_field_types")
     classes.append("probe-3218")
-    assert "probe-3218" not in config.get("loading_grouping_classes")
+    assert "probe-3218" not in config.get("sensitive_field_types")
 
 
 def test_editing_as_dict_in_place_does_not_change_the_config():

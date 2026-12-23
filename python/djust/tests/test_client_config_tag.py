@@ -529,8 +529,8 @@ def test_client_config_route_map_json_escaped():
 def _reset_djust_config():
     """Restore the config singleton after each test.
 
-    ``LIVEVIEW_CONFIG`` is loaded once into the ``config`` singleton at import;
-    tests that ``override_settings(LIVEVIEW_CONFIG=...)`` call ``config.reset()``
+    ``DJUST_CONFIG`` is loaded once into the ``config`` singleton at import;
+    tests that ``override_settings(DJUST_CONFIG=...)`` call ``config.reset()``
     inside the override, so this re-reads the restored settings afterwards to
     avoid cross-test leakage of ``auto_navigate``.
     """
@@ -550,27 +550,27 @@ def test_auto_navigate_meta_emitted_by_default():
     assert '<meta name="djust-auto-navigate" content="1">' in html
 
 
-@override_settings(LIVEVIEW_CONFIG={"auto_navigate": False})
+@override_settings(DJUST_CONFIG={"auto_navigate": False})
 def test_auto_navigate_meta_absent_when_opted_out():
     """Opt OUT with auto_navigate=False: no <meta>, no client interception."""
     from djust.config import config
 
-    config.reset()  # pick up the overridden LIVEVIEW_CONFIG
+    config.reset()  # pick up the overridden DJUST_CONFIG
     html = _render_tag()
     assert "djust-auto-navigate" not in html
 
 
-@override_settings(LIVEVIEW_CONFIG={"auto_navigate": True})
+@override_settings(DJUST_CONFIG={"auto_navigate": True})
 def test_auto_navigate_meta_emitted_when_enabled():
-    """LIVEVIEW_CONFIG['auto_navigate']=True (the default) emits the <meta> flag."""
+    """DJUST_CONFIG['auto_navigate']=True (the default) emits the <meta> flag."""
     from djust.config import config
 
-    config.reset()  # pick up the overridden LIVEVIEW_CONFIG
+    config.reset()  # pick up the overridden DJUST_CONFIG
     html = _render_tag()
     assert '<meta name="djust-auto-navigate" content="1">' in html
 
 
-@override_settings(LIVEVIEW_CONFIG={"auto_navigate": True})
+@override_settings(DJUST_CONFIG={"auto_navigate": True})
 def test_auto_navigate_meta_engines_identical():
     """Both template engines emit the flag (dual-registration invariant)."""
     from djust.config import config

@@ -89,7 +89,7 @@ _SENSITIVE_MODEL_METHOD_PREFIXES = ("get_next_by_", "get_previous_by_")
 def _sensitive_field_types() -> frozenset:
     """Configured field-CLASS names to exclude from serialization (#1987).
 
-    Reads ``LIVEVIEW_CONFIG['sensitive_field_types']`` — a list of Django field
+    Reads ``DJUST_CONFIG['sensitive_field_types']`` — a list of Django field
     class names (matched anywhere in a field's MRO). Empty by default.
     """
     try:
@@ -127,7 +127,7 @@ def _warn_heuristic_type_drop(field_cls: type) -> None:
         "Field type %s dropped from client serialization by the #1987 "
         "encrypted-field name heuristic (its class name contains "
         "'encrypted'/'fernet'). If this field is NOT sensitive, add it to "
-        "LIVEVIEW_CONFIG['sensitive_field_types'] intentionally, rename the "
+        "DJUST_CONFIG['sensitive_field_types'] intentionally, rename the "
         "class, or precompute a serializable value in get_context_data().",
         field_cls.__name__,
     )
@@ -138,7 +138,7 @@ def _warn_heuristic_type_drop(field_cls: type) -> None:
 # and the eager path calls the authority once per field per serialized model
 # (a chat-sized render is thousands of calls per event, each walking the MRO
 # with casefold scans). Keyed by (field class, configured frozenset) so a
-# ``LIVEVIEW_CONFIG['sensitive_field_types']`` mutation lands on a NEW key and
+# ``DJUST_CONFIG['sensitive_field_types']`` mutation lands on a NEW key and
 # can never be served a stale verdict. Field classes are finite per process,
 # so the unbounded dict is safe.
 _FIELD_TYPE_EXCLUSION_MEMO: Dict[Any, bool] = {}
@@ -154,7 +154,7 @@ def _field_type_is_excluded(field: Any) -> bool:
 
     - ``BinaryField`` — raw bytes, never sensibly rendered to a template;
       always dropped.
-    - Any class in ``LIVEVIEW_CONFIG['sensitive_field_types']`` (matched by
+    - Any class in ``DJUST_CONFIG['sensitive_field_types']`` (matched by
       class name anywhere in the field's MRO).
     - Best-effort encrypted-field detection: any MRO class whose name
       case-INsensitively contains ``encrypted`` or ``fernet`` (django-encrypted-fields
@@ -3083,7 +3083,7 @@ def _floor_fingerprint(floor: tuple) -> tuple:
       (copied, so a set edited in place afterwards is a different fingerprint), and the form's
       password names, read NOW from the live ``fields`` the :class:`_FormPasswordNames` view looks
       through, so a widget swapped on a live form is a different fingerprint;
-    * ``LIVEVIEW_CONFIG["sensitive_field_types"]`` (:func:`_sensitive_field_types`), which the TYPE
+    * ``DJUST_CONFIG["sensitive_field_types"]`` (:func:`_sensitive_field_types`), which the TYPE
       floor (:func:`_field_type_excluded_for`) matches the model's columns against;
     * the model's columns, which that same floor resolves a key against (``_meta.get_field``) and
       :func:`_floor_special_name_bound` measures. ``_meta.get_fields`` returns Django's cached tuple,
@@ -3412,7 +3412,7 @@ def _floor_field_is_secret(floor: tuple, name: Any, field: Any = None) -> bool:
     Four things make one, and nothing else does: its widget is a password input (``floor[4]``,
     :func:`field_has_password_widget`: what a person typed); its name is secret-like
     (:func:`_name_is_secret_like`: ``password``, ``api_token``, ``secret_key``, ``pwd_hash``, ...); or the
-    model's column is of a type ``LIVEVIEW_CONFIG['sensitive_field_types']`` excludes. Privilege flags
+    model's column is of a type ``DJUST_CONFIG['sensitive_field_types']`` excludes. Privilege flags
     (``is_staff``, ``is_superuser``), selects (``role``, ``groups``) and ordinary declared-sensitive
     text (``email``, ``first_name``) keep rendering their real state in the control.
     """
@@ -4657,7 +4657,7 @@ def normalize_django_value(value: Any, _depth: int = 0, *, state_roundtrip: bool
 
     **Non-serializable values (issue #292)**: If a value cannot be serialized,
     this function logs a warning and falls back to str(value). Configure
-    ``strict_serialization=True`` in LIVEVIEW_CONFIG to raise TypeError instead.
+    ``strict_serialization=True`` in DJUST_CONFIG to raise TypeError instead.
     Always emits warning logs before fallback, even when not in strict mode.
 
     Supported types:

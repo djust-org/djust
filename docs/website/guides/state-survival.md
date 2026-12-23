@@ -258,7 +258,7 @@ asked for, and system check `djust.C035` reports it. The setting is read on
 each request and the view's attribute from its class, never from the instance:
 `self.automatic_state = False` in `mount()` does nothing, and a WARNING on the
 `djust.automatic_state` logger says so once per view class.
-`DJUST_AUTOMATIC_STATE` is a top-level Django setting. Inside `LIVEVIEW_CONFIG`
+`DJUST_AUTOMATIC_STATE` is a top-level Django setting. Inside `DJUST_CONFIG`
 or `DJUST_CONFIG` (as `automatic_state` or `DJUST_AUTOMATIC_STATE`) it is
 refused at startup instead of being ignored.
 

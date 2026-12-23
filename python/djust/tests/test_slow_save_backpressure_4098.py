@@ -103,9 +103,7 @@ def staged(monkeypatch):
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
     RAN.clear()
     CONSUMERS.clear()
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[MODULE, rapid.MODULE, "djust"], DEBUG=False, DJUST_TENANTS=None
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[MODULE, rapid.MODULE, "djust"], DEBUG=False):
         yield
 
 

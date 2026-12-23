@@ -139,7 +139,7 @@ class TestAutoCallSemantics:
 
 
 class TestNoKillSwitch:
-    """2.0 removed ``LIVEVIEW_CONFIG['template_auto_call']`` and then the Rust
+    """2.0 removed ``DJUST_CONFIG['template_auto_call']`` and then the Rust
     view's ``set_template_auto_call`` / ``template_auto_call_enabled``."""
 
     def test_the_rust_view_has_no_auto_call_switch(self):

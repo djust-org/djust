@@ -1,6 +1,6 @@
 """Shared state that sessions' sync code touches, made safe for several threads (#3074).
 
-With ``LIVEVIEW_CONFIG["worker_threads"]`` two sessions' handlers and renders
+With ``DJUST_CONFIG["worker_threads"]`` two sessions' handlers and renders
 run at the same time on different threads (they already could beside an HTTP
 request thread). The audit for that PR found these read-modify-write sites;
 each test drives the site from several threads at once.

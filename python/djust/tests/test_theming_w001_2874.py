@@ -55,7 +55,7 @@ class TestShippedPresetsAreWarningClean:
         Pre-fix this printed 6 warnings (light destructive/success/warning/info
         + dark warning/info), matching the issue's table.
         """
-        settings.LIVEVIEW_CONFIG = {"theme": {"preset": "default"}}
+        settings.DJUST_CONFIG = {"theme": {"preset": "default"}}
         settings.DJUST_THEMING = {}
         warnings = check_preset_contrast(app_configs=None)
         assert warnings == [], (
@@ -69,7 +69,7 @@ class TestShippedPresetsAreWarningClean:
         This is the issue title's claim ("Every shipped theme preset fails
         its own djust_theming.W001 contrast check"), locked per preset.
         """
-        settings.LIVEVIEW_CONFIG = {"theme": {"preset": preset_name}}
+        settings.DJUST_CONFIG = {"theme": {"preset": preset_name}}
         settings.DJUST_THEMING = {}
         warnings = check_preset_contrast(app_configs=None)
         failing = [w.msg for w in warnings if preset_name in w.msg]
@@ -131,7 +131,7 @@ class TestCheckStaysArmedForCustomPresets:
 
     def test_custom_preset_with_bad_contrast_still_warns(self, settings, monkeypatch):
         """A user-authored preset (name not in A11Y_EXEMPTIONS) gets warned."""
-        settings.LIVEVIEW_CONFIG = {"theme": {"preset": "user_bad_preset"}}
+        settings.DJUST_CONFIG = {"theme": {"preset": "user_bad_preset"}}
         settings.DJUST_THEMING = {}
 
         from unittest.mock import patch
@@ -163,7 +163,7 @@ class TestCheckStaysArmedForCustomPresets:
         )
         assert _ratio("stripe", "light", "muted_foreground", "muted") < 4.5
 
-        settings.LIVEVIEW_CONFIG = {"theme": {"preset": "stripe"}}
+        settings.DJUST_CONFIG = {"theme": {"preset": "stripe"}}
         settings.DJUST_THEMING = {}
         warnings = check_preset_contrast(app_configs=None)
         assert warnings == [], (
@@ -252,7 +252,7 @@ class TestScaffoldNoLongerSilencesW001:
     def test_scaffold_theming_settings_does_not_silence_checks(self):
         import djust.scaffolding.templates as scaffold_templates
 
-        # #4003 put a LIVEVIEW_CONFIG theme setting here; what must not come
+        # #4003 put a DJUST_CONFIG theme setting here; what must not come
         # back is the silencing.
         assert "SILENCED_SYSTEM_CHECKS" not in scaffold_templates.THEMING_SETTINGS, (
             "the djust new scaffold still injects SILENCED_SYSTEM_CHECKS for "

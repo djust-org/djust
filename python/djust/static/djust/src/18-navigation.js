@@ -711,7 +711,7 @@
      * auto_navigate (#1734, ADR-021 Stage 2): opt-in Turbo-Drive-style link
      * interception. When enabled (server emits
      * ``<meta name="djust-auto-navigate" content="1">`` from
-     * ``LIVEVIEW_CONFIG['auto_navigate']``, default ON since v1.1), a SINGLE delegated
+     * ``DJUST_CONFIG['auto_navigate']``, default ON since v1.1), a SINGLE delegated
      * click listener on ``document`` SPA-navigates plain ``<a href>`` links —
      * but ONLY when the path resolves in the (auth-filtered, #1758) route map.
      * Everything else falls through to normal browser navigation, so non-djust

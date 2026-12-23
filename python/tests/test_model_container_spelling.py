@@ -770,7 +770,7 @@ def _assert_overlay_text_escaped(safe_world, shape: str, flag: bool) -> None:
             ctx["rows"] = value()
             return ctx
 
-    with override_settings(LIVEVIEW_CONFIG={"state_models_as_handles": flag}):
+    with override_settings(DJUST_CONFIG={"state_models_as_handles": flag}):
         client = LiveViewTestClient(_V)
         client.mount()
         html = DJ_ROOT.search(client.render()).group(1)

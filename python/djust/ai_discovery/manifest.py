@@ -81,7 +81,7 @@ def render_ui_building_blocks() -> str:
                 "- Load the tags with `{% load djust_components %}`; `python manage.py djust_ai "
                 'suggest "<what you need>"` prints a snippet with the required props.'
             ),
-            '- Configure `LIVEVIEW_CONFIG["theme"]` with `"theme"`, `"preset"` and `"default_mode"`.',
+            '- Configure `DJUST_CONFIG["theme"]` with `"theme"`, `"preset"` and `"default_mode"`.',
             (
                 "- In the base template: `{% load theme_tags %}` and `{% theme_head %}` "
                 "(it also links the components' stylesheet)."

@@ -190,9 +190,9 @@ def _request_principal(request: Any) -> tuple[str, str]:
     via its primary key. Configured tenant resolution may not silently disappear.
     Session identity is checked separately by the consuming boundary.
     """
-    from django.conf import settings
     from django.db.models import Model
 
+    from .config import tenancy_configured, tenant_required_by_settings
     from .tenants.resolvers import TenantInfo
 
     user = getattr(request, "user", None)
@@ -202,10 +202,7 @@ def _request_principal(request: Any) -> tuple[str, str]:
     user_id = "anonymous" if not authenticated else "user:" + _identity(user.pk)
     tenant = getattr(request, "tenant", None)
     if tenant is None:
-        configured = bool(getattr(settings, "DJUST_TENANTS", None)) or (
-            "TENANT_RESOLVER" in (getattr(settings, "DJUST_CONFIG", None) or {})
-        )
-        if configured and not hasattr(request, "tenant"):
+        if tenancy_configured() and not hasattr(request, "tenant"):
             # Tenancy configured without TenantMiddleware (views resolving
             # their own tenant through TenantMixin) is supported: resolve it
             # here with the configured resolver, as the middleware would. A
@@ -218,11 +215,7 @@ def _request_principal(request: Any) -> tuple[str, str]:
                 raise ExposureError("Configured tenant resolution failed") from None
             # Required tenancy that resolves to nothing is still missing, as
             # TenantMiddleware treats it (its 404); never "no tenant".
-            tenants = getattr(settings, "DJUST_TENANTS", None) or {}
-            config = getattr(settings, "DJUST_CONFIG", None) or {}
-            if resolved is None and (
-                tenants.get("REQUIRED", False) or config.get("TENANT_REQUIRED", False)
-            ):
+            if resolved is None and tenant_required_by_settings():
                 raise ExposureError("Configured tenant resolution is missing from the request")
             request.tenant = resolved
             return _request_principal(request)

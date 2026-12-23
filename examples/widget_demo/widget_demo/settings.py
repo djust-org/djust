@@ -47,4 +47,4 @@ STORAGES = {
 
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 LIVEVIEW_ALLOWED_MODULES = ["widget_demo.views"]
-LIVEVIEW_CONFIG = {"csp_strict": True}
+DJUST_CONFIG = {"csp_strict": True}

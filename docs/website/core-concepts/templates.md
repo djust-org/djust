@@ -212,10 +212,10 @@ entry: `isinstance(value, Model)` is `False`. What they are handed depends on th
   (`value._meta`) with `AttributeError`. It is not subscriptable (`value["username"]` raises
   `TypeError`) and not iterable, and `str(value)` is the model's own text.
 - **A LiveView** hands the same floor proxy since 2.0, for a model, a list of models or a `QuerySet`
-  held as a top-level state key (`LIVEVIEW_CONFIG["state_models_as_handles"]`, default `True`). A model
+  held as a top-level state key (`DJUST_CONFIG["state_models_as_handles"]`, default `True`). A model
   inside a `dict` held in state is still its serialized `dict`.
 
-**`LIVEVIEW_CONFIG["state_models_as_handles"]` (default `True` since 2.0, #3936 / #3949).** A LiveView
+**`DJUST_CONFIG["state_models_as_handles"]` (default `True` since 2.0, #3936 / #3949).** A LiveView
 hands a state model to the template the way `DjustTemplateBackend` does: each top-level state key that
 holds a model, a list of models or a `QuerySet` gets a floor proxy bound for the render only. A custom
 filter receives the floor proxy (attribute reads work; `value["name"]`, `value.password` and

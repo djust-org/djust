@@ -58,7 +58,7 @@ def rf():
 # ---------------------------------------------------------------------------
 
 
-@override_settings(LIVEVIEW_CONFIG={"theme": {"default_mode": "dark"}})
+@override_settings(DJUST_CONFIG={"theme": {"default_mode": "dark"}})
 def test_theme_head_context_publishes_configured_default_mode(rf):
     """`default_mode` must reach the anti-FOUC script, not just the config."""
     from djust.theming.templatetags.theme_tags import build_theme_head_context
@@ -69,7 +69,7 @@ def test_theme_head_context_publishes_configured_default_mode(rf):
     assert ctx["resolved_mode_js"] == '"dark"'
 
 
-@override_settings(LIVEVIEW_CONFIG={"theme": {"default_mode": "light"}})
+@override_settings(DJUST_CONFIG={"theme": {"default_mode": "light"}})
 def test_theme_head_context_tracks_the_configured_mode(rf):
     """The published value must follow the config rather than being constant."""
     from djust.theming.templatetags.theme_tags import build_theme_head_context
@@ -131,14 +131,14 @@ def test_theme_head_template_falls_back_when_mode_is_absent():
 # ---------------------------------------------------------------------------
 
 
-@override_settings(LIVEVIEW_CONFIG={"theme": {"preset": "dracula"}})
+@override_settings(DJUST_CONFIG={"theme": {"preset": "dracula"}})
 def test_gallery_opens_on_the_configured_preset(rf):
     from djust.theming.gallery.views import _initial_preset
 
     assert _initial_preset(rf.get("/theme/gallery/")) == "dracula"
 
 
-@override_settings(LIVEVIEW_CONFIG={"theme": {"preset": "dracula"}})
+@override_settings(DJUST_CONFIG={"theme": {"preset": "dracula"}})
 def test_query_param_beats_the_configured_preset(rf):
     """An explicit ?preset= is the visitor asking; it wins."""
     from djust.theming.gallery.views import _initial_preset
@@ -146,7 +146,7 @@ def test_query_param_beats_the_configured_preset(rf):
     assert _initial_preset(rf.get("/theme/gallery/?preset=forest")) == "forest"
 
 
-@override_settings(LIVEVIEW_CONFIG={"theme": {"preset": "dracula"}})
+@override_settings(DJUST_CONFIG={"theme": {"preset": "dracula"}})
 def test_unknown_query_param_falls_back_to_the_configured_preset(rf):
     """A junk ?preset= must not drop the gallery to an unthemed default."""
     from djust.theming.gallery.views import _initial_preset
@@ -154,7 +154,7 @@ def test_unknown_query_param_falls_back_to_the_configured_preset(rf):
     assert _initial_preset(rf.get("/theme/gallery/?preset=not_a_preset")) == "dracula"
 
 
-@override_settings(LIVEVIEW_CONFIG={})
+@override_settings(DJUST_CONFIG={})
 def test_gallery_falls_back_to_default_when_nothing_is_configured(rf):
     from djust.theming.gallery.views import _initial_preset
 

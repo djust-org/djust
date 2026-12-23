@@ -77,7 +77,7 @@ def test_the_scan_finds_what_it_claims_to_find():
     legacy = '"' + "legacy" + '"'
     assert LEGACY_STATEMENT.search("    exposure_policy = " + legacy)
     assert LEGACY_STATEMENT.search("@event_handler(parameter_policy=%s)" % legacy.replace('"', "'"))
-    assert LEGACY_STATEMENT.search('LIVEVIEW_CONFIG = {"event_parameter_policy": %s}' % legacy)
+    assert LEGACY_STATEMENT.search('DJUST_CONFIG = {"event_parameter_policy": %s}' % legacy)
     assert not LEGACY_STATEMENT.search('    exposure_policy = "explicit"')
     assert sum(1 for _ in _demo_python_files()) > 100  # the walk reached the demo apps
 

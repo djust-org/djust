@@ -9,7 +9,7 @@ This document explains how to enable and use VDOM tracing to debug diffing issue
 In your `settings.py`:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'debug_vdom': True,
 }
 ```
@@ -203,4 +203,4 @@ vdom_trace!("Custom message: value={}", some_value);
 
 ```
 
-The `vdom_trace!` macro only outputs when `DJUST_VDOM_TRACE` is set (or when `debug_vdom: True` is configured in Django's `LIVEVIEW_CONFIG`).
+The `vdom_trace!` macro only outputs when `DJUST_VDOM_TRACE` is set (or when `debug_vdom: True` is configured in Django's `DJUST_CONFIG`).

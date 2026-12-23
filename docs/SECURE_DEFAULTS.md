@@ -231,7 +231,7 @@ flag, a PII column — because serialization defaulted to *allow everything*.
 > `encrypted`/`fernet`, for django-encrypted-fields / django-fernet-fields — no
 > hard dependency, excluded fail-closed, with a one-shot DEBUG breadcrumb per
 > class so a heuristic false-positive is diagnosable); and any class named in
-> `LIVEVIEW_CONFIG['sensitive_field_types']` (a project-configurable list, empty
+> `DJUST_CONFIG['sensitive_field_types']` (a project-configurable list, empty
 > by default; case-exact). `FileField`/`ImageField` are
 > explicitly **NOT** excluded — they serialize a URL, the intended payload
 > ([#1987](https://github.com/djust-org/djust/issues/1987)).
@@ -357,7 +357,7 @@ flag, a PII column — because serialization defaulted to *allow everything*.
   the sidecar proxy (`_SidecarModelProxy.__getattr__`) both call, and the JIT
   attribute gate via `DjangoJSONEncoder._attr_is_readable`, so the paths can't
   drift (#1646). Drops `BinaryField` unconditionally, any type in
-  `LIVEVIEW_CONFIG['sensitive_field_types']`, and best-effort encrypted-field
+  `DJUST_CONFIG['sensitive_field_types']`, and best-effort encrypted-field
   types (MRO class name contains `Encrypted`/`Fernet`); never
   `FileField`/`ImageField` (they serialize a URL).
 

@@ -564,7 +564,7 @@ pub struct RustLiveViewBackend {
     /// Not persisted across MessagePack serialize/deserialize —
     /// Python re-populates it on each sync cycle.
     raw_py_values: Option<HashMap<String, Py<PyAny>>>,
-    /// Render-time handle overlay (#3936, `LIVEVIEW_CONFIG["state_models_as_handles"]`):
+    /// Render-time handle overlay (#3936, `DJUST_CONFIG["state_models_as_handles"]`):
     /// floored model handles for the state keys that hold a model, bound in a scope ABOVE the
     /// state for each render, so a direct read, a filter operand and a custom callable see the
     /// handle while `state` (msgpack, change detection, JSON) keeps the serialized dict.
@@ -575,7 +575,7 @@ pub struct RustLiveViewBackend {
     /// lets a pure reorder of a keyed list reuse every item subtree instead of
     /// re-rendering from the AST. Default-OFF (split-foundation #1122); enabled
     /// via `set_loop_render_cache_enabled` wired from the Python
-    /// `LIVEVIEW_CONFIG['loop_render_cache_enabled']` flag. Installed into the
+    /// `DJUST_CONFIG['loop_render_cache_enabled']` flag. Installed into the
     /// render thread-local for the duration of each render via `LoopCacheGuard`.
     /// Transient: not part of `SerializableViewState` (rebuilt across
     /// serialize/deserialize, like `node_html_cache`).
@@ -779,7 +779,7 @@ impl RustLiveViewBackend {
 
     /// Enable or disable the per-item loop render cache (#1967).
     ///
-    /// Wired from the Python `LIVEVIEW_CONFIG['loop_render_cache_enabled']`
+    /// Wired from the Python `DJUST_CONFIG['loop_render_cache_enabled']`
     /// flag (default False). When disabled (the default), the loop-cache code
     /// path is never taken and `render_with_diff` is byte-identical to before
     /// this feature. When enabled, position-INDEPENDENT loop bodies reuse a
@@ -4219,7 +4219,7 @@ fn render_template(
         // ADR-024 kill-switch. `None` keeps `Context::from_dict`'s default of
         // ON, which is Django's behaviour and what a caller reaching this
         // function directly should get; `DjustTemplate.render` passes the
-        // project's `LIVEVIEW_CONFIG['template_auto_call']`.
+        // project's `DJUST_CONFIG['template_auto_call']`.
         ctx.set_auto_call(auto_call.unwrap_or(true));
         // Django's `Engine.string_if_invalid` (#2517). `None`/absent keeps the
         // default empty string, which renders nothing for a missing variable.
@@ -6259,7 +6259,7 @@ fn warn_rows_capped(py: Python<'_>, cap: usize) {
             logger.call_method1(
                 "warning",
                 (
-                    "A related manager's .all read by the queryset serializer has more than %s rows; only the first %s are sent. Raise LIVEVIEW_CONFIG['queryset_all_row_cap'] (0 disables it), read .count / .first / .exists, or paginate.",
+                    "A related manager's .all read by the queryset serializer has more than %s rows; only the first %s are sent. Raise DJUST_CONFIG['queryset_all_row_cap'] (0 disables it), read .count / .first / .exists, or paginate.",
                     cap,
                     cap,
                 ),

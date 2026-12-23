@@ -256,7 +256,7 @@ class TenantAwareRedisBackend(TenantAwareBackendMixin, PerConnectionPresenceBack
 _F = TypeVar("_F", bound=Callable[..., Any])
 
 # One lock for the class-level stores below (#3074). Sessions' sync code can
-# run on several threads (``LIVEVIEW_CONFIG["worker_threads"]``, or an HTTP
+# run on several threads (``DJUST_CONFIG["worker_threads"]``, or an HTTP
 # request thread beside the WebSocket one), and join/leave/cleanup are
 # read-modify-write sequences over shared dicts.
 _TENANT_MEMORY_LOCK = threading.RLock()

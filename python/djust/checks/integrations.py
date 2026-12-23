@@ -11,7 +11,6 @@ from typing import Any, Optional
 from django.core.checks import CheckMessage, register
 
 from djust.checks.utils import (
-    DjustError,
     DjustInfo,
     DjustWarning,
     _is_check_suppressed,
@@ -39,88 +38,12 @@ _PII_NAME_PATTERN = re.compile(
 
 @register("djust")
 def check_service_worker_advanced(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
-    """Validate service-worker advanced-feature configuration (v0.6.0).
+    """The PII naming heuristic for declared client state (C304).
 
-    Covers the VDOM-cache TTL / max-entries ranges and the PII naming
-    heuristic for declared client state (C304). These are configuration /
-    guardrail checks — none of them block startup; what a client snapshot
-    may hold and restore is enforced at runtime regardless of check outcome.
+    A guardrail, not a gate: what a client snapshot may hold and restore is
+    enforced at runtime regardless of check outcome.
     """
     errors = []
-    from django.conf import settings
-
-    # Resolve config values from the nested LIVEVIEW_CONFIG['service_worker']
-    # dict, falling back to the defaults shipped in ``config.py``. (The flat
-    # ``DJUST_VDOM_CACHE_*`` aliases were removed in 2.0.)
-    liveview_cfg = getattr(settings, "LIVEVIEW_CONFIG", {}) or {}
-    sw_cfg = liveview_cfg.get("service_worker", {}) if isinstance(liveview_cfg, dict) else {}
-    if not isinstance(sw_cfg, dict):
-        sw_cfg = {}
-
-    ttl_seconds = sw_cfg.get("vdom_cache_ttl_seconds", 1800)
-    max_entries = sw_cfg.get("vdom_cache_max_entries", 50)
-    vdom_enabled = sw_cfg.get("vdom_cache_enabled", True)
-
-    # C301 — TTL must be positive.
-    try:
-        ttl_int = int(ttl_seconds)
-    except (TypeError, ValueError):
-        ttl_int = -1
-    if ttl_int <= 0:
-        errors.append(
-            DjustError(
-                "LIVEVIEW_CONFIG['service_worker']['vdom_cache_ttl_seconds'] must be "
-                "a positive integer.",
-                hint=(
-                    "TTL <= 0 disables expiry and would let the SW serve "
-                    "indefinitely stale HTML on back-nav."
-                ),
-                id="djust.C301",
-                fix_hint=(
-                    "Set `vdom_cache_ttl_seconds` to 1800 (30 minutes) "
-                    "or remove the override to use the default."
-                ),
-            )
-        )
-
-    # C302 — max entries must be >= 1.
-    try:
-        max_int = int(max_entries)
-    except (TypeError, ValueError):
-        max_int = 0
-    if max_int < 1:
-        errors.append(
-            DjustError(
-                "LIVEVIEW_CONFIG['service_worker']['vdom_cache_max_entries'] must be >= 1.",
-                hint=(
-                    "A max of 0 would evict every entry on insertion and "
-                    "silently disable the cache."
-                ),
-                id="djust.C302",
-                fix_hint=(
-                    "Set `vdom_cache_max_entries` to 50 or remove the override to use the default."
-                ),
-            )
-        )
-
-    # C303 — informational when the operator explicitly disabled the cache.
-    if not vdom_enabled and not _is_check_suppressed("djust.C303"):
-        errors.append(
-            DjustInfo(
-                "LIVEVIEW_CONFIG['service_worker']['vdom_cache_enabled'] is False; "
-                "VDOM cache disabled.",
-                hint=(
-                    "Back-navigation will fall through to a fresh mount + "
-                    "render instead of an instant paint. Suppress this "
-                    "check with DJUST_CONFIG = {'suppress_checks': ['C303']}."
-                ),
-                id="djust.C303",
-                fix_hint=(
-                    "Remove the `vdom_cache_enabled: False` override "
-                    "to re-enable, or suppress the check."
-                ),
-            )
-        )
 
     # C304 — a declared field the browser receives should not look like a
     # credential or personal data. Only ``state(..., client=True)`` fields

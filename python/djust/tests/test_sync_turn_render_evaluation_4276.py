@@ -141,7 +141,7 @@ def test_the_wrapper_is_entered_once_per_render(user):
 def test_a_render_budget_counts_the_jit_queries(user):
     from djust._query_budget import QueryBudgetExceeded
 
-    with override_settings(LIVEVIEW_CONFIG={"query_budget": "error"}):
+    with override_settings(DJUST_CONFIG={"query_budget": "error"}):
         client = LiveViewTestClient(BudgetedRows)
         with pytest.raises(QueryBudgetExceeded, match="render"):
             client.mount()

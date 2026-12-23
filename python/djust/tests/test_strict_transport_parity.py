@@ -269,7 +269,7 @@ async def test_real_websocket(view="ParityView"):
     # One socket carries the whole matrix; lift the per-connection burst cap.
     limits = config.get("rate_limit")
     config.set("rate_limit", {**limits, "burst": 1000})
-    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DJUST_TENANTS=None):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"]):
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
         assert (await socket.connect())[0]
@@ -307,7 +307,7 @@ async def test_real_sse():
     # (SSE charges every frame on arrival, as the WebSocket does; ADR-044).
     limits = config.get("rate_limit")
     config.set("rate_limit", {**limits, "burst": 1000})
-    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DJUST_TENANTS=None):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust.tests"]):
         request = await sync_to_async(request_for)(
             "GET", f"/djust/sse/{sid}/", {"view": __name__ + ".ParityView", "_djust_url": "/p/"}
         )

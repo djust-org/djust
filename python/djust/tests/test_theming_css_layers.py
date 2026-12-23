@@ -56,9 +56,8 @@ class TestCSSLayersConfig:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"use_css_layers": False}},
-            create=True,
         ):
             config = get_theme_config()
         assert config["use_css_layers"] is False
@@ -100,9 +99,8 @@ class TestLayerOrderDeclaration:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"use_css_layers": False}},
-            create=True,
         ):
             gen = ThemeCSSGenerator(preset_name="default")
             css = gen.generate_css()
@@ -208,7 +206,7 @@ class TestComponentCSSLayer:
         from djust.theming.component_css_generator import generate_component_css
 
         generate_component_css.cache_clear()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             css = generate_component_css("")
         assert "@layer components {" in css
 
@@ -216,7 +214,7 @@ class TestComponentCSSLayer:
         from djust.theming.component_css_generator import generate_component_css
 
         generate_component_css.cache_clear()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             css = generate_component_css("dj-")
         assert "@layer components {" in css
 
@@ -229,9 +227,8 @@ class TestComponentCSSLayer:
         generate_component_css.cache_clear()
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"use_css_layers": False}},
-            create=True,
         ):
             css = generate_component_css("")
         # Match actual ``@layer NAME {`` block syntax rather than the

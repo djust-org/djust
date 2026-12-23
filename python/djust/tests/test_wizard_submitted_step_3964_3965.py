@@ -188,7 +188,7 @@ def test_submit_wizard_still_refuses_an_invalid_last_step():
 
 def test_a_submission_past_the_size_bound_is_refused_whole():
     client = _client()
-    with override_settings(LIVEVIEW_CONFIG={"max_form_data_size": 20}):
+    with override_settings(DJUST_CONFIG={"max_form_data_size": 20}):
         client.send_event("next_step", email="a@example.com", nickname="n" * 5000)
     view = client.view_instance
     # Nothing of the post was merged (a half-merged submit is a form nobody posted),
@@ -200,7 +200,7 @@ def test_a_submission_past_the_size_bound_is_refused_whole():
 
 def test_undeclared_keys_in_a_submission_never_reach_the_stored_data():
     client = _client()
-    with override_settings(LIVEVIEW_CONFIG={"max_form_fields": 1}):
+    with override_settings(DJUST_CONFIG={"max_form_fields": 1}):
         client.send_event("next_step", email="a@example.com", extra1="1", extra2="2", extra3="3")
     view = client.view_instance
     assert view.wizard_step_index == 1

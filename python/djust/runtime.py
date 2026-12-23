@@ -2987,7 +2987,7 @@ def _reconstruct_explicit_page_shell(view: Any, request: Any) -> None:
 #: render only the templates ``_LIBRARY_RENDERED_TEMPLATES`` names. Any other
 #: ``{% load %}`` of a library with tags may hold a tag that does, so it keeps
 #: the full page-shell render (#4295) unless the project lists it in
-#: ``LIVEVIEW_CONFIG['childless_tag_libraries']``.
+#: ``DJUST_CONFIG['childless_tag_libraries']``.
 _CHILDLESS_TAG_LIBRARIES = frozenset(
     {
         "static",
@@ -3051,7 +3051,7 @@ _SHELL_SCAN_MAX_TEMPLATES = 64
 
 
 def _project_childless_libraries() -> Tuple[str, ...]:
-    """``LIVEVIEW_CONFIG['childless_tag_libraries']``: names a project vouches for (#4298)."""
+    """``DJUST_CONFIG['childless_tag_libraries']``: names a project vouches for (#4298)."""
     from .config import config as djust_config
 
     names = djust_config.get("childless_tag_libraries") or ()
@@ -6239,10 +6239,9 @@ class ViewRuntime(RuntimeTurnPort):
         """
         from copy import copy
 
-        from django.conf import settings
+        from .config import tenancy_configured, tenant_required_by_settings
 
-        config = getattr(settings, "DJUST_CONFIG", None) or {}
-        if "TENANT_RESOLVER" not in config and not getattr(settings, "DJUST_TENANTS", None):
+        if not tenancy_configured():
             return
         probe = copy(request)
         probe.META = dict(request.META)
@@ -6258,10 +6257,7 @@ class ViewRuntime(RuntimeTurnPort):
         except Exception:  # noqa: BLE001 — unresolved tenancy stays visibly unresolved
             logger.warning("Socket tenant resolution failed")
             return
-        tenants = getattr(settings, "DJUST_TENANTS", None) or {}
-        if resolved is None and (
-            tenants.get("REQUIRED", False) or config.get("TENANT_REQUIRED", False)
-        ):
+        if resolved is None and tenant_required_by_settings():
             # Required tenancy that resolves to nothing stays unset, so explicit
             # binding refuses it instead of reading it as "no tenant".
             return
@@ -9158,7 +9154,7 @@ class ViewRuntime(RuntimeTurnPort):
         progress and to a client that is not draining (it is skipped, not
         queued: the next interval picks up any change, #560), waits for the
         mount frame, and runs the turn chain, so
-        ``LIVEVIEW_CONFIG["sync_turn_wrapper"]`` and ``LIVEVIEW_MIDDLEWARE`` apply.
+        ``DJUST_CONFIG["sync_turn_wrapper"]`` and ``LIVEVIEW_MIDDLEWARE`` apply.
         """
         if self.view_instance is not view or self._mount_sent_for is not view:
             return False  # gone, or still mounting: the client has nothing to patch yet

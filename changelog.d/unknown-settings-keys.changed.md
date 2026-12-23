@@ -1,0 +1,1 @@
+- **BREAKING: an unknown key in `DJUST_CONFIG` stops startup.** A misspelled key used to be ignored without a word, so `max_mesage_size` left the default limit in place. The error names the nearest known key. Any `TENANT_*` key now turns tenancy on, so `TENANT_REQUIRED = True` without a resolver no longer leaves `TenantMiddleware` idle.

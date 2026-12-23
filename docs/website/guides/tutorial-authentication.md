@@ -337,7 +337,7 @@ it with a `permission_denied` error frame.
 
 How quickly a change reaches an open socket: the session and the user an
 event is authorized with are read from the store at most once every
-`LIVEVIEW_CONFIG["session_recheck_interval"]` seconds per socket (5 by
+`DJUST_CONFIG["session_recheck_interval"]` seconds per socket (5 by
 default). A logout elsewhere, a deactivated account, a changed password or
 a site-wide permission change therefore stops a live socket within that
 window, not necessarily on its very next event. An event whose save finds

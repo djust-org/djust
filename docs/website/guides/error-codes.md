@@ -292,7 +292,7 @@ In development, pages render without Tailwind utilities until you compile the CS
 
 **Severity**: Error
 
-**What causes it**: `LIVEVIEW_CONFIG['worker_threads']` is set to something other than `None`, `False`, `True`, `"auto"` or an integer `>= 0` (for example `"8"` or `2.5`). The setting opts the WebSocket path into a pinned worker pool (#3074). At runtime an invalid value is logged and treated as off, so every session keeps sharing one thread. The same check reports a `LIVEVIEW_CONFIG['worker_pinning']` that is not `True` or `False`; at runtime such a value keeps each session pinned to one thread.
+**What causes it**: `DJUST_CONFIG['worker_threads']` is set to something other than `None`, `False`, `True`, `"auto"` or an integer `>= 0` (for example `"8"` or `2.5`). The setting opts the WebSocket path into a pinned worker pool (#3074). At runtime an invalid value is logged and treated as off, so every session keeps sharing one thread. The same check reports a `DJUST_CONFIG['worker_pinning']` that is not `True` or `False`; at runtime such a value keeps each session pinned to one thread.
 
 **Fix**: Use `True` (one thread per CPU, up to 32), an integer thread count such as `8`, or remove the key. See [More than one core per process](deployment.md#more-than-one-core-per-process-worker_threads). Suppress with `DJUST_CONFIG = {"suppress_checks": ["C021"]}`.
 
@@ -348,7 +348,7 @@ Retired in 2.0 with the `view_state_in_session` setting it validated: no view st
 
 **Severity**: Error
 
-**What causes it**: `LIVEVIEW_CONFIG['http_fallback_background_timeout']` is set to something other than `None` or a number of seconds greater than 0 and at most `threading.TIMEOUT_MAX` (about 9.2e9, the longest a thread can wait), such as `"30"`, `0`, `True` or `1e10`. A value above the maximum is rejected, not clamped. Any other value is read as no deadline, so the page-POST fallback keeps waiting for a `start_async` task that never returns.
+**What causes it**: `DJUST_CONFIG['http_fallback_background_timeout']` is set to something other than `None` or a number of seconds greater than 0 and at most `threading.TIMEOUT_MAX` (about 9.2e9, the longest a thread can wait), such as `"30"`, `0`, `True` or `1e10`. A value above the maximum is rejected, not clamped. Any other value is read as no deadline, so the page-POST fallback keeps waiting for a `start_async` task that never returns.
 
 **Fix**: Set it to a number of seconds such as `30`, or remove it. See [Deadline](http-only-mode.md#what-the-page-post-fallback-keeps-between-events). Suppress with `DJUST_CONFIG = {"suppress_checks": ["C028"]}`.
 
@@ -358,7 +358,7 @@ Retired in 2.0 with the `view_state_in_session` setting it validated: no view st
 
 **Severity**: Error
 
-**What causes it**: `LIVEVIEW_CONFIG['query_budget']` is set to something other than `None`, `"off"`, `"warn"` or `"error"` (`True`, `"WARN"`, `1`). The request path reads any such value as `"warn"` and logs it once.
+**What causes it**: `DJUST_CONFIG['query_budget']` is set to something other than `None`, `"off"`, `"warn"` or `"error"` (`True`, `"WARN"`, `1`). The request path reads any such value as `"warn"` and logs it once.
 
 **Fix**: Set it to `"warn"`, `"error"` or `"off"`, or remove it. See [Per-view query budgets](../testing/index.md#per-view-query-budgets).
 
@@ -454,13 +454,11 @@ Retired in 2.0 with the `view_state_in_session` setting it validated: no view st
 
 ---
 
-### C039: csp_strict and csp_strict_styles disagree
+### C039: Retired in 2.0
 
-**Severity**: Error
+Retired with `csp_strict_styles`, the second name of `csp_strict`. Startup now refuses the key and names what to do instead. Nothing reports C039; remove it from `suppress_checks` or `SILENCED_SYSTEM_CHECKS`.
 
-**What causes it**: `LIVEVIEW_CONFIG` (or `DJUST_CONFIG`) has `"csp_strict": False` and `"csp_strict_styles": True`, or the other way round, for example `LIVEVIEW_CONFIG = {"csp_strict": False}` with `DJUST_CONFIG = {"csp_strict_styles": True}`.
-
-**Fix**: Keep only `LIVEVIEW_CONFIG["csp_strict"]` and remove `csp_strict_styles`.
+---
 
 ### C040: State save interval cannot be used
 
@@ -528,33 +526,21 @@ Add `django.contrib.auth.middleware.AuthenticationMiddleware` after `django.cont
 
 ---
 
-### C301: Invalid VDOM cache TTL
+### C301: Retired in 2.0
 
-**Severity**: Error
-
-**What causes it**: `LIVEVIEW_CONFIG["service_worker"]["vdom_cache_ttl_seconds"]` is not a positive integer. Message: "LIVEVIEW_CONFIG['service_worker']['vdom_cache_ttl_seconds'] must be a positive integer." A TTL <= 0 disables expiry, so the service worker could serve indefinitely stale HTML on back-navigation.
-
-**Fix**: Set a positive number of seconds (the default is 1800).
+Retired with the `service_worker` settings it validated, which never reached the service worker. Startup now refuses the key and names what to do instead. Nothing reports C301; remove it from `suppress_checks` or `SILENCED_SYSTEM_CHECKS`.
 
 ---
 
-### C302: Invalid VDOM cache size
+### C302: Retired in 2.0
 
-**Severity**: Error
-
-**What causes it**: `LIVEVIEW_CONFIG["service_worker"]["vdom_cache_max_entries"]` is below 1. Message: "LIVEVIEW_CONFIG['service_worker']['vdom_cache_max_entries'] must be >= 1." A max of 0 evicts every entry on insertion and silently disables the cache.
-
-**Fix**: Set it to 1 or more (the default is 50).
+Retired with the `service_worker` settings it validated, which never reached the service worker. Startup now refuses the key and names what to do instead. Nothing reports C302; remove it from `suppress_checks` or `SILENCED_SYSTEM_CHECKS`.
 
 ---
 
-### C303: VDOM cache disabled
+### C303: Retired in 2.0
 
-**Severity**: Info
-
-**What causes it**: `LIVEVIEW_CONFIG["service_worker"]["vdom_cache_enabled"]` is `False`. Message: "LIVEVIEW_CONFIG['service_worker']['vdom_cache_enabled'] is False; VDOM cache disabled." Back-navigation falls through to a fresh mount and render instead of an instant paint.
-
-**Fix**: Nothing is broken. Re-enable the cache, or suppress with `DJUST_CONFIG = {"suppress_checks": ["C303"]}`.
+Retired with the `service_worker` settings it validated, which never reached the service worker. Startup now refuses the key and names what to do instead. Nothing reports C303; remove it from `suppress_checks` or `SILENCED_SYSTEM_CHECKS`.
 
 ---
 
@@ -952,7 +938,7 @@ A view that declares a `params_form` is also held to its `params_form_fallback`:
 
 **Severity**: Warning
 
-**What causes it**: `LIVEVIEW_CONFIG["http_status_of_state"]` holds a map (`{"not_found": 404}`), and a class defines `get_http_status()`. The default `get_http_status()` is what reads the map, so the override replaces it for every view that inherits the override. Message: "<class> overrides get_http_status() while LIVEVIEW_CONFIG['http_status_of_state'] is configured; ..."
+**What causes it**: `DJUST_CONFIG["http_status_of_state"]` holds a map (`{"not_found": 404}`), and a class defines `get_http_status()`. The default `get_http_status()` is what reads the map, so the override replaces it for every view that inherits the override. Message: "<class> overrides get_http_status() while DJUST_CONFIG['http_status_of_state'] is configured; ..."
 
 **Fix**: Delete the override and set `self.state` to a state the map names. For a real special case, call `super().get_http_status()` first so the map still applies. Suppress with `DJUST_CONFIG = {"suppress_checks": ["V025"]}`.
 
@@ -1046,9 +1032,9 @@ A routed view inherited permissions from another class. Declare the named field 
 
 **Severity**: Warning
 
-**What causes it**: A view sets `live_queries`, but the project does not set `DJUST_LIVE_QUERIES = True`. The page works, but it does not refresh when another request, a task or the admin changes its data.
+**What causes it**: A view sets `live_queries`, but the project does not set `DJUST_CONFIG["live_queries"] = True`. The page works, but it does not refresh when another request, a task or the admin changes its data.
 
-**Fix**: Set `DJUST_LIVE_QUERIES = True` in the settings that your web processes, task workers and management commands share. See [Live queries](live-queries.md).
+**Fix**: Set `DJUST_CONFIG["live_queries"] = True` in the settings that your web processes, task workers and management commands share. See [Live queries](live-queries.md).
 
 <!-- END GENERATED check-sections:V -->
 
@@ -1171,9 +1157,9 @@ class PublicCounterView(LiveView):
 
 **Severity**: Warning
 
-**What causes it**: `DJUST_TENANTS['STRICT_MODE']` is set to `False`. Message: "DJUST_TENANTS['STRICT_MODE'] is set to False — djust tenant isolation is fail-OPEN. Tenant-scoped queries that run without a tenant bound to the current context will return EVERY tenant's rows instead of an empty set, risking cross-tenant data disclosure (especially on the WebSocket/SSE live path)."
+**What causes it**: `DJUST_CONFIG['TENANT_STRICT_MODE']` is set to `False`. Message: "DJUST_CONFIG['TENANT_STRICT_MODE'] is set to False — djust tenant isolation is fail-OPEN. Tenant-scoped queries that run without a tenant bound to the current context will return EVERY tenant's rows instead of an empty set, risking cross-tenant data disclosure (especially on the WebSocket/SSE live path)."
 
-**Fix**: Remove `STRICT_MODE` (or set it to `True`) to keep fail-closed isolation. If you must keep it, scope every query explicitly (`Model.objects.unscoped(reason=...)` for deliberate cross-tenant reads). See [Multi-Tenant](multi-tenant.md).
+**Fix**: Remove `TENANT_STRICT_MODE` (or set it to `True`) to keep fail-closed isolation. If you must keep it, scope every query explicitly (`Model.objects.unscoped(reason=...)` for deliberate cross-tenant reads). See [Multi-Tenant](multi-tenant.md).
 
 ---
 
@@ -2491,7 +2477,7 @@ The processor is optional. `{% theme_head %}`, `{% theme_switcher %}` and `{% th
 
 **Severity**: Error
 
-**What causes it**: 'LIVEVIEW_CONFIG["theme"]["preset"] is set to "<name>", which is not a registered theme preset.'
+**What causes it**: 'DJUST_CONFIG["theme"]["preset"] is set to "<name>", which is not a registered theme preset.'
 
 **Fix**: Use one of the preset names listed in the check's hint.
 
@@ -2501,7 +2487,7 @@ The processor is optional. `{% theme_head %}`, `{% theme_switcher %}` and `{% th
 
 **Severity**: Error
 
-**What causes it**: 'LIVEVIEW_CONFIG["theme"]["theme"] is set to "<name>", which is not a registered design system.'
+**What causes it**: 'DJUST_CONFIG["theme"]["theme"] is set to "<name>", which is not a registered design system.'
 
 **Fix**: Use one of the design system names listed in the check's hint.
 
@@ -2543,7 +2529,7 @@ Independently of this check, `get_theme_config()` raises `ImproperlyConfigured` 
 
 **Severity**: Warning
 
-**What causes it**: `LIVEVIEW_CONFIG["theme"]["selectable_presets"]` is not a list of preset names, or names a preset that is not registered. Messages: 'LIVEVIEW_CONFIG["theme"]["selectable_presets"] is invalid: <reason>' and 'LIVEVIEW_CONFIG["theme"]["selectable_presets"] names unknown preset(s) <names>, which are ignored.' At render time such a value is logged and ignored, so this check is where the mistake is reported.
+**What causes it**: `DJUST_CONFIG["theme"]["selectable_presets"]` is not a list of preset names, or names a preset that is not registered. Messages: 'DJUST_CONFIG["theme"]["selectable_presets"] is invalid: <reason>' and 'DJUST_CONFIG["theme"]["selectable_presets"] names unknown preset(s) <names>, which are ignored.' At render time such a value is logged and ignored, so this check is where the mistake is reported.
 
 **Fix**: Use a list of registered preset names, such as `["default", "legal"]`. `python manage.py djust_theme list-presets` prints the registered names.
 
@@ -2551,15 +2537,15 @@ Independently of this check, `get_theme_config()` raises `ImproperlyConfigured` 
 
 **Severity**: Warning
 
-**What causes it**: `djust.components` is in `INSTALLED_APPS` and `LIVEVIEW_CONFIG["theme"]` does not state `component_catalog_css`. Since djust 2.0, `{% theme_head %}` links the component catalog's stylesheet (`djust_components/components.css`, about 330 KB) only when that setting is `True` or the page passes `component_catalog=True`; before 2.0 it linked it whenever the app was installed ([#4003](https://github.com/djust-org/djust/issues/4003)).
+**What causes it**: `djust.components` is in `INSTALLED_APPS` and `DJUST_CONFIG["theme"]` does not state `component_catalog_css`. Since djust 2.0, `{% theme_head %}` links the component catalog's stylesheet (`djust_components/components.css`, about 330 KB) only when that setting is `True` or the page passes `component_catalog=True`; before 2.0 it linked it whenever the app was installed ([#4003](https://github.com/djust-org/djust/issues/4003)).
 
-**Fix**: Set `LIVEVIEW_CONFIG["theme"]["component_catalog_css"] = True` if pages render catalog tags such as `{% modal %}`, `{% data_table %}` or `{% app_shell %}`, or `False` if none does (or the pages that do link the file themselves).
+**Fix**: Set `DJUST_CONFIG["theme"]["component_catalog_css"] = True` if pages render catalog tags such as `{% modal %}`, `{% data_table %}` or `{% app_shell %}`, or `False` if none does (or the pages that do link the file themselves).
 
 ### djust_theming.W005: strict-CSP alert or toast close button without components.js
 
 **Severity**: Warning
 
-**What causes it**: `LIVEVIEW_CONFIG["csp_strict"]` is on and one page renders `{% theme_head include_js=False %}` and `{% theme_toast %}` or `{% theme_alert dismissible=... %}`, without loading `djust_theming/js/components.js`. A page here is a project template together with what it extends and includes and what includes it, followed by literal template name. By default the close button of the alert and the toast is an inline `onclick`, which needs no script (and the check stays quiet). A `script-src` without `'unsafe-inline'` refuses that, so in strict mode it is a `data-theme-dismiss` marker that `components.js` handles ([#4146](https://github.com/djust-org/djust/issues/4146)). `{% theme_head %}` loads that script unless it is given `include_js=False`, so on such a page the button does nothing.
+**What causes it**: `DJUST_CONFIG["csp_strict"]` is on and one page renders `{% theme_head include_js=False %}` and `{% theme_toast %}` or `{% theme_alert dismissible=... %}`, without loading `djust_theming/js/components.js`. A page here is a project template together with what it extends and includes and what includes it, followed by literal template name. By default the close button of the alert and the toast is an inline `onclick`, which needs no script (and the check stays quiet). A `script-src` without `'unsafe-inline'` refuses that, so in strict mode it is a `data-theme-dismiss` marker that `components.js` handles ([#4146](https://github.com/djust-org/djust/issues/4146)). `{% theme_head %}` loads that script unless it is given `include_js=False`, so on such a page the button does nothing.
 
 **Fix**: Load the script on those pages, `<script src="{% static 'djust_theming/js/components.js' %}" defer></script>`, or drop `include_js=False`. The check reads project templates only; a page that loads the script some other way can silence it with `SILENCED_SYSTEM_CHECKS = ["djust_theming.W005"]`.
 
@@ -3458,7 +3444,7 @@ declaration contains multiple colors.
 .panel { color: hsl(var(--foreground)); background: hsl(var(--card)); }
 ```
 
-Choose a theme preset with `LIVEVIEW_CONFIG["theme"]["preset"]` rather
+Choose a theme preset with `DJUST_CONFIG["theme"]["preset"]` rather
 than duplicating its colors in component CSS. Definitions of recognized tokens
 (such as `--foreground`) are allowed; arbitrary custom properties with literal
 colors are still checked.
@@ -3693,4 +3679,4 @@ some_code()  # noqa: Q001,S003
 - [Security Guide](../advanced/security.md) -- Authentication and authorization
 - [Best Practices](BEST_PRACTICES.md) -- State management patterns
 
-<!-- generated-doc prose-sha256: 3a677a417a34 -->
+<!-- generated-doc prose-sha256: 24792d648fca -->

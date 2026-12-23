@@ -6,7 +6,7 @@ hooks, renders — through asgiref's ``sync_to_async`` with
 thread shared by every session in the process, so at most one core does
 LiveView work however many sessions are connected.
 
-``LIVEVIEW_CONFIG["worker_threads"]`` opts in to a pool of K threads instead:
+``DJUST_CONFIG["worker_threads"]`` opts in to a pool of K threads instead:
 
 * ``None`` / ``False`` / ``0`` (the default) — stock behaviour, unchanged.
 * ``True`` or ``"auto"`` — one thread per available CPU, capped at 32.
@@ -22,7 +22,7 @@ serialises its own work, so per-session ordering is unchanged.
 "Session" here is one WebSocket connection, not a Django session: two tabs of
 one browser are two sessions, each with its own render lock and slot.
 
-``LIVEVIEW_CONFIG["worker_pinning"] = False`` (opt-in; the default ``True``
+``DJUST_CONFIG["worker_pinning"] = False`` (opt-in; the default ``True``
 keeps the pinning above) gives each connection a *lane* instead of a thread.
 A lane runs the connection's thread-sensitive calls one at a time and in the
 order they were made, as the pinned thread did. Each call runs on the lane's
@@ -410,7 +410,7 @@ def _ensure_lane_pool(size: int) -> _LanePool:
 
 
 def configured_pinning() -> bool:
-    """``LIVEVIEW_CONFIG["worker_pinning"]``: True (the default) pins each
+    """``DJUST_CONFIG["worker_pinning"]``: True (the default) pins each
     connection to one thread; False gives it a lane. A value that is not a
     bool is logged and treated as True (the system check reports it)."""
     from .config import config
@@ -419,7 +419,7 @@ def configured_pinning() -> bool:
     if value is True or value is False:
         return value
     logger.warning(
-        "LIVEVIEW_CONFIG['worker_pinning'] = %r is not True or False; pinning each "
+        "DJUST_CONFIG['worker_pinning'] = %r is not True or False; pinning each "
         "session to one thread (see djust.C021)",
         value,
     )
@@ -451,13 +451,13 @@ def resolve_pool_size(value: Any) -> int:
     if type(value) is int and value >= 0:
         return value
     raise ValueError(
-        f"LIVEVIEW_CONFIG['worker_threads'] must be None, False, True, 'auto' or an "
+        f"DJUST_CONFIG['worker_threads'] must be None, False, True, 'auto' or an "
         f"integer >= 0; got {value!r}"
     )
 
 
 def configured_pool_size() -> int:
-    """The pool size the current ``LIVEVIEW_CONFIG`` asks for (0 = stock).
+    """The pool size the current ``DJUST_CONFIG`` asks for (0 = stock).
 
     An invalid value is logged and treated as 0, the stock behaviour; the
     system check reports it at startup.
@@ -469,7 +469,7 @@ def configured_pool_size() -> int:
         return resolve_pool_size(value)
     except ValueError:
         logger.warning(
-            "LIVEVIEW_CONFIG['worker_threads'] = %r is not None, False, True, 'auto' "
+            "DJUST_CONFIG['worker_threads'] = %r is not None, False, True, 'auto' "
             "or an integer >= 0; using the default shared thread (see djust.C021)",
             value,
         )
@@ -587,7 +587,7 @@ def bind_session() -> Optional[SessionBinding]:
     var = _thread_sensitive_context()
     if var is None:
         logger.warning(
-            "LIVEVIEW_CONFIG['worker_threads'] is set but this asgiref has no "
+            "DJUST_CONFIG['worker_threads'] is set but this asgiref has no "
             "SyncToAsync.thread_sensitive_context; using the default shared thread"
         )
         return None
@@ -614,7 +614,7 @@ def _bind_lane(size: int, var: "contextvars.ContextVar[Any]") -> Optional[Sessio
     if executors is None:  # pragma: no cover - every asgiref with the contextvar has it
         logger.warning(
             "this asgiref has no SyncToAsync.context_to_thread_executor; "
-            "LIVEVIEW_CONFIG['worker_pinning'] = False is ignored"
+            "DJUST_CONFIG['worker_pinning'] = False is ignored"
         )
         return None
     with _lock:
@@ -707,7 +707,7 @@ class PooledHTTP:
         })
 
     ``threads=None`` (the default) uses the size of the WebSocket pool,
-    ``LIVEVIEW_CONFIG["worker_threads"]``, and passes every request through
+    ``DJUST_CONFIG["worker_threads"]``, and passes every request through
     unchanged while that setting is off. An int sets the size (``0`` = pass
     through); ``True`` / ``"auto"`` mean one thread per CPU, at most 32, as
     for ``worker_threads``. The HTTP pool's threads are separate from the

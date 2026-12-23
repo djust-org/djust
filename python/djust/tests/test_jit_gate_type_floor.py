@@ -1,7 +1,7 @@
 """The JIT attribute gate applies the column-type floor like the serialization path does.
 
 ``docs/SECURE_DEFAULTS.md`` says the serialization TYPE floor drops a ``BinaryField``
-column, a column of a type named in ``LIVEVIEW_CONFIG['sensitive_field_types']``, and a
+column, a column of a type named in ``DJUST_CONFIG['sensitive_field_types']``, and a
 column whose type is encrypted-named, whatever the column is called and whatever a per-model
 allowlist says. The eager encoder and the sidecar proxy both apply it
 (``_field_type_is_excluded`` / ``_field_type_excluded_for``). The JIT attribute gate,
@@ -42,7 +42,7 @@ MODULE = "djust.tests.test_jit_gate_type_floor"
 # best-effort encrypted-field detection, with no real crypto dependency.
 EncryptedCharField = type("EncryptedCharField", (models.CharField,), {"__module__": __name__})
 FernetTextField = type("FernetTextField", (models.TextField,), {"__module__": __name__})
-# A type a project names in LIVEVIEW_CONFIG['sensitive_field_types'].
+# A type a project names in DJUST_CONFIG['sensitive_field_types'].
 PinField = type("PinField", (models.CharField,), {"__module__": __name__})
 
 

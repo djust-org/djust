@@ -283,7 +283,6 @@ def parity_env(monkeypatch):
     with override_settings(
         LIVEVIEW_ALLOWED_MODULES=[__name__],
         ALLOWED_HOSTS=["example.com", "testserver"],
-        DJUST_TENANTS=None,
         DJUST_CONFIG={},
     ):
         yield

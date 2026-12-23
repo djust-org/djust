@@ -1003,7 +1003,7 @@ class RustBridgeMixin:
     _LOOP_CACHE_MIN_HIT_RATIO: ClassVar[float] = 0.2
 
     def _apply_loop_render_cache_flag(self) -> None:
-        """Wire ``LIVEVIEW_CONFIG['loop_render_cache_enabled']`` → Rust (#1967).
+        """Wire ``DJUST_CONFIG['loop_render_cache_enabled']`` → Rust (#1967).
 
         Reads the config flag (default-True since #2062; explicit False is
         the opt-out kill-switch) and forwards it to the Rust
@@ -1465,7 +1465,7 @@ class RustBridgeMixin:
           2. TypedState dirty flags — in-place dict mutation tracking
           3. Computed value changes — id() reference comparison against previous render
 
-        Runs inside ``LIVEVIEW_CONFIG["sync_turn_wrapper"]``'s ``"render"`` step
+        Runs inside ``DJUST_CONFIG["sync_turn_wrapper"]``'s ``"render"`` step
         as a whole (#4276): not only ``get_context_data()`` but the queries the
         sync makes after it (the explicit JIT serialization, the rows listed for
         the template's sidecar, the normalize pass). Inside a render step

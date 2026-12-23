@@ -204,33 +204,7 @@ Enable it in the registration call:
 djust.registerServiceWorker({ vdomCache: true });
 ```
 
-The `LIVEVIEW_CONFIG['service_worker']` keys below are validated by the C301–C303
-system checks, but they are not currently sent to the service worker:
-the SW uses its built-in defaults (30-minute TTL, 50 entries), which
-happen to match the setting defaults.
-
-```python
-# settings.py
-LIVEVIEW_CONFIG = {
-    "service_worker": {
-        "vdom_cache_enabled": True,
-        "vdom_cache_ttl_seconds": 1800,  # default — entries expire after 30 min
-        "vdom_cache_max_entries": 50,  # default — LRU evict beyond this cap
-    },
-}
-```
-
-(The flat `DJUST_VDOM_CACHE_*` settings were removed in 2.0; startup fails if
-one is still set.)
-
-Three system checks guard the configuration ranges so a typo (e.g.
-negative TTL) fails fast at `manage.py check`:
-
-| Check ID  | Severity | Fires when |
-|---|---|---|
-| `djust.C301` | error | `vdom_cache_ttl_seconds` ≤ 0 |
-| `djust.C302` | error | `vdom_cache_max_entries` < 1 |
-| `djust.C303` | info | `vdom_cache_enabled` is `False` |
+The worker keeps up to 50 pages, each for 30 minutes.
 
 Entries are keyed by URL only, within one browser profile; `Vary`
 headers are not honored. If the signed-in user or the language changes

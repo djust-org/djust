@@ -3,7 +3,7 @@
 djust includes Python components for rendering UI and integrating reusable
 widgets into LiveViews. Component behavior and styling are component-specific:
 some components render framework-specific markup, while others emit the same
-markup regardless of `LIVEVIEW_CONFIG['css_framework']`. Check the component's
+markup regardless of `DJUST_CONFIG['css_framework']`. Check the component's
 API page or source before assuming a framework switch changes its output.
 
 The component APIs are Python APIs, not a copy-paste component generator.
@@ -170,7 +170,7 @@ For detailed information:
 In `settings.py`:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'css_framework': 'bootstrap5',  # 'bootstrap4', 'tailwind', or None for plain form markup
 }
 ```
@@ -617,7 +617,7 @@ class MyCustomNavbar(BaseNavbar):
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'css_framework': 'tailwind',
     'tailwind': {
         'field_class': 'mt-1 block w-full rounded-md border-gray-300',
@@ -677,7 +677,7 @@ Want to switch from Bootstrap to Tailwind? Just change one setting:
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'css_framework': 'tailwind',  # Changed from 'bootstrap5'
 }
 ```

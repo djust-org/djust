@@ -98,7 +98,7 @@ def _exit_on_store_call_failure(error: Exception) -> None:
         print("  Store: %s" % store_tag(store))
     if wrapper:
         print(
-            "  It ran inside LIVEVIEW_CONFIG['sync_turn_wrapper'] (%s), which this command "
+            "  It ran inside DJUST_CONFIG['sync_turn_wrapper'] (%s), which this command "
             'calls with view=None, step="state_store" and turn=None. A wrapper that reads '
             "the view or the turn must handle None (see the turn middleware guide)."
             % (wrapper if isinstance(wrapper, str) else getattr(wrapper, "__qualname__", wrapper))
@@ -901,7 +901,7 @@ def cmd_replay(args: argparse.Namespace) -> int:
     import json
 
     # Decoding an inline blob needs no Django at all. A ``djbug1.store.<id>``
-    # blob does (the store is read from LIVEVIEW_CONFIG), and so does the
+    # blob does (the store is read from DJUST_CONFIG), and so does the
     # URLconf lookup in _replay_url — so try to configure Django, quietly,
     # and let the specific failure surface from the operation that needs it.
     try:

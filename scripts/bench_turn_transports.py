@@ -132,7 +132,7 @@ def _configure() -> str:
         ],
         LIVEVIEW_ALLOWED_MODULES=[VIEW_MODULE],
         # A benchmark sends events back to back; lift the per-socket rate limit.
-        LIVEVIEW_CONFIG={"rate_limit": {"rate": 10**6, "burst": 10**6, "max_warnings": 10**6}},
+        DJUST_CONFIG={"rate_limit": {"rate": 10**6, "burst": 10**6, "max_warnings": 10**6}},
         USE_TZ=True,
         LOGGING_CONFIG=None,
     )

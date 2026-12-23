@@ -8,7 +8,7 @@ gone. Nothing that turned it on may be ignored without a word:
 
 * the view attribute is refused when the class is created, naming the removal and
   the replacement (the debug panel's State tab);
-* the ``LIVEVIEW_CONFIG`` keys are refused at startup;
+* the ``DJUST_CONFIG`` keys are refused at startup;
 * the old imports name the removal instead of failing with a bare
   "cannot import name";
 * an old client that still sends a removed frame gets the standard
@@ -110,7 +110,7 @@ def test_the_attributes_turned_off_are_accepted_and_the_base_class_has_neither()
 
 
 @pytest.mark.parametrize("key", ["time_travel_enabled", "time_travel_max_events"])
-@pytest.mark.parametrize("setting", ["LIVEVIEW_CONFIG", "DJUST_CONFIG"])
+@pytest.mark.parametrize("setting", ["DJUST_CONFIG"])
 def test_a_removed_config_key_is_refused_at_startup(key, setting):
     from djust._removed_settings import reject_removed_settings
 
@@ -198,9 +198,7 @@ async def _connect_and_mount():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("frame", REMOVED_FRAMES, ids=lambda f: f["type"])
 async def test_a_removed_frame_gets_the_unknown_message_refusal_and_the_socket_lives(frame):
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=True, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=True, DJUST_CONFIG={}):
         socket = await _connect_and_mount()
         try:
             await socket.send_json_to(frame)
@@ -219,9 +217,7 @@ async def test_a_removed_frame_gets_the_unknown_message_refusal_and_the_socket_l
 @pytest.mark.asyncio
 async def test_an_event_under_debug_carries_the_state_tab_payload_and_no_time_travel_frame():
     """The replacement: the ``_debug`` payload the State tab lists, per event."""
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=True, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=True, DJUST_CONFIG={}):
         socket = await _connect_and_mount()
         try:
             await socket.send_json_to({"type": "event", "event": "bump", "params": {}, "ref": 1})

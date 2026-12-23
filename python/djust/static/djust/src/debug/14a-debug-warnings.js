@@ -30,12 +30,9 @@
         }
 
         _shouldAutoOpen() {
-            // Check LIVEVIEW_CONFIG.debug_auto_open_on_error
-            if (typeof window.LIVEVIEW_CONFIG === 'object' &&
-                window.LIVEVIEW_CONFIG.debug_auto_open_on_error) {
-                return true;
-            }
-            return false;
+            // DJUST_CONFIG["debug_auto_open_on_error"] in the Django settings
+            const cfg = (window.DJUST_DEBUG_INFO && window.DJUST_DEBUG_INFO.config) || {};
+            return cfg.autoOpenOnError === true;
         }
 
         _updateWarningBadge() {

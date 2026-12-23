@@ -15,8 +15,8 @@ from ._html import attr_name
 from .config import config
 
 #: The theme slots an adapter's classes are set by, and the
-#: ``LIVEVIEW_CONFIG[<framework>]`` keys each one reads, in order, when neither
-#: the adapter's ``css_classes`` nor ``LIVEVIEW_CONFIG["form_classes"]`` names it.
+#: ``DJUST_CONFIG[<framework>]`` keys each one reads, in order, when neither
+#: the adapter's ``css_classes`` nor ``DJUST_CONFIG["form_classes"]`` names it.
 FORM_CLASS_SLOTS: Dict[str, Tuple[str, ...]] = {
     "wrapper": ("field_wrapper_class",),
     "label": ("label_class",),
@@ -88,7 +88,7 @@ class BaseAdapter(FrameworkAdapter):
 
     Subclasses override class attributes to customize per-framework behavior.
     CSS classes are resolved via ``config.get_framework_class()`` so the user's
-    LIVEVIEW_CONFIG is respected automatically.
+    DJUST_CONFIG is respected automatically.
 
     **How the field name reaches the handler — do not add a ``data-*``
     attribute for it (#2145).** These renderers bind ``dj-change`` (or the
@@ -117,15 +117,15 @@ class BaseAdapter(FrameworkAdapter):
     help_text_class: str = ""
     error_wrapper: bool = True
 
-    #: The ``LIVEVIEW_CONFIG`` section this adapter reads its classes from
-    #: (``"bootstrap5"`` reads ``LIVEVIEW_CONFIG["bootstrap5"]``). ``None`` reads
+    #: The ``DJUST_CONFIG`` section this adapter reads its classes from
+    #: (``"bootstrap5"`` reads ``DJUST_CONFIG["bootstrap5"]``). ``None`` reads
     #: the section named by ``css_framework``, which is what a registered
     #: custom adapter gets unless it sets one.
     framework_name: Optional[str] = None
 
     #: Theme classes for this adapter, by slot (see :data:`FORM_CLASS_SLOTS`).
     #: A subclass sets only the slots it changes; ``""`` means "no class".
-    #: These win over ``LIVEVIEW_CONFIG["form_classes"]``, which wins over the
+    #: These win over ``DJUST_CONFIG["form_classes"]``, which wins over the
     #: framework's own classes.
     css_classes: Dict[str, str] = {}
 
@@ -135,7 +135,7 @@ class BaseAdapter(FrameworkAdapter):
         """The CSS class for a theme *slot* (``"input"``, ``"label"``, ``"radio_group"``, …).
 
         Resolved in order: the adapter's :attr:`css_classes`, then
-        ``LIVEVIEW_CONFIG["form_classes"]``, then the framework section's own
+        ``DJUST_CONFIG["form_classes"]``, then the framework section's own
         keys (:data:`FORM_CLASS_SLOTS`), then the adapter's built-in default.
         An empty string at any of the first two levels means "no class".
         """
@@ -252,7 +252,7 @@ class BaseAdapter(FrameworkAdapter):
     # --- shared private helpers ---
 
     def _framework_class(self, key: str) -> str:
-        """A class from this adapter's ``LIVEVIEW_CONFIG`` framework section."""
+        """A class from this adapter's ``DJUST_CONFIG`` framework section."""
         if self.framework_name:
             result = config.get(f"{self.framework_name}.{key}", "")
             return str(result) if result is not None else ""
@@ -670,7 +670,7 @@ class TailwindAdapter(BaseAdapter):
 class PlainAdapter(BaseAdapter):
     """Plain HTML adapter (no CSS framework).
 
-    Its classes come from ``LIVEVIEW_CONFIG["plain"]`` (``field_class_invalid``
+    Its classes come from ``DJUST_CONFIG["plain"]`` (``field_class_invalid``
     ``"error"``, ``error_class`` ``"error-message"``) like any other adapter's.
     """
 

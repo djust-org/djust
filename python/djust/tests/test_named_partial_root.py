@@ -60,7 +60,7 @@ def assert_refused(view_class, caplog, reason):
     ``log_exception_detail`` (#4180) puts the refusal's reason in the server log.
     """
     caplog.clear()
-    with override_settings(LIVEVIEW_CONFIG={"log_exception_detail": True}):
+    with override_settings(DJUST_CONFIG={"log_exception_detail": True}):
         response = view_class.as_view()(request())
     assert response.status_code == 500
     assert reason in caplog.text

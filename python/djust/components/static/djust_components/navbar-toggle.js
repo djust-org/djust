@@ -7,7 +7,7 @@
  *     onclick="document.getElementById('<id>-mobile').classList.toggle('hidden')"
  *
  * A Content-Security-Policy whose script-src lacks 'unsafe-inline' refuses
- * that, so under LIVEVIEW_CONFIG["csp_strict"] the navbar root carries
+ * that, so under DJUST_CONFIG["csp_strict"] the navbar root carries
  * `data-djust-navbar` and the button two markers instead:
  *
  *     data-navbar-toggle="<id>-mobile"      the element whose class changes

@@ -129,7 +129,6 @@ SETTINGS = {
     "ALLOWED_HOSTS": ["*"],
     "DEBUG": False,
     "LIVEVIEW_ALLOWED_MODULES": [__name__],
-    "DJUST_TENANTS": None,
 }
 
 

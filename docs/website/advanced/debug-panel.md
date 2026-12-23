@@ -31,7 +31,7 @@ toasts and the error overlay) without the panel, set `debug_panel` to `False`:
 ```python
 # settings.py
 DEBUG = True
-DJUST_CONFIG = {"debug_panel": False}  # or LIVEVIEW_CONFIG
+DJUST_CONFIG = {"debug_panel": False}
 ```
 
 The default is `True`, so the panel keeps loading whenever `DEBUG` is on. With
@@ -254,7 +254,7 @@ def test_save_property(self):
 ### Panel Not Appearing
 
 1. Verify `DEBUG = True` in `settings.py`
-1. Verify `debug_panel` is not `False` in `DJUST_CONFIG` / `LIVEVIEW_CONFIG`
+1. Verify `debug_panel` is not `False` in `DJUST_CONFIG`
 2. Refresh the page after enabling DEBUG
 3. Check browser console for JavaScript errors
 4. Verify `window.DJUST_DEBUG_INFO` exists in the console

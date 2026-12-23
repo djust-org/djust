@@ -212,7 +212,7 @@ signature cannot declare. `manage.py check` reports one that still does
 A client that reads more slowly than the server produces frames (a phone on a
 bad network, a busy tab, a flood of broadcasts) does not make the server buffer
 without bound. Each connection has an outbound limit,
-`LIVEVIEW_CONFIG["max_outbound_buffer_bytes"]` (default `4194304`, 4 MiB; `0`
+`DJUST_CONFIG["max_outbound_buffer_bytes"]` (default `4194304`, 4 MiB; `0`
 turns it off). Past it the server ends the connection and the client reconnects
 through the recovery path above: a fresh mount, then form recovery and
 `dj-auto-recover`. Single frames are never dropped or merged, because the
@@ -220,7 +220,7 @@ client would then show a state the server never had.
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "max_outbound_buffer_bytes": 8 * 1024 * 1024,  # 8 MiB per connection
 }
 ```

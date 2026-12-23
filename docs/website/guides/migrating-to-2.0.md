@@ -890,7 +890,9 @@ Each of these is gone on the 2.0 line. An import of a removed name raises
 `ImportError` or `AttributeError`, except where a row says the failure is
 silent. A removed setting raises
 `ImproperlyConfigured` at startup, and the message names the replacement.
-Every replacement works on 1.3.x, so make the change there.
+Every replacement works on 1.3.x, so make the change there. The exceptions
+are `tick_every`, the renamed browser events and the move into `DJUST_CONFIG`,
+which go together with installing 2.0.
 
 ### Python names
 
@@ -917,7 +919,7 @@ Every replacement works on 1.3.x, so make the change there.
 | `sign_snapshot`, `unsign_snapshot` and `SNAPSHOT_SALT` from `djust.security`, the `djust.security.state_snapshot` module, and the `LiveView._restore_snapshot()` override | `state(..., persist="client", client=True)` fields. djust signs and verifies their token itself (example below). Importing one of the three names raises `ImportError` with this advice, and so does reading it as an attribute: `hasattr(djust.security, "sign_snapshot")` raises instead of returning `False`, so a compatibility shim must catch `ImportError`. A class that defines `_restore_snapshot()` is refused with `ImproperlyConfigured`; move what it did after restoring into `handle_restore()`. |
 | `enable_state_snapshot = True`, on a view or a mixin | `state(..., persist="server")` on each field that must survive a reconnect, and `persist="client", client=True` for one the browser may hold across Back (example below). A view that still sets it is refused with `ImproperlyConfigured` when the class is created, or when it mounts if the value is set on the instance or later. `False` is accepted. |
 | `PersistentLiveView` (`djust.PersistentLiveView`, `djust.live_view.PersistentLiveView`) | `LiveView`, with the fields to keep declared as above. Importing it raises `ImportError` with this advice. |
-| Time-travel debugging: `time_travel_enabled = True`, `time_travel_excluded_fields`, the `djust.time_travel` module (`TimeTravelBuffer`, `EventSnapshot`), `djust.bug_capture.encode_view_state()`, the debug panel's Time Travel tab, and the `time_travel_jump` / `time_travel_component_jump` / `forward_replay` / `bug_capture_share` frames | Delete the attributes; a view that sets either to a true value is refused with `ImproperlyConfigured` when the class is created, or when it mounts if the value is set on the instance or later. To follow state changes event by event, open the debug panel's **State** tab (with `DEBUG = True`); its **Share** button copies a bug capture with the event's real patches, leaving out `LIVEVIEW_CONFIG['bug_capture_default_scrub']`. From code: `BugCapture(state_before=..., state_after=..., vdom_patches=...).encode(scrub=scrub_fields(...))`. See [What does not survive](#5-what-does-not-survive). |
+| Time-travel debugging: `time_travel_enabled = True`, `time_travel_excluded_fields`, the `djust.time_travel` module (`TimeTravelBuffer`, `EventSnapshot`), `djust.bug_capture.encode_view_state()`, the debug panel's Time Travel tab, and the `time_travel_jump` / `time_travel_component_jump` / `forward_replay` / `bug_capture_share` frames | Delete the attributes; a view that sets either to a true value is refused with `ImproperlyConfigured` when the class is created, or when it mounts if the value is set on the instance or later. To follow state changes event by event, open the debug panel's **State** tab (with `DEBUG = True`); its **Share** button copies a bug capture with the event's real patches, leaving out `DJUST_CONFIG['bug_capture_default_scrub']`. From code: `BugCapture(state_before=..., state_after=..., vdom_patches=...).encode(scrub=scrub_fields(...))`. See [What does not survive](#5-what-does-not-survive). |
 | The observability endpoints `reset_view_state/` and `eval_handler/`, `djust.observability.dry_run` (`DryRunContext`, `DryRunViolation`), and the MCP tools `eval_handler` and `reset_view_state` | Nothing replaces them. They worked only on views that state `exposure_policy = "legacy"` (every other view got `409`), so they leave with the legacy policy. Drive a handler through the live page, or through `LiveViewTestClient.send_event()` in a test. The read-only endpoints (`view_assigns/`, `last_traceback/`, `log/`, `handler_timings/`, `turn_timings/`, `sql_queries/`) and their MCP tools stay. |
 | System check `djust.V011` (sticky child and parent snapshot opt-in) | Remove it from `SILENCED_SYSTEM_CHECKS`; nothing reports it. `djust.C304` now warns about a `client=True` field with a credential-like name. |
 | `NonPersistableStateError`, and the `strict=` argument of `LiveView._capture_snapshot_state()` | Nothing. A client field has to be JSON, and a model or `Decimal` is refused when the token is built. |
@@ -1043,8 +1045,11 @@ To open or close from your own handler, set the state:
 
 | Removed | Use |
 | --- | --- |
-| `DJUST_WS_COMPRESSION` | `LIVEVIEW_CONFIG['websocket_compression']` |
-| `DJUST_VDOM_CACHE_ENABLED`, `DJUST_VDOM_CACHE_TTL_SECONDS`, `DJUST_VDOM_CACHE_MAX_ENTRIES` | `vdom_cache_enabled`, `vdom_cache_ttl_seconds`, `vdom_cache_max_entries` in `LIVEVIEW_CONFIG['service_worker']` |
+| `LIVEVIEW_CONFIG` | `DJUST_CONFIG`. Move every entry into that one dictionary under the same key (example below). |
+| `DJUST_TENANTS` | `DJUST_CONFIG`, with `TENANT_` before each key: `RESOLVER`, `REQUIRED`, `STRICT_MODE`, `AUDIT_BACKEND`, `AUDIT_CALLBACK`, `SECURITY_HEADERS` and `CSP_DEFAULT` become `TENANT_RESOLVER`, `TENANT_REQUIRED` and so on. Any `TENANT_*` key turns tenancy on; before, `DJUST_CONFIG` did so only with `TENANT_RESOLVER`. |
+| `DJUST_PWA_NAME`, `DJUST_PWA_SHORT_NAME`, `DJUST_PWA_DESCRIPTION`, `DJUST_PWA_BACKGROUND_COLOR`, `DJUST_PWA_THEME_COLOR` | `PWA_NAME`, `PWA_SHORT_NAME`, `PWA_DESCRIPTION`, `PWA_BACKGROUND_COLOR`, `PWA_THEME_COLOR` in `DJUST_CONFIG`, which the PWA tags, `generate_sw` and the manifest view now all read. Without a setting the theme color is `#007bff` everywhere; the manifest view used `#000000`. |
+| `DJUST_WS_COMPRESSION`, and `websocket_compression` in the settings dictionary | Delete it; djust never read it. The ASGI server negotiates WebSocket compression: `uvicorn --ws-per-message-deflate false` turns it off. |
+| `DJUST_VDOM_CACHE_ENABLED`, `DJUST_VDOM_CACHE_TTL_SECONDS`, `DJUST_VDOM_CACHE_MAX_ENTRIES`, and `service_worker` in the settings dictionary | Delete it; the values never reached the service worker. `djust.registerServiceWorker({vdomCache: true})` in the page turns the cache on, and `DJUST_STATE_SNAPSHOT_ENABLED = False` turns signed client snapshots off. System checks `djust.C301`, `djust.C302` and `djust.C303` are retired. |
 | `DJUST_STATE_BACKEND` | `DJUST_CONFIG['STATE_BACKEND']`, set to `'memory'` or `'redis'`. A `redis://` URL goes in `DJUST_CONFIG['REDIS_URL']`, not in the backend setting. |
 | `DJUST_REDIS_URL` | `DJUST_CONFIG['REDIS_URL']` |
 | `TEMPLATES[...]['BACKEND'] = "djust.template_backend.DjustTemplateBackend"` | `"djust.template.backend.DjustTemplateBackend"` |
@@ -1054,8 +1059,41 @@ To open or close from your own handler, set the state:
 | `time_travel_enabled` and `time_travel_max_events` in `LIVEVIEW_CONFIG` or `DJUST_CONFIG` | Delete the keys; djust refuses them with `ImproperlyConfigured` at startup. Time-travel debugging was removed (#4184). System checks `djust.C501`, `djust.C502` and `djust.V014` are retired. `bug_capture_default_scrub` stays: the State tab's Share button applies it. |
 | `event_parameter_policy` in `LIVEVIEW_CONFIG` or `DJUST_CONFIG` | Delete the key; djust refuses it with `ImproperlyConfigured` at startup. Strict event parameters are the only policy: `manage.py check` reports each handler parameter strict refuses as `djust.V016`. System check `djust.C045` is retired. |
 | `reauth_on_event` and `reauth_server_turn_interval` in `LIVEVIEW_CONFIG` or `DJUST_CONFIG` | Delete the keys; djust refuses them with `ImproperlyConfigured` at startup. Every event and server turn is re-authorized against a freshly loaded session, with no interval, so there is nothing to switch on. |
+| `loading_grouping_classes`, `PWA_ENABLED`, `PWA_SERVICE_WORKER_PATH`, `PWA_CONNECTION_TIMEOUT`, `PWA_MAX_OFFLINE_ACTIONS`, `PWA_RETRY_INTERVAL`, `jit_cache_backend`, `jit_cache_dir`, `jit_redis_url`, `debug_components`, `component_wrapper_class`, `component_loading_class` in the settings dictionary | Delete the key; djust never read it. |
+| `csp_strict_styles` in the settings dictionary | `csp_strict`, the same switch. System check `djust.C039` is retired. |
+| Any key of `DJUST_CONFIG` that djust does not read | Correct the spelling, or keep a setting of your own outside the dictionary. djust ignored such a key before; it now raises `ImproperlyConfigured` at startup and names the nearest known key. |
 
 <!-- END GENERATED removed-table:settings -->
+
+2.0 has one settings dictionary. This 1.3 file:
+
+<!-- doc-snippet-check: anti-pattern -->
+```python
+LIVEVIEW_CONFIG = {"css_framework": "tailwind", "worker_threads": True}
+DJUST_TENANTS = {"REQUIRED": True, "AUDIT_BACKEND": "database"}
+DJUST_PWA_NAME = "Orders"
+DJUST_CONFIG = {"TENANT_RESOLVER": "subdomain", "STATE_BACKEND": "redis"}
+```
+
+becomes:
+
+```python
+DJUST_CONFIG = {
+    "css_framework": "tailwind",
+    "worker_threads": True,
+    "PWA_NAME": "Orders",
+    "STATE_BACKEND": "redis",
+    "TENANT_RESOLVER": "subdomain",
+    "TENANT_REQUIRED": True,
+    "TENANT_AUDIT_BACKEND": "database",
+}
+```
+
+Startup lists every setting that still has to move in one message. A test that
+overrides one of the old names (`override_settings(LIVEVIEW_CONFIG=...)`) or an
+unknown key is refused in the same way, so it cannot pass without testing
+anything. The other top-level `DJUST_*` settings, such as
+`DJUST_AUTOMATIC_STATE` and `DJUST_STATE_STORE`, keep their names.
 
 ### Templates and client code
 
@@ -1110,7 +1148,7 @@ state the old value.
   `djust_components/components.css` (about 330 KB) on every page. Pages that
   render catalog tags (`{% modal %}`, `{% data_table %}`, `{% app_shell %}`,
   ...) now render them unstyled unless the project sets
-  `LIVEVIEW_CONFIG["theme"]["component_catalog_css"] = True`, or the page
+  `DJUST_CONFIG["theme"]["component_catalog_css"] = True`, or the page
   passes `{% theme_head component_catalog=True %}`. The theme pack's own
   component CSS (`.card`, `.btn`, `.input`, ...) is linked as before. System
   check `djust_theming.W004` reports a project that installs
@@ -1131,7 +1169,7 @@ state the old value.
   line, sends the signal with a value-free `ExposureError` from the HTTP page
   view, and none from the WebSocket, SSE or HTTP fallback. To get the detail
   back in server sinks only, set
-  `LIVEVIEW_CONFIG = {"log_exception_detail": True}`: client frames and HTTP
+  `DJUST_CONFIG = {"log_exception_detail": True}`: client frames and HTTP
   responses stay generic
   ([#4180](https://github.com/djust-org/djust/issues/4180)).
 - **Background work stops when the connection closes.** Under the 1.3
@@ -1366,7 +1404,7 @@ the rows that need it.
 | Background work ran to completion after a disconnect | `start_async(fn, survive_disconnect=True)` or `@background(survive_disconnect=True)` (2.0 only) | Nothing reports it: the work is cancelled | No |
 | `cancel_async_on_disconnect = True` | Delete it: a view's work is always cancelled | `ImproperlyConfigured` when the class is created | No |
 | The service worker cached every page | `sw_cacheable = True` on public pages (2.0 only) | `djust.V037` | No |
-| Exception detail in production logs and error trackers | `LIVEVIEW_CONFIG = {"log_exception_detail": True}` (2.0 only) | Nothing reports it | No |
+| Exception detail in production logs and error trackers | `DJUST_CONFIG = {"log_exception_detail": True}` (2.0 only) | Nothing reports it | No |
 | `reauth_on_event`, `reauth_server_turn_interval` | Delete them: every turn is re-authorized | `ImproperlyConfigured` at startup | No |
 | A `dj-auto-recover` handler on `_form_values` | `form_values` and `data_attrs` parameters (2.0 only) | `djust.V031` | No ([section 2](#recovery-handlers-dj-auto-recover)) |
 
@@ -1495,7 +1533,7 @@ HTTP responses stay generic
 ([#4180](https://github.com/djust-org/djust/issues/4180)):
 
 ```python
-LIVEVIEW_CONFIG = {"log_exception_detail": True}
+DJUST_CONFIG = {"log_exception_detail": True}
 ```
 
 ### Nothing to change
@@ -1610,4 +1648,4 @@ removed setting at startup, and `exposure_policy = "legacy"`,
 module that states it is imported. `djust_exposure_inventory` lists any view
 still on `[policy: legacy]`; run `--fix` on it.
 
-<!-- generated-doc prose-sha256: 8630ba3860a4 -->
+<!-- generated-doc prose-sha256: 29324fc59105 -->

@@ -16,15 +16,15 @@ from djust.config import LiveViewConfig
 
 
 @pytest.mark.parametrize("name", sorted(REMOVED_FLAT_SETTINGS))
-def test_a_flat_alias_names_its_nested_replacement(name):
-    [problem] = removed_settings_in_use(SimpleNamespace(**{name: "x"}))
+def test_a_removed_setting_names_its_replacement(name):
+    [problem] = removed_settings_in_use(SimpleNamespace(**{name: {}}))
     assert "settings.%s was removed in djust 2.0" % name in problem
     assert REMOVED_FLAT_SETTINGS[name] in problem
 
 
-@pytest.mark.parametrize("setting", ["LIVEVIEW_CONFIG", "DJUST_CONFIG"])
+@pytest.mark.parametrize("setting", ["DJUST_CONFIG"])
 @pytest.mark.parametrize("key", sorted(REMOVED_CONFIG_KEYS))
-def test_a_kill_switch_key_is_reported_in_either_dict(setting, key):
+def test_a_kill_switch_key_is_reported(setting, key):
     # True as well as False: the key does nothing either way now.
     for value in (False, True):
         [problem] = removed_settings_in_use(SimpleNamespace(**{setting: {key: value}}))
@@ -33,8 +33,11 @@ def test_a_kill_switch_key_is_reported_in_either_dict(setting, key):
 
 def test_live_settings_are_not_reported():
     settings = SimpleNamespace(
-        LIVEVIEW_CONFIG={"websocket_compression": False, "loop_render_cache_enabled": False},
-        DJUST_CONFIG={"STATE_BACKEND": "redis", "REDIS_URL": "redis://h:6379/0"},
+        DJUST_CONFIG={
+            "loop_render_cache_enabled": False,
+            "STATE_BACKEND": "redis",
+            "REDIS_URL": "redis://h:6379/0",
+        },
         DJUST_STATE_SNAPSHOT_ENABLED=False,
     )
     assert removed_settings_in_use(settings) == []
@@ -43,14 +46,14 @@ def test_live_settings_are_not_reported():
 def test_reject_raises_with_every_problem():
     with override_settings(
         DJUST_STATE_BACKEND="redis://h:6379/0",
-        LIVEVIEW_CONFIG={"template_auto_call": False},
+        DJUST_CONFIG={"template_auto_call": False},
     ):
         with pytest.raises(ImproperlyConfigured) as exc:
             reject_removed_settings()
     message = str(exc.value)
     assert "settings.DJUST_STATE_BACKEND" in message
     assert "DJUST_CONFIG['STATE_BACKEND']" in message
-    assert "LIVEVIEW_CONFIG['template_auto_call']" in message
+    assert "DJUST_CONFIG['template_auto_call']" in message
 
 
 def test_reject_is_silent_for_a_clean_project():
@@ -60,7 +63,7 @@ def test_reject_is_silent_for_a_clean_project():
 def test_the_removed_keys_have_no_defaults():
     defaults = LiveViewConfig._defaults
     assert not set(REMOVED_CONFIG_KEYS) & set(defaults)
-    assert "vdom_cache_ttl_seconds" in defaults["service_worker"], "control"
+    assert "max_message_size" in defaults, "control"
 
 
 def test_ready_rejects_before_registering_checks():

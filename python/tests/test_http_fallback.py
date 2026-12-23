@@ -362,7 +362,7 @@ class TestHTTPPostDebugPayload:
     def test_no_debug_when_panel_off(self, settings):
         """DEBUG=True with DJUST_CONFIG["debug_panel"] = False: no _debug payload."""
         settings.DEBUG = True
-        settings.LIVEVIEW_CONFIG = {"debug_panel": False}
+        settings.DJUST_CONFIG = {"debug_panel": False}
         view, factory, get_request = self._setup_view()
 
         post_request = factory.post(

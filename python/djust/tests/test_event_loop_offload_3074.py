@@ -1,6 +1,6 @@
 """Event-loop offload with the worker pool on (#3074 4/7).
 
-With ``LIVEVIEW_CONFIG["worker_threads"]`` on, djust moves per-frame work off
+With ``DJUST_CONFIG["worker_threads"]`` on, djust moves per-frame work off
 the asyncio event loop onto the session's pool thread:
 
 * the pre-event assigns snapshot runs in the SAME hop as a sync handler;

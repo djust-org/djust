@@ -812,7 +812,7 @@ INSTALLED_APPS = [
 ```
 
 With `{% theme_head %}` in the base template, set
-`LIVEVIEW_CONFIG = {"theme": {"component_catalog_css": True}}` instead of
+`DJUST_CONFIG = {"theme": {"component_catalog_css": True}}` instead of
 writing the `<link>` yourself: `theme_head` then links the same file with a
 cache-busting version. Only the value `True` opts in. One page can decide for itself with
 `{% theme_head component_catalog=True %}` (or `=False`); the `{{ theme_head }}`
@@ -988,7 +988,7 @@ scripts.
 
 These tags render BEM class names, styled in
 `djust_components/components.css` (the file the `<link>` above loads, and the
-one `{% theme_head %}` links when `LIVEVIEW_CONFIG["theme"]["component_catalog_css"]`
+one `{% theme_head %}` links when `DJUST_CONFIG["theme"]["component_catalog_css"]`
 is `True`; off by default since 2.0, #4003). The
 rules are on the active theme's tokens, so the components follow light and
 dark mode. The status colour goes on the fill, border, dot or bar, and every
@@ -1051,7 +1051,7 @@ engine (every socket render).
   `aria-label` (the `label=`; an unlabelled bar has no name, so give one). `value` is clamped to 0-100; the `Progress` class
   draws to the whole percent and keeps the exact value in `aria-valuenow`. The Bootstrap/Tailwind
   `djust.components.ui.Progress` (and `Progress`) carry the same width class, and
-  by default also their inline width; with `LIVEVIEW_CONFIG["csp_strict"]` only the class,
+  by default also their inline width; with `DJUST_CONFIG["csp_strict"]` only the class,
   and their height as a `data-dj-style-height` the client applies (see "Free-form style values
   under a strict CSP" in the security guide).
 - **`{% stepper %}`** is an `<ol class="stepper">` of `<li class="stepper-step">`, each holding a
@@ -1308,7 +1308,7 @@ TEMPLATES = [{
 }]
 
 # Choose a design system + color preset
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "theme": {
         "theme": "material",       # Design system (12 options)
         "preset": "blue",          # Color preset (68 options)
@@ -1328,10 +1328,10 @@ Material, iOS, Fluent, Minimalist, Playful, Corporate, Retro, Elegant, Neo-Bruta
 
 ```python
 # Material Design + Cyberpunk colors
-LIVEVIEW_CONFIG = {"theme": {"theme": "material", "preset": "cyberpunk"}}
+DJUST_CONFIG = {"theme": {"theme": "material", "preset": "cyberpunk"}}
 
 # iOS + Forest green palette
-LIVEVIEW_CONFIG = {"theme": {"theme": "ios", "preset": "forest"}}
+DJUST_CONFIG = {"theme": {"theme": "ios", "preset": "forest"}}
 ```
 
 ### Template Integration
@@ -1550,7 +1550,7 @@ take a short label rather than a container body.
 
 `{% theme_preset_selector presets="legal,medical,default" %}` lists only those
 presets, in that order (a list works too). To limit every picker on the site,
-set `LIVEVIEW_CONFIG["theme"]["selectable_presets"]` to the same names; the tag
+set `DJUST_CONFIG["theme"]["selectable_presets"]` to the same names; the tag
 argument wins over the setting, and `presets=""` means no limit. A name that is
 not a registered preset in the tag argument raises `ValueError`. The setting is
 read on every request, so a bad value never raises there: unknown names are
@@ -1822,7 +1822,7 @@ For sites *with* a user-facing switcher — where cookie writes must stay on —
 set a per-project namespace:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "theme": {
         "cookie_namespace": "djust_org",   # any unique-per-project string
     },
@@ -1997,7 +1997,7 @@ columns = [
 - A card's `href` makes its title a link (`javascript:` and other unsafe schemes are refused).
 - A card's `targets` lists the column ids it may move to, for a board whose cards follow a state machine: `{"id": "c1", "title": "A", "targets": ["doing", "done"]}`. While the card drags, only those columns take a drop and are marked `kanban-col-target`; elsewhere the browser shows no drop. Without `targets` every column is offered. `targets` (a list, any iterable of strings, or one string) is guidance for the reader, not authorization: your `move_event` handler must still check the move. Column ids may not contain whitespace (the list is space-separated; such an id logs a warning).
 - A card moves by keyboard too: Tab to it, Space picks it up, the arrow keys choose a column (only the allowed ones), Enter or Space drops it there and sends the same `move_event`, and Escape (or moving focus away) cancels. Each step is announced to screen readers.
-- A column's `color` is a theme name, `primary`, `success`, `warning`, `destructive`, `info` or `muted`, rendered as the class `kanban-col--<name>`. No `color` gives the stylesheet's default. Any other CSS colour (`"#6366F1"`) still works: an inline `style` by default; with `LIVEVIEW_CONFIG["csp_strict"]` a `data-dj-style-border-top-color` the client applies, so a strict CSP allows it too (it needs JavaScript; a theme name does not).
+- A column's `color` is a theme name, `primary`, `success`, `warning`, `destructive`, `info` or `muted`, rendered as the class `kanban-col--<name>`. No `color` gives the stylesheet's default. Any other CSS colour (`"#6366F1"`) still works: an inline `style` by default; with `DJUST_CONFIG["csp_strict"]` a `data-dj-style-border-top-color` the client applies, so a strict CSP allows it too (it needs JavaScript; a theme name does not).
 - `add_col_event` is deprecated (since 2.0, removed no earlier than 3.0.0): it has never drawn a control, and passing it warns once. Leave it out, and draw your own "Add column" control that sends your view's event.
 
 The `KanbanBoard` class component draws a static board: its cards do not drag. It also takes `add_card_event=None` to leave the button out.

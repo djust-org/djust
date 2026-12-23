@@ -395,7 +395,7 @@ async def run_turn(turn: Turn, body: Callable[[Turn], Awaitable[Any]]) -> Option
     port before this returns (``refusal.sent`` is then True).
 
     Traced here, outside the chain, so what the middleware costs is in the
-    turn's time (``LIVEVIEW_CONFIG["tracing"]``).
+    turn's time (``DJUST_CONFIG["tracing"]``).
     """
     scope = tracing.turn_scope(turn)
     if scope is None:

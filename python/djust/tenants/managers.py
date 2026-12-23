@@ -19,10 +19,9 @@ def _strict_mode_enabled() -> bool:
     When True, queries without a tenant return empty results.
     When False, queries without a tenant return all records (backwards compat).
     """
-    from django.conf import settings
+    from ..config import get_djust_config
 
-    config = getattr(settings, "DJUST_TENANTS", {}) or {}
-    enabled: bool = config.get("STRICT_MODE", True)
+    enabled: bool = get_djust_config().get("TENANT_STRICT_MODE", True)
     return enabled
 
 

@@ -3,7 +3,7 @@
 `djust.config.config` is built at MODULE IMPORT and reads Django settings once.
 If `djust` is imported before `DJANGO_SETTINGS_MODULE` is set, that read raises
 `ImproperlyConfigured`, a broad `except` swallows it, and the singleton serves
-pure **defaults** for the life of the process — so every `LIVEVIEW_CONFIG` key
+pure **defaults** for the life of the process — so every `DJUST_CONFIG` key
 is silently ignored. `DjustConfig.ready()` now re-reads once to recover.
 
 **These tests must run in a subprocess.** The failure is a property of module
@@ -35,7 +35,7 @@ PROBE_SETTINGS = """
 SECRET_KEY = "config-recovery-probe"
 INSTALLED_APPS = ["django.contrib.contenttypes", "django.contrib.auth", "djust"]
 DATABASES = {}
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "loop_render_cache_enabled": False,  # default True  (shipped kill-switch)
     "filter_bridge_warm": False,         # default True
 }
@@ -165,7 +165,7 @@ def test_recovery_reloads_and_reports_when_the_import_time_load_failed():
     # False, not True: the DEFAULT is now True, so overriding to True would make
     # "recovered" and "kept the default" indistinguishable — the same tautology
     # the probe block at the top of this file warns about, recurring here.
-    with override_settings(LIVEVIEW_CONFIG={"loop_render_cache_enabled": False}):
+    with override_settings(DJUST_CONFIG={"loop_render_cache_enabled": False}):
         assert cfg.ensure_settings_loaded() is True, "must report it recovered"
     assert cfg.get("loop_render_cache_enabled") is False, (
         "recovery must have re-read settings; True would mean it kept _defaults"

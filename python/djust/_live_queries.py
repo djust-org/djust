@@ -3,7 +3,7 @@
 djust already records, per view, which tables its renders read
 (:mod:`djust._held_rows`). This module is the other half: it notices every write
 any code in the project commits, and refreshes the live views that read those
-tables, in this process and in the others. Off unless ``DJUST_LIVE_QUERIES`` is
+tables, in this process and in the others. Off unless ``DJUST_CONFIG["live_queries"]`` is
 true, and then only for views that ask for it.
 
 The path of one write:
@@ -51,7 +51,8 @@ from typing import Any, Deque, Dict, FrozenSet, List, NamedTuple, Optional, Tupl
 
 logger = logging.getLogger(__name__)
 
-SETTING = "DJUST_LIVE_QUERIES"
+#: The ``DJUST_CONFIG`` key that turns live queries on.
+CONFIG_KEY = "live_queries"
 #: The channel-layer group with one member per process that shows live views.
 GROUP = "djust_live_queries"
 #: Seconds a batch stays open after its first write.
@@ -97,15 +98,15 @@ def enabled() -> bool:
     """Whether this process reports its writes and refreshes its live views."""
     global _enabled
     if _enabled is None:
-        from django.conf import settings
+        from .config import get_djust_config
 
-        _enabled = bool(getattr(settings, SETTING, False))
+        _enabled = bool(get_djust_config().get(CONFIG_KEY, False))
     return _enabled
 
 
 def _setting_changed(setting: str = "", **_kwargs: Any) -> None:
     global _enabled
-    if setting == SETTING:
+    if setting == "DJUST_CONFIG":
         _enabled = None
 
 

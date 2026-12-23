@@ -38,7 +38,7 @@ class PWAManifestGenerator:
                 "scope": djust_config.get("PWA_SCOPE", "/"),
                 "display": djust_config.get("PWA_DISPLAY", "standalone"),
                 "orientation": djust_config.get("PWA_ORIENTATION", "any"),
-                "theme_color": djust_config.get("PWA_THEME_COLOR", "#000000"),
+                "theme_color": djust_config.get("PWA_THEME_COLOR", "#007bff"),
                 "background_color": djust_config.get("PWA_BACKGROUND_COLOR", "#ffffff"),
                 "lang": djust_config.get("PWA_LANG", "en"),
                 "dir": djust_config.get("PWA_DIR", "ltr"),
@@ -60,7 +60,7 @@ class PWAManifestGenerator:
             "start_url": "/",
             "scope": "/",
             "display": "standalone",
-            "theme_color": "#000000",
+            "theme_color": "#007bff",
             "background_color": "#ffffff",
             "lang": "en",
             "dir": "ltr",
@@ -210,7 +210,7 @@ def manifest_view(request: HttpRequest) -> JsonResponse:
             "short_name": "djust",
             "start_url": "/",
             "display": "standalone",
-            "theme_color": "#000000",
+            "theme_color": "#007bff",
             "background_color": "#ffffff",
             "icons": [],
         }
@@ -247,7 +247,7 @@ def generate_theme_color_meta(theme_color: Optional[str] = None) -> str:
     if not theme_color:
         from ..config import get_djust_config
 
-        theme_color = get_djust_config().get("PWA_THEME_COLOR", "#000000")
+        theme_color = get_djust_config().get("PWA_THEME_COLOR", "#007bff")
 
     meta_tag: str = format_html('<meta name="theme-color" content="{}">', theme_color)
     return meta_tag

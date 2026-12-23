@@ -653,3 +653,19 @@ describe('Debug Panel — SVG icons not double-escaped (#613)', () => {
         }
     });
 });
+
+describe('Debug Panel Harness — debug_auto_open_on_error', () => {
+    afterEach(() => {
+        delete window.DJUST_DEBUG_INFO;
+    });
+
+    it('opens on the first warning only when the server says so', () => {
+        const panel = createPanel();
+        delete window.DJUST_DEBUG_INFO;
+        expect(panel._shouldAutoOpen()).toBe(false);
+        window.DJUST_DEBUG_INFO = { config: { autoOpenOnError: false } };
+        expect(panel._shouldAutoOpen()).toBe(false);
+        window.DJUST_DEBUG_INFO = { config: { autoOpenOnError: true } };
+        expect(panel._shouldAutoOpen()).toBe(true);
+    });
+});

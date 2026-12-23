@@ -357,7 +357,7 @@ def _render_field(mp):
     # ``set("css_framework", None)``, left ``None`` in the process-wide config for every later
     # test on the worker, which failed ``test_an_explicit_reset_still_discards_code_set_values``
     # whenever the two shared one (#3800).
-    with override_settings(LIVEVIEW_CONFIG={"css_framework": "admin_tailwind"}):
+    with override_settings(DJUST_CONFIG={"css_framework": "admin_tailwind"}):
         get(FormPage)
 
 

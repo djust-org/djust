@@ -58,7 +58,7 @@ class TestNonceReachesThemeJs:
 
 class TestThemeElementHasTheId:
     def test_plain_inline_style_carries_the_id(self, settings):
-        settings.LIVEVIEW_CONFIG = {"theme": {"critical_css": False}}
+        settings.DJUST_CONFIG = {"theme": {"critical_css": False}}
         head = _head(_request(), nonce="n1")
         assert re.search(r'<style id="djust-theme-css" data-djust-theme nonce="n1">', head)
 

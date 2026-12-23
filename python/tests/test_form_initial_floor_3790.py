@@ -292,7 +292,7 @@ class TestTheFloorIsTheModelsFloor:
         assert out == "[floor-user][][]"
 
     def test_the_type_floor_is_held(self, engines, user):
-        """``LIVEVIEW_CONFIG['sensitive_field_types']`` (#1987): the field's TYPE, whatever its name."""
+        """``DJUST_CONFIG['sensitive_field_types']`` (#1987): the field's TYPE, whatever its name."""
         from djust.config import get_config
 
         cfg = get_config()

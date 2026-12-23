@@ -334,7 +334,7 @@ def test_a_rendered_field_is_absent_from_the_client_state_payload():
     assert view.get_state() == {"visible": "VISIBLE"}
 
 
-SOCKET_SETTINGS = dict(DEBUG=False, DJUST_TENANTS=None, DJUST_CONFIG={})
+SOCKET_SETTINGS = dict(DEBUG=False, DJUST_CONFIG={})
 
 
 async def _connect(request, view_class):

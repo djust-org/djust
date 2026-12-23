@@ -21,7 +21,7 @@ from djust.websocket import LiveViewConsumer
 
 from ._ws_frames import drain_extra, receive_until, types_of
 
-SETTINGS = dict(DEBUG=False, DJUST_TENANTS=None, DJUST_CONFIG={})
+SETTINGS = dict(DEBUG=False, DJUST_CONFIG={})
 
 
 def _page(title: str, body: str) -> str:

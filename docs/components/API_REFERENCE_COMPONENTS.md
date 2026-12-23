@@ -627,7 +627,7 @@ else:
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'css_framework': 'bootstrap5',  # or 'tailwind', 'plain'
 }
 ```

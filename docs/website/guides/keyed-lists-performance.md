@@ -96,7 +96,7 @@ DJUST_VDOM_TRACE=1 python manage.py runserver
 
 Or in `settings.py`:
 ```python
-LIVEVIEW_CONFIG = {'debug_vdom': True}
+DJUST_CONFIG = {'debug_vdom': True}
 ```
 
 The trace prints `[VDOM TRACE]` lines for each diff step and the patches it emits. There is no dedicated warning for unkeyed lists; a reorder that produces a long run of `SetText` patches across a list is the sign that it needs keys.

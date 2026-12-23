@@ -242,7 +242,7 @@ async def test_survivor_result_renders_while_connected():
 
 def test_http_fallback_budget_does_not_cancel_a_survivor():
     page = open_live_page("/t/survivor/")
-    with override_settings(LIVEVIEW_CONFIG={"http_fallback_background_timeout": 0.05}):
+    with override_settings(DJUST_CONFIG={"http_fallback_background_timeout": 0.05}):
         response = page.post_event("threaded")
     assert response.status_code == 200
     assert "started" in EVENTS and "cancelled" not in EVENTS
@@ -259,7 +259,7 @@ def test_an_abandoned_fallback_survivor_may_not_touch_the_view(caplog):
     disposed one, so a state write raises instead of vanishing."""
     caplog.set_level(logging.DEBUG)
     page = open_live_page("/t/survivor/")
-    with override_settings(LIVEVIEW_CONFIG={"http_fallback_background_timeout": 0.05}):
+    with override_settings(DJUST_CONFIG={"http_fallback_background_timeout": 0.05}):
         response = page.post_event("threaded_touch")
     assert response.status_code == 200
     THREAD_GATE.set()
@@ -282,7 +282,7 @@ def test_an_abandoned_fallback_survivor_may_not_touch_the_view(caplog):
 
 def test_http_fallback_budget_still_cancels_other_work():
     page = open_live_page("/t/survivor/")
-    with override_settings(LIVEVIEW_CONFIG={"http_fallback_background_timeout": 0.05}):
+    with override_settings(DJUST_CONFIG={"http_fallback_background_timeout": 0.05}):
         page.post_event("threaded_plain")
     for _ in range(500):
         if "cancelled" in EVENTS:

@@ -775,7 +775,7 @@ class MyView(LiveView):
 In `settings.py`:
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     # Global rate limit (token bucket) and per-IP connection limits
     "rate_limit": {
         "rate": 100,

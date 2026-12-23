@@ -17,7 +17,7 @@ something: your handler, the render, the diff, the send, and the database.
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {"tracing": True}
+DJUST_CONFIG = {"tracing": True}
 ```
 
 It is off by default. On its own this feeds the `Server-Timing` header and the

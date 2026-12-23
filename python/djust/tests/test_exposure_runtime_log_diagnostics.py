@@ -86,9 +86,7 @@ async def test_layout_render_failure_log_is_value_free_for_explicit_views(
     monkeypatch.setattr(loader, "render_to_string", fail)
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
     monkeypatch.setattr(LayoutFailureView, "exposure_policy", policy)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -156,9 +154,7 @@ async def test_deferred_callback_failure_log_is_value_free_for_explicit_views(
     logged a failure with the exception, its traceback and ``repr(callback)``."""
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
     monkeypatch.setattr(DeferFailureView, "exposure_policy", policy)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -215,9 +211,7 @@ async def test_presence_key_failure_at_mount_is_value_free_for_explicit_views(
     PRESENCE_KEY_CALLS.clear()
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
     monkeypatch.setattr(PresenceKeyFailureView, "exposure_policy", policy)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -278,9 +272,7 @@ async def test_full_html_signal_receiver_failure_is_value_free_for_explicit_view
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
     monkeypatch.setattr(FullHtmlView, "exposure_policy", policy)
     try:
-        with override_settings(
-            LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-        ):
+        with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
             request = await sync_to_async(make_request)()
             socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
             socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -351,9 +343,7 @@ async def test_post_event_state_save_failure_is_value_free_for_explicit_views(
     detail = "Explicit state save failed; success frame withheld"
 
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -467,9 +457,7 @@ async def test_assign_async_loader_failure_is_value_free_for_explicit_views(
     LOADER_CALLS.clear()
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
     monkeypatch.setattr(AssignAsyncView, "exposure_policy", policy)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)

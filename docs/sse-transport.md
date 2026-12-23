@@ -177,7 +177,7 @@ endpoint and call it directly from your template.
 ## Slow clients
 
 A session's queued frames are bounded in bytes by
-`LIVEVIEW_CONFIG["max_outbound_buffer_bytes"]` (default 4 MiB, `0` = no
+`DJUST_CONFIG["max_outbound_buffer_bytes"]` (default 4 MiB, `0` = no
 limit). When a client reads so slowly that the backlog passes it, the backlog
 is dropped and the stream ends; `EventSource` reconnects with the same id and
 the reconnect mount resyncs the page. The limits of every transport are in

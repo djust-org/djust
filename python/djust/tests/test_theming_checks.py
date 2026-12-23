@@ -64,7 +64,7 @@ class TestCheckPresetContrast:
 
     #1005 — these tests exercise the loop body (CONTRAST_PAIRS × mode)
     and need the "all" scope so a single fixture preset is checked
-    regardless of `LIVEVIEW_CONFIG["theme"]["preset"]`. Scope-default
+    regardless of `DJUST_CONFIG["theme"]["preset"]`. Scope-default
     behavior is locked separately in `TestCheckPresetContrastScope`.
     """
 
@@ -72,7 +72,7 @@ class TestCheckPresetContrast:
     def _opt_into_all_scope(self, settings):
         """Opt into the exhaustive-sweep scope for these tests so a
         fixture-injected preset gets contrast-checked even when its
-        name isn't the configured `LIVEVIEW_CONFIG.theme.preset`."""
+        name isn't the configured `DJUST_CONFIG.theme.preset`."""
         settings.DJUST_THEMING = {"contrast_check_scope": "all"}
 
     def test_check_runs_without_error(self):
@@ -343,7 +343,7 @@ class TestCheckPresetContrastScope:
         assert any("pack-b" in w.msg for w in warnings)
 
     def test_active_scope_when_active_preset_missing_yields_no_warnings(self, settings):
-        """If `LIVEVIEW_CONFIG.theme.preset` names a preset that isn't
+        """If `DJUST_CONFIG.theme.preset` names a preset that isn't
         registered, the contrast check produces no warnings —
         `check_preset_valid` already fires E002 for the misconfiguration,
         so we don't double-warn."""
@@ -516,9 +516,8 @@ class TestCheckPresetValid:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"preset": "nonexistent"}},
-            create=True,
         ):
             errors = check_preset_valid(app_configs=None)
         assert len(errors) == 1
@@ -531,18 +530,17 @@ class TestCheckPresetValid:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"preset": "default"}},
-            create=True,
         ):
             errors = check_preset_valid(app_configs=None)
         assert len(errors) == 0
 
     def test_e002_passes_on_default_config(self):
-        """E002 passes when no LIVEVIEW_CONFIG is set (defaults are valid)."""
+        """E002 passes when no DJUST_CONFIG is set (defaults are valid)."""
         from djust.theming.checks import check_preset_valid
 
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             errors = check_preset_valid(app_configs=None)
         assert len(errors) == 0
 
@@ -552,9 +550,8 @@ class TestCheckPresetValid:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"preset": "bogus"}},
-            create=True,
         ):
             errors = check_preset_valid(app_configs=None)
         assert len(errors) == 1
@@ -570,9 +567,8 @@ class TestCheckDesignSystemValid:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"theme": "nonexistent"}},
-            create=True,
         ):
             errors = check_design_system_valid(app_configs=None)
         assert len(errors) == 1
@@ -585,18 +581,17 @@ class TestCheckDesignSystemValid:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"theme": "material"}},
-            create=True,
         ):
             errors = check_design_system_valid(app_configs=None)
         assert len(errors) == 0
 
     def test_e003_passes_on_default_config(self):
-        """E003 passes when no LIVEVIEW_CONFIG is set (defaults are valid)."""
+        """E003 passes when no DJUST_CONFIG is set (defaults are valid)."""
         from djust.theming.checks import check_design_system_valid
 
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             errors = check_design_system_valid(app_configs=None)
         assert len(errors) == 0
 
@@ -606,9 +601,8 @@ class TestCheckDesignSystemValid:
 
         with patch.object(
             settings,
-            "LIVEVIEW_CONFIG",
+            "DJUST_CONFIG",
             {"theme": {"theme": "bogus"}},
-            create=True,
         ):
             errors = check_design_system_valid(app_configs=None)
         assert len(errors) == 1

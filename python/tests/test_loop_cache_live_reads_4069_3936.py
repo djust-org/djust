@@ -70,7 +70,7 @@ def _view(source: str, factory, mutate):
 
 def _diff_renders(view_cls, config) -> tuple:
     """The first render, then ``render_with_diff`` twice: before and after the event."""
-    with override_settings(LIVEVIEW_CONFIG=config):
+    with override_settings(DJUST_CONFIG=config):
         client = LiveViewTestClient(view_cls)
         client.mount()
         view = client.view_instance

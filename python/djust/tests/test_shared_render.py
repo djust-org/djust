@@ -475,7 +475,7 @@ async def test_the_reason_is_logged_once(caplog):
 
 @both
 async def test_live_queries_share(settings, transport):
-    settings.DJUST_LIVE_QUERIES = True
+    settings.DJUST_CONFIG = {**settings.DJUST_CONFIG, "live_queries": True}
     pages = await _open(Shared, transport)
     await add_group("from-a-task")
     for page in pages:
@@ -521,7 +521,7 @@ async def test_queued_pushes_still_coalesce():
 
 
 async def test_a_page_with_islands_goes_on_updating(settings, caplog):
-    settings.DJUST_LIVE_QUERIES = True
+    settings.DJUST_CONFIG = {**settings.DJUST_CONFIG, "live_queries": True}
     pages = await _open(HasIsland)
     for name in ("one", "two"):
         await add_group(name)

@@ -19,7 +19,7 @@ def _log_the_refusal_detail():
     """A refusal reaches a client as a generic error; its cause is in the server log."""
     from django.test import override_settings
 
-    with override_settings(LIVEVIEW_CONFIG={"log_exception_detail": True}):
+    with override_settings(DJUST_CONFIG={"log_exception_detail": True}):
         yield
 
 

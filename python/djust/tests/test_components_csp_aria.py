@@ -388,7 +388,7 @@ class TestCriticalCss:
         if nonce:
             request.csp_nonce = nonce
         with override_settings(
-            LIVEVIEW_CONFIG={"theme": {"critical_css": True}},
+            DJUST_CONFIG={"theme": {"critical_css": True}},
             ROOT_URLCONF="tests.test_critical_css",
         ):
             return Template("{% load theme_tags %}{% theme_head %}").render(

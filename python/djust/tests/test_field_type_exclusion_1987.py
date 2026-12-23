@@ -8,7 +8,7 @@ is dropped regardless of its name:
 - Best-effort encrypted-field detection (class name contains ``Encrypted`` /
   ``Fernet``) — so encrypted columns don't leak when django-encrypted-fields /
   django-fernet-fields are used.
-- Any class named in ``LIVEVIEW_CONFIG['sensitive_field_types']``.
+- Any class named in ``DJUST_CONFIG['sensitive_field_types']``.
 
 ``FileField``/``ImageField`` are explicitly NOT excluded (they serialize a URL).
 
@@ -112,7 +112,7 @@ class TestTypeFloorMemo:
     and the eager path calls the authority once per field per serialized model
     — a chat-sized render is thousands of calls per event. The memo caches the
     verdict per (class, config) key; a config mutation lands on a NEW key, so
-    stale verdicts can never be served after ``LIVEVIEW_CONFIG`` changes."""
+    stale verdicts can never be served after ``DJUST_CONFIG`` changes."""
 
     def test_verdict_memoized_per_class(self):
         from djust.serialization import (

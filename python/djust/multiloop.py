@@ -1,6 +1,6 @@
 """Several asyncio event loops in one process (#3128). Opt-in.
 
-On free-threaded CPython (3.14t) with ``LIVEVIEW_CONFIG["worker_threads"]``,
+On free-threaded CPython (3.14t) with ``DJUST_CONFIG["worker_threads"]``,
 one djust process spreads its sync work over several cores, and the single
 asyncio event loop that decodes, dispatches and encodes every WebSocket frame
 becomes the limit (#3095 measured about 0.93 of a core for a multiplayer
@@ -208,7 +208,7 @@ def _check_pool(loops: int) -> None:
         return
     if size <= 0:
         logger.warning(
-            "djust serve: %d event loops but LIVEVIEW_CONFIG['worker_threads'] is off, so "
+            "djust serve: %d event loops but DJUST_CONFIG['worker_threads'] is off, so "
             "every session's sync work still runs on one shared thread; set worker_threads",
             loops,
         )

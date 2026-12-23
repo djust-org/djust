@@ -151,7 +151,7 @@ class JobView(LiveView):
         self.step = step
 ```
 
-- **It is the same turn as `push_to_view()` on the socket**: the turn-middleware chain runs (so `LIVEVIEW_CONFIG["sync_turn_wrapper"]` and the per-turn re-authorization apply), the handler runs under the connection's render lock, the page renders once and the frame is sent with `source="broadcast"`.
+- **It is the same turn as `push_to_view()` on the socket**: the turn-middleware chain runs (so `DJUST_CONFIG["sync_turn_wrapper"]` and the per-turn re-authorization apply), the handler runs under the connection's render lock, the page renders once and the frame is sent with `source="broadcast"`.
 - **Busy deferral.** A push that finds a turn in progress (an event, a background result, a tick, or the lock held) is queued and replayed in arrival order once the lock frees; identical queued pushes coalesce, the queue is bounded (64, the oldest dropped), and a backlog costs one render. A push issued from inside an event handler is queued behind that event, so it never waits on its own turn.
 - **A browser cannot call it.** `server_push` is refused as a client event, by name (so a subclass that overrides it is covered too) and by function; only your server code reaches it.
 - **The handler is checked as `push_to_view()` checks it**: `handle_*`, `@event_handler` or `@push_handler`; any other name is refused with a `server_push: blocked handler` warning and never called. The handler name and the payload come from your server code; nothing a browser sends reaches `server_push()`.

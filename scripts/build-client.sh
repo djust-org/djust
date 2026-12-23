@@ -132,7 +132,7 @@ minify_and_compress() {
 #
 # The full bundle (client.js / client.min.js) holds every module; it is what a
 # hand-written <script src="djust/client.js"> loads and what
-# LIVEVIEW_CONFIG['client_bundle'] = 'full' injects. The CORE bundle
+# DJUST_CONFIG['client_bundle'] = 'full' injects. The CORE bundle
 # (client-core.js / client-core.min.js) is the default the LiveView
 # post-processing injects: every module EXCEPT those listed here, which are
 # built as chunks/<name>.js and loaded by src/13c-chunk-loader.js only when the
@@ -368,7 +368,7 @@ write_size_manifest() {
     "artifact": "client.min.js.gz",
     "bytes": $min_gz,
     "kb": $(python3 -c "print(round($min_gz/1024, 1))"),
-    "note": "The FULL bundle: every module, no chunk loading. What client.min.js serves and what LIVEVIEW_CONFIG['client_bundle'] = 'full' injects. A claim about it may carry <!-- size-claim: full --> (the default marker)."
+    "note": "The FULL bundle: every module, no chunk loading. What client.min.js serves and what DJUST_CONFIG['client_bundle'] = 'full' injects. A claim about it may carry <!-- size-claim: full --> (the default marker)."
   },
   "core": {
     "artifact": "client-core.min.js.gz",

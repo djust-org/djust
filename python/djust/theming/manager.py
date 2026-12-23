@@ -31,7 +31,7 @@ _WARNED_SELECTABLE: set[str] = set()
 
 
 def _configured_preset_names(raw: object, registered: Any) -> list[str] | None:
-    """The names ``LIVEVIEW_CONFIG["theme"]["selectable_presets"]`` limits the
+    """The names ``DJUST_CONFIG["theme"]["selectable_presets"]`` limits the
     picker to, or ``None`` for no limit.
 
     A bad setting must not take the site down: it is read on every request by
@@ -62,7 +62,7 @@ def _warn_selectable_once(key: str, message: str, *args: object) -> None:
     if key in _WARNED_SELECTABLE:
         return
     _WARNED_SELECTABLE.add(key)
-    _log.warning("LIVEVIEW_CONFIG['theme']['selectable_presets'] is invalid; " + message, *args)
+    _log.warning("DJUST_CONFIG['theme']['selectable_presets'] is invalid; " + message, *args)
 
 
 # NOTE: ``get_preset`` is imported lazily inside ``ThemeManager.get_preset``
@@ -334,7 +334,7 @@ class ThemeManager:
         # Check cookies for theme, preset, and pack (set by JavaScript).
         #
         # #1013 — sites WITHOUT a user-facing theme switcher can disable cookie
-        # reads via ``LIVEVIEW_CONFIG['theme']['enable_client_override']: False``
+        # reads via ``DJUST_CONFIG['theme']['enable_client_override']: False``
         # to prevent cross-project cookie bleed on localhost (every djust site
         # answering on localhost shares a cookie jar — `djust_theme_pack` set
         # by project A pins the palette for project B). Default ``True`` for
@@ -342,7 +342,7 @@ class ThemeManager:
         #
         # #1158 — sites WITH a user-facing switcher (so cookies must stay on)
         # can opt into a per-project cookie namespace via
-        # ``LIVEVIEW_CONFIG['theme']['cookie_namespace']: '<ns>'``. When set,
+        # ``DJUST_CONFIG['theme']['cookie_namespace']: '<ns>'``. When set,
         # the four theming cookies become ``<ns>_djust_theme``,
         # ``<ns>_djust_theme_preset``, ``<ns>_djust_theme_pack``,
         # ``<ns>_djust_theme_layout``. With a namespace set, both sides use only
@@ -385,7 +385,7 @@ class ThemeManager:
                 sanitize_for_log(layout),
             )
         elif self.request:
-            logger.debug("Cookies skipped — LIVEVIEW_CONFIG.theme.enable_client_override=False")
+            logger.debug("Cookies skipped — DJUST_CONFIG.theme.enable_client_override=False")
 
         # Fall back to session, then config default
         if not theme:
@@ -572,7 +572,7 @@ class ThemeManager:
         Args:
             presets: Limit the list to these preset names (a comma-separated
                 string or an iterable), in the order given. ``None`` falls back
-                to ``LIVEVIEW_CONFIG["theme"]["selectable_presets"]``; when that
+                to ``DJUST_CONFIG["theme"]["selectable_presets"]``; when that
                 is unset too, every registered preset is listed. An explicit
                 argument wins over the setting, and an empty one means "no
                 limit". A name that is not a registered preset raises: a typo

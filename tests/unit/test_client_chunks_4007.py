@@ -3,7 +3,7 @@
 The LiveView injects ``client-core[.min].js``, which loads the optional
 chunks (``static/djust/chunks/``) only on pages that use them; the chunk URLs
 ride on the script tag as ``data-djust-chunks`` and the chunk ``<script>``
-takes the tag's nonce. ``LIVEVIEW_CONFIG['client_bundle'] = 'full'`` injects
+takes the tag's nonce. ``DJUST_CONFIG['client_bundle'] = 'full'`` injects
 the single bundle instead. The client half is in
 ``tests/js/client-chunks-4007.test.js``.
 """

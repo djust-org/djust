@@ -231,7 +231,7 @@ def _liveview_flag_off(src: str, ctx: dict) -> str:
     """The explicit LiveView entry with the kill-switch ``state_models_as_handles: False``."""
     from django.test import override_settings
 
-    with override_settings(LIVEVIEW_CONFIG=FLAG_OFF):
+    with override_settings(DJUST_CONFIG=FLAG_OFF):
         return _liveview(src, ctx)
 
 

@@ -33,7 +33,7 @@ class Progress(Component):
         min_value: Minimum value (default: 0)
         max_value: Maximum value (default: 100)
 
-    The fill is a ``dj-progress-w-N`` class plus, unless ``LIVEVIEW_CONFIG["csp_strict"]``
+    The fill is a ``dj-progress-w-N`` class plus, unless ``DJUST_CONFIG["csp_strict"]``
     is on, its inline width; the height is written the same way (#3979).
 
     Example:

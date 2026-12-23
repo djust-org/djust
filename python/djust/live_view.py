@@ -455,7 +455,7 @@ class LiveView(
     # the server can show the browser displays the render it diffs against,
     # which costs a second render of the view per event (``get_context_data()``
     # runs twice). ``False`` keeps the whole-page answer and the single render
-    # for this view; ``LIVEVIEW_CONFIG["http_fallback_patches"]`` does so for all.
+    # for this view; ``DJUST_CONFIG["http_fallback_patches"]`` does so for all.
     http_fallback_patches: bool = True
     # Scoped server push (#3004): the scope(s) this session receives
     # ``push_to_view(..., scope=...)`` for — a str or int (a room, a document
@@ -466,7 +466,7 @@ class LiveView(
     # Live queries: render again when a table this view reads is written, by any
     # code in the project. ``True`` for the tables its renders read; a model, a
     # table name or a list of them to name the tables instead. Needs
-    # ``DJUST_LIVE_QUERIES = True``. See ``docs/website/guides/live-queries.md``.
+    # ``DJUST_CONFIG["live_queries"] = True``. See ``docs/website/guides/live-queries.md``.
     live_queries: Any = False
     # Seconds between two such refreshes of one page.
     live_queries_interval: float = 0.5
@@ -514,7 +514,7 @@ class LiveView(
     # Only the HTTP response has a status. A view that overrides
     # ``get_http_status()`` keeps its own answer.
     #
-    # A project-wide default is ``LIVEVIEW_CONFIG["http_status_of_state"]`` (#3706).
+    # A project-wide default is ``DJUST_CONFIG["http_status_of_state"]`` (#3706).
     # The view's own attribute wins, then the config, never merged: the config is
     # read only while this attribute is still the framework's own
     # ``UNDECLARED_STATUS_MAP`` (an empty read-only map, equal to ``{}``), so a

@@ -152,9 +152,7 @@ class BadgeMixin:
 
 @pytest.fixture
 def ws_settings():
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[MODULE], DEBUG=True, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[MODULE], DEBUG=True, DJUST_CONFIG={}):
         yield
 
 

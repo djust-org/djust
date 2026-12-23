@@ -43,9 +43,9 @@ class TestSecurityHeaders:
         assert response["Content-Security-Policy"] == "default-src 'self'"
 
     @override_settings(
-        DJUST_TENANTS={
-            "SECURITY_HEADERS": True,
-            "CSP_DEFAULT": "default-src 'self' https://cdn.example.com",
+        DJUST_CONFIG={
+            "TENANT_SECURITY_HEADERS": True,
+            "TENANT_CSP_DEFAULT": "default-src 'self' https://cdn.example.com",
         }
     )
     def test_custom_csp(self, factory):
@@ -54,7 +54,7 @@ class TestSecurityHeaders:
         response = middleware(request)
         assert "https://cdn.example.com" in response["Content-Security-Policy"]
 
-    @override_settings(DJUST_TENANTS={"SECURITY_HEADERS": False})
+    @override_settings(DJUST_CONFIG={"TENANT_SECURITY_HEADERS": False})
     def test_disabled(self, factory):
         request = factory.get("/")
         middleware = _make_middleware()

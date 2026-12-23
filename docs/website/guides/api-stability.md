@@ -50,7 +50,7 @@ The public API — the surface SemVer covers — is:
 - The mixins re-exported from the top-level `djust` package (`FormMixin`,
   `WizardMixin`, `StreamingMixin`, `PresenceMixin`, and the rest).
 - The registered template tags and filters.
-- The documented `LIVEVIEW_CONFIG` / `DJUST_CONFIG` settings keys.
+- The documented `DJUST_CONFIG` settings keys.
 - The WebSocket wire protocol, as a versioned contract.
 
 ## What is internal (not covered)

@@ -1,9 +1,9 @@
-"""``LIVEVIEW_CONFIG['theme']['css_prefix']`` is validated where it is read (#3779).
+"""``DJUST_CONFIG['theme']['css_prefix']`` is validated where it is read (#3779).
 
 ``get_css_prefix()`` handed the raw config string to ``generate_component_css`` /
 ``generate_css_for_state`` / the critical-CSS split, which print it into ``.{prefix}btn { ... }``
 inside ``<style>`` blocks that ``theme_head.html`` renders under ``{% autoescape off %}``.
-``LIVEVIEW_CONFIG={"theme": {"css_prefix": 'x</style><img src=x onerror=alert(1)>'}}`` printed a
+``DJUST_CONFIG={"theme": {"css_prefix": 'x</style><img src=x onerror=alert(1)>'}}`` printed a
 parsed ``<img onerror>`` element in ``{% theme_head %}``, ``{% theme_css %}`` and
 ``{{ theme_head }}`` (the context-processor path). It is settings-level, not request-reachable.
 
@@ -139,7 +139,7 @@ def _config(prefix, catalog=True):
     theme = {"css_prefix": prefix}
     if catalog:
         theme["component_catalog_css"] = True
-    return override_settings(LIVEVIEW_CONFIG={"theme": theme})
+    return override_settings(DJUST_CONFIG={"theme": theme})
 
 
 class _F(forms.Form):
@@ -181,7 +181,7 @@ class TestConfigLoad:
     def test_unset_and_none_still_load(self):
         from djust.theming._config import get_theme_config
 
-        with override_settings(LIVEVIEW_CONFIG={}):
+        with override_settings(DJUST_CONFIG={}):
             assert get_theme_config()["css_prefix"] == ""
         with _config(None):
             assert get_theme_config()["css_prefix"] is None
@@ -192,7 +192,7 @@ class TestConfigLoad:
         with _config(ISSUE_PAYLOAD), pytest.raises(ImproperlyConfigured) as exc:
             get_theme_config()
         message = str(exc.value)
-        assert "LIVEVIEW_CONFIG['theme']['css_prefix']" in message
+        assert "DJUST_CONFIG['theme']['css_prefix']" in message
         assert "letters, digits, underscores" in message
 
 

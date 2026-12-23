@@ -14,32 +14,10 @@ The @loading attribute system provides Phoenix LiveView-style loading indicators
 
 ## Implemented Improvements ✅
 
-### 1. ~~Grouping Classes Hardcoded for Bootstrap~~ → NOW CONFIGURABLE!
+### 1. Grouping classes
 
-**Status**: ✅ **IMPLEMENTED** (commit c637786)
-
-**Solution**: Grouping classes are now configurable via `LIVEVIEW_CONFIG`:
-
-```python
-# Django settings.py
-LIVEVIEW_CONFIG = {
-    'loading_grouping_classes': [
-        'd-flex',           # Bootstrap flex container
-        'flex',             # Tailwind flex
-        'my-custom-group',  # Your custom class
-    ],
-}
-```
-
-**How it works**:
-- Config passed from Python → JavaScript via `window.DJUST_LOADING_GROUPING_CLASSES`
-- Falls back to Bootstrap defaults if not configured
-- Maintains backward compatibility
-
-**Benefits**:
-- ✅ Works with any CSS framework (Bootstrap, Tailwind, custom)
-- ✅ No code changes needed for different frameworks
-- ✅ Backward compatible with existing code
+The `loading_grouping_classes` setting was removed in 2.0. The client had
+stopped reading it, so it changed nothing.
 
 ## Known Limitations
 

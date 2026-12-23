@@ -57,7 +57,7 @@ class DeferredExplicit(DeferredBase):
 
 @pytest.fixture(autouse=True)
 def settings_for_test():
-    with override_settings(LIVEVIEW_ALLOWED_MODULES=[MOD], DEBUG=False, DJUST_TENANTS=None):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[MOD], DEBUG=False):
         yield
 
 

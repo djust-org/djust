@@ -173,15 +173,12 @@ def _ws_settings() -> Iterator[None]:
     from djust.config import config as djust_config
 
     config = {k: v for k, v in settings.DJUST_CONFIG.items() if not k.startswith("TENANT_")}
-    liveview = dict(getattr(settings, "LIVEVIEW_CONFIG", {}))
-    liveview["rate_limit"] = {"rate": 10**6, "burst": 10**6, "max_warnings": 10**6}
+    config["rate_limit"] = {"rate": 10**6, "burst": 10**6, "max_warnings": 10**6}
     try:
         with override_settings(
             LIVEVIEW_ALLOWED_MODULES=[__name__],
             DEBUG=False,
             DJUST_CONFIG=config,
-            DJUST_TENANTS={},
-            LIVEVIEW_CONFIG=liveview,
             DJUST_EXPLICIT_STATE_SAVE_TIMEOUT=MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S,
         ):
             djust_config.reset()

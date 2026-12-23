@@ -946,7 +946,7 @@ async def test_url_change_and_recovery_are_addressed_per_view():
 async def test_the_number_of_views_on_a_socket_is_bounded():
     communicator = await _connect()
     try:
-        with override_settings(LIVEVIEW_CONFIG={"max_views_per_connection": 2}):
+        with override_settings(DJUST_CONFIG={"max_views_per_connection": 2}):
             from djust.config import config
 
             config.reset()

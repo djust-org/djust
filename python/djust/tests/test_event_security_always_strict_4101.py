@@ -15,7 +15,7 @@ so one event behaved differently by transport. Now every path runs one check,
   page POST and the WebSocket, so the answer does not tell which methods exist;
 * ``LiveComponentTestClient`` refuses what the transports refuse;
 * two structural pins (see their docstrings for what they cannot see);
-* ``LIVEVIEW_CONFIG`` / ``DJUST_CONFIG`` ``event_security``: ``"strict"`` (any
+* ``DJUST_CONFIG`` ``event_security``: ``"strict"`` (any
   case) is silent, ``"open"`` / ``"warn"`` fail startup with the migration
   hint, anything else fails startup as an unknown value
   (``djust._removed_settings``).
@@ -105,9 +105,7 @@ def _expected(owner: object, name: str) -> str:
 def _settings(**extra: Any):
     return override_settings(
         LIVEVIEW_ALLOWED_MODULES=[__name__],
-        LIVEVIEW_CONFIG={},
         DJUST_CONFIG={},
-        DJUST_TENANTS=None,
         **extra,
     )
 
@@ -353,7 +351,7 @@ def test_http_fallback_debug_answer_for_a_missing_name_stays_helpful():
 # --- the removed setting -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("setting", ["LIVEVIEW_CONFIG", "DJUST_CONFIG"])
+@pytest.mark.parametrize("setting", ["DJUST_CONFIG"])
 @pytest.mark.parametrize("mode", ["warn", "open", "WARN", " Open "])
 def test_a_removed_mode_is_reported_with_the_migration_hint(setting, mode):
     [problem] = removed_settings_in_use(SimpleNamespace(**{setting: {"event_security": mode}}))
@@ -362,14 +360,14 @@ def test_a_removed_mode_is_reported_with_the_migration_hint(setting, mode):
     assert MIGRATION_GUIDE_URL in problem
 
 
-@pytest.mark.parametrize("setting", ["LIVEVIEW_CONFIG", "DJUST_CONFIG"])
+@pytest.mark.parametrize("setting", ["DJUST_CONFIG"])
 @pytest.mark.parametrize("value", ["strict", "Strict", " STRICT "])
 def test_strict_in_any_case_or_unset_is_silent(setting, value):
     assert removed_settings_in_use(SimpleNamespace(**{setting: {"event_security": value}})) == []
     assert removed_settings_in_use(SimpleNamespace(**{setting: {}})) == []
 
 
-@pytest.mark.parametrize("setting", ["LIVEVIEW_CONFIG", "DJUST_CONFIG"])
+@pytest.mark.parametrize("setting", ["DJUST_CONFIG"])
 @pytest.mark.parametrize("value", ["stirct", "", None, True])
 def test_an_unknown_value_says_unknown_and_to_delete_the_key(setting, value):
     [problem] = removed_settings_in_use(SimpleNamespace(**{setting: {"event_security": value}}))
@@ -379,11 +377,11 @@ def test_an_unknown_value_says_unknown_and_to_delete_the_key(setting, value):
 
 
 def test_startup_refuses_a_removed_mode():
-    with override_settings(LIVEVIEW_CONFIG={"event_security": "warn"}, DJUST_CONFIG={}):
+    with override_settings(DJUST_CONFIG={"event_security": "warn"}):
         with pytest.raises(ImproperlyConfigured) as exc:
             reject_removed_settings()
     assert "event_security" in str(exc.value)
-    with override_settings(LIVEVIEW_CONFIG={"event_security": "strict"}, DJUST_CONFIG={}):
+    with override_settings(DJUST_CONFIG={"event_security": "strict"}):
         reject_removed_settings()
 
 

@@ -20,7 +20,7 @@
 
     // #1158 — Per-project cookie namespace. The server emits
     // `window.__djust_theme_cookie_prefix` from `theme_head.html` based on
-    // `LIVEVIEW_CONFIG['theme']['cookie_namespace']`. Empty string means the
+    // `DJUST_CONFIG['theme']['cookie_namespace']`. Empty string means the
     // unprefixed cookie names. When set, every theming
     // cookie this script writes is prefixed so two djust projects on the
     // same localhost domain don't overwrite each other's theme preferences.

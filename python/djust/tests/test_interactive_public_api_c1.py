@@ -146,9 +146,7 @@ async def test_two_menus_dispatch_to_their_own_callbacks_over_websocket():
     from djust.websocket import LiveViewConsumer
 
     request = await sync_to_async(make_request)()
-    with override_settings(
-        DEBUG=True, LIVEVIEW_ALLOWED_MODULES=["djust.tests"], DJUST_TENANTS=None
-    ):
+    with override_settings(DEBUG=True, LIVEVIEW_ALLOWED_MODULES=["djust.tests"]):
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
         assert (await socket.connect())[0]

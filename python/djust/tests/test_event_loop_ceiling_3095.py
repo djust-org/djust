@@ -1,6 +1,6 @@
 """Less work on the asyncio event loop per frame (#3095).
 
-With free-threaded CPython and ``LIVEVIEW_CONFIG["worker_threads"]``, the
+With free-threaded CPython and ``DJUST_CONFIG["worker_threads"]``, the
 event-loop thread is the single-process ceiling. These tests pin the
 per-frame savings:
 

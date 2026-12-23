@@ -203,7 +203,7 @@ class TestModalComponent(ComponentTestCase):
 
     def test_slot_header(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "modal")
@@ -222,7 +222,7 @@ class TestModalComponent(ComponentTestCase):
 
     def test_slot_body(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "modal")
@@ -240,7 +240,7 @@ class TestModalComponent(ComponentTestCase):
 
     def test_slot_footer(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "modal")
@@ -259,7 +259,7 @@ class TestModalComponent(ComponentTestCase):
 
     def test_slot_close(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "modal")
@@ -346,7 +346,7 @@ class TestDropdownComponent(ComponentTestCase):
 
     def test_slot_trigger(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "dropdown")
@@ -367,7 +367,7 @@ class TestDropdownComponent(ComponentTestCase):
 
     def test_slot_menu(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "dropdown")
@@ -521,7 +521,7 @@ class TestTableComponent(ComponentTestCase):
 
     def test_slot_header(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "table")
@@ -541,7 +541,7 @@ class TestTableComponent(ComponentTestCase):
 
     def test_slot_body(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "table")
@@ -560,7 +560,7 @@ class TestTableComponent(ComponentTestCase):
 
     def test_slot_footer(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "table")
@@ -580,7 +580,7 @@ class TestTableComponent(ComponentTestCase):
 
     def test_slot_caption(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "table")
@@ -669,7 +669,7 @@ class TestPaginationComponent(ComponentTestCase):
 
     def test_slot_prev(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             # Use render via template directly
             from djust.theming.template_resolver import resolve_component_template
 
@@ -703,7 +703,7 @@ class TestPaginationComponent(ComponentTestCase):
 
     def test_slot_next(self):
         request = self._make_mock_request()
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             from djust.theming.template_resolver import resolve_component_template
 
             tmpl = resolve_component_template(request, "pagination")

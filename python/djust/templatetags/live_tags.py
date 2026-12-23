@@ -324,9 +324,9 @@ def _client_config_html(request: Any = None) -> Any:
     )
     # auto_navigate (#1734, ADR-021 Stage 2): emit an opt-in flag the client
     # reads to install its delegated link-interception listener. Reads
-    # LIVEVIEW_CONFIG['auto_navigate'] via the config singleton (the canonical
+    # DJUST_CONFIG['auto_navigate'] via the config singleton (the canonical
     # accessor; already imported above). Default ON since v1.1 (ADR-021
-    # Stage 3); a site opts out with LIVEVIEW_CONFIG["auto_navigate"] = False,
+    # Stage 3); a site opts out with DJUST_CONFIG["auto_navigate"] = False,
     # which drops the meta and with it the client's link interception. Static
     # content ("1"), so no escaping surface; CSP-clean (a <meta>, not an
     # inline <script>).
@@ -1175,7 +1175,7 @@ def do_colocated_hook(parser: Parser, token: Token) -> "ColocatedHookNode":
 # Shimmer CSS emitted once per render. Small enough to inline; deduped via
 # ``context.render_context`` so a page that calls ``{% djust_skeleton %}`` in
 # a {% for %} loop still only writes one <style> block to the DOM. Under a strict
-# CSP (``LIVEVIEW_CONFIG["csp_strict"]``), which refuses an inline <style>,
+# CSP (``DJUST_CONFIG["csp_strict"]``), which refuses an inline <style>,
 # the first block carries ``data-dj-css="skeleton"`` instead and the client module
 # ``54-dj-style.js`` adds the same rules through the CSSOM (#3979).
 _SKELETON_STYLE_KEY = "_djust_skeleton_style_emitted"
@@ -1245,7 +1245,7 @@ def djust_skeleton(
     a ``<div>`` (or several, when ``shape="line"`` and ``count > 1``) with
     a shimmering background gradient keyed off a single inline
     ``@keyframes`` block that is deduped via Django's ``render_context``.
-    With ``LIVEVIEW_CONFIG["csp_strict"]`` (a strict CSP refuses inline
+    With ``DJUST_CONFIG["csp_strict"]`` (a strict CSP refuses inline
     styles) the width and height are ``data-dj-style-*`` attributes and the
     first block of the render carries ``data-dj-css="skeleton"``: the client
     adds the same rules through the CSSOM (#3979).

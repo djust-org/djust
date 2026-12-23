@@ -56,7 +56,7 @@ from djust.websocket_utils import _check_event_security, _format_handler_not_fou
 from ._ws_frames import drain_extra, has_type, receive_until, wait_until
 
 RAN: list = []
-SETTINGS = dict(DEBUG=False, DJUST_TENANTS=None)
+SETTINGS = dict(DEBUG=False)
 MARKED = ("refresh_room", "handle_marked", "called_form")
 
 
@@ -160,7 +160,6 @@ def _reset():
 def _settings(**extra):
     return override_settings(
         LIVEVIEW_ALLOWED_MODULES=[__name__],
-        LIVEVIEW_CONFIG={},
         DJUST_CONFIG={},
         **{**SETTINGS, **extra},
     )
@@ -553,7 +552,7 @@ async def test_sse_event_naming_a_marked_handler_is_refused():
     )
 
     path = _register(RoomView)
-    with _allowlist(), override_settings(LIVEVIEW_CONFIG={}):
+    with _allowlist(), override_settings(DJUST_CONFIG={}):
         config.reset()
         _resp, session, sid = await _mount_stream(path)
         _drain(session)
@@ -735,7 +734,7 @@ def binding_module(tmp_path):
 def test_t019_reports_a_binding_to_a_push_handler(binding_module):
     from djust.checks.bindings import _messages, binding_reports
 
-    with override_settings(LIVEVIEW_CONFIG={}):
+    with override_settings(DJUST_CONFIG={}):
         config.reset()
         reports = [r for r in binding_reports() if r.owner.__module__ == BINDING_MODULE]
         found = {m.msg.split(": ", 1)[1] for m in _messages(reports)}
@@ -794,7 +793,7 @@ def _t019(owner):
 
 @pytest.mark.parametrize("owner", ["BoundChild", "BoundEventHandler"])
 def test_t019_follows_the_marker_through_overrides(binding_module, owner):
-    with override_settings(LIVEVIEW_CONFIG={}):
+    with override_settings(DJUST_CONFIG={}):
         config.reset()
         found = _t019(owner)
     assert len(found) == 1 and "server push handler" in found[0], found

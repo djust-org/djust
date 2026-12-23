@@ -5,7 +5,7 @@ renders its one answer. Nothing bounded a task: a ``mount()`` that starts a
 watcher (``while not stop: sleep(...)``) held every POST open for as long as it
 ran.
 
-``LIVEVIEW_CONFIG["http_fallback_background_timeout"]`` (seconds, default
+``DJUST_CONFIG["http_fallback_background_timeout"]`` (seconds, default
 ``None`` = no deadline) is the total time one POST waits for background work.
 When it is set, each task runs on a worker thread the request does not join.
 The request thread waits on that thread with what is left of the budget; when
@@ -48,8 +48,8 @@ pytestmark = pytest.mark.django_db
 
 PATH = "/deadline/"
 KEY = "http_fallback_background_timeout"
-SHORT = override_settings(LIVEVIEW_CONFIG={KEY: 0.05})
-OFF = override_settings(LIVEVIEW_CONFIG={})
+SHORT = override_settings(DJUST_CONFIG={KEY: 0.05})
+OFF = override_settings(DJUST_CONFIG={})
 
 LOG: list = []
 STARTED = threading.Event()
@@ -548,7 +548,7 @@ class TestTheBudgetClock:
 
 class TestWorkThatFinishesInTime:
     def test_a_fast_task_is_delivered_as_before(self):
-        with override_settings(LIVEVIEW_CONFIG={KEY: 60}):
+        with override_settings(DJUST_CONFIG={KEY: 60}):
             view, response, body = _post(Watching, "kick_fast")
         assert response.status_code == 200, body
         assert view.status == "fast-done"
@@ -557,7 +557,7 @@ class TestWorkThatFinishesInTime:
         _join_workers()
 
     def test_a_fast_async_def_task_is_delivered_as_before(self):
-        with override_settings(LIVEVIEW_CONFIG={KEY: 60}):
+        with override_settings(DJUST_CONFIG={KEY: 60}):
             view, _, body = _post(Watching, "kick_fast_async")
         assert view.status == "fast-async-done", body
         assert LOG == [("result", "fast_async", "fast-async", None, "")]
@@ -565,7 +565,7 @@ class TestWorkThatFinishesInTime:
 
     @pytest.mark.parametrize("debug", [False, True])
     def test_a_failing_task_still_goes_to_handle_async_result_not_a_500(self, caplog, debug):
-        with override_settings(LIVEVIEW_CONFIG={KEY: 60}, DEBUG=debug):
+        with override_settings(DJUST_CONFIG={KEY: 60}, DEBUG=debug):
             with caplog.at_level(logging.ERROR, logger="djust.mixins.request"):
                 view, response, body = _post(Watching, "kick_failing")
         assert response.status_code == 200, body
@@ -582,7 +582,7 @@ class TestWorkThatFinishesInTime:
         """A turn-scoped value (tenant, request id) is still visible to the callback."""
         token = CTX.set("from-the-request")
         try:
-            with override_settings(LIVEVIEW_CONFIG={KEY: 60}):
+            with override_settings(DJUST_CONFIG={KEY: 60}):
                 _post(Watching, "kick_reads_context")
         finally:
             CTX.reset(token)
@@ -590,7 +590,7 @@ class TestWorkThatFinishesInTime:
         _join_workers()
 
     def test_no_noise_when_nothing_is_abandoned(self, caplog):
-        with override_settings(LIVEVIEW_CONFIG={KEY: 60}):
+        with override_settings(DJUST_CONFIG={KEY: 60}):
             with caplog.at_level(logging.WARNING, logger="djust.mixins.request"):
                 _post(Watching, "kick_fast")
         assert not [r for r in caplog.records if KEY in r.getMessage()]
@@ -616,7 +616,7 @@ class TestEveryBranchOfThePostDispatch:
 
     def test_default_policy_loading_state_run_is_bounded(self):
         """#3635's first-POST run goes through the same budget."""
-        short_default = override_settings(LIVEVIEW_CONFIG={KEY: 0.05})
+        short_default = override_settings(DJUST_CONFIG={KEY: 0.05})
         with short_default:
             initial = _get_request()
             MountWatcher().get(initial)
@@ -760,7 +760,7 @@ class TestTheConfigKey:
     def test_a_positive_number_is_the_deadline(self, value):
         from djust.config import http_fallback_background_timeout
 
-        with override_settings(LIVEVIEW_CONFIG={KEY: value}):
+        with override_settings(DJUST_CONFIG={KEY: value}):
             assert http_fallback_background_timeout() == float(value)
 
     @pytest.mark.parametrize(
@@ -770,7 +770,7 @@ class TestTheConfigKey:
     def test_anything_else_is_no_deadline(self, value):
         from djust.config import http_fallback_background_timeout
 
-        with override_settings(LIVEVIEW_CONFIG={KEY: value}):
+        with override_settings(DJUST_CONFIG={KEY: value}):
             assert http_fallback_background_timeout() is None
 
     def test_djust_config_is_read_too(self):
@@ -805,7 +805,7 @@ class TestTheValidatorIsTotal:
     def test_the_reader_reads_no_deadline_and_does_not_raise(self, value):
         from djust.config import http_fallback_background_timeout
 
-        with override_settings(LIVEVIEW_CONFIG={KEY: value}):
+        with override_settings(DJUST_CONFIG={KEY: value}):
             assert http_fallback_background_timeout() is None
 
     def test_the_largest_wait_a_thread_accepts_is_the_largest_valid_value(self):
@@ -816,14 +816,14 @@ class TestTheValidatorIsTotal:
 
         assert valid_http_fallback_background_timeout(threading.TIMEOUT_MAX)
         assert not valid_http_fallback_background_timeout(threading.TIMEOUT_MAX * 1.0001)
-        with override_settings(LIVEVIEW_CONFIG={KEY: threading.TIMEOUT_MAX}):
+        with override_settings(DJUST_CONFIG={KEY: threading.TIMEOUT_MAX}):
             assert http_fallback_background_timeout() == threading.TIMEOUT_MAX
 
     @pytest.mark.parametrize("value", HUGE_OR_BAD)
     def test_c028_reports_it_and_does_not_raise(self, value):
         from djust.checks.configuration import _check_http_fallback_background_timeout
 
-        with override_settings(LIVEVIEW_CONFIG={KEY: value}):
+        with override_settings(DJUST_CONFIG={KEY: value}):
             errors: list = []
             _check_http_fallback_background_timeout(errors)
         assert [e.id for e in errors] == ["djust.C028"]
@@ -832,7 +832,7 @@ class TestTheValidatorIsTotal:
     @pytest.mark.parametrize("value", HUGE_OR_BAD)
     def test_a_real_post_runs_the_task_with_no_deadline(self, value):
         """No 500, no OverflowError reported to the view: it is simply not bounded."""
-        with override_settings(LIVEVIEW_CONFIG={KEY: value}):
+        with override_settings(DJUST_CONFIG={KEY: value}):
             view, response, body = _post(Watching, "kick_fast")
         assert response.status_code == 200, body
         assert LOG == [("result", "fast", "fast-result", None, "")]
@@ -842,7 +842,7 @@ class TestTheValidatorIsTotal:
     def test_the_largest_valid_deadline_works_in_a_real_post(self):
         """``Event.wait`` accepts it: no OverflowError, the result is delivered."""
         cfg = {KEY: threading.TIMEOUT_MAX}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             view, response, body = _post(Watching, "kick_fast")
         assert response.status_code == 200, body
         assert LOG == [("result", "fast", "fast-result", None, "")]
@@ -901,7 +901,7 @@ class TestAbandonedThreadsAreCapped:
     def test_a_task_that_finishes_in_time_never_counts(self, monkeypatch):
         monkeypatch.setattr(request_mixin, "_HTTP_BACKGROUND_MAX_ABANDONED", 1)
         cfg = {KEY: 60}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             for _ in range(3):
                 LOG.clear()
                 _post(Watching, "kick_fast")
@@ -981,7 +981,7 @@ class TestConcurrentPostsCannotOvershootTheCap:
             RELEASE.set()
 
         cfg = {KEY: 60}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             statuses = self._concurrent_posts(on_started=release_once_everyone_has_asked)
         _join_workers()
         return outcomes, held_when_all_asked, statuses
@@ -1038,7 +1038,7 @@ class TestConcurrentPostsCannotOvershootTheCap:
     def test_slots_of_tasks_that_finish_are_released_under_concurrency(self, monkeypatch):
         monkeypatch.setattr(request_mixin, "_HTTP_BACKGROUND_MAX_ABANDONED", self.CAP)
         cfg = {KEY: 60}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             self._concurrent_posts("kick_fast")
             LOG.clear()
             _post(Watching, "kick_fast")
@@ -1050,7 +1050,7 @@ class TestACancelledErrorFromTheCallbackIsHandedBack:
     def test_it_reaches_the_request_thread_as_a_cancelled_task(self):
         """The worker hands ``(Exception, CancelledError)`` back; the request skips it."""
         cfg = {KEY: 60}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             view, response, body = _post(Watching, "kick_cancelled")
         assert response.status_code == 200, body
         assert LOG == [], "a cancelled task has no result, as on the socket"
@@ -1075,7 +1075,7 @@ class TestSystemExitFromTheCallbackIsNotSwallowed:
 
     def test_with_a_deadline_it_propagates_identically(self):
         cfg = {KEY: 60}
-        with override_settings(LIVEVIEW_CONFIG=cfg), pytest.raises(SystemExit) as caught:
+        with override_settings(DJUST_CONFIG=cfg), pytest.raises(SystemExit) as caught:
             _post(Watching, "kick_exit")
         assert "callback asked to exit" in str(caught.value)
         assert LOG == [], "handle_async_result must not hear of it as a success"
@@ -1084,7 +1084,7 @@ class TestSystemExitFromTheCallbackIsNotSwallowed:
     def test_the_slot_is_released_when_it_propagates(self, monkeypatch):
         monkeypatch.setattr(request_mixin, "_HTTP_BACKGROUND_MAX_ABANDONED", 1)
         cfg = {KEY: 60}
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             with pytest.raises(SystemExit):
                 _post(Watching, "kick_exit")
             _join_workers()
@@ -1111,7 +1111,7 @@ class TestAnAsyncCallbackRunsOnItsOwnLoop:
             seen["loop"] = asyncio.get_running_loop()
             return await sync_to_async(_post)(Watching, "kick_loop")
 
-        with override_settings(LIVEVIEW_CONFIG=cfg):
+        with override_settings(DJUST_CONFIG=cfg):
             async_to_sync(server)()
         return seen["loop"]
 
@@ -1127,10 +1127,10 @@ class TestAnAsyncCallbackRunsOnItsOwnLoop:
 
 
 class TestSystemCheckC028:
-    def _run(self, value, **settings_kw):
+    def _run(self, value, **keys):
         from djust.checks.configuration import _check_http_fallback_background_timeout
 
-        with override_settings(LIVEVIEW_CONFIG={KEY: value}, **settings_kw):
+        with override_settings(DJUST_CONFIG={KEY: value, **keys}):
             errors: list = []
             _check_http_fallback_background_timeout(errors)
             return errors
@@ -1151,7 +1151,7 @@ class TestSystemCheckC028:
         assert "a integer" not in found[0].msg
 
     def test_it_can_be_suppressed(self):
-        assert self._run(0, DJUST_CONFIG={"suppress_checks": ["C028"]}) == []
+        assert self._run(0, suppress_checks=["C028"]) == []
 
     def test_the_check_is_wired_into_the_configuration_checks(self):
         import inspect

@@ -52,7 +52,7 @@ urlpatterns = [path("groups/<int:pk>/edit/", EditGroupView.as_view())]
 @pytest.fixture(autouse=True)
 def _routes():
     REVOKED.clear()
-    with override_settings(ROOT_URLCONF=__name__, DJUST_TENANTS=None):
+    with override_settings(ROOT_URLCONF=__name__):
         yield
     REVOKED.clear()
 

@@ -208,7 +208,7 @@ markup (`<header>`, `<main>`, `<footer>`) on the theme pack's tokens and
 component classes (`.card`, `.btn`, `.input`, ...). The settings state
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "theme": {"component_catalog_css": False},
 }
 ```

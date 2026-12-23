@@ -49,7 +49,7 @@ def ensure_registry_populated():
     """
     registry = get_registry()
     if not registry._discovered:
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             registry.discover()
     yield
 
@@ -216,7 +216,7 @@ class TestVariantResolution:
     def test_resolves_variant_button(self, system):
         """select_template resolves the theme-specific button for variant systems."""
         request = _make_request(theme=system)
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             tmpl = resolve_component_template(request, "button")
         # Should resolve to the theme-specific variant
         assert f"themes/{system}/components/button.html" in tmpl.origin.name
@@ -224,13 +224,13 @@ class TestVariantResolution:
     @pytest.mark.parametrize("system", VARIANT_SYSTEMS)
     def test_resolves_variant_card(self, system):
         request = _make_request(theme=system)
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             tmpl = resolve_component_template(request, "card")
         assert f"themes/{system}/components/card.html" in tmpl.origin.name
 
     def test_resolves_ios_tabs_variant(self):
         request = _make_request(theme="ios")
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             tmpl = resolve_component_template(request, "tabs")
         assert "themes/ios/components/tabs.html" in tmpl.origin.name
 
@@ -246,7 +246,7 @@ class TestCSSOnlySystemsFallback:
     @pytest.mark.parametrize("system", CSS_ONLY_SYSTEMS)
     def test_button_falls_back_to_default(self, system):
         request = _make_request(theme=system)
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             tmpl = resolve_component_template(request, "button")
         assert "themes/" not in tmpl.origin.name
         assert "djust_theming/components/button.html" in tmpl.origin.name
@@ -254,7 +254,7 @@ class TestCSSOnlySystemsFallback:
     @pytest.mark.parametrize("system", CSS_ONLY_SYSTEMS)
     def test_card_falls_back_to_default(self, system):
         request = _make_request(theme=system)
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             tmpl = resolve_component_template(request, "card")
         assert "themes/" not in tmpl.origin.name
         assert "djust_theming/components/card.html" in tmpl.origin.name
@@ -271,7 +271,7 @@ class TestVariantSystemsFallbackForOtherComponents:
     @pytest.mark.parametrize("system", VARIANT_SYSTEMS)
     def test_alert_falls_back_to_default(self, system):
         request = _make_request(theme=system)
-        with patch.object(settings, "LIVEVIEW_CONFIG", {}, create=True):
+        with patch.object(settings, "DJUST_CONFIG", {}):
             tmpl = resolve_component_template(request, "alert")
         assert "themes/" not in tmpl.origin.name
         assert "djust_theming/components/alert.html" in tmpl.origin.name

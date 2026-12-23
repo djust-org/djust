@@ -135,7 +135,7 @@ class TestW001SeesThemNow:
     def test_a_user_preset_with_a_faint_input_border_is_warned(self, settings):
         from unittest.mock import patch
 
-        settings.LIVEVIEW_CONFIG = {"theme": {"preset": "user_weak_input"}}
+        settings.DJUST_CONFIG = {"theme": {"preset": "user_weak_input"}}
         settings.DJUST_THEMING = {}
         preset = self._bad_preset()
         with patch("djust.theming.checks.get_registry") as registry:

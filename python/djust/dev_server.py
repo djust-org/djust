@@ -162,7 +162,7 @@ class HotReloadServer:
         # In your Django app startup (apps.py or settings.py):
         from djust.dev_server import hot_reload_server
 
-        if settings.DEBUG and settings.LIVEVIEW_CONFIG.get('hot_reload', True):
+        if settings.DEBUG and settings.DJUST_CONFIG.get('hot_reload', True):
             hot_reload_server.start(
                 watch_dirs=[settings.BASE_DIR],
                 on_change=broadcast_reload_to_clients

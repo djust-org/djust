@@ -131,7 +131,7 @@ a11y = [
     "playwright>=1.40,<2",
     "axe-playwright-python>=0.1.9,<0.2",
 ]
-# LIVEVIEW_CONFIG["tracing"]: spans and histograms go to whatever OpenTelemetry
+# DJUST_CONFIG["tracing"]: spans and histograms go to whatever OpenTelemetry
 # SDK the app configures; djust needs only the API. 1.30 is the first release
 # whose histograms take bucket boundaries as advice. Not in `all`: it does
 # nothing until the app sets up an SDK and exporter.

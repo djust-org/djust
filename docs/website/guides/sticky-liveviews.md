@@ -201,11 +201,11 @@ and skips the render only when none names `live_render` and every
   `component_thumbnail` keeps the render);
 - a library that registers only filters, or the filters loaded from one
   with `{% load name from library %}`;
-- a library your project lists in `LIVEVIEW_CONFIG`:
+- a library your project lists in `DJUST_CONFIG`:
 
 ```python
 # Template tag libraries whose tags never embed a child view.
-LIVEVIEW_CONFIG = {"childless_tag_libraries": ["myapp_tags"]}
+DJUST_CONFIG = {"childless_tag_libraries": ["myapp_tags"]}
 ```
 
 List only libraries whose tags never render `{% live_render %}`, or a

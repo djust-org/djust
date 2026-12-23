@@ -669,7 +669,7 @@ list below), so existing apps keep working. To **opt out** (e.g. you wire your
 own external TurboNav), set it to `False`:
 
 ```python
-LIVEVIEW_CONFIG = {"auto_navigate": False}
+DJUST_CONFIG = {"auto_navigate": False}
 ```
 
 > On djust **1.0.x** this was opt-in (`auto_navigate` defaulted to `False`); set
@@ -701,7 +701,7 @@ Opt a single link out with `data-no-navigate`:
 
 `auto_navigate` is on by default and changes the behavior of *every* in-app
 link, so the fall-through list above is the contract. Opt out with
-`LIVEVIEW_CONFIG = {"auto_navigate": False}`. `dj-navigate` remains the
+`DJUST_CONFIG = {"auto_navigate": False}`. `dj-navigate` remains the
 explicit, per-link form.
 
 ## Example: Search with URL State

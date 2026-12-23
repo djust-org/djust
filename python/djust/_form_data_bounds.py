@@ -11,7 +11,7 @@ reaches Django's 1000-field limit in ten seconds and a hundred thousand keys in 
 and every event after that copies and filters all of it.
 
 So the bound lives where the data is KEPT, not where a frame is read. Three settings, in
-``LIVEVIEW_CONFIG``; the first two default to Django's own numbers:
+``DJUST_CONFIG``; the first two default to Django's own numbers:
 
 * ``max_form_fields`` (1000): how many keys a form's data may hold beyond the fields it declares;
 * ``max_form_data_size`` (2,621,440): how many characters its keys and values may add up to;
@@ -85,7 +85,7 @@ _MAX_WEIGH_NESTING = 1000
 def limits() -> Tuple[int, int]:
     """``(max_form_fields, max_form_data_size)``, ``0`` meaning no limit.
 
-    Read on every call so a ``LIVEVIEW_CONFIG`` change (a test, a reload) takes effect at once. The
+    Read on every call so a ``DJUST_CONFIG`` change (a test, a reload) takes effect at once. The
     config validates both when it loads: a value that is not a non-negative integer is the default,
     never "unlimited", so a typo cannot remove a bound.
     """

@@ -937,7 +937,7 @@ class _Cases:
         """
         query = {"note": "hello", "x1": "1", "x2": "2", "x3": "3", "x4": "4"}
         config = {"rate_limit": {"rate": 10**9, "burst": 10**9}, "max_form_fields": 1}
-        with override_settings(LIVEVIEW_CONFIG=config):
+        with override_settings(DJUST_CONFIG=config):
             seen = await self.visit("NoteFields", query)
         assert not seen.failed
         params, _uri, errors = CALLS[-1]
@@ -1129,8 +1129,8 @@ def _stateless():
     """The stateless config ON TOP OF whatever a test already set (it must not undo a limit)."""
     from django.conf import settings
 
-    current = dict(getattr(settings, "LIVEVIEW_CONFIG", None) or {})
-    return override_settings(LIVEVIEW_CONFIG={**current})
+    current = dict(getattr(settings, "DJUST_CONFIG", None) or {})
+    return override_settings(DJUST_CONFIG={**current})
 
 
 class TestFallbackPost(_Cases):

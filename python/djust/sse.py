@@ -553,7 +553,7 @@ class SSESession:
         # another owner may take the id; ``active`` stays True through the
         # linger so in-flight POSTs still dispatch.
         self._stream_closed = False
-        # Built from ``LIVEVIEW_CONFIG["rate_limit"]`` like the WebSocket's,
+        # Built from ``DJUST_CONFIG["rate_limit"]`` like the WebSocket's,
         # now that every POSTed frame is charged to it (ADR-044 D7).
         from .config import config as _djust_config
 

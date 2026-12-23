@@ -169,9 +169,7 @@ ROUTES = {
 def _levers():
     EVENTS.clear()
     REVOKED.clear()
-    with override_settings(
-        ROOT_URLCONF=__name__, DJUST_TENANTS=None, LIVEVIEW_ALLOWED_MODULES=[__name__]
-    ):
+    with override_settings(ROOT_URLCONF=__name__, LIVEVIEW_ALLOWED_MODULES=[__name__]):
         yield
     EVENTS.clear()
     REVOKED.clear()

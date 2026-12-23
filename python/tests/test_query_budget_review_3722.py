@@ -9,7 +9,7 @@ finding of the fresh-context review, written first and seen red on the branch:
 2. ``djust_audit`` printed invalid budgets as valid and ``--json`` crashed;
 3. smoke counted an event's object-permission queries and run time did not, and a
    misspelt handler name raised in smoke but was silent at run time;
-5. an invalid ``LIVEVIEW_CONFIG["query_budget"]`` failed at request time.
+5. an invalid ``DJUST_CONFIG["query_budget"]`` failed at request time.
 
 Plus the structural pin: one reader (``declared_budget``) for the attribute.
 """
@@ -99,7 +99,7 @@ def _smoke_fails(views, test="test_smoke_event_queries", **attrs):
 @pytest.fixture
 def warned(caplog, settings):
     # An explicit view's failures log value-free (ADR-038) unless the server log is opted in.
-    settings.LIVEVIEW_CONFIG = {**getattr(settings, "LIVEVIEW_CONFIG", {}), **DETAIL}
+    settings.DJUST_CONFIG = {**getattr(settings, "DJUST_CONFIG", {}), **DETAIL}
     caplog.set_level(logging.WARNING, logger=LOGGER)
     return lambda: [r.getMessage() for r in caplog.records if r.name == LOGGER]
 
@@ -287,7 +287,7 @@ class TestAnInvalidConfigValue:
     def test_the_startup_check_reports_it(self, bad):
         from djust.checks.configuration import check_configuration
 
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": bad}):
+        with override_settings(DJUST_CONFIG={"query_budget": bad}):
             ids = [m.id for m in check_configuration(None)]
         assert "djust.C029" in ids
 
@@ -295,32 +295,31 @@ class TestAnInvalidConfigValue:
     def test_a_valid_value_passes(self, good):
         from djust.checks.configuration import check_configuration
 
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": good}):
+        with override_settings(DJUST_CONFIG={"query_budget": good}):
             assert "djust.C029" not in [m.id for m in check_configuration(None)]
 
     @pytest.mark.parametrize("bad", [True, "WARN", 1])
     def test_a_request_never_fails_over_it(self, bad, warned):
         """The request path degrades to ``warn`` and says so once."""
         V = view({"mount": 0}, spend=1)
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": bad}):
+        with override_settings(DJUST_CONFIG={"query_budget": bad}):
             LiveViewTestClient(V).mount()
             LiveViewTestClient(V).mount()
         messages = warned()
-        assert sum("LIVEVIEW_CONFIG['query_budget']" in m for m in messages) == 1
+        assert sum("DJUST_CONFIG['query_budget']" in m for m in messages) == 1
 
     def test_the_invalid_value_is_logged_once_across_many_calls(self, warned):
         """The gate: ``mode()`` runs on every metered hop, and says it once."""
         from djust._query_budget import mode
 
-        with override_settings(LIVEVIEW_CONFIG={"query_budget": "WARN"}):
+        with override_settings(DJUST_CONFIG={"query_budget": "WARN"}):
             assert [mode() for _ in range(5)] == ["warn"] * 5
-        assert len([m for m in warned() if "LIVEVIEW_CONFIG['query_budget']" in m]) == 1
+        assert len([m for m in warned() if "DJUST_CONFIG['query_budget']" in m]) == 1
 
     def test_the_check_can_be_suppressed(self, settings):
         from djust.checks.configuration import check_configuration
 
-        settings.DJUST_CONFIG = {"suppress_checks": ["C029"]}
-        settings.LIVEVIEW_CONFIG = {"query_budget": True}
+        settings.DJUST_CONFIG = {"suppress_checks": ["C029"], "query_budget": True}
         assert "djust.C029" not in [m.id for m in check_configuration(None)]
 
 

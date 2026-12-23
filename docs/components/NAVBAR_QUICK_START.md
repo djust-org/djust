@@ -311,7 +311,7 @@ Use the explicit `'plain'` value for this component. The configured `None`
 value means plain form markup to the form adapter, but this navbar's renderer
 uses the default Bootstrap branch when its setting is `None`.
 
-For a site-wide choice, set `LIVEVIEW_CONFIG['css_framework']` in Django
+For a site-wide choice, set `DJUST_CONFIG['css_framework']` in Django
 settings instead of changing the process-wide config at runtime.
 
 ## Troubleshooting

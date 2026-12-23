@@ -23,7 +23,7 @@ keep `DEBUG=True`, install `watchdog`, and HVR works. No
 
 ```python
 # settings.py (defaults shown — all True out of the box)
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "hot_reload": True,                # file watcher on
     "hot_reload_auto_enable": True,    # call enable_hot_reload() from DjustConfig.ready()
     "hvr_enabled": True,               # v0.6.1 — state-preserving reload
@@ -50,7 +50,7 @@ loop), opt out with:
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {"hot_reload_auto_enable": False}
+DJUST_CONFIG = {"hot_reload_auto_enable": False}
 ```
 
 You can still call `enable_hot_reload()` yourself from any AppConfig.
@@ -206,7 +206,7 @@ makes HVR behave the same as a cold start.
 ## Configuration
 
 ```python
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     # Master switch (default True). Disable to restore pre-v0.6.1
     # behavior (full page reload on every .py change).
     "hvr_enabled": True,

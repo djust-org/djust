@@ -102,9 +102,8 @@ def _is_production() -> bool:
 def _is_check_suppressed(check_id: str) -> bool:
     """Return True if the user has suppressed *check_id* via settings.
 
-    Users can add ``suppress_checks`` to ``DJUST_CONFIG`` (or
-    ``LIVEVIEW_CONFIG``) to silence informational checks that are noisy for
-    projects that deliberately don't use the checked feature::
+    Users can add ``suppress_checks`` to ``DJUST_CONFIG`` to
+    silence informational checks that are noisy for projects that deliberately don't use the checked feature::
 
         # settings.py
         DJUST_CONFIG = {
@@ -115,13 +114,9 @@ def _is_check_suppressed(check_id: str) -> bool:
     are accepted; comparison is case-insensitive.
     """
     try:
-        from django.conf import settings
+        from ..config import get_djust_config
 
-        suppressed = (
-            getattr(settings, "DJUST_CONFIG", {}).get("suppress_checks")
-            or getattr(settings, "LIVEVIEW_CONFIG", {}).get("suppress_checks")
-            or []
-        )
+        suppressed = get_djust_config().get("suppress_checks") or []
     except Exception:
         return False
 

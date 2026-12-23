@@ -546,7 +546,7 @@ class TestTheMessagesNameTheSetting:
     def test_the_production_warning_names_which_one_is_zero(self, key, caplog):
         others = {k: 10 for k in TestConfigSetValidatesTheLimits.KEYS if k != key}
         with caplog.at_level(logging.WARNING, logger="djust.config"):
-            with override_settings(DEBUG=False, LIVEVIEW_CONFIG={**others, key: 0}):
+            with override_settings(DEBUG=False, DJUST_CONFIG={**others, key: 0}):
                 pass
         text = [r.getMessage() for r in caplog.records if "no limit" in r.getMessage()]
         assert text, caplog.records
@@ -557,7 +557,7 @@ class TestTheMessagesNameTheSetting:
         with caplog.at_level(logging.WARNING, logger="djust.config"):
             with override_settings(
                 DEBUG=False,
-                LIVEVIEW_CONFIG={"max_form_fields": 0, "max_form_members": 0},
+                DJUST_CONFIG={"max_form_fields": 0, "max_form_members": 0},
             ):
                 pass
         line = " ".join(r.getMessage() for r in caplog.records if "no limit" in r.getMessage())

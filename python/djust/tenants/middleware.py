@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Callable, Iterator, Optional
 
 from django.http import Http404
 
+from ..config import tenancy_configured, tenant_required_by_settings
 from .resolvers import get_tenant_resolver
 
 if TYPE_CHECKING:
@@ -82,23 +83,22 @@ class TenantMiddleware:
             'djust.tenants.middleware.TenantMiddleware',
         ]
 
-        DJUST_TENANTS = {
-            'RESOLVER': 'subdomain',
-            'REQUIRED': True,  # Raise 404 if no tenant found
+        DJUST_CONFIG = {
+            'TENANT_RESOLVER': 'subdomain',
+            'TENANT_REQUIRED': True,  # Raise 404 if no tenant found
         }
 
     The middleware will:
     1. Resolve tenant using configured resolver
     2. Set request.tenant
     3. Set thread-local tenant (for use outside request context)
-    4. Optionally raise 404 if REQUIRED=True and no tenant found
+    4. Optionally raise 404 if TENANT_REQUIRED=True and no tenant found
     """
 
     def __init__(self, get_response: Callable[["HttpRequest"], "HttpResponse"]) -> None:
         self.get_response = get_response
 
-        # Short-circuit: when neither DJUST_CONFIG['TENANT_RESOLVER'] nor
-        # DJUST_TENANTS is configured, the middleware is effectively a
+        # Short-circuit: when DJUST_CONFIG has no TENANT_* key, the middleware is effectively a
         # no-op — it would call SubdomainResolver, get back None, set
         # request.tenant=None, set+clear a thread-local, and run the
         # required-gate (which is False by default). For consumers who
@@ -106,11 +106,7 @@ class TenantMiddleware:
         # deploys, scaffold starters, demo apps), that's pure overhead
         # on every request. Detect once at boot, switch __call__ to a
         # straight passthrough.
-        from django.conf import settings
-
-        djust_config = getattr(settings, "DJUST_CONFIG", {}) or {}
-        djust_tenants = getattr(settings, "DJUST_TENANTS", {}) or {}
-        self._enabled = "TENANT_RESOLVER" in djust_config or bool(djust_tenants)
+        self._enabled = tenancy_configured()
 
         self.resolver: Optional["TenantResolver"]
         if self._enabled:
@@ -140,17 +136,7 @@ class TenantMiddleware:
         # Set in thread-local storage (for use outside views)
         set_current_tenant(tenant)
 
-        # Check if tenant is required — check both DJUST_CONFIG (core) and
-        # DJUST_TENANTS (standalone compat) settings
-        from django.conf import settings
-
-        config = getattr(settings, "DJUST_TENANTS", {})
-        required = config.get("REQUIRED", False)
-        if not required:
-            djust_config = getattr(settings, "DJUST_CONFIG", {})
-            required = djust_config.get("TENANT_REQUIRED", False)
-
-        if required and not tenant:
+        if not tenant and tenant_required_by_settings():
             raise Http404("Tenant not found")
 
         try:

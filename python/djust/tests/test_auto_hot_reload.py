@@ -104,7 +104,7 @@ def test_ready_skips_when_pytest_env_var_is_set():
 
 
 def test_ready_skips_when_hot_reload_auto_enable_is_false(fresh_config):
-    """``LIVEVIEW_CONFIG['hot_reload_auto_enable'] = False`` opts out of auto-enable."""
+    """``DJUST_CONFIG['hot_reload_auto_enable'] = False`` opts out of auto-enable."""
     fresh_config.set("hot_reload_auto_enable", False)
     app = _make_app_config()
     with _no_pytest_env(), mock.patch("djust.enable_hot_reload") as mock_enable:
@@ -238,7 +238,7 @@ def test_warm_filter_bridge_sets_the_bridge_guard():
 
 
 def test_warm_filter_bridge_opt_out(fresh_config):
-    """``LIVEVIEW_CONFIG['filter_bridge_warm'] = False`` skips the warm (gate-off):
+    """``DJUST_CONFIG['filter_bridge_warm'] = False`` skips the warm (gate-off):
     the bridge guard is NOT flipped and the method reports it didn't run."""
     from djust import template_filters
 
@@ -277,7 +277,7 @@ _SETUP_LIKE_PYTEST_DJANGO = textwrap.dedent(
         INSTALLED_APPS=["django.contrib.contenttypes", "django.contrib.auth", "djust"],
         DATABASES={"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}},
         TEMPLATES=[{"BACKEND": "django.template.backends.django.DjangoTemplates"}],
-        LIVEVIEW_CONFIG={"filter_bridge_warm": False},
+        DJUST_CONFIG={"filter_bridge_warm": False},
     )
     import django
     django.setup()

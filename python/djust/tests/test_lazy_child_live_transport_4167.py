@@ -27,9 +27,7 @@ pytestmark = [pytest.mark.django_db(transaction=True)]
 
 MODULE = __name__
 PATH = "/lazy-4167/"
-WS_SETTINGS = dict(
-    LIVEVIEW_ALLOWED_MODULES=[MODULE], DEBUG=False, DJUST_CONFIG={}, DJUST_TENANTS={}
-)
+WS_SETTINGS = dict(LIVEVIEW_ALLOWED_MODULES=[MODULE], DEBUG=False, DJUST_CONFIG={})
 
 
 class LazyChild(LiveView):

@@ -138,14 +138,12 @@ Batch patch operations now report which specific patch indices failed:
 
 The debug panel automatically intercepts `console.warn` calls with the `[LiveView]` prefix and surfaces them as a warning badge on the debug button. This means VDOM patch warnings and other LiveView issues are visible without having the browser console open.
 
-Configure auto-open behavior in your template:
+To open the panel on the first warning, set this in your Django settings:
 
-```html
-<script>
-window.LIVEVIEW_CONFIG = {
-    debug_auto_open_on_error: true  // Auto-open debug panel on first warning
-};
-</script>
+```python
+DJUST_CONFIG = {
+    "debug_auto_open_on_error": True,
+}
 ```
 
 ## Latency Simulator

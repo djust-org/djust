@@ -1107,7 +1107,7 @@ Enable debug output for troubleshooting:
 
 ```python
 # In settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     'debug_vdom': True,  # Enable VDOM debug logs
 }
 

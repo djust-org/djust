@@ -40,7 +40,7 @@ MOD = __name__
 
 
 def limits(fields=None, size=None, **extra):
-    """A LIVEVIEW_CONFIG that sets the two limits (``None`` keeps the default) and no rate limit."""
+    """A DJUST_CONFIG that sets the two limits (``None`` keeps the default) and no rate limit."""
     cfg: Dict[str, Any] = {
         "rate_limit": {"rate": 10**9, "burst": 10**9},
         **extra,
@@ -49,7 +49,7 @@ def limits(fields=None, size=None, **extra):
         cfg["max_form_fields"] = fields
     if size is not None:
         cfg["max_form_data_size"] = size
-    return override_settings(LIVEVIEW_CONFIG=cfg)
+    return override_settings(DJUST_CONFIG=cfg)
 
 
 UNLIMITED = {"max_form_fields": 0, "max_form_data_size": 0}
@@ -426,12 +426,12 @@ class TestParamsForm:
 
 class TestConfigValidation:
     def test_defaults_survive_a_reload_with_nothing_set(self):
-        with override_settings(LIVEVIEW_CONFIG={}):
+        with override_settings(DJUST_CONFIG={}):
             assert djust_config.get("max_form_fields") == 1000
 
     def test_the_unlimited_warning_is_for_production_only(self, caplog):
         with caplog.at_level(logging.WARNING, logger="djust.config"):
-            with override_settings(DEBUG=False, LIVEVIEW_CONFIG=UNLIMITED):
+            with override_settings(DEBUG=False, DJUST_CONFIG=UNLIMITED):
                 pass
         assert any(
             "max_form_fields" in r.getMessage() and "no limit" in r.getMessage()

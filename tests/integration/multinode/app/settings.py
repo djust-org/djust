@@ -107,6 +107,7 @@ else:
     CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 
 DJUST_CONFIG = {
+    "hot_reload_auto_enable": False,
     "TENANT_RESOLVER": "header",
     "TENANT_HEADER": "X-Tenant-ID",
 }
@@ -128,7 +129,6 @@ elif _store is not None:  # pragma: no cover - a harness typo
 DJUST_STATE_SAVE_INTERVAL = CONFIG.get("save_interval", 0)
 
 LIVEVIEW_ALLOWED_MODULES = ["tests.integration.multinode.app.views"]
-LIVEVIEW_CONFIG = {"hot_reload_auto_enable": False}
 
 LOGGING = {
     "version": 1,

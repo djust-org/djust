@@ -98,7 +98,7 @@ urlpatterns = [
 @contextlib.contextmanager
 def _settings(pool: Any = None) -> Iterator[None]:
     """The #4162 harness settings for this module; ``pool`` turns the worker
-    pool on (``LIVEVIEW_CONFIG["worker_threads"]``)."""
+    pool on (``DJUST_CONFIG["worker_threads"]``)."""
     from djust.config import config as djust_config
 
     with harness.ws_settings(MODULE, ROOT_URLCONF=MODULE):

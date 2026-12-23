@@ -1,7 +1,7 @@
 """AudioMixin's per-view manifest cache under concurrency (free-threaded 3.14t).
 
 ``AudioMixin`` builds its sound manifest once per view and reuses it on every
-render. With ``LIVEVIEW_CONFIG["worker_threads"]`` and several event loops,
+render. With ``DJUST_CONFIG["worker_threads"]`` and several event loops,
 renders run on many threads at once, and on 3.14t nothing serialises them but
 djust's own locks. These tests drive the cache from several threads at once:
 the manifest must be built exactly once per view, every render must see the

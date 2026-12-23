@@ -78,9 +78,7 @@ async def _collect(socket, until):
 async def test_notify_released_activity_event_requires_fresh_authorization(monkeypatch, session):
     BUMPS.clear()
     monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=False, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)
@@ -194,9 +192,7 @@ async def test_notify_released_event_failures_log_value_free_for_explicit_views(
     import logging
 
     RAN.clear()
-    with override_settings(
-        LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_TENANTS=None, DJUST_CONFIG={}
-    ):
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=debug, DJUST_CONFIG={}):
         request = await sync_to_async(make_request)()
         socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
         socket.scope.update(session=request.session, user=request.user, tenant=None)

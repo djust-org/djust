@@ -60,7 +60,7 @@ _CHILD = textwrap.dedent(
             "BACKEND": "django.template.backends.django.DjangoTemplates",
             "DIRS": [],
         }],
-        LIVEVIEW_CONFIG={},
+        DJUST_CONFIG={},
     )
     django.setup()
     from djust import _rust

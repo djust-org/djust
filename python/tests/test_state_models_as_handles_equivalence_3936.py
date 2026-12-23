@@ -159,7 +159,7 @@ def _render_change_diff(source: str, factory, flag: bool) -> str:
     from django.db import transaction
 
     # The change is rolled back, so the flag-on and flag-off runs start from the same rows.
-    with override_settings(LIVEVIEW_CONFIG=config), transaction.atomic():
+    with override_settings(DJUST_CONFIG=config), transaction.atomic():
         client = LiveViewTestClient(_view(source, factory))
         client.mount()
         view = client.view_instance

@@ -274,14 +274,14 @@ class TestInvalidation:
         assert "first_name" in proxy_of(form).data
 
     def test_sensitive_field_types_in_the_config_is_followed(self):
-        """``LIVEVIEW_CONFIG["sensitive_field_types"]`` is read by the TYPE floor, past the floor tuple."""
+        """``DJUST_CONFIG["sensitive_field_types"]`` is read by the TYPE floor, past the floor tuple."""
         form = user_form({"username": "u", "email": "e@x.y"})
-        with override_settings(LIVEVIEW_CONFIG={"sensitive_field_types": []}):
+        with override_settings(DJUST_CONFIG={"sensitive_field_types": []}):
             assert "email" in proxy_of(form).data
-        with override_settings(LIVEVIEW_CONFIG={"sensitive_field_types": ["EmailField"]}):
+        with override_settings(DJUST_CONFIG={"sensitive_field_types": ["EmailField"]}):
             assert "email" not in proxy_of(form).data
             assert uncached(form) == {"username": "u"}
-        with override_settings(LIVEVIEW_CONFIG={"sensitive_field_types": []}):
+        with override_settings(DJUST_CONFIG={"sensitive_field_types": []}):
             assert "email" in proxy_of(form).data
 
     def test_the_optout_set_is_followed(self, monkeypatch):
@@ -523,7 +523,7 @@ class TestCachedEqualsUncachedAfterEveryStep:
             types = getattr(holder, "_types", [])
             with override_settings(
                 DJUST_SENSITIVE_FIELDS=sensitive,  # [] = none configured
-                LIVEVIEW_CONFIG={"sensitive_field_types": types},
+                DJUST_CONFIG={"sensitive_field_types": types},
             ):
                 memo_before = holder.__dict__.get(serialization._DATA_FLOOR_MEMO_ATTR)
                 got = proxy_of(holder).data

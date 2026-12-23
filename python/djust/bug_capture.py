@@ -24,7 +24,7 @@ A capture is built from the states the caller supplies::
 The debug panel's State tab has a Share button that builds the same blob in the
 browser from the history it keeps: the selected event's state, the state before
 it and the patches that event's response carried, with the names in
-``LIVEVIEW_CONFIG['bug_capture_default_scrub']`` left out (#4184). djust 2.0
+``DJUST_CONFIG['bug_capture_default_scrub']`` left out (#4184). djust 2.0
 removed ``encode_view_state()`` and ``time_travel_excluded_fields`` with
 time-travel debugging: they read the per-view time-travel buffer, which no
 longer exists.
@@ -166,7 +166,7 @@ class BugCapture:
         Returns:
             A URL-safe string of the form ``djbug1.<base64url>`` — or,
             when a snapshot store is configured AND the payload exceeds
-            ``LIVEVIEW_CONFIG['bug_capture_inline_limit']``,
+            ``DJUST_CONFIG['bug_capture_inline_limit']``,
             ``djbug1.store.<opaque-id>`` with the payload written to the
             store instead. With no store configured (the default) the
             result is always the inline form, however large.
@@ -197,7 +197,7 @@ class BugCapture:
                 return f"{WIRE_VERSION}.{STORE_MARKER}{snapshot_id}"
             logger.info(
                 "BugCapture: encoded payload is %d base64 characters, over the "
-                "inline limit of %d, and no LIVEVIEW_CONFIG['bug_capture_store'] "
+                "inline limit of %d, and no DJUST_CONFIG['bug_capture_store'] "
                 "is configured — emitting the full inline blob. Long blobs get "
                 "truncated by browsers, proxies and issue trackers; configure a "
                 "snapshot store (see djust.bug_capture_store) to emit a short "
@@ -388,7 +388,7 @@ def _resolve_stored_payload(snapshot_id: str) -> str:
     if store is None:
         raise ValueError(
             "BugCapture blob references a snapshot store, but no store is "
-            "configured. Set LIVEVIEW_CONFIG['bug_capture_store'] to the same "
+            "configured. Set DJUST_CONFIG['bug_capture_store'] to the same "
             "store the blob was encoded against."
         )
 

@@ -2,7 +2,7 @@
 
 An SSE session queues every frame for its stream generator. When the client
 reads slowly the queue grows; its bytes are now bounded by
-``LIVEVIEW_CONFIG["max_outbound_buffer_bytes"]``. Past the bound the waiting
+``DJUST_CONFIG["max_outbound_buffer_bytes"]``. Past the bound the waiting
 frames are dropped and the stream ends, so ``EventSource`` reconnects with the
 same id and the reconnect mount resynchronises the page.
 
@@ -38,7 +38,7 @@ def _size(frame: dict) -> int:
 
 
 def _session(limit: int) -> SSESession:
-    with override_settings(LIVEVIEW_CONFIG={"max_outbound_buffer_bytes": limit}):
+    with override_settings(DJUST_CONFIG={"max_outbound_buffer_bytes": limit}):
         return SSESession(str(uuid.uuid4()))
 
 
@@ -181,9 +181,7 @@ def _get(sid: str):
     return request
 
 
-@override_settings(
-    ALLOWED_HOSTS=["example.com"], LIVEVIEW_CONFIG={"max_outbound_buffer_bytes": 1000}
-)
+@override_settings(ALLOWED_HOSTS=["example.com"], DJUST_CONFIG={"max_outbound_buffer_bytes": 1000})
 @pytest.mark.asyncio
 async def test_overflow_ends_the_stream_and_the_same_id_reconnects(_registry):
     sid = str(uuid.uuid4())
@@ -212,9 +210,7 @@ async def test_overflow_ends_the_stream_and_the_same_id_reconnects(_registry):
     fresh.shutdown()
 
 
-@override_settings(
-    ALLOWED_HOSTS=["example.com"], LIVEVIEW_CONFIG={"max_outbound_buffer_bytes": 1000}
-)
+@override_settings(ALLOWED_HOSTS=["example.com"], DJUST_CONFIG={"max_outbound_buffer_bytes": 1000})
 @pytest.mark.asyncio
 async def test_overflow_ends_a_stream_that_is_mid_write(_registry):
     """The usual shape: the stream is parked writing a frame to a slow client."""

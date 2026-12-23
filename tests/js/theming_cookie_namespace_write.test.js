@@ -13,7 +13,7 @@
  *
  * These tests load `theme.js` inside a JSDOM, set
  * `window.__djust_theme_cookie_prefix` (the global the inline anti-FOUC
- * script populates from `LIVEVIEW_CONFIG['theme']['cookie_namespace']`),
+ * script populates from `DJUST_CONFIG['theme']['cookie_namespace']`),
  * trigger each write entry-point, and assert the cookie jar contains the
  * namespaced name and NOT the unprefixed legacy name.
  *

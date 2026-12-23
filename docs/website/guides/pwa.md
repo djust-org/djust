@@ -222,17 +222,11 @@ An explicit-exposure page is not written to the worker's shell or VDOM cache
 unless its view sets `sw_cacheable = True`; see
 [Which pages the worker caches](service-worker.md#which-pages-the-worker-caches-20).
 
-There are two settings surfaces, and which one applies depends on the consumer:
-
-- **`DJUST_CONFIG` flat `PWA_*` keys** (below) are read by `PWAMixin.get_pwa_config()`,
-  `PWAManifestGenerator` / `manifest_view`, and `ServiceWorkerGenerator` /
-  `service_worker_view`. The two views only take effect once you route them in
-  `urls.py`.
-- **Plain Django settings `DJUST_PWA_*`** are what the template tags
-  (`{% djust_pwa_head %}`, `{% djust_pwa_manifest %}`) and `generate_sw` read.
-  They do **not** read `DJUST_CONFIG`.
-
-There is no `DJUST_PWA` dict setting.
+Every `PWA_*` setting is a key of `DJUST_CONFIG`. The template tags
+(`{% djust_pwa_head %}`, `{% djust_pwa_manifest %}`), `generate_sw`,
+`PWAMixin.get_pwa_config()`, `PWAManifestGenerator` / `manifest_view` and
+`ServiceWorkerGenerator` / `service_worker_view` all read them there. The two
+views only take effect once you route them in `urls.py`.
 
 ```python
 # settings.py
@@ -263,9 +257,8 @@ Unknown `PWA_CACHE_STRATEGY` values silently fall back to `cache_first`.
 
 The template tags take their values from their arguments
 (`{% djust_pwa_head name="My App" theme_color="#007bff" %}`) and fall back to
-these plain Django settings when an argument is not passed: `DJUST_PWA_NAME`,
-`DJUST_PWA_SHORT_NAME`, `DJUST_PWA_DESCRIPTION`, `DJUST_PWA_THEME_COLOR`,
-`DJUST_PWA_BACKGROUND_COLOR`.
+`PWA_NAME`, `PWA_SHORT_NAME`, `PWA_DESCRIPTION`, `PWA_THEME_COLOR` and
+`PWA_BACKGROUND_COLOR` when an argument is not passed.
 
 ## Offline Storage
 

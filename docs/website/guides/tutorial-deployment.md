@@ -393,7 +393,7 @@ exception detail for server sinks:
 
 ```python
 # settings.py
-LIVEVIEW_CONFIG = {
+DJUST_CONFIG = {
     "log_exception_detail": True,
 }
 ```

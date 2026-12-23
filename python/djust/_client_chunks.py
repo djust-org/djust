@@ -77,7 +77,7 @@ def client_bundle_urls() -> Tuple[str, Dict[str, str]]:
     """The injected bundle's URL and ``{chunk name: URL}`` (empty for the full bundle).
 
     Minified unless ``DEBUG`` (``DJUST_CLIENT_JS_MINIFIED`` overrides);
-    ``LIVEVIEW_CONFIG['client_bundle'] = 'full'`` selects the single bundle,
+    ``DJUST_CONFIG['client_bundle'] = 'full'`` selects the single bundle,
     which loads no chunks.
     """
     from django.conf import settings
@@ -89,7 +89,7 @@ def client_bundle_urls() -> Tuple[str, Dict[str, str]]:
     full_bundle = config.get("client_bundle", "core") == "full"
     # Every page load asked staticfiles for the same 17 URLs (#4400). They are
     # kept while render caches are on (``DEBUG`` off); any settings change
-    # (``STATIC_URL``, ``STORAGES``, ``LIVEVIEW_CONFIG`` ...) forgets them.
+    # (``STATIC_URL``, ``STORAGES``, ``DJUST_CONFIG`` ...) forgets them.
     if not render_caches_enabled():
         return _bundle_urls(use_min, full_bundle)
     key = (use_min, full_bundle, settings.STATIC_URL)
