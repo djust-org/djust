@@ -36,19 +36,19 @@ function createDom(bodyHtml = '') {
 describe('dj-track-static', () => {
     let dom;
 
-    it('does not fire dj:stale-assets when asset URLs are unchanged', () => {
+    it('does not fire djust:stale-assets when asset URLs are unchanged', () => {
         dom = createDom(`<script dj-track-static src="/static/app.abc.js"></script>`);
         const events = [];
-        dom.window.document.addEventListener('dj:stale-assets', (e) => events.push(e.detail));
+        dom.window.document.addEventListener('djust:stale-assets', (e) => events.push(e.detail));
 
         dom.window.document.dispatchEvent(new dom.window.CustomEvent('djust:ws-reconnected'));
         expect(events.length).toBe(0);
     });
 
-    it('fires dj:stale-assets when a tracked asset URL changes across reconnect', () => {
+    it('fires djust:stale-assets when a tracked asset URL changes across reconnect', () => {
         dom = createDom(`<script id="a" dj-track-static src="/static/app.abc.js"></script>`);
         const events = [];
-        dom.window.document.addEventListener('dj:stale-assets', (e) => events.push(e.detail));
+        dom.window.document.addEventListener('djust:stale-assets', (e) => events.push(e.detail));
 
         // Server deployed new code — asset URL mutates.
         const el = dom.window.document.getElementById('a');
@@ -79,7 +79,7 @@ describe('dj-track-static', () => {
             <link id="l" dj-track-static rel="stylesheet" href="/static/css/app.222.css">
         `);
         const events = [];
-        dom.window.document.addEventListener('dj:stale-assets', (e) => events.push(e.detail));
+        dom.window.document.addEventListener('djust:stale-assets', (e) => events.push(e.detail));
 
         dom.window.document.getElementById('l').setAttribute('href', '/static/css/app.333.css');
         dom.window.document.dispatchEvent(new dom.window.CustomEvent('djust:ws-reconnected'));
@@ -97,7 +97,7 @@ describe('dj-track-static', () => {
 // ---------------------------------------------------------------------------
 // #2966 — a deploy is detected by the SERVER on reconnect. The page's tracked
 // URLs ride the reconnect mount frame (`track_static`); the mount reply's
-// `stale_static` fires dj:stale-assets or reloads. Driven through the real
+// `stale_static` fires djust:stale-assets or reloads. Driven through the real
 // LiveViewWebSocket mount() and handleMessage().
 // ---------------------------------------------------------------------------
 
@@ -178,10 +178,10 @@ describe('#2966 server-side stale-asset check', () => {
         expect(mountFrames(ws)[0].track_static).toBeUndefined();
     });
 
-    it('stale_static on the mount reply fires dj:stale-assets', async () => {
+    it('stale_static on the mount reply fires djust:stale-assets', async () => {
         const { dom, ws, reloads } = await loadWsPage(HEAD);
         const events = [];
-        dom.window.document.addEventListener('dj:stale-assets', (e) => events.push(e.detail));
+        dom.window.document.addEventListener('djust:stale-assets', (e) => events.push(e.detail));
         ws.primaryViewPath = 'test.views.Page';
         await ws.handleMessage({
             type: 'mount', view: 'test.views.Page', version: 1,
@@ -195,7 +195,7 @@ describe('#2966 server-side stale-asset check', () => {
         const { dom, ws, reloads } = await loadWsPage(
             '<script dj-track-static="reload" src="/static/js/app.0123456789ab.js"></script>');
         const events = [];
-        dom.window.document.addEventListener('dj:stale-assets', (e) => events.push(e.detail));
+        dom.window.document.addEventListener('djust:stale-assets', (e) => events.push(e.detail));
         ws.primaryViewPath = 'test.views.Page';
         await ws.handleMessage({
             type: 'mount', view: 'test.views.Page', version: 1,
@@ -208,7 +208,7 @@ describe('#2966 server-side stale-asset check', () => {
     it('a mount reply without stale_static does nothing', async () => {
         const { dom, ws, reloads } = await loadWsPage(HEAD);
         const events = [];
-        dom.window.document.addEventListener('dj:stale-assets', (e) => events.push(e.detail));
+        dom.window.document.addEventListener('djust:stale-assets', (e) => events.push(e.detail));
         ws.primaryViewPath = 'test.views.Page';
         await ws.handleMessage({ type: 'mount', view: 'test.views.Page', version: 1 });
         await ws.handleMessage({
@@ -301,10 +301,10 @@ describe('#2966 over SSE', () => {
         expect(new URL(opened[0], 'http://localhost').search.length).toBeLessThan(4500);
     });
 
-    it('stale_static on the SSE mount reply fires dj:stale-assets', async () => {
+    it('stale_static on the SSE mount reply fires djust:stale-assets', async () => {
         const { dom, sse, reloads } = loadSsePage(HEAD);
         const events = [];
-        dom.window.document.addEventListener('dj:stale-assets', (e) => events.push(e.detail));
+        dom.window.document.addEventListener('djust:stale-assets', (e) => events.push(e.detail));
         sse.connect('test.views.Page', {});
         await sse.handleMessage({
             type: 'mount', view: 'test.views.Page', version: 1,
@@ -318,7 +318,7 @@ describe('#2966 over SSE', () => {
         const { dom, sse, reloads } = loadSsePage(
             '<script dj-track-static="reload" src="/static/js/app.0123456789ab.js"></script>');
         const events = [];
-        dom.window.document.addEventListener('dj:stale-assets', (e) => events.push(e.detail));
+        dom.window.document.addEventListener('djust:stale-assets', (e) => events.push(e.detail));
         sse.connect('test.views.Page', {});
         await sse.handleMessage({
             type: 'mount', view: 'test.views.Page', version: 1,

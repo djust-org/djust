@@ -59,7 +59,7 @@ class Guarded(PresenceMixin, LiveView):
     exposure_policy = "explicit"
     login_required = False
     presence_key = ROOM
-    tick_interval = 20
+    tick_every = 0.02
     refusal = PermissionDenied
     template = '<div dj-root dj-view="' + MOD + '.Guarded">{{ shown }}</div>'
 

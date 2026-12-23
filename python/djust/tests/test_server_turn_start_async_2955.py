@@ -66,7 +66,7 @@ class PushWorkView(WorkView):
 
 
 class TickWorkView(WorkView):
-    tick_interval = 50
+    tick_every = 0.05
 
     def handle_tick(self):
         if "hook" not in RAN:

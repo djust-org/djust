@@ -280,8 +280,8 @@ changes are silent.
 
 **Mitigation:** if your dashboard must never miss an update, combine
 NOTIFY with a periodic `handle_tick()` that refreshes from the DB (set
-`tick_interval = 30_000` or similar on the view; `handle_tick()` only
-runs when `tick_interval` is set). NOTIFY
+`tick_every = 30` or similar on the view; `handle_tick()` only
+runs when `tick_every` is set). NOTIFY
 handles "instant" updates; `handle_tick()` serves as a catch-up for any
 missed events.
 

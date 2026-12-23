@@ -12,11 +12,11 @@ from djust.websocket import _snapshot_assigns
 
 
 class TickView(LiveView):
-    """Test view with tick_interval and handle_tick."""
+    """Test view with tick_every and handle_tick."""
 
     exposure_policy = "explicit"
     template = "<div dj-root>{{ count }}</div>"
-    tick_interval = 1000
+    tick_every = 1
 
     def mount(self, request, **kwargs):
         self.count = 0
@@ -31,7 +31,7 @@ class MutatingTickView(LiveView):
 
     exposure_policy = "explicit"
     template = "<div dj-root>{{ count }}</div>"
-    tick_interval = 1000
+    tick_every = 1
 
     def mount(self, request, **kwargs):
         self.count = 0
@@ -46,7 +46,7 @@ class ConditionalTickView(LiveView):
 
     exposure_policy = "explicit"
     template = "<div dj-root>{{ count }}</div>"
-    tick_interval = 1000
+    tick_every = 1
 
     def mount(self, request, **kwargs):
         self.count = 0

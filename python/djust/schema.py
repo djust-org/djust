@@ -450,7 +450,7 @@ DIRECTIVES: List[Dict[str, Any]] = [
         "name": "dj-track-static",
         "category": "performance",
         "description": "Detect stale static assets (script/link) after a WebSocket "
-        "reconnect and dispatch a dj:stale-assets event, or reload the page automatically "
+        "reconnect and dispatch a djust:stale-assets event, or reload the page automatically "
         "when the value is 'reload'.",
         "value": "(no value needed) | 'reload'",
         "example": "<script dj-track-static src=\"{% static 'js/app.abc123.js' %}\"></script>",
@@ -804,7 +804,7 @@ LIFECYCLE_METHODS: List[Dict[str, Any]] = [
     {
         "name": "handle_tick",
         "signature": "def handle_tick(self):",
-        "description": "Called periodically when tick_interval is set (in ms). "
+        "description": "Called periodically every tick_every seconds, when that is set. "
         "Use for polling or periodic updates.",
         "phase": "lifecycle",
         "required": False,
@@ -849,9 +849,9 @@ CLASS_ATTRIBUTES: List[Dict[str, Any]] = [
         "example": 'template = "<div>{{ count }}</div>"',
     },
     {
-        "name": "tick_interval",
-        "type": "Optional[int]",
-        "description": "Periodic tick interval in milliseconds (e.g., 2000 for 2s polling)",
+        "name": "tick_every",
+        "type": "Optional[float]",
+        "description": "Seconds between two handle_tick() calls (e.g., 2)",
     },
     {
         "name": "live_queries",
@@ -1894,9 +1894,9 @@ def _extract_view_schema(cls: type, base_classes: list) -> Dict[str, Any]:
 
     # Config
     config: Dict[str, Any] = {}
-    tick = getattr(cls, "tick_interval", None)
+    tick = getattr(cls, "tick_every", None)
     if isinstance(tick, (int, float)) and not isinstance(tick, bool):
-        config["tick_interval"] = tick
+        config["tick_every"] = tick
     temp = getattr(cls, "temporary_assigns", None)
     if temp and isinstance(temp, (dict, list, tuple)):
         config["temporary_assigns"] = list(temp.keys()) if isinstance(temp, dict) else list(temp)

@@ -557,13 +557,13 @@ def get_context_data(self, **kwargs):
 
 ## Server-Side Updates
 
-### Auto-refresh with `tick_interval`
+### Auto-refresh with `tick_every`
 
 For periodic updates, use server-side ticks — not client-side `setInterval`:
 
 ```python
 class DashboardView(LiveView):
-    tick_interval = 8000  # milliseconds
+    tick_every = 8  # seconds
 
     def handle_tick(self):
         """Called automatically every 8 seconds."""

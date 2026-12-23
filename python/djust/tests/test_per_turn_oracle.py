@@ -911,7 +911,7 @@ class Ticker(_Base):
     template = "<div dj-root><b>{{ ticks }}</b>" + TABLE + "</div>"
     ticks = state(0)
     items = state(default_factory=list)
-    tick_interval = 100
+    tick_every = 0.1
 
     def mount(self, request, **kwargs):
         self.items = rows(4)

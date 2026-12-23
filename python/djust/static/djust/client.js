@@ -20510,7 +20510,7 @@ window.djust.bindModelElements = bindModelElements;
         // point that dj-click / dj-change / dj-submit use
         // (11-event-handler.js exposes this as window.djust.handleEvent).
         const detail = { event: eventName, edge, target: container };
-        container.dispatchEvent(new CustomEvent('dj-viewport', {
+        container.dispatchEvent(new CustomEvent('djust:viewport', {
             bubbles: true,
             detail,
         }));
@@ -22000,7 +22000,7 @@ globalThis.djust.djDialog = {
 //     library re-rendering 50 times in 10ms produces one server event.
 //
 // Dispatch path:
-//   1. A local cancelable `dj-mutation-fire` CustomEvent bubbles from
+//   1. A local cancelable `djust:mutation` CustomEvent bubbles from
 //      the element, carrying detail={handler, payload}. Application
 //      code can preventDefault() to short-circuit the server call.
 //   2. If not cancelled, the payload is forwarded to the server via
@@ -22039,7 +22039,7 @@ function _installDjMutationFor(el) {
         if (!payload) return;
         // Local CustomEvent first — lets application code intercept or
         // short-circuit via preventDefault before the server roundtrip.
-        const ev = new CustomEvent('dj-mutation-fire', {
+        const ev = new CustomEvent('djust:mutation', {
             bubbles: true,
             cancelable: true,
             detail: { handler: handlerName, payload: payload },
@@ -22293,7 +22293,7 @@ globalThis.djust.djStickyScroll = {
 //   On the FIRST djust:ws-reconnected event the snapshot is empty, so
 //   the first connect seeds it. On every subsequent reconnect, each
 //   [dj-track-static] element's src/href is compared against the
-//   initial snapshot. If any differ, dispatch a dj:stale-assets
+//   initial snapshot. If any differ, dispatch a djust:stale-assets
 //   CustomEvent (detail = { changed: [...urls] }). If any of the
 //   changed elements carried dj-track-static="reload", call
 //   window.location.reload() instead.
@@ -22357,7 +22357,7 @@ function _onWsReconnected() {
         window.location.reload();
         return;
     }
-    document.dispatchEvent(new CustomEvent('dj:stale-assets', {
+    document.dispatchEvent(new CustomEvent('djust:stale-assets', {
         detail: { changed: result.changed },
     }));
 }
@@ -22421,7 +22421,7 @@ function _streamParams() {
 }
 
 // A mount reply's `stale_static`: reload when a stale asset was tracked with
-// dj-track-static="reload", otherwise dispatch dj:stale-assets.
+// dj-track-static="reload", otherwise dispatch djust:stale-assets.
 function _applyStaleStatic(stale) {
     if (!Array.isArray(stale) || _djTrackStaticSnapshot === null) return;
     const reported = stale.filter(function (u) { return typeof u === 'string' && u; });
@@ -22437,7 +22437,7 @@ function _applyStaleStatic(stale) {
         window.location.reload();
         return;
     }
-    document.dispatchEvent(new CustomEvent('dj:stale-assets', {
+    document.dispatchEvent(new CustomEvent('djust:stale-assets', {
         detail: { changed: reported },
     }));
 }

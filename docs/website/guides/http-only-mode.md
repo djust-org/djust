@@ -16,7 +16,7 @@ djust can run without WebSockets, in two ways that suit different deployments.
 | What it is | each event is one `POST` to the page's own URL; the answer updates the page | an `EventSource` stream from the server, plus one `POST` per event |
 | Server state | none between requests: each POST builds the view again and restores the fields declared `persist="server"` | the view object lives in the process that holds the stream |
 | Several processes or nodes | any process can answer any request; no sticky routing | the stream and its event POSTs must reach **the same process**: an event POST that lands on another one is answered 404 and the event is dropped. Needs sticky routing, or one worker |
-| Server push (`tick_interval`, `self.server_push()`), loading states from `start_async` | no: there is no channel from the server. Use [`dj-poll`](#polling-instead-of-server-push) | yes |
+| Server push (`tick_every`, `self.server_push()`), loading states from `start_async` | no: there is no channel from the server. Use [`dj-poll`](#polling-instead-of-server-push) | yes |
 | Infrastructure | plain HTTP | a streaming response the proxy does not buffer, and an open connection per client |
 | Answers | patches when the page is reproducible, the whole page otherwise ([below](#patches-over-the-page-post)) | patches |
 
@@ -156,7 +156,7 @@ LIVEVIEW_CONFIG = {
 
 ### Polling instead of server push
 
-The page POST has no channel from the server to the browser: `tick_interval`, `self.server_push()`, `push_to_view`, presence and the loading state of `start_async` need a WebSocket (or, except presence, the SSE stream). What works on every transport is `dj-poll`: a timer in the browser that sends an ordinary event (every 5 seconds by default, paused while the tab is hidden).
+The page POST has no channel from the server to the browser: `tick_every`, `self.server_push()`, `push_to_view`, presence and the loading state of `start_async` need a WebSocket (or, except presence, the SSE stream). What works on every transport is `dj-poll`: a timer in the browser that sends an ordinary event (every 5 seconds by default, paused while the tab is hidden).
 
 ### What the page-POST fallback keeps between events
 

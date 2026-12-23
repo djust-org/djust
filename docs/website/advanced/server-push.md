@@ -103,14 +103,14 @@ async def notify_clients():
 
 ## Periodic Tick
 
-For views that need to self-update on a schedule (dashboards, live feeds), set `tick_interval` and override `handle_tick()`:
+For views that need to self-update on a schedule (dashboards, live feeds), set `tick_every` and override `handle_tick()`:
 
 ```python
 from djust import LiveView
 
 class StockTickerView(LiveView):
     template_name = "ticker.html"
-    tick_interval = 2000  # milliseconds
+    tick_every = 2  # seconds
 
     def mount(self, request, **kwargs):
         self.price = get_current_price()
@@ -174,7 +174,7 @@ def mount(self, request, **kwargs):
 When the client falls back to SSE (`use_websocket: False`, or a socket that exhausted its reconnects), a view still gets:
 
 - its events and its `start_async` results (always did);
-- `tick_interval` / `handle_tick()` (the same opt-in rule: set `tick_interval` **and** override `handle_tick`);
+- `tick_every` / `handle_tick()` (the same opt-in rule: set `tick_every` **and** override `handle_tick`);
 - `self.server_push()` from its own code;
 - `push_to_view()` / `apush_to_view()`, view-wide and with `scope=` push scopes (v2.0, [#3885](https://github.com/djust-org/djust/issues/3885));
 - `db_notify` (`handle_info` from `listen()`) (v2.0, #3885).
@@ -377,13 +377,13 @@ A push from the view's own code, on a WebSocket or an SSE session; a no-op retur
 
 `"websocket"`, `"sse"` or `None`; set before `mount()` runs.
 
-### `LiveView.tick_interval`
+### `LiveView.tick_every`
 
-Class attribute. Set to an integer (milliseconds) to enable periodic ticking, on a WebSocket and on SSE.
+Class attribute. Set to a number of seconds to enable periodic ticking, on a WebSocket and on SSE.
 
 ### `LiveView.handle_tick()`
 
-Override to update state on each tick. Called every `tick_interval` ms.
+Override to update state on each tick. Called every `tick_every` seconds.
 
 ## Shared clocks
 

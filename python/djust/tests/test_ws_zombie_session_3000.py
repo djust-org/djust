@@ -54,7 +54,7 @@ class TickingView(LiveView):
     exposure_policy = "explicit"
     n = djust_state(0)
     template = "<div dj-root>{{ n }}</div>"
-    tick_interval = 30
+    tick_every = 0.03
 
     def mount(self, request, **kwargs):
         self.n = 0
@@ -222,7 +222,7 @@ async def test_tick_loop_stops_once_the_socket_is_gone():
 
     consumer._tick_once = tick_once
     consumer._ws_close_sent = True
-    await asyncio.wait_for(consumer._run_tick(5), timeout=1)
+    await asyncio.wait_for(consumer._run_tick(0.005), timeout=1)
     assert calls == []
 
 

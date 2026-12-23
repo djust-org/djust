@@ -32,7 +32,7 @@ class ResizablePanel(Component):
 
     The size is the reader's own and is not sent to the server unless
     ``resize_event`` is set. When a drag or key press ends the panel dispatches
-    a bubbling ``dj-resize`` CustomEvent with ``detail: {size, direction}``
+    a bubbling ``djust:resize`` CustomEvent with ``detail: {size, direction}``
     (pixels) that page script may listen to, and, with ``resize_event``, sends
     that event to the server with ``{"size": <whole pixels>}`` after a drag or
     after keyboard resizing settles for 250 ms. Unchanged sizes do not notify.

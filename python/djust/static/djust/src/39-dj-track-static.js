@@ -15,7 +15,7 @@
 //   On the FIRST djust:ws-reconnected event the snapshot is empty, so
 //   the first connect seeds it. On every subsequent reconnect, each
 //   [dj-track-static] element's src/href is compared against the
-//   initial snapshot. If any differ, dispatch a dj:stale-assets
+//   initial snapshot. If any differ, dispatch a djust:stale-assets
 //   CustomEvent (detail = { changed: [...urls] }). If any of the
 //   changed elements carried dj-track-static="reload", call
 //   window.location.reload() instead.
@@ -79,7 +79,7 @@ function _onWsReconnected() {
         window.location.reload();
         return;
     }
-    document.dispatchEvent(new CustomEvent('dj:stale-assets', {
+    document.dispatchEvent(new CustomEvent('djust:stale-assets', {
         detail: { changed: result.changed },
     }));
 }
@@ -143,7 +143,7 @@ function _streamParams() {
 }
 
 // A mount reply's `stale_static`: reload when a stale asset was tracked with
-// dj-track-static="reload", otherwise dispatch dj:stale-assets.
+// dj-track-static="reload", otherwise dispatch djust:stale-assets.
 function _applyStaleStatic(stale) {
     if (!Array.isArray(stale) || _djTrackStaticSnapshot === null) return;
     const reported = stale.filter(function (u) { return typeof u === 'string' && u; });
@@ -159,7 +159,7 @@ function _applyStaleStatic(stale) {
         window.location.reload();
         return;
     }
-    document.dispatchEvent(new CustomEvent('dj:stale-assets', {
+    document.dispatchEvent(new CustomEvent('djust:stale-assets', {
         detail: { changed: reported },
     }));
 }

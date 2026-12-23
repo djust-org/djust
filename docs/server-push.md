@@ -53,14 +53,14 @@ async def notify_clients():
 
 ## Periodic Tick
 
-For views that need to self-update on a schedule (dashboards, live feeds), set `tick_interval` and override `handle_tick()`:
+For views that need to self-update on a schedule (dashboards, live feeds), set `tick_every` and override `handle_tick()`:
 
 ```python
 from djust import LiveView
 
 class StockTickerView(LiveView):
     template_name = "ticker.html"
-    tick_interval = 2000  # every 2 seconds
+    tick_every = 2  # every 2 seconds
 
     def mount(self, request, **kwargs):
         self.price = get_current_price()
@@ -107,10 +107,10 @@ Synchronous. Sends an update to all clients connected to `view_path`.
 
 Async version of `push_to_view`. Same parameters.
 
-### `LiveView.tick_interval`
+### `LiveView.tick_every`
 
-Class attribute. Set to an integer (milliseconds) to enable periodic ticking.
+Class attribute. Set to a number of seconds to enable periodic ticking.
 
 ### `LiveView.handle_tick()`
 
-Override to update state on each tick. Called every `tick_interval` ms.
+Override to update state on each tick. Called every `tick_every` seconds.

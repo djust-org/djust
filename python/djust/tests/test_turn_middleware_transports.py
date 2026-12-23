@@ -94,7 +94,7 @@ def _seen(site):
 class TurnView(LiveView):
     exposure_policy = "explicit"
     template = '<div dj-view="x" dj-id="0">n={{ n }}</div>'
-    tick_interval = None
+    tick_every = None
 
     def mount(self, request, **kwargs):
         self.n = 0
@@ -134,7 +134,7 @@ class TurnView(LiveView):
 
 
 class TickView(TurnView):
-    tick_interval = 30
+    tick_every = 0.03
 
     def handle_tick(self):
         self.n += 1

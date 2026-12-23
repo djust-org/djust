@@ -711,7 +711,7 @@ describe('ResizablePanel', () => {
         env.handle = env.$('.dj-resizable-panel__handle');
         env.panel = panel;
         env.events = [];
-        panel.addEventListener('dj-resize', (e) => env.events.push(e.detail));
+        panel.addEventListener('djust:resize', (e) => env.events.push(e.detail));
         return env;
     };
 
@@ -1324,7 +1324,7 @@ describe('ResizablePanel resize_event', () => {
         env.sent = [];
         env.window.djust.handleEvent = (n, p) => env.sent.push([n, p]);
         env.events = [];
-        panel.addEventListener('dj-resize', (e) => env.events.push(e.detail));
+        panel.addEventListener('djust:resize', (e) => env.events.push(e.detail));
         const timers = new Map();
         let nextTimer = 0;
         env.window.setTimeout = (callback) => { timers.set(++nextTimer, callback); return nextTimer; };

@@ -18,12 +18,12 @@ from djust.websocket import LiveViewConsumer
 
 
 class TickCounterView(LiveView):
-    """Test view with tick_interval that increments a counter."""
+    """Test view with tick_every that increments a counter."""
 
     exposure_policy = "explicit"
     count = state(0)
     template = "<div dj-root>{{ count }}</div>"
-    tick_interval = 100  # 100ms tick
+    tick_every = 0.1  # 100ms tick
 
     def mount(self, request, **kwargs):
         self.count = 0

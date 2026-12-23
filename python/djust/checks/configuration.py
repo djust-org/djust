@@ -352,7 +352,7 @@ def _check_multi_tenant_asgi_set_calls(errors: list[CheckMessage]) -> None:
 
     Under ASGI + django-tenants, every WS event handler runs through
     TenantMainMiddleware → set_tenant() → SET search_path. LiveView amplifies
-    this: tick_interval polling, push_to_view re-mounts, and @notify_on_save
+    this: tick_every polling, push_to_view re-mounts, and @notify_on_save
     re-mounts each re-enter the middleware. Without TENANT_LIMIT_SET_CALLS,
     every re-entry emits a Postgres roundtrip. Production replicas can
     exhaust the Postgres pool and serve 503 simultaneously (#1556 captured

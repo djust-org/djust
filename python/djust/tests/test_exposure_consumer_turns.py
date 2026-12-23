@@ -56,7 +56,7 @@ class TurnView(LiveView):
 
 class TickView(TurnView):
     count = state(0, persist="server")
-    tick_interval = 300
+    tick_every = 0.3
 
     def handle_tick(self):
         RAN.append("tick")
@@ -467,7 +467,7 @@ async def test_tick_on_a_revoked_session_is_denied(pool):
 class LabelTickView(LabelTurnView):
     count = state(0, persist="server")
     label = state("a", persist="server")
-    tick_interval = 300
+    tick_every = 0.3
 
     def handle_tick(self):
         if self.count != 4:

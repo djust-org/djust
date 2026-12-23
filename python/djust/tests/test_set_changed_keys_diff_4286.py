@@ -125,7 +125,7 @@ class TickBoxView(LiveView):
     """The tick path: ``handle_tick`` writes an opaque object."""
 
     exposure_policy = "explicit"
-    tick_interval = 50
+    tick_every = 0.05
     template = f'<div dj-root dj-view="{_HERE}.TickBoxView"><p id="n">{{{{ n }}}}</p></div>'
 
     def mount(self, request, **kwargs):
@@ -164,7 +164,7 @@ class OneShotTickView(LiveView):
     """Asks for a render on its first tick only."""
 
     exposure_policy = "explicit"
-    tick_interval = 50
+    tick_every = 0.05
     template = f'<div dj-root dj-view="{_HERE}.OneShotTickView"><p id="n">{{{{ n }}}}</p></div>'
 
     def mount(self, request, **kwargs):

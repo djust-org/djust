@@ -11,7 +11,7 @@ description: "Run one process-local step or poll per tenant and room, with prese
 
 `djust.clocks` is **experimental**, opt-in in 1.3.x, for at least one minor
 release. A `RoomClock` runs a function once per interval for a room, regardless
-of how many tabs watch it. `tick_interval` and `handle_tick` still run per
+of how many tabs watch it. `tick_every` and `handle_tick` still run per
 session; existing views create no clock tasks, pool or membership polls.
 
 **These clocks are process-local.** Route a room and its in-memory state to

@@ -6196,10 +6196,10 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             )
         return rendered
 
-    async def _run_tick(self, interval_ms: int) -> None:
+    async def _run_tick(self, interval: float) -> None:
         """
-        Periodic tick loop. Calls :meth:`_tick_once` every ``interval_ms``
-        milliseconds until the view goes away or the task is cancelled.
+        Periodic tick loop. Calls :meth:`_tick_once` every ``interval``
+        seconds until the view goes away or the task is cancelled.
 
         The loop is deliberately this thin: everything that decides whether a
         tick renders and sends lives in :meth:`_tick_once`, which a test can
@@ -6208,7 +6208,6 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         first render can exceed the sampling window, so a pass/fail gate on it
         is a wall-clock race (#2124, the class canonized by #1795 / #1830).
         """
-        interval_s = interval_ms / 1000.0
         # The view this loop ticks for. The runtime starts the task inside its
         # mount, after assigning the view to itself but before the consumer
         # reads it back (#2945).
@@ -6218,7 +6217,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             own_view = self.view_instance
         try:
             while True:
-                await asyncio.sleep(interval_s)
+                await asyncio.sleep(interval)
                 # The socket is gone: stop, whatever view_instance says. A
                 # consumer whose disconnect() never ran would otherwise tick
                 # (and heartbeat presence) forever (#3000).

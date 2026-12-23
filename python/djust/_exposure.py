@@ -153,7 +153,7 @@ RESERVED_STATE_NAMES: frozenset[str] = frozenset(
         "template",
         "template_name",
         "temporary_assigns",
-        "tick_interval",
+        "tick_every",
     }
 )
 

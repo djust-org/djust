@@ -450,7 +450,7 @@ class LiveView(
 
     template_name: Optional[str] = None
     template: Optional[str] = None
-    tick_interval: Optional[int] = None  # Periodic tick in ms (e.g. 2000 for 2s)
+    tick_every: Optional[float] = None  # Seconds between two handle_tick() calls (e.g. 2)
     # #4108: over the page-POST fallback an event is answered with patches when
     # the server can show the browser displays the render it diffs against,
     # which costs a second render of the view per event (``get_context_data()``
@@ -1057,7 +1057,7 @@ class LiveView(
         return True
 
     def handle_tick(self) -> None:
-        """Override for periodic server-side updates. Called every tick_interval ms."""
+        """Override for periodic server-side updates. Called every ``tick_every`` seconds."""
         pass
 
     def save_state(self) -> None:

@@ -2,7 +2,7 @@
  * Tests for dj-mutation — declarative MutationObserver attribute (v0.6.0).
  *
  * Uses jsdom for DOM + MutationObserver + CustomEvent. The dj-mutation
- * module dispatches a dj-mutation-fire CustomEvent on the marked
+ * module dispatches a djust:mutation CustomEvent on the marked
  * element rather than directly invoking the djust event pipeline, so
  * tests assert on the CustomEvent rather than on WS sends.
  */
@@ -23,11 +23,11 @@ function waitForMutation(dom, ms = 0) {
 describe('dj-mutation', () => {
     let dom;
 
-    it('fires dj-mutation-fire on attribute change', async () => {
+    it('fires djust:mutation on attribute change', async () => {
         dom = createDom('<div id="w" dj-mutation="on_change" dj-mutation-attr="class" dj-mutation-debounce="0"></div>');
         const el = dom.window.document.getElementById('w');
         const events = [];
-        el.addEventListener('dj-mutation-fire', (e) => events.push(e.detail));
+        el.addEventListener('djust:mutation', (e) => events.push(e.detail));
 
         el.setAttribute('class', 'updated');
         await waitForMutation(dom, 30);
@@ -38,11 +38,11 @@ describe('dj-mutation', () => {
         expect(events[0].payload.attrs).toContain('class');
     });
 
-    it('fires dj-mutation-fire on childList change when no attr filter set', async () => {
+    it('fires djust:mutation on childList change when no attr filter set', async () => {
         dom = createDom('<div id="w" dj-mutation="on_kids" dj-mutation-debounce="0"></div>');
         const el = dom.window.document.getElementById('w');
         const events = [];
-        el.addEventListener('dj-mutation-fire', (e) => events.push(e.detail));
+        el.addEventListener('djust:mutation', (e) => events.push(e.detail));
 
         const child = dom.window.document.createElement('span');
         el.appendChild(child);
@@ -58,7 +58,7 @@ describe('dj-mutation', () => {
         dom = createDom('<div id="w" dj-mutation="on_change" dj-mutation-attr="class" dj-mutation-debounce="50"></div>');
         const el = dom.window.document.getElementById('w');
         const events = [];
-        el.addEventListener('dj-mutation-fire', (e) => events.push(e.detail));
+        el.addEventListener('djust:mutation', (e) => events.push(e.detail));
 
         // Three rapid-fire mutations within the debounce window.
         el.setAttribute('class', 'a');
@@ -77,7 +77,7 @@ describe('dj-mutation', () => {
 
         const el = dom.window.document.getElementById('late');
         const events = [];
-        el.addEventListener('dj-mutation-fire', (e) => events.push(e.detail));
+        el.addEventListener('djust:mutation', (e) => events.push(e.detail));
         el.setAttribute('data-v', '1');
         await waitForMutation(dom, 30);
 
@@ -113,7 +113,7 @@ describe('dj-mutation', () => {
         await new Promise((r) => setTimeout(r, 20));
         const el = dom.window.document.getElementById('el');
         let fired = false;
-        el.addEventListener('dj-mutation-fire', () => { fired = true; });
+        el.addEventListener('djust:mutation', () => { fired = true; });
 
         // Trigger a mutation (which arms the debounce timer)
         el.setAttribute('data-trigger', 'yes');
@@ -126,14 +126,14 @@ describe('dj-mutation', () => {
         expect(fired).toBe(false);
     });
 
-    it('preventDefault on dj-mutation-fire cancels the server call', async () => {
+    it('preventDefault on djust:mutation cancels the server call', async () => {
         dom = createDom('<div id="w" dj-mutation="server_handler" dj-mutation-attr="class" dj-mutation-debounce="0"></div>');
         const el = dom.window.document.getElementById('w');
         const calls = [];
         dom.window.djust.handleEvent = function (name, params) {
             calls.push({ name: name, params: params });
         };
-        el.addEventListener('dj-mutation-fire', (e) => e.preventDefault());
+        el.addEventListener('djust:mutation', (e) => e.preventDefault());
 
         el.setAttribute('class', 'x');
         await waitForMutation(dom, 30);

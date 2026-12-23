@@ -17,7 +17,7 @@
  * component has a ``resize_event`` (data-resize-event): when a drag ends or keyboard resizing
  * settles for 250 ms the hook sends that event with ``{size}`` (whole pixels;
  * untrusted, clamp it on the server). Either way it announces the size to the
- * page as a bubbling ``dj-resize`` CustomEvent on the panel with
+ * page as a bubbling ``djust:resize`` CustomEvent on the panel with
  * ``detail: {size, direction}`` (px). A re-render that leaves the panel's style unchanged leaves it as the
  * reader set it; one that changes the style (a new initial_size) takes over.
  *
@@ -208,7 +208,7 @@
     _emit: function (defer) {
       var size = Math.round(this._size());
       this.el.dispatchEvent(
-        new CustomEvent("dj-resize", {
+        new CustomEvent("djust:resize", {
           bubbles: true,
           detail: {
             size: size,

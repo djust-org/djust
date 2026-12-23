@@ -147,7 +147,7 @@ class TickFailureView(LiveView):
     # the consumer's view_instance is assigned after it returns, and _run_tick
     # stops if it wakes before then; a short interval never ticks at all. The
     # DEBUG control fails loudly rather than passing if that race recurs.
-    tick_interval = 300
+    tick_every = 0.3
 
     def handle_tick(self):
         raise ValueError("TICK_HOOK_SENTINEL")

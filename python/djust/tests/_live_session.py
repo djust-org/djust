@@ -90,7 +90,7 @@ async def amount_on_consumer(
     ``user`` (anonymous when ``None``), the per-connection state ``connect()``
     creates, and runs the real ``_mount_page``. The mount's frames are
     cleared from ``consumer.sent`` when the test captures sends there, and the
-    tick loop a ``tick_interval`` view starts is stopped (``stop_tick``).
+    tick loop a ``tick_every`` view starts is stopped (``stop_tick``).
     ``view``: mount this instance instead of a new one (only the view lookup
     is stubbed; ``view_path`` must still pass the allowlist). Needs
     ``django_db(transaction=True)``. Returns the mounted view.
@@ -133,7 +133,7 @@ async def amount_on_consumer(
         raise AssertionError(f"the consumer did not mount {view_path}: {sent!r}")
     task = getattr(consumer, "_tick_task", None)
     if task is not None and stop_tick:
-        # A view with ``tick_interval`` starts its tick loop at mount. These
+        # A view with ``tick_every`` starts its tick loop at mount. These
         # tests drive ``_tick_once`` themselves: a wall-clock loop beside
         # them is a race (#2124).
         import asyncio

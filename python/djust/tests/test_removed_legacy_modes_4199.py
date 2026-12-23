@@ -267,10 +267,12 @@ def test_the_permit_creates_each_1_3_spelling_and_never_constructs_it():
             view_class()
 
 
-def test_the_permit_lets_through_only_cancel_async_on_disconnect():
+def test_the_permit_lets_through_only_the_named_attributes():
     from djust._removed_settings import UPGRADE_PERMITTED_VIEW_ATTRIBUTES
 
-    assert UPGRADE_PERMITTED_VIEW_ATTRIBUTES == frozenset({"cancel_async_on_disconnect"})
+    assert UPGRADE_PERMITTED_VIEW_ATTRIBUTES == frozenset(
+        {"cancel_async_on_disconnect", "tick_interval"}
+    )
     # Refused before the permit existed (#4209): still refused inside it.
     with upgrade_inspection(), pytest.raises(ImproperlyConfigured, match="use_actors"):
         _view("Actors", exposure_policy="explicit", use_actors=True)
