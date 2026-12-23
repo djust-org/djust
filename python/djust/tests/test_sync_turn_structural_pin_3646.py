@@ -581,6 +581,9 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     ("runtime.py", "ViewRuntime._build_request", "self._attach_socket_tenant"): plumbing(
         _SCOPE_INPUT
     ),
+    ("runtime.py", "ViewRuntime._dispatch_mount_body", "unchanged_mount"): plumbing(
+        "compares two finished renders' digests and shapes; calls no view hook"
+    ),
     ("runtime.py", "ViewRuntime._render_async_result", "view.render_with_diff"): plumbing(
         _RENDER, _GET_TEMPLATE
     ),
