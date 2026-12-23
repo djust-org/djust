@@ -139,6 +139,7 @@ RESERVED_STATE_NAMES: frozenset[str] = frozenset(
         "permission_required",
         "live_queries",
         "live_queries_interval",
+        "shared_render",
         "query_budget",
         "room_clock",
         "state_attribute",

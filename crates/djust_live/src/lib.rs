@@ -421,9 +421,24 @@ fn next_epoch() -> u64 {
     NEXT_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// One view's rendered template, before it is parsed and numbered: what another
+/// view of the same class can diff against its own page (`_shared_render.py`).
+/// It carries no state, so nothing of the view that rendered it goes along.
+#[pyclass(frozen, name = "SharedRender", skip_from_py_object)]
+#[derive(Clone)]
+pub struct SharedRender {
+    #[pyo3(get)]
+    html: String,
+    /// `RustLiveViewBackend::last_dj_model_bindings` of the same render.
+    dj_model_bindings: Option<Vec<String>>,
+}
+
 /// A LiveView component that manages state and rendering (Rust backend)
 #[pyclass(name = "RustLiveView")]
 pub struct RustLiveViewBackend {
+    /// Another view's rendered template, for the next `render_with_diff` to
+    /// use instead of rendering (`supply_render`). Consumed by that call.
+    supplied_render: Option<SharedRender>,
     /// Shared with every view of the same source: see `retained::shared_source`.
     template_source: Arc<str>,
     /// Render the full template and authenticate its selected LiveView root.
@@ -650,6 +665,7 @@ impl RustLiveViewBackend {
             node_binding_records: Vec::new(),
             prime_page_root: false,
             last_dj_model_bindings: None,
+            supplied_render: None,
             dj_model_gate: None,
             node_child_cache: Vec::new(),
             changed_keys: None,
@@ -1284,6 +1300,36 @@ impl RustLiveViewBackend {
         // Also drop the loop-item cache so a forced full render is a true
         // uncached control (#1967) for the byte-equality harness.
         self.loop_render_cache.clear();
+    }
+
+    /// Render every node of the template again next time, but keep what the
+    /// diff reads (`clear_fragment_cache` also drops the last HTML).
+    fn forget_fragments(&mut self) {
+        self.node_html_cache = Vec::new();
+        self.node_child_cache = Vec::new();
+        self.fragment_text_map = None;
+        self.changed_keys = None;
+        self.loop_render_cache.clear();
+    }
+
+    /// The last render's template output, for `supply_render` on another view
+    /// of the same class. `None` without a render, and for a view whose page
+    /// shell is rendered with it.
+    fn shared_render(&self) -> Option<SharedRender> {
+        if self.potential_authenticated_partial_root {
+            return None;
+        }
+        self.last_html.clone().map(|html| SharedRender {
+            html,
+            dj_model_bindings: self.last_dj_model_bindings.clone(),
+        })
+    }
+
+    /// Have the next `render_with_diff` diff `render` against this view's own
+    /// page instead of rendering the template. The state is not touched, so
+    /// the caller must sync all of it before the render after that one.
+    fn supply_render(&mut self, render: PyRef<'_, SharedRender>) {
+        self.supplied_render = Some(render.clone());
     }
 
     /// Get current state
@@ -2358,6 +2404,7 @@ impl RustLiveViewBackend {
             node_binding_records: Vec::new(),
             prime_page_root: false,
             last_dj_model_bindings: None,
+            supplied_render: None,
             dj_model_gate: None,
             node_child_cache: Vec::new(),
             changed_keys: None,
@@ -2865,6 +2912,7 @@ impl RustLiveViewBackend {
         self.pending_partial_page = None;
         self.html_deferred = false;
         let authenticate = self.potential_authenticated_partial_root;
+        let supplied = self.supplied_render.take();
         let result = guard_panic("render_with_diff", || {
             if authenticate {
                 let (html, patches, version) = self.render_authenticated_diff(false)?;
@@ -2928,8 +2976,17 @@ impl RustLiveViewBackend {
             // so this is byte-identical to the pre-#1967 path.
             let mut loop_cache = std::mem::take(&mut self.loop_render_cache);
             loop_cache.begin_render();
-            let recording = self.begin_dj_model_recording();
-            let render_result: Result<(String, Vec<usize>), _> = {
+            let recording = supplied.is_none().then(|| self.begin_dj_model_recording());
+            let render_result: Result<(String, Vec<usize>), _> = if let Some(shared) = supplied {
+                // The template was rendered by another view (`supply_render`).
+                // This view's cached fragments are of an older render.
+                self.changed_keys = None;
+                self.node_html_cache.clear();
+                self.node_child_cache.clear();
+                self.fragment_text_map = None;
+                self.last_dj_model_bindings = shared.dj_model_bindings;
+                Ok((shared.html, vec![]))
+            } else {
                 let _loop_guard = LoopCacheGuard::install(&mut loop_cache);
                 if self.potential_authenticated_partial_root && self.template_origin.is_some() {
                     self.changed_keys = None;
@@ -2970,7 +3027,9 @@ impl RustLiveViewBackend {
                         })
                 }
             };
-            self.finish_dj_model_recording(recording, render_result.is_ok());
+            if let Some(recording) = recording {
+                self.finish_dj_model_recording(recording, render_result.is_ok());
+            }
             // Prune stale entries (keep only hashes seen this render). NOTE: we do
             // NOT put `loop_cache` back on `self` yet — the parse phase below
             // consumes the #1970 per-render manifest and may populate the parse
@@ -8576,6 +8635,7 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     djust_templates::parser::set_django_partials(django_major >= 6);
 
     m.add_class::<RustLiveViewBackend>()?;
+    m.add_class::<SharedRender>()?;
     m.add_class::<CompiledTemplate>()?;
     // #2731: the shape a `Value::Encoded` takes for a bridged Django tag
     // handler. Registered so its declared `module = "djust._rust"` resolves —
@@ -9934,6 +9994,26 @@ mod fast_path_flag_tests {
             assert!(patches.contains(r#""text":"a<b>W""#), "{patches}");
             assert!(!patches.contains(r#""text":"W""#), "{patches}");
         }
+    }
+
+    #[test]
+    fn a_supplied_render_is_diffed_against_the_view_s_own_page() {
+        let tpl = r#"<div dj-id="0"><p>{{ x }}</p><b>{{ y }}</b></div>"#;
+        let mut leader = one_var_view(tpl, "one");
+        let mut follower = one_var_view(tpl, "other");
+        let _ = set_x(&mut leader, "two");
+
+        follower.supplied_render = leader.shared_render();
+        let (html, patches, _) = follower.render_with_diff_detached().unwrap();
+        assert!(html.contains("two"), "{html}");
+        assert!(patches.unwrap().contains(r#""text":"two""#));
+
+        // Used once. The follower's own value is still "other", and with the
+        // whole of its state sent again its next render shows it.
+        follower.forget_fragments();
+        let patches = set_x(&mut follower, "other");
+        assert!(patches.contains(r#""text":"other""#), "{patches}");
+        assert!(follower.supplied_render.is_none());
     }
 
     #[test]

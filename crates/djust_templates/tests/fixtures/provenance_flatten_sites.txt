@@ -642,6 +642,7 @@ self.dj_if_id_namespace = namespace.to_string();
 let prefix = format!("{key}.");
 let key = (self.template_source.to_string(), self.template_dirs.clone());
 let key = (self.template_source.to_string(), self.template_dirs.clone());
+self.last_html.clone().map(|html| SharedRender {
 Ok(dict.into())
 page.rendered.html,
 let html = page.rendered.html.clone();
@@ -700,6 +701,7 @@ parse_html_with_namespace(&rendered.html)
 self.html_deferred = self.defer_html && !binary && changed;
 let html = if self.html_deferred {
 self.html_deferred = false;
+Ok((shared.html, vec![]))
 (rendered.html, rendered.changed)
 (rendered.html, vec![])
 return Err(e.into());

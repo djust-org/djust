@@ -50,6 +50,7 @@ from typing import Any, Deque, Dict, FrozenSet, List, NamedTuple, Optional, Tupl
 
 import djust._held_rows as _held_rows
 
+
 logger = logging.getLogger(__name__)
 
 SETTING = "DJUST_LIVE_QUERIES"
@@ -428,7 +429,7 @@ def deliver(change: Change) -> None:
             _recent_dropped[0] = _recent.popleft()[0]
         entries = list(_registered.values())
     for entry in entries:
-        entry.offer(change)
+        entry.offer(change, now)
 
 
 def _matches(view: Any, change: Change) -> Optional[Tuple[Optional[List[str]]]]:
@@ -468,7 +469,7 @@ _slots: "weakref.WeakKeyDictionary[Any, asyncio.Semaphore]" = weakref.WeakKeyDic
 class _Live:
     """One live view on the page of one connected client."""
 
-    __slots__ = ("view", "target", "loop", "_tables", "_all", "_timer", "_next", "_task")
+    __slots__ = ("view", "target", "loop", "_tables", "_all", "_told", "_timer", "_next", "_task")
 
     def __init__(self, target: Any, view: Any) -> None:
         self.view = weakref.ref(view)
@@ -477,6 +478,8 @@ class _Live:
         # Written and read on ``loop`` only.
         self._tables: set = set()
         self._all = False
+        #: When the last change it must show was handed on (``time.monotonic()``).
+        self._told = 0.0
         self._timer: Any = None
         self._next = 0.0
         self._task: Any = None
@@ -488,8 +491,8 @@ class _Live:
             return None
         return view
 
-    def offer(self, change: Change) -> None:
-        """Any thread: wake the view if ``change`` concerns it."""
+    def offer(self, change: Change, at: float) -> None:
+        """Any thread: wake the view if ``change``, handed on ``at``, concerns it."""
         view = self.view()
         if view is None or self.loop.is_closed():
             forget(self)
@@ -511,11 +514,12 @@ class _Live:
         if found is None:
             return
         try:
-            self.loop.call_soon_threadsafe(self._schedule, found[0])
+            self.loop.call_soon_threadsafe(self._schedule, found[0], at)
         except RuntimeError:  # the loop closed since
             forget(self)
 
-    def _schedule(self, tables: Optional[List[str]]) -> None:
+    def _schedule(self, tables: Optional[List[str]], at: float) -> None:
+        self._told = max(self._told, at)
         if tables is None:
             self._all = True
         else:
@@ -540,7 +544,7 @@ class _Live:
                 tables = None if self._all else sorted(self._tables)
                 self._all, self._tables = False, set()
                 self._next = self.loop.time() + _interval(view)
-                await _push(target, tables)
+                await _push(target, tables, self._told)
         except Exception as exc:  # noqa: BLE001 - a background refresh has no caller to tell
             from ._exposure_diagnostics import log_failure
 
@@ -572,8 +576,8 @@ def _view_of(target: Any) -> Any:
     return getattr(target, "view_instance", None)
 
 
-async def _push(target: Any, tables: Optional[List[str]]) -> None:
-    """One server-push turn on the client's own transport."""
+async def _push(target: Any, tables: Optional[List[str]], told: float) -> None:
+    """One server-push turn on the client's own transport, for changes handed on by ``told``."""
     event = {
         "type": "server_push",
         "state": None,
@@ -582,6 +586,9 @@ async def _push(target: Any, tables: Optional[List[str]]) -> None:
         "group": None,
         "sender_channel": None,
     }
+    from . import _shared_render
+
+    _shared_render.arrived(event, told)
     deliver_sse = getattr(target, "deliver", None)
     if callable(deliver_sse):
         await deliver_sse(event)
@@ -615,15 +622,15 @@ def sync(target: Any, view: Any) -> None:
         _registered[id(view)] = entry
         missed = _missed_since(_held_rows.reading_since(view))
     _ensure_listener()
-    for change in missed:
-        entry.offer(change)
+    for at, change in missed:
+        entry.offer(change, at)
 
 
-def _missed_since(since: Optional[float]) -> List[Change]:
+def _missed_since(since: Optional[float]) -> List[Tuple[float, Change]]:
     """The batches delivered after ``since``, when the view may already have read."""
     if since is None or since <= _recent_dropped[0]:
-        return [Change(frozenset(), unknown=True)] if _recent else []
-    return [change for at, change in _recent if at >= since]
+        return [(time.monotonic(), Change(frozenset(), unknown=True))] if _recent else []
+    return [(at, change) for at, change in _recent if at >= since]
 
 
 def forget(entry: _Live) -> None:

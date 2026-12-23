@@ -1,0 +1,36 @@
+{% load live_tags static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% djust_client_config %}
+    <title>Optimistic updates · djust</title>
+    <link rel="icon" href="{% static 'images/djust-icon.png' %}">
+    <link rel="stylesheet" href="{% static 'demos/local-tabs.css' %}">
+    <style>
+        .like[aria-pressed="true"] { background: #e3f0ed; border-color: #126056; color: #114c44; }
+    </style>
+</head>
+<body>
+    <main dj-root class="local-tabs-demo">
+        <header>
+            <h1>Optimistic updates</h1>
+            <p>Every button changes at once. The server's answer then keeps the change or undoes it.</p>
+        </header>
+        <div class="demo-comparison">
+            {% for post in posts %}
+                <section class="demo-widget" id="{{ post.name }}" dj-key="{{ post.name }}"
+                         data-dj-local='{"liked":{{ post.liked|yesno:"true,false" }}}'>
+                    <h2>{{ post.title }}</h2>
+                    <div class="demo-controls">
+                        <button type="button" class="like" dj-click="{{ post.toggle }}"
+                                aria-pressed="{{ post.liked|yesno:'true,false' }}"
+                                data-dj-local-bind='{"aria-pressed":"liked"}'>Like</button>
+                    </div>
+                </section>
+            {% endfor %}
+        </div>
+    </main>
+</body>
+</html>
