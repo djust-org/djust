@@ -327,6 +327,13 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
     }
 }
 
+/** The optimistic local writes claimed for `params` (55-local-bindings.js) are event `ref`'s to answer. */
+function _trackGuesses(params, ref) {
+    if (!window.djust._localBindings?.track(params, ref)) return;
+    // The send failed at once: its request is settled already.
+    if (!_pendingEventRefs.has(ref)) window.djust._localBindings.settle(ref, 'disconnected');
+}
+
 /** A held action reached its one page-mount limit (#4437): send it now. */
 const HOLD_EXPIRED = Symbol('expired');
 
@@ -338,6 +345,18 @@ const HOLD_EXPIRED = Symbol('expired');
 // params key on purpose — anything written into `params` would have to be
 // stripped again before the payload is serialized to the server.
 async function handleEvent(eventName, params = {}, _rateBypass = false) {
+    const local = window.djust._localBindings;
+    if (!local?.claimed(params)) return _handleEvent(eventName, params, _rateBypass);
+    // The event carries optimistic local writes: undo them if it ends here
+    // unsent, unless the @debounce / @throttle gate holds it for later.
+    try {
+        return await _handleEvent(eventName, params, _rateBypass);
+    } finally {
+        if (!isRateLimitPending(eventName, params)) local.drop(params);
+    }
+}
+
+async function _handleEvent(eventName, params, _rateBypass) {
     // Snapshot before any await: teardown's scope ends after synchronous dispatch.
     const teardown = teardownEventTransport;
     if (teardown && teardown.collecting) {
@@ -511,6 +530,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         if (!skipLoading) globalLoadingManager.startLoading(eventName, triggerElement);
 
         const cachedRequest = registerEventRequest(_localEventTransport, eventName, triggerElement);
+        _trackGuesses(params, cachedRequest.ref);
         try {
             // Apply cached patches
             if (cached.patches && cached.patches.length > 0) {
@@ -520,7 +540,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
                 reinitAfterDOMUpdate();
             }
         } finally {
-            cancelEventRequests(_localEventTransport, cachedRequest.ref);
+            cancelEventRequests(_localEventTransport, cachedRequest.ref, {status: 'ok'});
         }
         return;
     }
@@ -566,6 +586,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
         ? (liveViewWS.sendTeardownEvent && liveViewWS.sendTeardownEvent(eventName, paramsToSend, triggerElement))
         : liveViewWS.sendEvent(eventName, paramsToSend, triggerElement, params._slotId));
     if (wsPromise) {
+        _trackGuesses(params, wsPromise.ref);
         await wsPromise;
         return;
     }
@@ -624,6 +645,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     // read, so the hook's pushEvent settles `cancelled` (hooks.md).
     let httpOutcome = null;
     if (httpRequest && typeof params._onRequest === 'function') params._onRequest(httpRequest.promise.outcome);
+    if (httpRequest) _trackGuesses(params, httpRequest.ref);
     // Keepalive teardown sends deliberately outlive the outgoing page.
     const httpController = teardown ? null : new AbortController();
     if (httpController) _pendingHttpControllers.add(httpController);

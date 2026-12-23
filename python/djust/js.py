@@ -106,13 +106,28 @@ class JSChain:
     # Browser-local state
     # ------------------------------------------------------------------
 
-    def set_local(self, key: str, value: str | bool) -> "JSChain":
-        """Set a declared key in the invoking element's local scope."""
-        return self._append("set_local", {"key": key, "value": value})
+    def set_local(self, key: str, value: str | bool, *, optimistic: bool = False) -> "JSChain":
+        """Set a declared key in the invoking element's local scope.
 
-    def toggle_local(self, key: str) -> "JSChain":
-        """Invert a declared boolean in the invoking element's local scope."""
-        return self._append("toggle_local", {"key": key})
+        ``optimistic=True`` makes the write a guess about the chain's next
+        ``push()``. When the server answers, the key takes the value the
+        template declares in ``data-dj-local``. When the event fails, is
+        dropped, or gets no answer, the previous value comes back.
+        """
+        args: Dict[str, Any] = {"key": key, "value": value}
+        if optimistic:
+            args["optimistic"] = True
+        return self._append("set_local", args)
+
+    def toggle_local(self, key: str, *, optimistic: bool = False) -> "JSChain":
+        """Invert a declared boolean in the invoking element's local scope.
+
+        ``optimistic`` works as for :meth:`set_local`.
+        """
+        args: Dict[str, Any] = {"key": key}
+        if optimistic:
+            args["optimistic"] = True
+        return self._append("toggle_local", args)
 
     # ------------------------------------------------------------------
     # Visibility
@@ -459,11 +474,11 @@ class _JSFactory:
     def push(self, *args: Any, **kwargs: Any) -> JSChain:
         return JSChain().push(*args, **kwargs)
 
-    def set_local(self, key: str, value: str | bool) -> JSChain:
-        return JSChain().set_local(key, value)
+    def set_local(self, key: str, value: str | bool, *, optimistic: bool = False) -> JSChain:
+        return JSChain().set_local(key, value, optimistic=optimistic)
 
-    def toggle_local(self, key: str) -> JSChain:
-        return JSChain().toggle_local(key)
+    def toggle_local(self, key: str, *, optimistic: bool = False) -> JSChain:
+        return JSChain().toggle_local(key, optimistic=optimistic)
 
     @property
     def ext(self) -> _JSExt:

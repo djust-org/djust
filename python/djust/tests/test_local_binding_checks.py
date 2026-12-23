@@ -69,3 +69,33 @@ def test_python_command_helpers_use_the_same_wire_format() -> None:
         ["set_local", {"key": "tab", "value": "details"}],
         ["toggle_local", {"key": "open"}],
     ]
+
+
+def test_optimistic_helpers_add_the_flag_only_when_asked() -> None:
+    chain = JS.toggle_local("liked", optimistic=True).set_local("tab", "a", optimistic=True)
+    assert chain.push("like").ops == [
+        ["toggle_local", {"key": "liked", "optimistic": True}],
+        ["set_local", {"key": "tab", "value": "a", "optimistic": True}],
+        ["push", {"event": "like"}],
+    ]
+    assert JS.set_local("tab", "a", optimistic=False).ops == [
+        ["set_local", {"key": "tab", "value": "a"}]
+    ]
+
+
+def test_an_optimistic_command_needs_a_later_push() -> None:
+    write = '["toggle_local",{"key":"liked","optimistic":true}]'
+    push = '["push",{"event":"like"}]'
+    source = f"""<section dj-root data-dj-local='{{"liked":false}}'>
+      <button dj-click='[{write},{push}]'></button>
+      <button dj-click='[{push},{write}]'></button>
+      <button dj-click='[{write}]'></button>
+      <button dj-click='[["toggle_local",{{"key":"liked","optimistic":"true"}}],{push}]'></button>
+    </section>"""
+    engine = Engine()
+    scan = scan_source(engine, engine.from_string(source), "test", "test.html", source)
+    report = OwnerReport(
+        LocalDeclarationAuditView, "test", "test.html", local_declarations=scan.local_declarations
+    )
+    messages = _local_messages([report])
+    assert [message.line_number for message in messages] == [3, 4, 5]

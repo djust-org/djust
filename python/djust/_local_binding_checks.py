@@ -151,6 +151,7 @@ def _check_commands(element: Element, declaration: LocalDeclaration, raw: str) -
         return
     dynamic, seed = _scope(element)
     declaration.dynamic |= dynamic
+    unanswered = False
     for command in commands:
         if not isinstance(command, list) or not command:
             continue
@@ -159,8 +160,14 @@ def _check_commands(element: Element, declaration: LocalDeclaration, raw: str) -
         event = args.get("event")
         if op == "push" and isinstance(event, str) and EVENT_NAME.fullmatch(event):
             declaration.server_events.append(event)
+        if op == "push":
+            unanswered = False
         if op not in ("set_local", "toggle_local"):
             continue
+        optimistic = args.get("optimistic", False)
+        if not isinstance(optimistic, bool):
+            declaration.problems.append("Use true or false for optimistic.")
+        unanswered |= optimistic is True
         key = args.get("key")
         value = args.get("value")
         if (isinstance(key, str) and is_dynamic(key)) or (
@@ -177,6 +184,8 @@ def _check_commands(element: Element, declaration: LocalDeclaration, raw: str) -
             declaration.problems.append(
                 "Use a local command with a declared key and matching type."
             )
+    if unanswered:
+        declaration.problems.append("Follow an optimistic local command with a push.")
 
 
 def scan(
