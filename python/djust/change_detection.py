@@ -877,7 +877,7 @@ CHANGE_DETECTION_IGNORED: frozenset = frozenset(
         # ``cancel_full_render`` undoes only that request (#4129). Consumed per
         # turn by ``_resolve_skip_render``.
         "_djust_full_render_prior",
-        # Names of start_async tasks currently running (#2969). Written by the
+        # Runs of start_async tasks currently under way, by name (#2969). Written by the
         # dispatcher and a task's completion callback, possibly while an
         # unrelated handler's turn is in flight; never read by a template.
         "_async_running",

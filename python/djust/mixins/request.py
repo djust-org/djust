@@ -357,16 +357,25 @@ def _run_http_background_work(view: Any, budget: Optional[_BackgroundBudget] = N
 
     from .._exposure_diagnostics import log_failure_for
     from .._surviving_work import is_surviving
-    from ..mixins.async_work import run_async_callback
-    from ..runtime import _consume_async_cancel
+    from ..mixins.async_work import (
+        consume_async_cancel,
+        finish_async_run,
+        in_async_run,
+        register_async_run,
+        run_async_callback,
+    )
 
     for _round in range(_HTTP_BACKGROUND_MAX_ROUNDS):
         tasks = _take_queued_background_work(view)
         if not tasks:
             return
         dropped: List[str] = []
-        for name, callback, args, kwargs in tasks:
-            if _consume_async_cancel(view, name):
+        runs = [register_async_run(view, task[0]) for task in tasks]
+        for run_id, (name, callback, args, kwargs) in zip(runs, tasks):
+            with in_async_run(run_id):
+                cancelled = consume_async_cancel(view, name)
+            if cancelled:
+                finish_async_run(view, name, run_id)
                 continue
             result: Any = None
             error: Optional[BaseException] = None
@@ -456,6 +465,8 @@ def _run_http_background_work(view: Any, budget: Optional[_BackgroundBudget] = N
                     view.__class__.__name__,
                     traceback=True,
                 )
+        for run_id, task in zip(runs, tasks):
+            finish_async_run(view, task[0], run_id)
         if dropped:
             logger.warning(
                 "[djust HTTP] %d start_async task(s) on %s were not started (%s): the "

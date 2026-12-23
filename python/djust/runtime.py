@@ -884,17 +884,6 @@ def _lifecycle_step(view: Any, fn: Callable[..., Any]) -> Callable[..., Any]:
     return sync_step(view, "lifecycle", fn)
 
 
-def _consume_async_cancel(view: Any, task_name: str) -> bool:
-    """True (and forget the mark) when ``task_name`` was cancelled via
-    ``cancel_async`` / ``cancel_async_all``. Same consume-once semantics as
-    the WS consumer's ``_run_async_work`` checks."""
-    cancelled = getattr(view, "_async_cancelled", None)
-    if cancelled and task_name in cancelled:
-        cancelled.discard(task_name)
-        return True
-    return False
-
-
 def take_consumer_view_groups(consumer: Any) -> List[str]:
     """Hand over the channel-layer groups the consumer's current view joined.
 
@@ -8421,16 +8410,17 @@ class ViewRuntime(RuntimeTurnPort):
             return
         self._dispatch_explicit_child_queues(event_name)
 
-        from .mixins.async_work import track_async_task, track_running_async_task
+        from .mixins.async_work import spawn_async_task
 
         tasks = getattr(view, "_async_tasks", None)
         if tasks:
             for task_name, (callback, args, kwargs) in list(tasks.items()):
-                future = asyncio.ensure_future(
-                    self._execute_async_task(task_name, callback, args, kwargs, event_name)
+                spawn_async_task(
+                    view,
+                    task_name,
+                    callback,
+                    self._execute_async_task(task_name, callback, args, kwargs, event_name),
                 )
-                track_async_task(view, future, callback)
-                track_running_async_task(view, task_name, future)
             view._async_tasks = {}
 
     async def _execute_async_task(
@@ -8574,14 +8564,14 @@ class ViewRuntime(RuntimeTurnPort):
         exception object.
         """
         from ._surviving_work import is_surviving
-        from .mixins.async_work import run_async_callback
+        from .mixins.async_work import consume_async_cancel, run_async_callback
 
         # cancel_async() / cancel_async_all() before the task started (#2969).
         # No settle frame on this path: an event turn's batch ends the client's
         # loading state with its ``async_complete`` token, and unbatched
         # (server-originated) work carries ``event_name=None``, so no loading
         # state was announced.
-        if _consume_async_cancel(view, task_name):
+        if consume_async_cancel(view, task_name):
             return
         # The root twin of ``_child_async._check_owner`` (#4211): a teardown
         # (disconnect, owner replacement, disposal) advances the work
@@ -8638,7 +8628,7 @@ class ViewRuntime(RuntimeTurnPort):
             logger.debug("Explicit background result discarded after teardown or owner replacement")
             return
         # Cancelled while running: skip the result handler and render (#2969).
-        if _consume_async_cancel(view, task_name):
+        if consume_async_cancel(view, task_name):
             return
 
         async with self._explicit_event_lock, self.transport.event_context(view):

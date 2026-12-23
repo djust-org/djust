@@ -25,7 +25,20 @@ and sends updated patches to the client.
 import asyncio
 import inspect
 import logging
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple, TypeVar
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import (
+    Any,
+    Callable,
+    Coroutine,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Set,
+    Tuple,
+    TypeVar,
+)
 
 from asgiref.sync import iscoroutinefunction, sync_to_async
 
@@ -199,33 +212,82 @@ def log_survivor_failure(owner: Any, exc: BaseException) -> None:
     )
 
 
-def track_running_async_task(view: Any, task_name: str, future: "asyncio.Future[Any]") -> None:
-    """Record ``task_name`` as running on ``view`` until ``future`` finishes.
+#: The run of a named task the current code belongs to. Each start of a name is
+#: its own run, so cancelling one never reaches a later one of the same name.
+_CURRENT_RUN: ContextVar[Any] = ContextVar("djust_async_run", default=None)
 
-    ``cancel_async_all()`` reads ``_async_running`` to know which names to
-    mark cancelled (#2969). Both background-work dispatchers (the runtime's
-    and the WS consumer's) call this for every task they spawn.
+
+def register_async_run(view: Any, task_name: str) -> Any:
+    """Record one run of ``task_name`` as running on ``view``; returns its identity.
+
+    ``_async_running`` maps each running name to its runs. ``cancel_async()``
+    and ``cancel_async_all()`` read it to know which runs to mark cancelled
+    (#2969).
     """
+    run = object()
     running = getattr(view, "_async_running", None)
     if running is None:
-        running = set()
+        running = {}
         try:
             view._async_running = running
         except AttributeError:  # pragma: no cover — slotted test doubles
-            return
-    running.add(task_name)
+            return run
+    running.setdefault(task_name, set()).add(run)
+    return run
 
-    def _done(_fut: "asyncio.Future[Any]") -> None:
-        running.discard(task_name)
-        # A cancel the task never consumed (it arrived while the task waited
-        # for the render lock, or the callback raised) must not outlive it:
-        # left in place it would silently skip the next task started under
-        # the same name.
-        cancelled = getattr(view, "_async_cancelled", None)
-        if cancelled:
-            cancelled.discard(task_name)
 
-    future.add_done_callback(_done)
+def finish_async_run(view: Any, task_name: str, run: Any) -> None:
+    """Forget a finished run, and any cancel mark it never consumed (it
+    arrived while the task waited for the render lock, or the callback raised)."""
+    running = getattr(view, "_async_running", None) or {}
+    runs = running.get(task_name)
+    if runs is not None:
+        runs.discard(run)
+        if not runs:
+            del running[task_name]
+    cancelled = getattr(view, "_async_cancelled", None)
+    if cancelled:
+        cancelled.discard(run)
+
+
+@contextmanager
+def in_async_run(run: Any) -> Iterator[None]:
+    """Code run (and asyncio tasks created) inside belongs to ``run``."""
+    token = _CURRENT_RUN.set(run)
+    try:
+        yield
+    finally:
+        _CURRENT_RUN.reset(token)
+
+
+def spawn_async_task(
+    view: Any, task_name: str, callback: Callable[..., Any], work: Coroutine[Any, Any, None]
+) -> "asyncio.Future[None]":
+    """Start ``work``, which runs ``callback``, as a run of ``task_name`` owned by ``view``.
+
+    Every background-work dispatcher (the runtime's, the WS consumer's and the
+    event batch's) starts its tasks here.
+    """
+    run = register_async_run(view, task_name)
+    with in_async_run(run):
+        future = asyncio.ensure_future(work)
+    # A survive_disconnect=True callback is not cancelled with its view (#4182).
+    track_async_task(view, future, callback)
+    future.add_done_callback(lambda _fut: finish_async_run(view, task_name, run))
+    return future
+
+
+def consume_async_cancel(view: Any, task_name: str) -> bool:
+    """True (and forget the mark) when the current run of ``task_name`` was
+    cancelled via ``cancel_async`` / ``cancel_async_all``."""
+    cancelled = getattr(view, "_async_cancelled", None)
+    if not cancelled:
+        return False
+    for mark in (_CURRENT_RUN.get(), task_name):
+        if mark is not None and mark in cancelled:
+            cancelled.discard(mark)
+            return True
+    return False
 
 
 def has_pending_async_work(view: Any) -> bool:
@@ -348,6 +410,10 @@ class AsyncWorkMixin:
 
         if survive_disconnect:
             callback = mark_surviving(callback)
+        # A cancel that found nothing running must not skip this new task.
+        cancelled = getattr(self, "_async_cancelled", None)
+        if cancelled:
+            cancelled.discard(name)
         self._async_tasks[name] = (callback, args, kwargs)
 
     def cancel_async(self, name: str) -> None:
@@ -391,10 +457,19 @@ class AsyncWorkMixin:
         if hasattr(self, "_async_tasks") and name in self._async_tasks:
             del self._async_tasks[name]
 
-        # Mark as cancelled for running tasks
+        self._mark_async_cancelled(name)
+
+    def _mark_async_cancelled(self, name: str) -> None:
+        """Mark the runs of ``name`` that are under way as cancelled.
+
+        With none under way the name itself is marked, for a task already taken
+        off the queue but not yet running; the next ``start_async`` of that name
+        removes the mark.
+        """
         if not hasattr(self, "_async_cancelled"):
-            self._async_cancelled = set()
-        self._async_cancelled.add(name)
+            self._async_cancelled: Set[Any] = set()
+        runs = (getattr(self, "_async_running", None) or {}).get(name)
+        self._async_cancelled.update(tuple(runs) if runs else (name,))
 
     def create_task(self, coro: Any, *, name: Optional[str] = None) -> "asyncio.Task[Any]":
         """Start ``coro`` as an asyncio task that lives as long as this view's work.
@@ -469,9 +544,8 @@ class AsyncWorkMixin:
             self._async_tasks = {}
         running = getattr(self, "_async_running", None)
         if running:
-            if not hasattr(self, "_async_cancelled"):
-                self._async_cancelled = set()
-            self._async_cancelled.update(running)
+            for name in tuple(running):
+                self._mark_async_cancelled(name)
         handles = getattr(self, "_async_task_handles", None)
         if handles:
             pending = tuple(handles)
