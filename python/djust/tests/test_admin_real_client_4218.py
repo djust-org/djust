@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from asgiref.sync import sync_to_async
+from django import forms
 from django.conf import settings
 from channels.testing import WebsocketCommunicator
 from django.contrib.sessions.backends.db import SessionStore
@@ -23,7 +24,9 @@ from django.db import connection, models
 from django.test import Client, RequestFactory
 from django.urls import path, resolve
 
+from djust import LiveView
 from djust.admin_ext import DjustAdminSite, DjustModelAdmin
+from djust.forms import ModelFormMixin
 
 from djust.tests._auto_recover_bridge import Browser
 from djust.tests.test_admin_change_form_4218 import (  # noqa: F401  (fixture)
@@ -413,15 +416,52 @@ class Defaulted(models.Model):
         app_label = "djust_rentals"
 
 
+class Stock(models.Model):
+    name = models.CharField(max_length=20)
+    left = models.IntegerField(null=True, blank=True)
+    price = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        app_label = "djust_rentals"
+
+
 STORED_SITE = DjustAdminSite(name="real_client_stored")
 for _model in (Kept, Limited, Defaulted):
     STORED_SITE.register(_model, DjustModelAdmin)
 
 
+class StockForm(forms.ModelForm):
+    class Meta:
+        model = Stock
+        fields = ["name", "left", "price"]
+
+
+class StockEdit(ModelFormMixin[Stock], LiveView):
+    exposure_policy = "explicit"
+    login_required = False
+    model = Stock
+    form_class = StockForm
+    template = (
+        "{% load live_tags %}<html><body><div dj-root>"
+        '<form dj-submit="submit_form">{% live_form view %}<button type="submit">Save</button></form>'
+        "</div></body></html>"
+    )
+
+    def get_queryset(self):
+        return Stock.objects.all()
+
+    def has_object_permission(self, request, obj):
+        return True
+
+    def form_valid(self, form):
+        self.object = form.save()
+
+
 urlpatterns += [
     path("stored/", STORED_SITE.urls),
+    path("stock/<int:pk>/", StockEdit.as_view()),
 ]
-STORED_MODELS = (Keeper, Kept, Limited, Defaulted)
+STORED_MODELS = (Keeper, Kept, Limited, Defaulted, Stock)
 
 
 @pytest.fixture
@@ -540,3 +580,18 @@ async def test_an_add_page_default_can_be_changed(django_user_model):
     await _save_on(admin, url, typed, "save_and_add_another")
     row = await sync_to_async(Defaulted.objects.get)()
     assert (row.active, row.status, row.note, row.count) == (False, "d", "", 4)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+@pytest.mark.parametrize("page", ["stock"])
+@pytest.mark.parametrize("left, price", [(0, "0.00"), (None, None)])
+async def test_a_stored_zero_survives_an_untouched_save(django_user_model, page, left, price):
+    """``{% live_form %}`` drew a stored 0 as an empty input, which
+    saved NULL. A NULL still is an empty input."""
+    row = await sync_to_async(Stock.objects.create)(name="seed", left=left, price=price)
+    admin = await _admin(django_user_model)
+    await _save_on(admin, "/%s/%d/" % (page, row.pk), {"name": "renamed"}, None)
+    saved = await sync_to_async(Stock.objects.values_list("name", "left", "price").get)(pk=row.pk)
+    assert saved[:2] == ("renamed", left)
+    assert (saved[2] if saved[2] is None else "%.2f" % saved[2]) == price
