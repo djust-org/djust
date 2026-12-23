@@ -273,6 +273,10 @@ def _inline_style(source: str) -> str:
     return re.sub(r"</(style)", r"<\\/\1", source, flags=re.IGNORECASE)
 
 
+def _delete_session(session: Any) -> None:
+    session.delete()
+
+
 class _App:
     """One LiveView class published as an MCP App."""
 
@@ -408,7 +412,7 @@ class _App:
         async def disconnect() -> None:
             connection.close()
             await connection.finished()
-            await sync_to_async(connection.scope["session"].delete)()
+            await sync_to_async(_delete_session)(connection.scope["session"])
 
         task = asyncio.get_running_loop().create_task(disconnect())
         _closing.add(task)
