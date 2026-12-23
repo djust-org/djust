@@ -1,54 +1,37 @@
 /**
  * Live Counter — client-side JS for animated counter updates via WebSocket.
  *
- * Listens for djust server events matching the configured stream_event
- * and animates the counter value on change with a roll animation.
+ * Shows the value the view pushes to every {% live_counter %} whose
+ * `stream_event` the push names, e.g. `self.push_event("counter_update",
+ * {"value": 7})`, with a roll animation. The client delivers every server push
+ * as one `djust:push_event` on `window` with `{event, payload}`; the elements
+ * are looked up when it arrives, so one a patch has just inserted needs no
+ * setup.
  */
 (function () {
   "use strict";
+  if (window._djLiveCounter) return;
+  window._djLiveCounter = true;
 
-  function initLiveCounter(el) {
-    const streamEvent = el.dataset.streamEvent;
+  function receive(el, payload) {
     const valueEl = el.querySelector(".dj-live-counter__value");
-    if (!valueEl || !streamEvent) return;
+    const newValue = payload !== null && typeof payload === "object" ? payload.value : payload;
+    if (!valueEl || newValue === undefined || newValue === null) return;
 
-    document.addEventListener("djust:" + streamEvent, function (e) {
-      const detail = e.detail || {};
-      const newValue = detail.value !== undefined ? detail.value : detail;
-      if (newValue === undefined || newValue === null) return;
+    valueEl.dataset.value = newValue;
+    valueEl.textContent = String(newValue);
 
-      valueEl.dataset.value = newValue;
-      valueEl.textContent = String(newValue);
+    // Trigger roll animation
+    valueEl.classList.remove("dj-live-counter--animating");
+    // Force reflow to restart animation
+    void valueEl.offsetWidth;
+    valueEl.classList.add("dj-live-counter--animating");
+  }
 
-      // Trigger roll animation
-      valueEl.classList.remove("dj-live-counter--animating");
-      // Force reflow to restart animation
-      void valueEl.offsetWidth;
-      valueEl.classList.add("dj-live-counter--animating");
+  window.addEventListener("djust:push_event", function (e) {
+    const push = e.detail || {};
+    document.querySelectorAll(".dj-live-counter").forEach(function (el) {
+      if (push.event && el.dataset.streamEvent === push.event) receive(el, push.payload);
     });
-  }
-
-  function initAll() {
-    document.querySelectorAll(".dj-live-counter").forEach(initLiveCounter);
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initAll);
-  } else {
-    initAll();
-  }
-
-  // Re-initialize after LiveView patches
-  new MutationObserver(function (mutations) {
-    for (const m of mutations) {
-      for (const node of m.addedNodes) {
-        if (node.nodeType === 1) {
-          if (node.classList && node.classList.contains("dj-live-counter")) {
-            initLiveCounter(node);
-          }
-          node.querySelectorAll && node.querySelectorAll(".dj-live-counter").forEach(initLiveCounter);
-        }
-      }
-    }
-  }).observe(document.body, { childList: true, subtree: true });
+  });
 })();
