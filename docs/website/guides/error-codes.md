@@ -1042,6 +1042,14 @@ Retired in 2.0 (#4199). Nothing reports it; the class or decorator is refused. S
 
 A routed view inherited permissions from another class. Declare the named field again on the concrete view. Use `selection = state("")` to render a selection, or `selection = state("", persist="server")` if it must survive reconnects. Review any client access separately. Silencing this check leaves the runtime refusal in place.
 
+### V039: Live queries are not turned on
+
+**Severity**: Warning
+
+**What causes it**: A view sets `live_queries`, but the project does not set `DJUST_LIVE_QUERIES = True`. The page works, but it does not refresh when another request, a task or the admin changes its data.
+
+**Fix**: Set `DJUST_LIVE_QUERIES = True` in the settings that your web processes, task workers and management commands share. See [Live queries](live-queries.md).
+
 <!-- END GENERATED check-sections:V -->
 
 ---

@@ -143,9 +143,13 @@ class SSEChannelMember:
         still holds the render lock, as the WebSocket transport does (#2962,
         #3004). Idempotent and cheap when nothing changed.
         """
+        from . import _live_queries
         from .push import sync_push_scope_groups
         from .runtime import join_listen_channels
 
+        if not self._released:
+            # Needs no channel: a page over SSE is live without a channel layer too.
+            _live_queries.sync(self, view)
         if not self.active:
             return
         try:
@@ -169,6 +173,9 @@ class SSEChannelMember:
         if self._released:
             return
         self._released = True
+        from . import _live_queries
+
+        _live_queries.leave(self)
         loop = self._loop
         if loop is None or loop.is_closed():
             # Never attached, or its loop is gone with every task on it. On a
