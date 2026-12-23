@@ -43,7 +43,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+import datetime
 from functools import wraps
 from typing import Any, Callable, Dict, Optional
 
@@ -114,7 +114,7 @@ def _db() -> str:
     return router.db_for_write(LiveTaskRun)
 
 
-def _now() -> datetime:
+def _now() -> datetime.datetime:
     from django.utils import timezone
 
     return timezone.now()
@@ -556,7 +556,7 @@ class LiveTaskMixin:
             return
         row = _rows().filter(slot=_digest(scope, key))
         now = _now()
-        silent = now - timedelta(seconds=self.live_task_stall_after)
+        silent = now - datetime.timedelta(seconds=self.live_task_stall_after)
         changed = (
             row.filter(status="queued").update(status="cancelled", updated_at=now)
             # Its worker is gone: nobody is left to answer a request.
@@ -650,7 +650,7 @@ class LiveTaskMixin:
         """Read this page's tasks; return whether anything changed."""
         before: Optional[Dict[str, LiveTask]] = self.__dict__.get("_live_task_snapshots")
         scope = self._live_task_scope()
-        silent = _now() - timedelta(seconds=self.live_task_stall_after)
+        silent = _now() - datetime.timedelta(seconds=self.live_task_stall_after)
         after: Dict[str, LiveTask] = {}
         if scope is not None:
             for row in _rows().filter(scope=scope).order_by("created_at", "key"):
@@ -730,6 +730,6 @@ def clear_live_tasks(*, everything: bool = False) -> int:
     finished = _rows().exclude(status__in=_ACTIVE)
     if everything:
         return int(finished.delete()[0])
-    removed = finished.filter(updated_at__lt=now - timedelta(days=7)).delete()[0]
-    dead = _rows().filter(status__in=_ACTIVE, updated_at__lt=now - timedelta(days=30))
+    removed = finished.filter(updated_at__lt=now - datetime.timedelta(days=7)).delete()[0]
+    dead = _rows().filter(status__in=_ACTIVE, updated_at__lt=now - datetime.timedelta(days=30))
     return int(removed + dead.delete()[0])
