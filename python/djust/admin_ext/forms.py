@@ -76,17 +76,18 @@ class AdminFormMixin(FormMixin):
         self.success_message = ""
         self.error_message = ""
 
-        # Initialize form data from object
-        if self.object:
-            from djust.serialization import form_withheld_field_names
+        # Initialize form data: the object's values, or on the add page the form's initial values
+        # (the model fields' defaults), as Django's admin shows them. A Save submits what the page
+        # shows, so a default left out here would be stored as empty.
+        from djust.serialization import form_withheld_field_names
 
-            form = self._create_form()
-            # A secret-like floor field (the ``password`` column of a ``User``) is not seeded with its
-            # stored value: ``form_data`` reaches ``get_field_value()``, the live renderers and the
-            # state the framework reports.
-            withheld = form_withheld_field_names(form)
-            for field in form:
-                self.form_data[field.name] = "" if field.name in withheld else field.value()
+        form = self._create_form()
+        # A secret-like floor field (the ``password`` column of a ``User``) is not seeded with its
+        # stored value: ``form_data`` reaches ``get_field_value()``, the live renderers and the
+        # state the framework reports.
+        withheld = form_withheld_field_names(form)
+        for field in form:
+            self.form_data[field.name] = "" if field.name in withheld else field.value()
 
         # Create initial form instance
         self.form_instance = self._create_form()

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import uuid
 from typing import Any, Tuple
 from urllib.parse import urlsplit
 
@@ -400,15 +401,27 @@ class Limited(models.Model):
         app_label = "djust_rentals"
 
 
+class Defaulted(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    name = models.CharField(max_length=20)
+    active = models.BooleanField(default=True)
+    status = models.CharField(max_length=1, choices=[("d", "Draft"), ("p", "Public")], default="p")
+    note = models.TextField(default="hello", blank=True)
+    count = models.IntegerField(default=0)
+
+    class Meta:
+        app_label = "djust_rentals"
+
+
 STORED_SITE = DjustAdminSite(name="real_client_stored")
-for _model in (Kept, Limited):
+for _model in (Kept, Limited, Defaulted):
     STORED_SITE.register(_model, DjustModelAdmin)
 
 
 urlpatterns += [
     path("stored/", STORED_SITE.urls),
 ]
-STORED_MODELS = (Keeper, Kept, Limited)
+STORED_MODELS = (Keeper, Kept, Limited, Defaulted)
 
 
 @pytest.fixture
@@ -501,3 +514,29 @@ async def test_grouped_choices_are_kept_and_can_be_chosen(django_user_model, typ
     await _save_on(admin, _change_url(row), {"name": "renamed", **typed}, "save_and_continue")
     saved = await sync_to_async(Kept.objects.values_list("name", "kind").get)(pk=row.pk)
     assert saved == ("renamed", kind)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+@pytest.mark.parametrize("transport", ["ws", "sse", "http"])
+async def test_an_add_page_saves_the_model_defaults(django_user_model, transport):
+    """Only the name is typed: every other field, the UUID key included, is stored with the
+    default the page showed."""
+    admin = await _admin(django_user_model)
+    PERSON[0] = admin.user
+    url = "/stored/djust_rentals/defaulted/add/"
+    await _real_save(transport, admin, url, {"name": "new"}, "save_and_add_another")
+    row = await sync_to_async(Defaulted.objects.get)()
+    assert (row.name, row.active, row.status, row.note, row.count) == ("new", True, "p", "hello", 0)
+    assert isinstance(row.pk, uuid.UUID)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+async def test_an_add_page_default_can_be_changed(django_user_model):
+    admin = await _admin(django_user_model)
+    typed = {"name": "new", "active": False, "status": "d", "note": "", "count": "4"}
+    url = "/stored/djust_rentals/defaulted/add/"
+    await _save_on(admin, url, typed, "save_and_add_another")
+    row = await sync_to_async(Defaulted.objects.get)()
+    assert (row.active, row.status, row.note, row.count) == (False, "d", "", 4)
