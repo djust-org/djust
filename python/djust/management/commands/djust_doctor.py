@@ -29,7 +29,7 @@ _PROBE_TIMEOUT = 2
 # The oldest Django djust supports: the major.minor of pyproject.toml's
 # ``Django>=`` requirement (python/tests/test_management_doctor.py keeps the
 # two in step).
-_DJANGO_FLOOR = (4, 2)
+_DJANGO_FLOOR = (5, 2)
 
 
 class _CheckResult:
@@ -107,9 +107,9 @@ def check_python_version() -> "_CheckResult":
     """Check Python version."""
     vi = sys.version_info
     ver = "%d.%d.%d" % (vi[0], vi[1], vi[2])
-    if vi < (3, 11):
+    if vi < (3, 12):
         status = _CheckResult.FAIL
-        msg = "Python %s (>= 3.11 required)" % ver
+        msg = "Python %s (>= 3.12 required)" % ver
     else:
         status = _CheckResult.OK
         msg = "Python %s" % ver

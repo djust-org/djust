@@ -17,9 +17,9 @@ Thank you for your interest in contributing! We welcome contributions from every
 
 ### Prerequisites
 
-- Python 3.11+
+- Python 3.12+
 - Rust 1.70+
-- Django 4.2+ (see `pyproject.toml` for the exact pin)
+- Django 5.2+ (see `pyproject.toml` for the exact pin)
 
 ### Environment Setup
 

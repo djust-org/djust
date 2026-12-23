@@ -4,8 +4,8 @@ Get a LiveView running in under 5 minutes.
 
 ## Prerequisites
 
-- Python 3.11+
-- Django 4.2+
+- Python 3.12+
+- Django 5.2+
 - Django Channels 4.0+ (for WebSocket support)
 
 ## Install

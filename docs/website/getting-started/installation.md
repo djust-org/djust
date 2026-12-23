@@ -25,11 +25,11 @@ already have with another. Both paths set up the pieces described in
 
 ## Requirements
 
-- Python 3.11 or newer. djust 1.3 dropped Python 3.10; apps that must stay on
-  3.10 can stay on the djust 1.2 line (`djust>=1.2,<1.3`), which keeps
-  receiving fixes.
+- Python 3.12 or newer and Django 5.2 or newer, the versions CI tests. Apps
+  that must stay on Python 3.11 or on Django 4.2 to 5.1 can stay on the djust
+  1.3 line (`djust>=1.3,<2.0`).
 - As of the October 5, 2026 wheel evaluation, Python 3.15 release candidates
-  were tested in CI and the published wheel matrix covered 3.11 to 3.14.
+  were tested in CI and the published wheel matrix covered 3.11 to 3.14; 2.0 publishes wheels for 3.12 to 3.14.
   Installing 3.15 from the source distribution needs a Rust toolchain, and
   the optional `daphne` extra also needs a C compiler for its dependencies.
   See the

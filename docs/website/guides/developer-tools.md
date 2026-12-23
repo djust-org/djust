@@ -30,7 +30,7 @@ djust doctor
   [VERSIONS]
   OK    djust 1.2.0rc10
   OK    Python 3.12.4
-  OK    Django 5.1.2
+  OK    Django 5.2.12
   OK    Rust extension loaded (1.2.0rc10)
 
   [INFRASTRUCTURE]
@@ -67,8 +67,8 @@ djust doctor
 | Check Name | Category | What It Verifies |
 |------------|----------|-----------------|
 | `djust_version` | versions | djust package is installed |
-| `python_version` | versions | Python >= 3.11 |
-| `django_version` | versions | Django >= 4.2 |
+| `python_version` | versions | Python >= 3.12 |
+| `django_version` | versions | Django >= 5.2 |
 | `rust_extension` | versions | Rust PyO3 extension is loadable |
 | `channels_installed` | infrastructure | Django Channels is installed |
 | `asgi_configured` | infrastructure | `ASGI_APPLICATION` is set |

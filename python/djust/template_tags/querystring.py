@@ -21,9 +21,6 @@ in the sidecar since #1145 — there ``request.GET`` is the MOUNT-time GET,
 which is Django's own semantics within one request. Without either, Django's
 ``AttributeError: 'Context' object has no attribute 'request'`` surfaces
 unchanged.
-
-Registered only when ``django.VERSION >= (5, 1)`` (``template_tags/__init__``),
-so on an older Django the tag stays unsupported on both engines.
 """
 
 from __future__ import annotations

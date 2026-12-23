@@ -521,12 +521,7 @@ def _register_builtins() -> None:
         from . import debug  # noqa: F401  # Django {% debug %} (#2556)
         from . import lorem  # noqa: F401  # Django {% lorem %} (#2556)
 
-        # `{% querystring %}` exists on Django >= 5.1 only; below that the tag
-        # is unsupported on BOTH engines and the generated doc lists agree.
-        import django
-
-        if django.VERSION >= (5, 1):
-            from . import querystring  # noqa: F401  # Django {% querystring %} (#2556)
+        from . import querystring  # noqa: F401  # Django {% querystring %} (#2556)
 
         # The CSP nonce tag is a Django 6.1 built-in. Check the registry so
         # older versions (and Django backports) match their installed engine.
