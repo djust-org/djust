@@ -48,8 +48,6 @@ import uuid
 import weakref
 from typing import Any, Deque, Dict, FrozenSet, List, NamedTuple, Optional, Tuple
 
-import djust._held_rows as _held_rows
-
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +123,8 @@ def _is_live(view: Any) -> bool:
 
 def live_nodes(view: Any) -> List[Any]:
     """The views of ``view``'s page that set ``live_queries``: itself or an embedded one."""
+    from . import _held_rows  # imports this module
+
     return [node for node in _held_rows._tree(view) if _is_live(node)]
 
 
@@ -135,6 +135,8 @@ def live_tables(view: Any) -> Optional[Tuple[bool, FrozenSet[str]]]:
     The page is one unit, as it is for the writes of its own turns: a refresh
     is a turn of the page's view, whichever embedded view asked for it.
     """
+    from . import _held_rows  # imports this module
+
     nodes = live_nodes(view)
     if not nodes:
         return None
@@ -160,6 +162,8 @@ def note_write(connection: Any, sql: Any, tables: Optional[FrozenSet[str]]) -> N
     Called by the ``_held_rows`` recorder for every write, only while :func:`enabled`.
     Never raises: the statement has run, and its caller must get its result.
     """
+    from . import _held_rows  # imports this module
+
     try:
         if tables is not None:
             tables = tables - _held_rows.ignored_tables() - _framework_tables()
@@ -435,6 +439,8 @@ def deliver(change: Change) -> None:
 def _matches(view: Any, change: Change) -> Optional[Tuple[Optional[List[str]]]]:
     """``None``: nothing to do. Otherwise a 1-tuple of the tables to read again, or of
     ``None`` for everything the view holds."""
+    from . import _held_rows  # imports this module
+
     wanted = live_tables(view)
     if wanted is None:
         return None
@@ -605,6 +611,8 @@ async def _push(target: Any, tables: Optional[List[str]], told: float) -> None:
 def sync(target: Any, view: Any) -> None:
     """After a mount or a turn of ``view`` on ``target`` (a WebSocket consumer, a slot of
     one, or an SSE member), on its loop: register it if it is live, forget it if not."""
+    from . import _held_rows  # imports this module
+
     if view is None:
         return
     entry = _registered.get(id(view))
