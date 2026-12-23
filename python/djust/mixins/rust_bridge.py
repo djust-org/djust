@@ -23,6 +23,7 @@ from django.utils.safestring import SafeData
 from .._held_rows import recorded_render
 from .._rust import RustLiveView
 from .._mapping import mapping_values
+from .._plain_columns import column_rows, plain_column_loops
 from .._exposure_providers import (
     RUST_RENDER_PROVIDER,
     ExplicitRenderContext,
@@ -138,6 +139,17 @@ def _queryset_row_walk_paths_for(view: Any) -> Dict[str, FrozenSet[str]]:
     except Exception:  # noqa: BLE001 -- no template source means no capture
         return {}
     return queryset_row_walk_paths(content)
+
+
+def _plain_column_loops_for(view: Any) -> Dict[str, FrozenSet[str]]:
+    """The names the view's template only loops over, with the row columns it reads.
+    An unreadable template has none."""
+    from .jit import _jit_template_content
+
+    try:
+        return plain_column_loops(_jit_template_content(view))
+    except Exception:  # noqa: BLE001 -- no template source means no plain rows
+        return {}
 
 
 def _overlay_floor(value: Any, memo: Dict[Any, Any], text_memo: Dict[int, Any]) -> Any:
@@ -281,16 +293,23 @@ def _paths_read_a_relation(model_class: Any, paths: FrozenSet[str]) -> bool:
     return False
 
 
-def _render_handles(raw: Dict[str, Any], full_context: Any, skip_keys: Any = ()) -> Dict[str, Any]:
+def _render_handles(
+    raw: Dict[str, Any], full_context: Any, skip_keys: Any = (), view: Any = None
+) -> Dict[str, Any]:
     """Floored handles for the render-time overlay (#3936).
 
     Every value goes through ``_protect_sidecar_tree`` (one shared memo, so one
     object is one proxy); a key whose floor raises is DROPPED, so it renders
     from its serialized dict (fail closed). Only keys the context still
     carries, and never a sidecar-only key.
+
+    Rows the ``view``'s template reads only plain columns off are bound as those
+    columns, read through the same floor once, instead of as one proxy per row
+    (:mod:`djust._plain_columns`).
     """
     if not raw:
         return {}
+    plain = _plain_column_loops_for(view) if view is not None else {}
     memo: Dict[Any, Any] = {}
     text_memo: Dict[int, Any] = {}
     handles: Dict[str, Any] = {}
@@ -298,7 +317,8 @@ def _render_handles(raw: Dict[str, Any], full_context: Any, skip_keys: Any = ())
         if key not in full_context or key in skip_keys:
             continue
         try:
-            handles[key] = _overlay_floor(value, memo, text_memo)
+            rows = column_rows(value, plain[key]) if key in plain else None
+            handles[key] = _overlay_floor(value, memo, text_memo) if rows is None else rows
         except Exception:  # noqa: BLE001 -- fail closed: the key keeps its dict
             logging.getLogger("djust.rust_bridge").warning(
                 "state_models_as_handles: the floor refused %r; it renders from its dict", key
@@ -2495,7 +2515,7 @@ class RustBridgeMixin:
                             _explicit_plain_keys,
                         )
                     )
-                _handles = _render_handles(_overlay_raw, full_context, _skip)
+                _handles = _render_handles(_overlay_raw, full_context, _skip, self)
                 if _handles or getattr(self._rust_view, "has_render_handles", lambda: True)():
                     self._rust_view.set_render_handles(_handles)
 
