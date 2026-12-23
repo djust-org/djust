@@ -588,21 +588,16 @@ function _releaseControls() {
 
 async function handleServerResponse(data, eventName, triggerElement, transport = null) {
     try {
-        // Handle cache storage (from @cache decorator)
+        // Handle cache storage (from @cache decorator): kept once the answer
+        // is in the page, below.
+        let cacheEntry = null;
         if (data.cache_request_id && pendingCacheRequests.has(data.cache_request_id)) {
             const { cacheKey, ttl, timeoutId } = pendingCacheRequests.get(data.cache_request_id);
             // Clear the cleanup timeout since we received a response
             if (timeoutId) {
                 clearTimeout(timeoutId);
             }
-            const expiresAt = Date.now() + (ttl * 1000);
-            addToCache(cacheKey, {
-                patches: data.patches,
-                expiresAt
-            });
-            if (globalThis.djustDebug) {
-                djLog(`[LiveView:cache] Cached patches: ${cacheKey} (TTL: ${ttl}s)`);
-            }
+            if (!data.async_pending) cacheEntry = { cacheKey, ttl };
             pendingCacheRequests.delete(data.cache_request_id);
         }
 
@@ -787,6 +782,17 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
         }
         // (No DOM part: an acknowledgement. Its effects are the caller's,
         // applyRenderFrame in 02c-frame-dispatch.js, after this returns.)
+
+        if (cacheEntry) {
+            addToCache(cacheEntry.cacheKey, {
+                expiresAt: Date.now() + (cacheEntry.ttl * 1000),
+                renders: _domRenders,
+                slotId: _activeSlot ? _activeSlot.id : null,
+            });
+            if (globalThis.djustDebug) {
+                djLog(`[LiveView:cache] Cached answer: ${cacheEntry.cacheKey} (TTL: ${cacheEntry.ttl}s)`);
+            }
+        }
 
         // A deferred save's catch-up (or a later committed turn) has reached
         // this owner's DOM. Do not clear saving status for rejected, malformed
@@ -4150,7 +4156,11 @@ const debounceTimers = new Map(); // Map<handlerName, {timerId, firstCallTime}>
 const throttleState = new Map();  // Map<handlerName, {lastCall, timeoutId, pendingData}>
 const optimisticUpdates = new Map(); // Map<eventName, {element, originalState}>
 const pendingEvents = new Set(); // Set<eventName> (for loading indicators)
-const resultCache = new Map(); // Map<cacheKey, {patches, expiresAt}>
+const resultCache = new Map(); // Map<cacheKey, {expiresAt, renders, slotId}>
+// Counts what changed the page: patches (12-vdom-patch.js) and every rescan
+// after an HTML update (09-event-binding.js). See cachedAnswerShown.
+// eslint-disable-next-line prefer-const
+let _domRenders = 0;
 const pendingCacheRequests = new Map(); // Map<requestId, {cacheKey, ttl, timeoutId}>
 const CACHE_MAX_SIZE = 100; // Maximum number of cached entries (LRU eviction)
 const PENDING_CACHE_TIMEOUT = 30000; // Cleanup pending cache requests after 30 seconds
@@ -4161,7 +4171,7 @@ const cacheConfig = new Map();
 /**
  * Add entry to cache with LRU eviction
  * @param {string} cacheKey - Cache key
- * @param {Object} value - Value to cache {patches, expiresAt}
+ * @param {Object} value - Value to cache {expiresAt, renders, slotId}
  */
 function addToCache(cacheKey, value) {
     // If key exists, delete it first to update insertion order (for LRU)
@@ -4256,20 +4266,23 @@ function buildCacheKey(eventName, params, keyParams = null) {
 }
 
 /**
- * Check if there's a valid cached result for this request
+ * Whether the page still shows this request's cached answer, so that sending
+ * it again would change nothing. An answer's patches lead from one render to
+ * the next: they cannot be replayed on any other, and the server would not
+ * know. So an entry ends with the next change to the page, whoever made it,
+ * and does not count while an event that may change it is unanswered.
  * @param {string} cacheKey - The cache key to check
- * @returns {Object|null} Cached data if valid, null otherwise
+ * @param {string|null} slotId - The view beside the page view that would run the event
+ * @returns {boolean}
  */
-function getCachedResult(cacheKey) {
+function cachedAnswerShown(cacheKey, slotId) {
     const cached = resultCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-        return cached;
-    }
-    // Clean up expired entry
-    if (cached) {
+    if (!cached) return false;
+    if (cached.expiresAt <= Date.now() || cached.renders !== _domRenders) {
         resultCache.delete(cacheKey);
+        return false;
     }
-    return null;
+    return cached.slotId === slotId && _pendingEventRefs.size === 0;
 }
 
 /**
@@ -8090,6 +8103,7 @@ function clearOptimisticState(eventName) {
 const _scrolledElements = new WeakSet();
 
 function reinitAfterDOMUpdate(scope, changes) {
+    _domRenders += 1;
     // #4001: `changes` is what the patches just applied changed (applyPatches'
     // collector). With it, every rescan below visits the inserted subtrees and
     // changed elements instead of the page, and hooks hear only of changes to
@@ -8097,7 +8111,7 @@ function reinitAfterDOMUpdate(scope, changes) {
     // no record (mount, morph, navigation), when the patch added, removed or
     // re-marked a LiveView root, and on the first render after a reconnect.
     // A batch applied without a record since the last rescan (child and sticky
-    // views, cached answers) also forces one full scan, which binds what it
+    // views) also forces one full scan, which binds what it
     // inserted and refreshes the governed-roots set.
     const pendingFull = window.djust._fullRescanPending;
     window.djust._fullRescanPending = false;
@@ -9225,10 +9239,9 @@ async function _handleEvent(eventName, params, _rateBypass) {
     const config = cacheConfig.get(eventName);
     const keyParams = config?.key_params || null;
     const cacheKey = buildCacheKey(eventName, serverParams, keyParams);
-    const cached = getCachedResult(cacheKey);
 
-    if (cached && !teardown) {
-        // Cache hit! Apply cached patches without server round-trip
+    if (!teardown && cachedAnswerShown(cacheKey, params._slotId || slotIdFor(triggerElement) || null)) {
+        // Cache hit: the page shows this answer already, no round-trip needed.
         if (globalThis.djustDebug) {
             djLog(`[LiveView:cache] Cache hit: ${cacheKey}`);
         }
@@ -9238,17 +9251,8 @@ async function _handleEvent(eventName, params, _rateBypass) {
 
         const cachedRequest = registerEventRequest(_localEventTransport, eventName, triggerElement);
         _trackGuesses(params, cachedRequest.ref);
-        try {
-            // Apply cached patches
-            if (cached.patches && cached.patches.length > 0) {
-                // The DOM changes without an answer from the server (#4108).
-                _setRenderToken(null);
-                await applyPatches(cached.patches);
-                reinitAfterDOMUpdate();
-            }
-        } finally {
-            cancelEventRequests(_localEventTransport, cachedRequest.ref, {status: 'ok'});
-        }
+        cancelEventRequests(_localEventTransport, cachedRequest.ref, {status: 'ok'});
+        _releaseControls();
         return;
     }
 
@@ -13099,6 +13103,7 @@ async function applyPatches(patches, rootEl = null, applyIf = null, changes = nu
  * `updateCallbackDone` would land past the transition's snapshot.
  */
 function _applyPatchesInner(patches, rootEl, changes = null) {
+    _domRenders += 1;
     // #4001: what this batch changed, for the caller to scope its rescans to.
     // Recorded by a MutationObserver rather than by each patch op, so every
     // path that inserts (placements, Replace, subtrees, virtual-list renders,
@@ -13110,8 +13115,8 @@ function _applyPatchesInner(patches, rootEl, changes = null) {
     if (observer) {
         _ambientCollect(observer.takeRecords());
     } else if (patches && patches.length) {
-        // A batch nobody records (a child or sticky view's patches, a cached
-        // answer): nothing tells the next scoped rescan what it inserted, so
+        // A batch nobody records (a child or sticky view's patches):
+        // nothing tells the next scoped rescan what it inserted, so
         // the next reinitAfterDOMUpdate scans the page instead (#4001).
         window.djust._fullRescanPending = true;
     }

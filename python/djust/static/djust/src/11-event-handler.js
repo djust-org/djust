@@ -518,10 +518,9 @@ async function _handleEvent(eventName, params, _rateBypass) {
     const config = cacheConfig.get(eventName);
     const keyParams = config?.key_params || null;
     const cacheKey = buildCacheKey(eventName, serverParams, keyParams);
-    const cached = getCachedResult(cacheKey);
 
-    if (cached && !teardown) {
-        // Cache hit! Apply cached patches without server round-trip
+    if (!teardown && cachedAnswerShown(cacheKey, params._slotId || slotIdFor(triggerElement) || null)) {
+        // Cache hit: the page shows this answer already, no round-trip needed.
         if (globalThis.djustDebug) {
             djLog(`[LiveView:cache] Cache hit: ${cacheKey}`);
         }
@@ -531,17 +530,8 @@ async function _handleEvent(eventName, params, _rateBypass) {
 
         const cachedRequest = registerEventRequest(_localEventTransport, eventName, triggerElement);
         _trackGuesses(params, cachedRequest.ref);
-        try {
-            // Apply cached patches
-            if (cached.patches && cached.patches.length > 0) {
-                // The DOM changes without an answer from the server (#4108).
-                _setRenderToken(null);
-                await applyPatches(cached.patches);
-                reinitAfterDOMUpdate();
-            }
-        } finally {
-            cancelEventRequests(_localEventTransport, cachedRequest.ref, {status: 'ok'});
-        }
+        cancelEventRequests(_localEventTransport, cachedRequest.ref, {status: 'ok'});
+        _releaseControls();
         return;
     }
 

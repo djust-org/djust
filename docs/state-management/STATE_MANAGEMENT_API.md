@@ -435,7 +435,7 @@ server re-rendered, e.g. with a `dj-hook` on the element holding it.
 
 **Status:** ✅ Implemented (PR #80)
 
-Enables automatic client-side response caching with TTL and LRU eviction. Perfect for autocomplete, repeated API calls, and any idempotent read operations.
+Skips an event the page already shows the answer to, for up to `ttl` seconds. An answer is an update to the page as it was, so it is not kept for later: any other change to the page ends the entry.
 
 #### Signature
 
@@ -487,11 +487,10 @@ class AutocompleteView(LiveView):
     def search(self, query: str = ""):
         """
         Client checks cache first:
-        - Cache hit: Returns instantly (< 1ms)
-        - Cache miss: Sends request to server
+        - Hit: the page still shows the answer to this query; nothing is sent
+        - Miss: Sends request to server
 
-        User types "py" then deletes then types "py" again:
-        → Second "py" query returns from cache instantly!
+        A debounced "py" that ends as "py" again is not sent twice.
         """
         if not query:
             self.results = []
@@ -509,11 +508,11 @@ class AutocompleteView(LiveView):
    - Client checks cache → **miss**
    - Send request to server
    - Server returns results
-   - Client caches: `{"python": results}` with timestamp
+   - Client remembers that the page shows the answer to `"python"`
 
 2. **Second request** (`query="python"` again):
-   - Client checks cache → **hit** (< 5 minutes old)
-   - Returns cached results **instantly** (no server request!)
+   - Page unchanged since, < 5 minutes old → **hit**: nothing is sent, the results are already shown
+   - Another query, another event or a server push changed the page → **miss**: the request is sent
 
 3. **After TTL expires** (> 5 minutes):
    - Client checks cache → **expired**
@@ -553,6 +552,7 @@ The `name` attribute is used to extract parameter values for cache key generatio
 
 Caches are automatically invalidated:
 
+- **The page changes:** any other answer or server push that updates the page
 - **TTL expires:** After specified duration
 - **LRU eviction:** When cache reaches size limit (default: 100 entries)
 - **Manual clear:** User refreshes page (cache is session-scoped)
@@ -571,10 +571,11 @@ def real_time_data(self, **kwargs):
 
 #### Benefits
 
-- **Instant responses:** Cached queries return in < 1ms
-- **Reduced server load:** 50-90% fewer requests for repeated queries
-- **Better UX:** No loading spinners for cached results
+- **Fewer requests:** an immediate repeat of the same query is not sent
+- **Always correct:** the page never shows an answer made for another render
 - **Automatic:** No manual cache implementation needed
+
+To reuse results of earlier queries, cache them on the server with Django's cache framework.
 
 #### Common Use Cases
 
@@ -583,16 +584,6 @@ def real_time_data(self, **kwargs):
 - User profile lookups
 - Frequently accessed reference data
 - API responses for read-only data
-
-#### Metrics
-
-Example autocomplete performance:
-
-| Scenario | Without @cache | With @cache | Improvement |
-|----------|---------------|-------------|-------------|
-| First "python" search | 150ms | 150ms | - |
-| Second "python" search | 150ms | 0.5ms | **300x faster** |
-| 10 repeated searches | 1500ms | 155ms | **~90% reduction** |
 
 #### See Also
 

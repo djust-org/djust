@@ -1109,10 +1109,12 @@ def throttle(
 
 def cache(ttl: int = 60, key_params: Optional[List[str]] = None) -> Callable[[F], F]:
     """
-    Cache handler responses client-side.
+    Do not send an event again while the page still shows its answer.
 
-    Responses are cached in the browser with a TTL (time-to-live).
-    Cache keys are built from the handler name plus specified parameters.
+    The browser remembers each answer for ``ttl`` seconds, keyed by the handler
+    name plus the specified parameters. A repeat of the event then changes
+    nothing and costs no round trip. Any other change to the page (another
+    event's answer, a server push) ends the entry.
 
     Usage:
         class MyView(LiveView):

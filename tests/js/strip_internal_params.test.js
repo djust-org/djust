@@ -31,7 +31,8 @@ describe('handleEvent strips internal params before sending', () => {
             // Cache stubs
             cacheConfig: new Map(),
             buildCacheKey: (name, params) => name,
-            getCachedResult: () => null,
+            cachedAnswerShown: () => false,
+            slotIdFor: () => null,
             generateCacheRequestId: () => 'req-1',
             pendingCacheRequests: new Map(),
             PENDING_CACHE_TIMEOUT: 10000,

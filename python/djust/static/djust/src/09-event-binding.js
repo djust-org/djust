@@ -2371,6 +2371,7 @@ function clearOptimisticState(eventName) {
 const _scrolledElements = new WeakSet();
 
 function reinitAfterDOMUpdate(scope, changes) {
+    _domRenders += 1;
     // #4001: `changes` is what the patches just applied changed (applyPatches'
     // collector). With it, every rescan below visits the inserted subtrees and
     // changed elements instead of the page, and hooks hear only of changes to
@@ -2378,7 +2379,7 @@ function reinitAfterDOMUpdate(scope, changes) {
     // no record (mount, morph, navigation), when the patch added, removed or
     // re-marked a LiveView root, and on the first render after a reconnect.
     // A batch applied without a record since the last rescan (child and sticky
-    // views, cached answers) also forces one full scan, which binds what it
+    // views) also forces one full scan, which binds what it
     // inserted and refreshes the governed-roots set.
     const pendingFull = window.djust._fullRescanPending;
     window.djust._fullRescanPending = false;
