@@ -758,6 +758,8 @@ EXPECTED_HOOK_REFERENCES = {
     ("runtime.py", "ViewRuntime._execute_explicit_async_task.complete", "handle_async_result"): (
         "call_async_result"
     ),
+    # Islands: asks only whether the view defines the hook.
+    ("islands.py", "sync_answer", "handle_async_result"): None,
     # Embedded / sticky children.
     ("_child_async.py", "_execute_body.complete", "handle_async_result"): "call_async_result",
     # HTTP fallback: synchronous result hooks enter the async step.
