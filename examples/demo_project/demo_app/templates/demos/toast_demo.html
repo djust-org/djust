@@ -1,168 +1,52 @@
 {% extends "base.html" %}
+{% load theme_tags %}
 
 {% block title %}Toast Component Demo{% endblock %}
+
+{% block extra_head %}{% theme_head %}
+    <link rel="stylesheet" href="/static/djust_components/components.css">
+    <link rel="stylesheet" href="/static/djust_components/components-classes.css">{% endblock %}
 
 {% block content %}
 <div class="container mt-5">
     <h1 class="mb-4">Toast Component Demo</h1>
-    <p class="lead">Demonstration of the Toast component with different variants and options.</p>
+    <p class="lead">Short messages in four types, with and without a close button.</p>
 
-    <div class="row">
-        <div class="col-md-6 mb-4">
-            <h3>Success Toast</h3>
-            <div class="toast-container position-static">
-                {{ success_toast.render|safe }}
-            </div>
-        </div>
+    <h3>Success</h3>
+    {{ success_toast }}
 
-        <div class="col-md-6 mb-4">
-            <h3>Info Toast</h3>
-            <div class="toast-container position-static">
-                {{ info_toast.render|safe }}
-            </div>
-        </div>
-    </div>
+    <h3>Info</h3>
+    {{ info_toast }}
 
-    <div class="row">
-        <div class="col-md-6 mb-4">
-            <h3>Warning Toast</h3>
-            <div class="toast-container position-static">
-                {{ warning_toast.render|safe }}
-            </div>
-        </div>
+    <h3>Warning</h3>
+    {{ warning_toast }}
 
-        <div class="col-md-6 mb-4">
-            <h3>Danger Toast</h3>
-            <div class="toast-container position-static">
-                {{ danger_toast.render|safe }}
-            </div>
-        </div>
-    </div>
+    <h3>Error</h3>
+    {{ error_toast }}
 
-    <div class="row mt-4">
-        <div class="col-md-6 mb-4">
-            <h3>Without Close Button</h3>
-            <div class="toast-container position-static">
-                {{ no_close_toast.render|safe }}
-            </div>
-        </div>
+    <h3>Without a close button</h3>
+    {{ no_close_toast }}
 
-        <div class="col-md-6 mb-4">
-            <h3>Without Icon</h3>
-            <div class="toast-container position-static">
-                {{ no_icon_toast.render|safe }}
-            </div>
-        </div>
-    </div>
+    <h3 class="mt-5">Usage</h3>
+    <pre><code>from djust.components.components import Toast
 
-    <div class="row mt-4">
-        <div class="col-md-12 mb-4">
-            <h3>Message Only (No Title)</h3>
-            <div class="toast-container position-static">
-                {{ message_only_toast.render|safe }}
-            </div>
-        </div>
-    </div>
+toast = Toast.success("Your changes have been saved!")
 
-    <div class="row mt-5">
-        <div class="col-md-12">
-            <h3>Performance Metrics</h3>
-            <div class="alert alert-info">
-                <h5>Rust Toast Component</h5>
-                <p class="mb-0">
-                    <strong>Rendering Speed:</strong> ~0.7μs per toast<br>
-                    <strong>Implementation:</strong> Pure Rust with PyO3<br>
-                    <strong>XSS Protection:</strong> Built-in HTML escaping
-                </p>
-            </div>
-        </div>
-    </div>
+# In the template
+{% verbatim %}{{ toast }}{% endverbatim %}</code></pre>
 
-    <div class="row mt-3">
-        <div class="col-md-12">
-            <h3>Usage Example</h3>
-            <pre><code>from djust.components.ui import Toast
-
-# Create a success toast
-toast = Toast(
-    title="Success",
-    message="Your changes have been saved!",
-    variant="success",
-    dismissable=True,
-    show_icon=True
-)
-
-# Render in template
-{{ toast.render|safe }}</code></pre>
-        </div>
-    </div>
-
-    <div class="row mt-3 mb-5">
-        <div class="col-md-12">
-            <h3>Available Options</h3>
-            <table class="table table-bordered">
-                <thead>
-                    <tr>
-                        <th>Parameter</th>
-                        <th>Type</th>
-                        <th>Default</th>
-                        <th>Description</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <td><code>title</code></td>
-                        <td>str</td>
-                        <td>""</td>
-                        <td>Toast title (optional)</td>
-                    </tr>
-                    <tr>
-                        <td><code>message</code></td>
-                        <td>str</td>
-                        <td>""</td>
-                        <td>Toast message content</td>
-                    </tr>
-                    <tr>
-                        <td><code>variant</code></td>
-                        <td>str</td>
-                        <td>"info"</td>
-                        <td>Color variant: success, info, warning, danger</td>
-                    </tr>
-                    <tr>
-                        <td><code>dismissable</code></td>
-                        <td>bool</td>
-                        <td>True</td>
-                        <td>Show close button</td>
-                    </tr>
-                    <tr>
-                        <td><code>show_icon</code></td>
-                        <td>bool</td>
-                        <td>True</td>
-                        <td>Show icon based on variant</td>
-                    </tr>
-                    <tr>
-                        <td><code>auto_hide</code></td>
-                        <td>bool</td>
-                        <td>False</td>
-                        <td>Auto-hide after delay</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-    </div>
+    <h3>Options</h3>
+    <table class="table table-bordered">
+        <thead>
+            <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>message</code></td><td></td><td>The text of the toast</td></tr>
+            <tr><td><code>type</code></td><td>"info"</td><td>info, success, warning or error</td></tr>
+            <tr><td><code>duration</code></td><td>3000</td><td>Milliseconds until it closes; 0 keeps it</td></tr>
+            <tr><td><code>dismissible</code></td><td>True</td><td>Draw a close button</td></tr>
+            <tr><td><code>action</code></td><td>None</td><td>Event handler the close button calls</td></tr>
+        </tbody>
+    </table>
 </div>
-
-<script>
-    // Initialize all toasts to show them
-    document.addEventListener('DOMContentLoaded', function() {
-        var toastElList = [].slice.call(document.querySelectorAll('.toast'));
-        var toastList = toastElList.map(function(toastEl) {
-            var toast = new bootstrap.Toast(toastEl, {
-                autohide: false  // Keep them visible for demo
-            });
-            toast.show();
-            return toast;
-        });
-    });
-</script>
 {% endblock %}

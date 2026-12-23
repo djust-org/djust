@@ -400,6 +400,57 @@ _THEMING_REEXPORT = (
     "djust.theming._constants or djust.theming._builtin_presets)"
 )
 
+#: The ``djust.components.ui`` classes that shared a name with a class of
+#: ``djust.components.components``: name -> how the arguments differ there.
+_UI_DUPLICATES: dict[str, str] = {
+    "Accordion": "each item needs an id, and active='<id>' replaces active_index",
+    "Alert": "text is message, dismissable is dismissible",
+    "Avatar": "shape is gone (it is always round)",
+    "Badge": "text is label, the default variant is 'default', pill is gone",
+    "Breadcrumb": "separator and show_home are gone",
+    "Button": "text is label, outline is gone, action names the event handler",
+    "Card": "body is content",
+    "Dropdown": "content (HTML) replaces items; is_open and toggle_event open and close it",
+    "Icon": "library is icon_set, and color and label are gone; for Bootstrap Icons or Font "
+    "Awesome write the <i> element in the template",
+    "Modal": "body is content, show is is_open, close_event names the handler that closes it",
+    "Pagination": "current_page is page; prev_event and next_event name the handlers",
+    "Progress": "max_value is max, show_label is show_value",
+    "Spinner": "size comes first, sr_text is label, animation is gone",
+    "Switch": "action names the event handler; id, help_text, value and inline are gone",
+    "Tabs": "each tab needs an id, active='<id>' replaces active_index, and content is the "
+    "open tab's HTML",
+    "Toast": "message comes first, variant is type, dismissable is dismissible, auto_hide is "
+    "duration (milliseconds, 0 keeps it); title and show_icon are gone",
+    "Tooltip": "text comes before content, placement is position; trigger and arrow are gone",
+}
+
+#: The removed classes that drew the markup of a ``*Component`` still in
+#: ``djust.components.ui``: name -> how to get exactly that markup.
+_UI_SAME_MARKUP: dict[str, str] = {
+    "Alert": "AlertComponent(message=..., type=..., standalone=True)",
+    "Badge": "BadgeComponent(text=..., variant=...)",
+    "Button": "ButtonComponent(label=..., variant=...)",
+    "Card": "CardComponent(title=..., body=..., footer=...)",
+    "Dropdown": "DropdownComponent(label=..., items=[DropdownItem(...)])",
+    "Modal": "ModalComponent(title=..., body=..., show=..., standalone=True)",
+    "Progress": "ProgressComponent(value=..., variant=...)",
+    "Spinner": "SpinnerComponent(variant=..., size=..., type=...)",
+}
+
+
+def _ui_duplicate(name: str) -> str:
+    """What replaces ``djust.components.ui.<name>``."""
+    text = (
+        "it was a second %s with other markup. Import %s from djust.components.components; "
+        "there, %s" % (name, name, _UI_DUPLICATES[name])
+    )
+    same = _UI_SAME_MARKUP.get(name)
+    if same:
+        text += ". To keep the old markup, use djust.components.ui.%s" % same
+    return text
+
+
 REMOVED_NAMES: dict[tuple[str, str], str] = {
     ("djust", "ReactMixin"): _REACT,
     ("djust", "react_components"): _REACT,
@@ -494,6 +545,7 @@ REMOVED_NAMES: dict[tuple[str, str], str] = {
     ("djust.theming.theme_packs", "InteractionStyle"): _THEMING_REEXPORT,
     ("djust.theming.theme_packs", "PatternStyle"): _THEMING_REEXPORT,
     ("djust.theming.theme_packs", "PATTERN_GLASS"): _THEMING_REEXPORT,
+    **{("djust.components.ui", name): _ui_duplicate(name) for name in _UI_DUPLICATES},
 }
 
 

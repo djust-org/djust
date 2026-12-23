@@ -1,22 +1,24 @@
 """
-Comprehensive Component Showcase - All 26 djust components in one interactive page.
+Component Showcase - 29 djust components in one interactive page.
 """
+
+from django.utils.html import format_html
 
 from djust import LiveView
 from djust.decorators import event_handler
+from djust.components.components import (
+    # Display
+    Alert, Avatar, Badge, Button, Card, Icon, Progress, Spinner, Toast, Tooltip,
+    # Forms
+    Switch,
+    # Containers
+    Accordion, Modal, Tabs,
+    # Navigation
+    Breadcrumb, Dropdown, Pagination,
+)
 from djust.components.ui import (
-    # Display Components
-    Alert, Avatar, Badge, Button, Card, Spinner, Progress, Tooltip, Toast, Divider, Icon,
-    # Form Components
-    Input, Select, Checkbox, TextArea, Radio, Switch, Range,
-    # Container Components
-    Modal, Tabs, Accordion, Offcanvas,
-    # Navigation Components
-    Breadcrumb, Pagination, Dropdown, NavBar,
-    # Layout Components
-    ButtonGroup, ListGroup,
-    # Data Components
-    Table,
+    ButtonGroup, Checkbox, Divider, Input, ListGroup, NavBar, Offcanvas, Radio, Range,
+    Select, Table, TextArea,
 )
 from djust import state
 
@@ -29,6 +31,9 @@ class ComponentShowcaseView(LiveView):
     switch_enabled = state(True, persist="server")
     active_category = state("all")
     search_query = state("")
+    page = state(5, persist="server")
+    open_section = state("section-1", persist="server")
+    menu_open = state(False, persist="server")
     slider_value = state(50)
     selected_radio = state("medium")
     alert_success = state()
@@ -104,7 +109,7 @@ class ComponentShowcaseView(LiveView):
 
     def _init_display_components(self):
         """Initialize display components."""
-        self.alert_success = Alert("Operation successful!", variant="success", dismissable=True)
+        self.alert_success = Alert("Operation successful!", variant="success", dismissible=True)
         self.alert_warning = Alert("Warning: Please review your input", variant="warning")
         self.alert_danger = Alert("Error: Something went wrong", variant="danger")
 
@@ -114,48 +119,41 @@ class ComponentShowcaseView(LiveView):
             size="lg",
             status="online"
         )
-        self.avatar_initials = Avatar(initials="JD", size="md", shape="circle")
+        self.avatar_initials = Avatar(initials="JD", size="md")
 
-        self.badge_primary = Badge("New", variant="primary")
+        self.badge_primary = Badge("New")
         self.badge_success = Badge("Success", variant="success")
         self.badge_danger = Badge("5", variant="danger")
 
         self.button_primary = Button("Primary", variant="primary")
-        self.button_outline = Button("Outline", variant="outline-secondary")
+        self.button_outline = Button("Ghost", variant="ghost")
         self.button_lg = Button("Large", variant="success", size="lg")
 
         self.card_simple = Card(
             header="Simple Card",
-            body="This is a basic card component with header and body content.",
+            content="This is a basic card component with header and body content.",
             footer="Card Footer"
         )
 
         self.spinner_border = Spinner(variant="primary", size="md")
-        self.spinner_grow = Spinner(variant="success", size="sm", animation="grow")
+        self.spinner_grow = Spinner(variant="muted", size="sm")
 
-        self.progress_75 = Progress(value=75, variant="success", show_label=True)
+        self.progress_75 = Progress(value=75, variant="success", show_value=True)
         self.progress_animated = Progress(
             value=40,
             variant="info",
-            striped=True,
-            animated=True,
-            show_label=True
+            show_value=True
         )
 
-        self.tooltip_example = Tooltip("Hover me", text="This is a helpful tooltip!")
+        self.tooltip_example = Tooltip("This is a helpful tooltip!", content="Hover me")
 
-        self.toast_success = Toast(
-            title="Success",
-            message="Your changes have been saved!",
-            variant="success",
-            show_icon=True
-        )
+        self.toast_success = Toast.success("Your changes have been saved!", duration=0)
 
         self.divider_simple = Divider()
         self.divider_text = Divider(text="OR", margin="lg")
 
-        self.icon_star = Icon(name="star-fill", library="bootstrap", size="lg", color="warning")
-        self.icon_check = Icon(name="check-circle", library="bootstrap", color="success")
+        self.icon_star = Icon("star", size="lg")
+        self.icon_check = Icon("check-circle")
 
     def _init_form_components(self):
         """Initialize form components."""
@@ -231,30 +229,59 @@ class ComponentShowcaseView(LiveView):
 
     def _init_container_components(self):
         """Initialize container components."""
-        self.modal_example = Modal(
-            body="Are you sure you want to continue?",
-            id="exampleModal",
-            title="Confirm Action",
-            footer='<button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Confirm</button>'
-        )
-
-        self.tabs_example = Tabs(tabs=[
-            {'title': 'Home', 'content': '<p>Welcome to the home tab!</p>'},
-            {'title': 'Profile', 'content': '<p>Your profile information.</p>'},
-            {'title': 'Contact', 'content': '<p>Contact us here.</p>'},
-        ])
-
-        self.accordion_example = Accordion(items=[
-            {'title': 'Section 1', 'content': '<p>Content for section 1</p>'},
-            {'title': 'Section 2', 'content': '<p>Content for section 2</p>'},
-            {'title': 'Section 3', 'content': '<p>Content for section 3</p>'},
-        ])
+        self._show_modal(False)
+        self._show_tab("home")
+        self._show_section()
 
         self.offcanvas_example = Offcanvas(
             title="Offcanvas Menu",
             body="<p>This is the offcanvas content.</p>",
             id="offcanvasExample",
             placement="start"
+        )
+
+    def _show_modal(self, is_open):
+        self.modal_example = Modal(
+            title="Confirm Action",
+            content="Are you sure you want to continue?",
+            is_open=is_open,
+        )
+
+    def _show_tab(self, tab):
+        contents = {
+            "home": "Welcome to the home tab!",
+            "profile": "Your profile information.",
+            "contact": "Contact us here.",
+        }
+        self.tabs_example = Tabs(
+            tabs=[{"id": key, "label": key.title()} for key in contents],
+            active=tab,
+            content=contents.get(tab, ""),
+        )
+
+    def _show_section(self):
+        self.accordion_example = Accordion(
+            items=[
+                {
+                    "id": f"section-{n}",
+                    "title": f"Section {n}",
+                    "content": f"Content for section {n}",
+                }
+                for n in (1, 2, 3)
+            ],
+            active=self.open_section,
+        )
+
+    def _show_page(self):
+        self.pagination_example = Pagination(page=self.page, total_pages=10)
+
+    def _show_dropdown(self):
+        self.dropdown_example = Dropdown(
+            label="Actions",
+            content=format_html(
+                '<a href="{}">Edit</a> <a href="{}">Archive</a>', "#edit", "#archive"
+            ),
+            is_open=self.menu_open,
         )
 
     def _init_navigation_components(self):
@@ -265,22 +292,8 @@ class ComponentShowcaseView(LiveView):
             {'label': 'Showcase', 'url': None},  # Current page
         ])
 
-        self.pagination_example = Pagination(
-            current_page=5,
-            total_pages=10,
-            max_visible_pages=5
-        )
-
-        self.dropdown_example = Dropdown(
-            label="Actions",
-            items=[
-                {'label': 'Edit', 'url': '#edit'},
-                {'label': 'Delete', 'url': '#delete'},
-                {'divider': True},
-                {'label': 'Archive', 'url': '#archive'},
-            ],
-            variant="primary"
-        )
+        self._show_page()
+        self._show_dropdown()
 
         self.navbar_example = NavBar(
             brand={'text': 'djust', 'url': '/'},
@@ -368,6 +381,38 @@ class ComponentShowcaseView(LiveView):
     def filter_category(self, category: str = "all", **kwargs):
         """Filter components by category."""
         self.active_category = category
+
+    @event_handler
+    def open_modal(self):
+        self._show_modal(True)
+
+    @event_handler
+    def close_modal(self):
+        self._show_modal(False)
+
+    @event_handler
+    def set_tab(self, value: str = "home", **kwargs):
+        self._show_tab(value)
+
+    @event_handler
+    def accordion_toggle(self, value: str = "", **kwargs):
+        self.open_section = "" if self.open_section == value else value
+        self._show_section()
+
+    @event_handler
+    def page_prev(self):
+        self.page = max(self.page - 1, 1)
+        self._show_page()
+
+    @event_handler
+    def page_next(self):
+        self.page = min(self.page + 1, 10)
+        self._show_page()
+
+    @event_handler
+    def toggle_dropdown(self):
+        self.menu_open = not self.menu_open
+        self._show_dropdown()
 
     def get_context_data(self, **kwargs):
         """Return context data for template."""

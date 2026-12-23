@@ -1,45 +1,32 @@
 """
-UI components for djust.
+UI components drawn with the project's CSS framework (``css_framework``).
 
-Basic building blocks for user interfaces.
+Two kinds:
 
-Provides both stateless (Component) and stateful (LiveComponent) variants:
-- Badge: Simple stateless badge for display
-- BadgeComponent: Interactive badge with dismiss functionality
-- Button: Simple stateless button for display
-- ButtonComponent: Interactive button with state
+- Stateless classes for form fields and page structure: ``Input``, ``Select``,
+  ``Checkbox``, ``Table``, ``NavBar`` and so on.
+- Stateful ``*Component`` classes with event handlers of their own:
+  ``AlertComponent``, ``ModalComponent`` and so on.
+
+``Alert``, ``Badge``, ``Button``, ``Card`` and the other names shared with
+``djust.components.components`` exist only there.
 """
 
+from typing import Any
+
 # Stateless components (high-performance, display-only)
-from .accordion_simple import Accordion
-from .alert_simple import Alert
-from .avatar_simple import Avatar
-from .badge_simple import Badge
-from .breadcrumb_simple import Breadcrumb
-from .button_simple import Button
 from .button_group_simple import ButtonGroup
-from .card_simple import Card
 from .checkbox_simple import Checkbox
 from .divider_simple import Divider
-from .dropdown_simple import Dropdown
-from .icon_simple import Icon
 from .input_simple import Input
 from .list_group_simple import ListGroup
-from .modal_simple import Modal
 from .navbar_simple import NavBar
 from .offcanvas_simple import Offcanvas
-from .pagination_simple import Pagination
-from .progress_simple import Progress
 from .radio_simple import Radio
 from .range_simple import Range
 from .select_simple import Select
-from .spinner_simple import Spinner
-from .switch_simple import Switch
 from .table_simple import Table
-from .tabs_simple import Tabs
 from .textarea_simple import TextArea
-from .toast_simple import Toast
-from .tooltip_simple import Tooltip
 
 # Stateful components (interactive, with lifecycle)
 from .alert import AlertComponent
@@ -53,35 +40,18 @@ from .spinner import SpinnerComponent
 
 __all__ = [
     # Simple stateless components
-    "Accordion",
-    "Alert",
-    "Avatar",
-    "Badge",
-    "Breadcrumb",
-    "Button",
     "ButtonGroup",
-    "Card",
     "Checkbox",
     "Divider",
-    "Dropdown",
-    "Icon",
     "Input",
     "ListGroup",
-    "Modal",
     "NavBar",
     "Offcanvas",
-    "Pagination",
-    "Progress",
     "Radio",
     "Range",
     "Select",
-    "Switch",
-    "Spinner",
     "Table",
-    "Tabs",
     "TextArea",
-    "Toast",
-    "Tooltip",
     # Interactive stateful components
     "AlertComponent",
     "BadgeComponent",
@@ -93,3 +63,11 @@ __all__ = [
     "ProgressComponent",
     "SpinnerComponent",
 ]
+
+
+def __getattr__(name: str) -> Any:  # PEP 562
+    """Name the replacement for a class djust 2.0 removed."""
+    from ..._removed_settings import refuse_removed_name
+
+    refuse_removed_name(__name__, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

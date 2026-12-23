@@ -5,64 +5,20 @@ from django.shortcuts import render
 
 
 def toast_demo(request):
-    """Demonstrate Toast component with various configurations"""
-    from djust.components.ui import Toast
+    """Demonstrate the Toast component with various configurations."""
+    from djust.components.components import Toast
 
-    # One renderer since #4002 (the Rust ``RustToast`` was removed)
-    use_rust = False
-    ToastClass = Toast
-
+    # duration=0 keeps a toast on the page; the default is 3 seconds.
     context = {
-        'success_toast': ToastClass(
-            title="Success",
-            message="Your changes have been saved successfully!",
-            variant="success",
-            dismissable=True,
-            show_icon=True
+        "success_toast": Toast.success("Your changes have been saved!", duration=0),
+        "info_toast": Toast.info("New updates are available for download.", duration=0),
+        "warning_toast": Toast.warning(
+            "Please review your input before submitting.", duration=0
         ),
-        'info_toast': ToastClass(
-            title="Information",
-            message="New updates are available for download.",
-            variant="info",
-            dismissable=True,
-            show_icon=True
+        "error_toast": Toast.error("The request could not be processed.", duration=0),
+        "no_close_toast": Toast(
+            "This toast has no close button.", duration=0, dismissible=False
         ),
-        'warning_toast': ToastClass(
-            title="Warning",
-            message="Please review your input before submitting.",
-            variant="warning",
-            dismissable=True,
-            show_icon=True
-        ),
-        'danger_toast': ToastClass(
-            title="Error",
-            message="An error occurred while processing your request.",
-            variant="danger",
-            dismissable=True,
-            show_icon=True
-        ),
-        'no_close_toast': ToastClass(
-            title="System Message",
-            message="This toast cannot be dismissed by the user.",
-            variant="info",
-            dismissable=False,
-            show_icon=True
-        ),
-        'no_icon_toast': ToastClass(
-            title="Plain Toast",
-            message="This toast has no icon.",
-            variant="secondary",
-            dismissable=True,
-            show_icon=False
-        ),
-        'message_only_toast': ToastClass(
-            title="",
-            message="This is a simple message without a title.",
-            variant="info",
-            dismissable=True,
-            show_icon=True
-        ),
-        'use_rust': use_rust,
     }
 
-    return render(request, 'demos/toast_demo.html', context)
+    return render(request, "demos/toast_demo.html", context)

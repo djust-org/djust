@@ -2,6 +2,7 @@
 
 import html
 from djust import Component
+from djust.components.icons import render_icon
 from typing import Any
 
 
@@ -34,7 +35,10 @@ class Icon(Component):
         self.custom_class = custom_class
 
     def _render_custom(self) -> str:
-        """Render the icon HTML."""
+        """The SVG of ``name``, or a placeholder element for a name the set does not have."""
+        svg = render_icon(self.name, self.size, self.icon_set, self.custom_class)
+        if svg:
+            return svg
         e_name = html.escape(self.name)
         e_size = html.escape(self.size)
         e_set = html.escape(self.icon_set)

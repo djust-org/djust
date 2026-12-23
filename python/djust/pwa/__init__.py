@@ -41,8 +41,6 @@ Configuration in settings.py::
         # Offline storage
         'PWA_OFFLINE_STORAGE': 'indexeddb',  # 'localstorage', 'sessionstorage'
         'PWA_SYNC_ENDPOINT': '/api/sync/',
-
-        # Network detection
     }
 
 Template usage::
