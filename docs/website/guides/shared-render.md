@@ -63,8 +63,8 @@ It does this when the code or the template reads:
 - a CSRF token. A `{% csrf_token %}` in the page is enough. LiveView events do
   not need one, so remove it if the form is only submitted by an event.
 
-The view is also rendered for each visitor if it has child components or embedded
-views, streams, uploads, `temporary_assigns` or `static_render`, or if an
+The view is also rendered for each visitor if it has child components, embedded
+views, [islands](islands.md), streams, uploads, `temporary_assigns` or `static_render`, or if an
 attribute holds an object that djust cannot compare.
 
 To show a small part that differs, such as the visitor's name, put it outside the

@@ -247,6 +247,11 @@ navigation:
         file: guides/multiple-views.md
         order: 6.9
         level: intermediate
+      - title: Add a LiveView to an htmx Page
+        slug: htmx
+        file: guides/htmx.md
+        order: 6.95
+        level: intermediate
       - title: Model Binding
         slug: model-binding
         file: guides/model-binding.md

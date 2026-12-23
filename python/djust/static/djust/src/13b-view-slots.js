@@ -81,7 +81,8 @@ function slotFrameFields(targetId) {
 }
 
 function registerSlot(targetId, viewPath, version) {
-    _mountedSlots.set(targetId, { viewPath: viewPath });
+    // `socket`: the connection the view was asked for on, see remountSlots().
+    _mountedSlots.set(targetId, { viewPath: viewPath, socket: liveViewWS && liveViewWS.ws });
     _slotVersions.set(targetId, typeof version === 'number' ? version : null);
     watchSlotContainers();
 }

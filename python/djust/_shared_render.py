@@ -396,8 +396,12 @@ _MUST_BE_EMPTY = {
 def _refuse_structure(view: Any) -> None:
     """Raise for a view whose page is more than its own template's output."""
     from ._static_render import is_static_render
+    from .islands import declared
     from .renderers import HtmlRenderer
 
+    if declared(type(view)):
+        # An island's markup is kept from an earlier load, which nobody watched.
+        raise _Unshareable("it has islands")
     held = view.__dict__
     for name, reason in _MUST_BE_EMPTY.items():
         if held.get(name):

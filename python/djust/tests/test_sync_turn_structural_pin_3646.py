@@ -520,6 +520,9 @@ _LIVE_TASK = (
 
 ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     ("_background_render.py", "render_background", "render_background_sync"): plumbing(_RENDER),
+    ("_idle_sleep.py", "sleep_if_idle", "_sleep"): plumbing(
+        "packs the Rust view's rendered tree (a PyO3 call); calls no view hook"
+    ),
     ("_child_async.py", "_execute_body", "_authorize"): plumbing(_AUTH_OF_CHILD, _TENANT),
     ("_child_async.py", "_execute_body.complete", "_authorize"): plumbing(_AUTH_OF_CHILD, _TENANT),
     ("_child_async.py", "_execute_body.complete", "render_embedded_child_html"): plumbing(

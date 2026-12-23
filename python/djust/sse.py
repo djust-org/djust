@@ -692,6 +692,14 @@ class SSESession:
                 pass
         return {}
 
+    async def sleep_idle_views(self) -> None:
+        """Pack the pages nothing has rendered for a while (:mod:`djust._idle_sleep`)."""
+        from ._idle_sleep import sleep_if_idle
+
+        await sleep_if_idle(self.view_instance, self._render_lock)
+        for slot in list(self._slots.values()):
+            await sleep_if_idle(slot.view, slot.session._render_lock)
+
     @staticmethod
     def _max_slots() -> int:
         from ._view_slots import DEFAULT_MAX_SLOTS
@@ -1761,6 +1769,7 @@ class DjustSSEStreamView(View):
                     except asyncio.TimeoutError:
                         # SSE keepalive comment — prevents proxy timeout
                         yield ": keepalive\n\n"
+                        await session.sleep_idle_views()
             finally:
                 # Closing: another owner may now take this id (#3164).
                 session._stream_closed = True
