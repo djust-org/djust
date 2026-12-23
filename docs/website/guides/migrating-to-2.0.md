@@ -1210,13 +1210,20 @@ Seventeen classes existed twice, once in `djust.components.ui` and once in
 `djust.components.ui` versions are gone. Importing one raises `ImportError` with
 the arguments to change.
 
-```python
-# Before
-from djust.components.ui import Alert
-notice = Alert("Saved", variant="success", dismissable=True)
+Before:
 
-# After
+<!-- doc-snippet-check: before -->
+```python
+from djust.components.ui import Alert
+
+notice = Alert("Saved", variant="success", dismissable=True)
+```
+
+After:
+
+```python
 from djust.components.components import Alert
+
 notice = Alert("Saved", variant="success", dismissible=True, action="hide_notice")
 ```
 
@@ -1674,4 +1681,4 @@ removed setting at startup, and `exposure_policy = "legacy"`,
 module that states it is imported. `djust_exposure_inventory` lists any view
 still on `[policy: legacy]`; run `--fix` on it.
 
-<!-- generated-doc prose-sha256: e029d67fa6f2 -->
+<!-- generated-doc prose-sha256: e767bd7a7506 -->
