@@ -399,6 +399,50 @@ def test_a_relation_ordered_by_a_sensitive_field_is_not_sortable(projects, monke
 
     with pytest.raises(ImproperlyConfigured, match="ordered by a sensitive field"):
         _list(view=Explicit)
+    monkeypatch.setattr(get_user_model()._meta, "ordering", ["date_joined__year"])
+    assert "owner" in client.view_instance._sortable(GenericProject)
+
+
+class OwnerFilter(forms.Form):
+    owner__in = forms.ModelMultipleChoiceField(
+        queryset=get_user_model()._default_manager.all(), required=False
+    )
+
+
+def test_a_lookup_name_is_not_taken_for_a_field(projects, monkeypatch):
+    monkeypatch.setattr(get_user_model(), "djust_serializable_fields", ["username"], raising=False)
+
+    class ByOwner(ProjectList):
+        filter_fields = []
+        filter_form_class = OwnerFilter
+
+    assert _names(_list("owner__in=%d" % projects[0].owner.pk, view=ByOwner)) == ["api", "billing"]
+
+
+def test_search_leaves_the_choice_of_database_to_the_router(projects):
+    """Pinning the inner query failed when a router picked another replica for the outer one."""
+
+    class Users(LiveListView):
+        model = get_user_model()
+        search_fields = ["groups__name"]
+
+    view = _client(Users).view_instance
+    found = view.search_queryset(get_user_model().objects.all(), "a")
+    assert found.query.where.children[0].rhs._db is None
+
+
+def test_a_column_may_name_the_stored_id_of_a_relation(projects):
+    class Ids(ProjectList):
+        list_display = ["owner_id", "name"]
+
+    assert _names(_list(view=Ids))[0] == str(projects[0].owner_id)
+
+
+@pytest.mark.parametrize("uri", ["http://[", 7, None])
+def test_an_unreadable_uri_does_not_break_the_page(projects, uri):
+    view = _client(ProjectList).view_instance
+    view.handle_params({"status": "done"}, uri)
+    assert view.get_context_data()["ui"]["clear_url"] == "?"
 
 
 def test_text_no_url_can_carry_is_not_kept(projects):

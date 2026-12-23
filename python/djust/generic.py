@@ -131,27 +131,33 @@ def _check_declared(
     return hops
 
 
-def _check_lookup(view: Any, model: Type[models.Model], lookup: str) -> None:
-    """Refuse a filter on a sensitive field: which rows match would disclose its value.
-
-    ``lookup`` is a field path that may end in lookups or transforms (``due__year__gte``).
-    """
+def _walk_lookup(model: Type[models.Model], lookup: str) -> Tuple[bool, Any]:
+    """``(names a sensitive field, last field)`` of a path that may end in lookups or transforms
+    (``due__year__gte``)."""
     from .serialization import _floor_field_readable, _floor_for_model
 
     current: Any = model
+    field: Any = None
     for part in lookup.split("__"):
         if current is None:
-            return
-        if not _floor_field_readable(_floor_for_model(current), part):
-            raise ImproperlyConfigured(
-                "%s filters on %r, a sensitive field that djust does not show."
-                % (type(view).__name__, lookup)
-            )
+            break
         try:
-            field = current._meta.pk if part == "pk" else current._meta.get_field(part)
+            found = current._meta.pk if part == "pk" else current._meta.get_field(part)
         except FieldDoesNotExist:
-            return
-        current = getattr(field, "related_model", None)
+            break
+        if not _floor_field_readable(_floor_for_model(current), part):
+            return True, found
+        field, current = found, getattr(found, "related_model", None)
+    return False, field
+
+
+def _check_lookup(view: Any, model: Type[models.Model], lookup: str) -> None:
+    """Refuse a filter on a sensitive field: which rows match would disclose its value."""
+    if _walk_lookup(model, lookup)[0]:
+        raise ImproperlyConfigured(
+            "%s filters on %r, a sensitive field that djust does not show."
+            % (type(view).__name__, lookup)
+        )
 
 
 def _order_discloses(model: Type[models.Model], seen: Tuple[Type[models.Model], ...] = ()) -> bool:
@@ -160,8 +166,6 @@ def _order_discloses(model: Type[models.Model], seen: Tuple[Type[models.Model], 
     Such a sort uses ``model``'s own ``Meta.ordering``. An ordering that is an expression this
     cannot read counts as one that could.
     """
-    from .serialization import _floor_field_readable, _floor_for_model
-
     if model in seen:
         return False
     for entry in model._meta.ordering or ():
@@ -172,14 +176,9 @@ def _order_discloses(model: Type[models.Model], seen: Tuple[Type[models.Model], 
         )
         if not isinstance(path, str):
             return True
-        if path == "?":
-            continue
-        hops = _field_path(model, path.lstrip("-+"))
-        for (owner, _field), part in zip(hops, path.lstrip("-+").split("__")):
-            if not _floor_field_readable(_floor_for_model(owner), part):
-                return True
-        related = getattr(hops[-1][1], "related_model", None)
-        if related is not None and _order_discloses(related, (*seen, model)):
+        sensitive, field = _walk_lookup(model, path.lstrip("-+"))
+        related = getattr(field, "related_model", None)
+        if sensitive or (related is not None and _order_discloses(related, (*seen, model))):
             return True
     return False
 
@@ -386,7 +385,7 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
             if many:
                 # A subquery per word: a join to many rows would repeat a record once per
                 # match, and one join per word would multiply those repeats together.
-                rows = queryset.model._base_manager.using(queryset.db).filter(matches)
+                rows = queryset.model._base_manager.using(queryset._db).filter(matches)
                 matches = models.Q(pk__in=rows.order_by().values("pk"))
             queryset = queryset.filter(matches)
         return queryset
@@ -426,7 +425,10 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
             # that has the focus, so the box is replaced (see ``_search_context``).
             self._generic_search_box = getattr(self, "_generic_search_box", 0) + 1
         self._generic_params: Dict[str, Any] = given
-        self._generic_uri = uri
+        try:
+            self._generic_path = urlsplit(uri).path if isinstance(uri, str) else ""
+        except ValueError:  # the client sends it, and "http://[" is no URL
+            self._generic_path = ""
 
     def _params(self) -> Dict[str, Any]:
         return dict(getattr(self, "_generic_params", None) or {})
@@ -455,7 +457,7 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
             # ``live_patch(params=...)`` writes one value per name; a repeated name goes in the path.
             from ._automatic_state import note_patched_url
 
-            path = urlsplit(getattr(self, "_generic_uri", "") or self.request.path).path
+            path = getattr(self, "_generic_path", "") or self.request.path
             self.live_patch(path="%s?%s" % (path, urlencode(params, doseq=True)), replace=replace)
             note_patched_url(self, params)
         else:
@@ -652,7 +654,7 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
                 "sort": {"name": self.sort_param, "value": sort} if sort else None,
                 "filters": self._filter_context(form, errors),
                 "is_filtered": bool(query or filters),
-                "clear_url": urlsplit(getattr(self, "_generic_uri", "")).path or "?",
+                "clear_url": getattr(self, "_generic_path", "") or "?",
                 "errors": [
                     {"name": name, "message": " ".join(messages)}
                     for name, messages in errors.items()
@@ -677,10 +679,10 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
                 continue
             hops = _check_declared(self, "list_display", model, path, column=False)
             names = []
-            for (_owner, field), part in zip(hops, path.split("__")):
+            for _owner, field in hops:
                 if field is None or not (field.many_to_one or field.one_to_one):
                     break
-                names.append(part)
+                names.append(field.name)  # not the declared part, which may be "owner_id"
             if names:
                 relations.append("__".join(names))
         return relations
