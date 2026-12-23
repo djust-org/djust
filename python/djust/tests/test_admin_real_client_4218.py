@@ -8,6 +8,7 @@ what a browser on the HTTP fallback would send.
 
 from __future__ import annotations
 
+import datetime
 import json
 from typing import Any, Tuple
 from urllib.parse import urlsplit
@@ -354,3 +355,135 @@ async def test_each_nullable_boolean_choice_is_saved(
     url = "%s%d/change/" % (FLAGS, row.pk)
     await _real_save(transport, admin, url, {"maybe": choice}, "save_and_continue")
     assert await sync_to_async(lambda: Flagged.objects.get(pk=row.pk).maybe)() is expected
+
+
+# --------------------------------------------------------------------------- #
+# A Save stores what the page shows, so the page must show what is stored
+# --------------------------------------------------------------------------- #
+
+
+class Keeper(models.Model):
+    name = models.CharField(max_length=20)
+
+    class Meta:
+        app_label = "djust_rentals"
+
+    def __str__(self):
+        return self.name
+
+
+class Kept(models.Model):
+    name = models.CharField(max_length=20)
+    keeper = models.ForeignKey(Keeper, models.SET_NULL, null=True, blank=True)
+    helpers = models.ManyToManyField(Keeper, blank=True, related_name="+")
+    seen = models.DateTimeField(null=True, blank=True)
+    at = models.TimeField(null=True, blank=True)
+    kind = models.CharField(
+        max_length=2,
+        blank=True,
+        choices=[("Audio", [("v", "Vinyl"), ("c", "CD")]), ("x", "Other")],
+    )
+
+    class Meta:
+        app_label = "djust_rentals"
+
+
+class Limited(models.Model):
+    """Only keepers named "ok…" may be chosen."""
+
+    name = models.CharField(max_length=20)
+    keeper = models.ForeignKey(
+        Keeper, models.SET_NULL, null=True, blank=True, limit_choices_to={"name__startswith": "ok"}
+    )
+
+    class Meta:
+        app_label = "djust_rentals"
+
+
+STORED_SITE = DjustAdminSite(name="real_client_stored")
+for _model in (Kept, Limited):
+    STORED_SITE.register(_model, DjustModelAdmin)
+
+
+urlpatterns += [
+    path("stored/", STORED_SITE.urls),
+]
+STORED_MODELS = (Keeper, Kept, Limited)
+
+
+@pytest.fixture
+def stored_urls(flag_urls):
+    with connection.schema_editor() as editor:
+        for model in STORED_MODELS:
+            editor.create_model(model)
+    yield
+    with connection.schema_editor() as editor:
+        for model in reversed(STORED_MODELS):
+            editor.delete_model(model)
+
+
+def _change_url(row) -> str:
+    return "/stored/djust_rentals/%s/%s/change/" % (row._meta.model_name, row.pk)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+async def test_an_untouched_save_keeps_related_rows_past_the_first_hundred(django_user_model):
+    """The select offers 100 rows; the row's own foreign key and many-to-many members past
+    them were not options, so the browser submitted nothing for them."""
+
+    def seed():
+        Keeper.objects.bulk_create(Keeper(name="K%d" % i) for i in range(150))
+        keepers = list(Keeper.objects.order_by("pk"))
+        row = Kept.objects.create(name="seed", keeper=keepers[149])
+        row.helpers.set([keepers[3], keepers[140]])
+        return row, keepers
+
+    row, keepers = await sync_to_async(seed)()
+    admin = await _admin(django_user_model)
+    await _save_on(admin, _change_url(row), {"name": "renamed"}, "save_and_continue")
+
+    def saved():
+        fresh = Kept.objects.get(pk=row.pk)
+        return fresh.name, fresh.keeper_id, set(fresh.helpers.values_list("pk", flat=True))
+
+    assert await sync_to_async(saved)() == (
+        "renamed",
+        keepers[149].pk,
+        {keepers[3].pk, keepers[140].pk},
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+async def test_an_untouched_save_keeps_the_seconds(django_user_model):
+    seen = datetime.datetime(2024, 1, 2, 3, 4, 56, tzinfo=datetime.timezone.utc)
+    at = datetime.time(7, 8, 9)
+    row = await sync_to_async(Kept.objects.create)(name="seed", seen=seen, at=at)
+    admin = await _admin(django_user_model)
+    await _save_on(admin, _change_url(row), {"name": "renamed"}, "save_and_continue")
+    saved = await sync_to_async(Kept.objects.values_list("name", "seen", "at").get)(pk=row.pk)
+    assert saved == ("renamed", seen, at)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+async def test_a_stored_value_the_field_no_longer_accepts_is_not_dropped(django_user_model):
+    """``limit_choices_to`` decides what is offered. A stored value outside it stays selected,
+    and the Save names it instead of clearing it; the same Save succeeds with a value allowed."""
+
+    def seed():
+        Keeper.objects.create(name="other")
+        old, ok = Keeper.objects.create(name="old"), Keeper.objects.create(name="ok1")
+        return Limited.objects.create(name="seed", keeper=old), ok
+
+    row, ok = await sync_to_async(seed)()
+    admin = await _admin(django_user_model)
+    url = _change_url(row)
+    page = await sync_to_async(admin.page)(url)
+    assert ">old</option>" in page and ">ok1</option>" in page and ">other</option>" not in page
+    read = sync_to_async(lambda: Limited.objects.values_list("name", "keeper").get(pk=row.pk))
+    await _save_on(admin, url, {"name": "renamed"}, "save_and_continue")
+    assert await read() == ("seed", row.keeper_id)
+    await _save_on(admin, url, {"name": "renamed", "keeper": str(ok.pk)}, "save_and_continue")
+    assert await read() == ("renamed", ok.pk)

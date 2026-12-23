@@ -6,16 +6,20 @@ readonly fields, and fieldset-based rendering.
 """
 
 import logging
-from typing import Any, Dict, FrozenSet, List, Optional
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional
 
 from django import forms
 from django.http import Http404
 from django.db.models import ForeignKey, ManyToManyField, OneToOneField
 from django.db.models.fields import DateField, DateTimeField, TimeField
+from djust.admin_ext.adapters import picker_value
 from djust.decorators import event_handler
 from djust.forms import FormMixin
 
 logger = logging.getLogger(__name__)
+
+#: How many related rows a foreign-key or many-to-many select offers besides the current ones.
+MAX_RELATED_OPTIONS = 100
 
 
 class AdminFormMixin(FormMixin):
@@ -124,7 +128,10 @@ class AdminFormMixin(FormMixin):
         """
         Get FK/M2M options for a field.
 
-        Returns a list of {"value": pk, "label": str(obj)} for related objects.
+        Returns a list of {"value": pk, "label": str(obj)} for related objects: the first
+        ``MAX_RELATED_OPTIONS`` the form field accepts, and always the field's current value(s).
+        A Save submits the options that are selected on the page, so a current value that is not
+        an option would be cleared by a Save that never touched the field.
 
         Args:
             field_name: Name of the field
@@ -135,14 +142,47 @@ class AdminFormMixin(FormMixin):
         try:
             django_field = self._model._meta.get_field(field_name)
             if isinstance(django_field, (ForeignKey, OneToOneField, ManyToManyField)):
-                related_model = django_field.remote_field.model
-                return [
-                    {"value": str(obj.pk), "label": str(obj)}
-                    for obj in related_model.objects.all()[:100]
-                ]
+                form = self.form_instance
+                form_field = form.fields.get(field_name) if form is not None else None
+                if isinstance(form_field, forms.ModelChoiceField):
+                    queryset, key = form_field.queryset, form_field.to_field_name or "pk"
+                else:
+                    queryset, key = django_field.remote_field.model.objects.all(), "pk"
+                options: Dict[str, str] = {}
+
+                def add(objects: Iterable[Any]) -> None:
+                    for obj in objects:
+                        options.setdefault(str(obj.serializable_value(key)), str(obj))
+
+                add(queryset[:MAX_RELATED_OPTIONS])
+                # The stored value(s), even one the form's queryset leaves out: Save then names
+                # it as invalid instead of dropping it.
+                add(self._stored_related(django_field, options))
+                # A value picked on this page. Only from the queryset: it is the client's.
+                picked = self.form_data.get(field_name)
+                picked = picked if isinstance(picked, (list, tuple)) else [picked]
+                missing = [v for v in picked if v not in (None, "") and str(v) not in options]
+                if missing:
+                    try:
+                        add(queryset.filter(**{f"{key}__in": missing}))
+                    except (TypeError, ValueError, forms.ValidationError):
+                        logger.debug("Not a value of %s", field_name, exc_info=True)
+                return [{"value": value, "label": label} for value, label in options.items()]
         except Exception:
             logger.debug("Failed to get field options for %s", field_name, exc_info=True)
         return []
+
+    def _stored_related(self, django_field: Any, known: Dict[str, str]) -> List[Any]:
+        """The related objects the row holds now, less a foreign key already in ``known``."""
+        if self.object is None or self.object.pk is None:
+            return []
+        if isinstance(django_field, ManyToManyField):
+            return list(getattr(self.object, django_field.name).all())
+        stored = getattr(self.object, django_field.attname)
+        if stored is None or str(stored) in known:
+            return []
+        related = getattr(self.object, django_field.name)
+        return [] if related is None else [related]
 
     def get_field_info(self, field_name: str) -> Dict[str, Any]:
         """
@@ -240,19 +280,19 @@ class AdminFormMixin(FormMixin):
             elif isinstance(django_field, DateTimeField):
                 obj_value = getattr(self.object, field_name, None)
                 if obj_value:
-                    return obj_value.strftime("%Y-%m-%dT%H:%M")
+                    return picker_value(obj_value, "datetime-local")
                 return default
 
             elif isinstance(django_field, DateField):
                 obj_value = getattr(self.object, field_name, None)
                 if obj_value:
-                    return obj_value.strftime("%Y-%m-%d")
+                    return picker_value(obj_value, "date")
                 return default
 
             elif isinstance(django_field, TimeField):
                 obj_value = getattr(self.object, field_name, None)
                 if obj_value:
-                    return obj_value.strftime("%H:%M")
+                    return picker_value(obj_value, "time")
                 return default
 
             # Regular field
