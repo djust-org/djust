@@ -30,6 +30,7 @@ from .._exposure_providers import (
     require_no_provider_keys,
 )
 from .._accumulating_containers import view_accumulating_container_ids
+from ..decorators import push_handler
 from ..change_detection import (
     ChangedKeys,
     SnapshotEntry,
@@ -1237,6 +1238,25 @@ class RustBridgeMixin:
         from .._held_rows import mark_tree, named_tables
 
         mark_tree(self, named_tables(tables))
+
+    @push_handler
+    def _on_live_change(self, tables: Any = None, **_kwargs: Any) -> None:
+        """A table this ``live_queries`` view reads was written (:mod:`djust._live_queries`)."""
+        from .._live_queries import live_nodes
+        from .._view_hooks import call_hook_sync
+
+        self.rows_changed(*(tables or ()))
+        for view in live_nodes(self):
+            call_hook_sync(view.handle_live_change, None if tables is None else list(tables))
+
+    def handle_live_change(self, tables: Optional[List[str]]) -> None:
+        """Hook: a ``live_queries`` view is about to render because ``tables`` were written.
+
+        QuerySets and cached properties the view holds are read again without
+        it. Override it for rows the view copied, for example a list built in
+        ``mount()``. ``tables`` holds database table names, or is ``None`` when
+        djust could not tell which table was written.
+        """
 
     def request_full_render(self) -> None:
         """Send this turn's render as full HTML rather than as a diff.

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 if TYPE_CHECKING:
     from ..live_view import LiveView
 
+from .._held_rows import recorded_child_render
 from .._child_rendering import (
     reconcile_child_render,
     record_rendered_child,
@@ -2015,6 +2016,7 @@ def _warn_if_sticky_kwargs_changed(child: Any, kwargs: Dict[str, Any], view_path
 
 
 @reconcile_child_render(owner_wrapper=True)
+@recorded_child_render
 def _render_sticky_child_html(
     child: Any,
     view_id: str,
