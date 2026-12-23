@@ -42,10 +42,14 @@ async def _attributed_hook(fn: Any, awaitable: Any) -> Any:
     """Await an ``async def`` hook with its statements attributed to its view (#4112)."""
     from ._held_rows import RECORDED_STEPS, writes_by
 
-    if _hook_step(fn) not in RECORDED_STEPS:
-        return await awaitable
-    with writes_by(getattr(fn, "__self__", None)):
-        return await awaitable
+    from .observability.tracing import phase
+
+    step = _hook_step(fn)
+    with phase(step):
+        if step not in RECORDED_STEPS:
+            return await awaitable
+        with writes_by(getattr(fn, "__self__", None)):
+            return await awaitable
 
 
 # ``handle_async_result`` / ``handle_tick`` reach here from the HTTP fallback's

@@ -51,6 +51,51 @@ def record_turn_timing(
         _turn_samples[(kind, source, transport, view_class)].append((ts, float(duration_ms)))
 
 
+class _PhaseTotals:
+    """The sums behind the ``phases`` split of one ``turn_timings`` row."""
+
+    __slots__ = ("turns", "phases", "query_ms", "query_count")
+
+    def __init__(self) -> None:
+        self.turns = 0
+        self.phases: Dict[str, float] = {}
+        self.query_ms = 0.0
+        self.query_count = 0
+
+
+# Map (kind, source, transport, view_class) -> its traced turns' phase sums.
+_turn_phases: Dict[Tuple[str, str, str, str], _PhaseTotals] = {}
+
+
+def record_turn_phases(
+    kind: str,
+    source: str,
+    transport: str,
+    view_class: str,
+    phases: Dict[str, float],
+    query_ms: float,
+    query_count: int,
+) -> None:
+    """Add one traced turn's phases (``djust.observability.tracing``)."""
+    with _lock:
+        totals = _turn_phases.setdefault((kind, source, transport, view_class), _PhaseTotals())
+        totals.turns += 1
+        totals.query_ms += query_ms
+        totals.query_count += query_count
+        for name, ms in phases.items():
+            totals.phases[name] = totals.phases.get(name, 0.0) + ms
+
+
+def _phase_fields(totals: _PhaseTotals) -> Dict[str, Any]:
+    turns = totals.turns
+    return {
+        "traced_turns": turns,
+        "phases_avg_ms": {n: +round(ms / turns, 3) for n, ms in totals.phases.items()},
+        "db_avg_ms": +round(totals.query_ms / turns, 3),
+        "db_avg_queries": +round(totals.query_count / turns, 2),
+    }
+
+
 def _percentile(values: List[float], pct: float) -> float:
     """Return the approximate pct (0..100) percentile. Uses linear
     interpolation between sorted samples — matches numpy's 'linear'
@@ -117,9 +162,14 @@ def get_turn_timing_stats(
     Args:
         kind: If set, only rows for this turn kind (``"event"``, ``"push"``, ...).
         since_ms: If set, only include samples with timestamp > since_ms.
+
+    A row for turns traced with ``LIVEVIEW_CONFIG["tracing"]`` also has
+    ``traced_turns``, ``phases_avg_ms``, ``db_avg_ms`` and ``db_avg_queries``:
+    means over every traced turn since the process started (not ``since_ms``).
     """
     with _lock:
         snapshot = {k: list(v) for k, v in _turn_samples.items()}
+        split = {k: _phase_fields(v) for k, v in _turn_phases.items()}
 
     rows: List[Dict[str, Any]] = []
     for (t_kind, source, transport, view_class), sample_list in snapshot.items():
@@ -130,6 +180,7 @@ def get_turn_timing_stats(
             continue
         rows.append(
             {
+                **split.get((t_kind, source, transport, view_class), {}),
                 "kind": t_kind,
                 "source": source,
                 "transport": transport,
@@ -158,3 +209,4 @@ def _clear_timings() -> None:
     with _lock:
         _samples.clear()
         _turn_samples.clear()
+        _turn_phases.clear()

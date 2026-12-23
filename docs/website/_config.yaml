@@ -332,6 +332,11 @@ navigation:
         file: guides/turn-middleware.md
         order: 12.95
         level: advanced
+      - title: Tracing and Metrics (OpenTelemetry, `Server-Timing`)
+        slug: tracing
+        file: guides/tracing.md
+        order: 12.96
+        level: advanced
       - title: Deployment
         slug: deployment
         file: guides/deployment.md
