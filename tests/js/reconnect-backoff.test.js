@@ -274,4 +274,20 @@ describe('Reconnection Backoff with Jitter', () => {
         ws.ws.onopen({ type: 'open' });
         expect(body.style.getPropertyValue('--dj-reconnect-attempt')).toBe('');
     });
+
+    it('disconnect() during the backoff cancels the pending reconnect', async () => {
+        const dom = createDom();
+        dom.window.Math.random = () => 0;
+        const ws = new dom.window.djust.LiveViewWebSocket();
+        ws.minReconnectDelay = 10;
+        ws.connect('ws://localhost/ws/live/');
+        ws.ws.onopen({ type: 'open' });
+        ws.ws.onclose({ type: 'close' });
+
+        // TurboNav: this instance is discarded while its timer is armed.
+        ws.disconnect();
+        await new Promise(r => setTimeout(r, 60));
+
+        expect(ws.ws).toBeNull();
+    });
 });

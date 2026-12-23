@@ -1774,6 +1774,9 @@ class LiveViewWebSocket {
         this._intentionalDisconnect = true;
         // Clear reconnect attempts so we don't auto-reconnect
         this.reconnectAttempts = this.maxReconnectAttempts;
+        // ...nor by a backoff timer already armed: this instance is discarded,
+        // and its socket would mount the new page's view a second time.
+        clearTimeout(this._reconnectTimer);
 
         this._finishPageMount(false);
         // Close WebSocket if open. For CONNECTING state, just null the
@@ -2030,7 +2033,7 @@ class LiveViewWebSocket {
 
                 // #3186: a derived URL is re-derived, so a failed provisional
                 // root attempt does not become the URL every retry reuses.
-                setTimeout(() => this.connect(derivedUrl ? null : url), jitteredDelay);
+                this._reconnectTimer = setTimeout(() => this.connect(derivedUrl ? null : url), jitteredDelay);
             } else {
                 console.warn('[LiveView] Max reconnection attempts reached.');
                 this.enabled = false;
