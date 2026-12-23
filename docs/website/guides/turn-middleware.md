@@ -19,8 +19,9 @@ runs them in order, like Django's `MIDDLEWARE`. The design is
 [ADR-044](https://github.com/djust-org/djust/blob/main/docs/adr/044-turn-middleware.md).
 
 Use it for anything that must hold for **every** turn: who is acting (for
-owner-scoped managers or Postgres row-level security), tracing spans, audit
-context, per-caller rate limits.
+owner-scoped managers or Postgres row-level security), audit context,
+per-caller rate limits. Tracing needs no middleware: see
+[Tracing and metrics](tracing.md).
 
 > Plain Django middleware gives a false sense of coverage: it sets a context
 > variable for the page load only. Every later event, push and background result
@@ -404,8 +405,8 @@ Turn middleware runs on **every** event, tick and push. Keep it cheap:
 
 Per-turn timings (the whole chain plus the turn) are recorded alongside handler
 timings. In development, read them from
-`/_djust/observability/turn_timings/` (`?kind=push` filters), or use
-`turn.started` for your own spans.
+`/_djust/observability/turn_timings/` (`?kind=push` filters). With
+[tracing](tracing.md) on, each row also has the average time per phase.
 
 ## Built-in behaviour on the chain
 
@@ -437,6 +438,7 @@ async def test_anonymous_callers_are_sent_to_login():
 
 ## See also
 
+- [Tracing and metrics](tracing.md): spans, histograms and `Server-Timing` per turn
 - [on_mount hooks](on-mount-hooks.md): mount-only logic per view
 - [Authentication](authentication.md): `login_required`, per-turn re-authorization
 - [ADR-044](https://github.com/djust-org/djust/blob/main/docs/adr/044-turn-middleware.md)

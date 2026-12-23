@@ -155,6 +155,18 @@ cargo fmt
 cargo clippy -- -D warnings
 ```
 
+### Package boundaries and surface
+
+djust is one repository with bounded packages. `djust.components` and
+`djust.theming` build on core, so core does not import them: a library registers
+itself with core (a hook, a registry, an `AppConfig.ready`). The component
+runtime (`djust.components.base`) is the exception. A test holds the list of
+crossings that already exist, and the list may only shrink.
+
+Every `dj-*` attribute, setting and public class is something every later core
+change has to respect. Before adding one, check whether an existing one can do
+the job, and say in the PR why it cannot.
+
 ## Security
 
 **IMPORTANT**: All contributors must follow the security guidelines in [`docs/SECURITY_GUIDELINES.md`](docs/SECURITY_GUIDELINES.md).
@@ -331,6 +343,20 @@ python benchmark.py
 - Add tests for new features
 - Update documentation as needed
 - Ensure all tests pass
+
+### New attributes and settings
+
+djust already has about 170 `dj-*` names and a long list of settings, and every
+change to the core has to respect all of them. A PR that adds a `dj-*`
+attribute or a setting does one of these:
+
+- it replaces an existing one, which the same PR removes or deprecates; or
+- its description says why no existing attribute, setting or plain default can
+  do the job.
+
+A new feature also gets a line on the
+[feature tiers page](docs/website/guides/feature-tiers.md): core, extra or
+experimental. Most new features start as extra or experimental.
 
 ## Changelog fragments
 

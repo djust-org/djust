@@ -126,6 +126,13 @@ a11y = [
     "playwright>=1.40,<2",
     "axe-playwright-python>=0.1.9,<0.2",
 ]
+# LIVEVIEW_CONFIG["tracing"]: spans and histograms go to whatever OpenTelemetry
+# SDK the app configures; djust needs only the API. 1.30 is the first release
+# whose histograms take bucket boundaries as advice. Not in `all`: it does
+# nothing until the app sets up an SDK and exporter.
+otel = [
+    "opentelemetry-api>=1.30,<2",
+]
 all = [
     "djust[daphne,redis,compression,performance,admin,deploy,theming,components,s3,gcs,azure]",
 ]
@@ -160,6 +167,7 @@ dev = [
     # beta, so only the 3.15 cell takes it. Drop this line once pydantic 2.14
     # is final and the ordinary `mcp` resolution picks it up.
     "pydantic>=2.14.0b2,<3; python_full_version >= '3.15'",
+    "opentelemetry-sdk>=1.30,<2",  # In-memory exporters for test_turn_tracing.py
     "fakeredis>=2.20,<3",  # In-memory Redis for test_security_upload_resumable.py (closes #961)
 ]
 

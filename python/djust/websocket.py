@@ -33,7 +33,7 @@ from asgiref.sync import sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 
 from ._view_hooks import call_async_result, call_hook, call_tick, is_async_hook
-from ._held_rows import rows_written
+from ._held_rows import recorded_child_render, rows_written
 from ._background_render import (
     BackgroundRender,
     _discard_baseline,
@@ -750,6 +750,7 @@ def _emit_full_html_update(
 
 
 @reconcile_child_render()
+@recorded_child_render
 def render_embedded_child_html(child_view: Any) -> str:
     """Render an embedded child view's template and return its inner HTML.
 
@@ -4415,8 +4416,11 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         """
         from ._parameter_metadata import elide_sent_manifest
 
-        data, sent = elide_sent_manifest(self, data)
-        await self._send_frame(text_data=json.dumps(data, cls=DjangoJSONEncoder))
+        from .observability.tracing import phase
+
+        with phase("send"):
+            data, sent = elide_sent_manifest(self, data)
+            await self._send_frame(text_data=json.dumps(data, cls=DjangoJSONEncoder))
         if sent is not None:
             self._parameter_contract_sent = sent
 

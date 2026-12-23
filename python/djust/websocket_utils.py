@@ -561,8 +561,9 @@ async def _call_handler(
         # through its own ``sync_to_async`` calls too, are attributed to its
         # view, so a write refreshes the rows the view holds (#4112).
         from ._held_rows import writes_by
+        from .observability.tracing import phase
 
-        with writes_by(getattr(handler, "__self__", None)):
+        with phase("event", handler), writes_by(getattr(handler, "__self__", None)):
             return await handler(*positional_args, **(params or {}))
     else:
         # Sync handler — run via sync_to_async to avoid blocking the event

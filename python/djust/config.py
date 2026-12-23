@@ -154,6 +154,12 @@ class LiveViewConfig:
         # never. A view that declares no query_budget is never measured. See
         # djust._query_budget.
         "query_budget": None,
+        # Time every turn and split it into phases (handler, render, diff,
+        # send, ...): OpenTelemetry spans and histograms when
+        # opentelemetry-api is installed (``djust[otel]``), a Server-Timing
+        # header on HTTP answers under DEBUG or DJUST_EXPOSE_TIMING, and the
+        # split in the turn_timings endpoint. See djust.observability.tracing.
+        "tracing": False,
         # The HTTP status a page answers for a state it renders itself, for every view that does
         # not declare ``http_status_of_state`` itself (#3706): ``{"not_found": 404, "gone": 410}``.
         # A view's own attribute wins, then this; ``{}`` = no project-wide map.
@@ -766,6 +772,16 @@ class LiveViewConfig:
                     "A client can grow a form's data without bound across events.",
                     ", ".join(unlimited),
                 )
+
+    def peek(self, key: str) -> Any:
+        """The LIVE value of a top-level *key* (no dot notation), or ``None``: not a copy.
+
+        For a reader on a per-row path that only looks at the value. :meth:`get`
+        detaches what it returns (#3218), which is the right default and too much
+        for a question asked once per attribute of every rendered row. Never edit
+        or keep what this returns; use :meth:`get` for that.
+        """
+        return self._config.get(key)
 
     def get(self, key: str, default: Any = None) -> Any:
         """

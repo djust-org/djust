@@ -108,6 +108,7 @@ ALLOWLIST_SETUP = (
             "djust._component_ids",  # per-render default component ids (#4114), imported by _held_rows; stdlib only at import
             "djust._framework_code",  # which modules are djust's own, for the checks (#4094); stdlib only
             "djust._held_rows",  # the #4112 write recorder, installed on every connection by ready(); stdlib only
+            "djust._live_queries",  # told of each write by _held_rows; stdlib only at import
             "djust._removed_settings",  # 2.0 removed-settings startup guard (#3500)
             "djust.apps",
             "djust.assets",  # ADR-040 asset registry (setting_changed receiver)
@@ -148,7 +149,7 @@ ALLOWLIST_SETUP = (
         }
     )
 )
-assert len(ALLOWLIST_SETUP) == 73 + HAS_CSP_NONCE_TAG
+assert len(ALLOWLIST_SETUP) == 74 + HAS_CSP_NONCE_TAG
 
 # ``DEBUG=True`` additionally auto-enables hot reload: the file watcher only.
 # ``djust.websocket`` (and ``channels``) are deferred to a change event (#2566).

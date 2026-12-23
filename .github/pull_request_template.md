@@ -30,6 +30,7 @@
 - [ ] Self-reviewed for correctness, edge cases, and security
 - [ ] Documentation updated (if applicable)
 - [ ] No breaking API changes (or clearly noted above)
+- [ ] No new `dj-*` attribute or setting, or it replaces one, or the summary says why none that exists can do the job
 
 ## Related Issues
 
