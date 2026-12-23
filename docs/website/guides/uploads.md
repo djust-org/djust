@@ -484,11 +484,11 @@ Re-run the webhook delivery. The log will show the key that failed to match and 
 
 ## Resumable uploads
 
-Network hiccups, backgrounded mobile tabs, and brief WebSocket disconnects should not kill a long upload. Resumable uploads persist chunk-level state server-side so the transfer picks up where it left off on reconnect.
+Network hiccups, backgrounded mobile tabs, and brief WebSocket disconnects should not kill a long upload. Resumable uploads persist chunk-level state server-side so the page can pick the transfer up where it left off after a reconnect.
 
 ### How it works
 
-Add `resumable=True` to an `allow_upload()` slot whose writer is a `ResumableUploadWriter` (see [ResumableUploadWriter](#resumableuploadwriter)). When the WebSocket drops mid-transfer, the browser sends an `upload_resume` message with the upload's `ref` on reconnect. The server replies with the bytes and chunk indices it has already received, and the client continues from there — no re-sending of already-received chunks.
+Add `resumable=True` to an `allow_upload()` slot whose writer is a `ResumableUploadWriter` (see [ResumableUploadWriter](#resumableuploadwriter)). When the WebSocket drops mid-transfer, the upload ends with an error in the browser and the page starts it again with the same `ref` (see [Client-side behavior](#client-side-behavior)): the browser then sends an `upload_resume` message. The server replies with the bytes and chunk indices it has already received, and the client continues from there — no re-sending of already-received chunks.
 
 When the WebSocket drops with an upload in flight, djust **suspends** a `ResumableUploadWriter` instead of aborting it: the state entry stays, and the inner writer (an open S3 multipart upload, say) is not aborted. The suspended upload waits for its client for up to 10 minutes (or the state's TTL, if shorter), at most 32 per process; past that, or when the cap is exceeded, the oldest is aborted as before. On reconnect the same session's `upload_resume` re-attaches it and the remaining chunks continue the same writer. A cancel, a writer error or a size-limit violation still aborts it and deletes the state. (Before 1.2.1 every disconnect aborted it, so resume never worked; #2972.)
 
@@ -619,10 +619,10 @@ The wrapper delegates `open()`, `write_chunk()`, `close()` and `abort()` to the 
 
 ### Client-side behavior
 
-The browser client automatically:
+When the connection is lost, the browser client ends the running upload: `uploadFile()` rejects and `djust:upload:error` fires with `{file, uploadName, ref, error}`. The other files of the same selection are sent once the page is connected again. An upload is not resumed on its own. To resume one, call `window.djust.uploads.uploadFile(file, uploadName, {resumeRef: ref})` after the reconnect. The client:
 
-1. Records the upload's `ref` in `IndexedDB`, keyed by a file hint (name + size + lastModified). If IndexedDB is unavailable, it keeps the record in memory, so resume works within the same page load only.
-2. On WS reconnect, sends `upload_resume {ref}`
+1. Recorded the upload's `ref` in `IndexedDB` when it started, keyed by a file hint (name + size + lastModified), so the page can also find it after a reload (`window.djust.uploads.listResumableRecords()`). Without IndexedDB there is no record.
+2. Sends `upload_resume {ref}`
 3. Receives `upload_resumed {status, bytes_received, chunks_received}` and, when `status` is `"resumed"`, continues past the chunks the server already has
 4. If the server answers `not_found` (state expired, or a different session) or `locked` (another session is resuming the same upload), falls back to starting over from byte 0
 

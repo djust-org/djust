@@ -1793,6 +1793,7 @@ class LiveViewWebSocket {
         clearTimeout(this._reconnectTimer);
 
         this._finishPageMount(false);
+        window.djust.uploads?.connectionLost?.(this, true);
         // Close WebSocket if open. For CONNECTING state, just null the
         // reference — calling close() on a CONNECTING socket triggers a
         // noisy "closed before established" error in the console (#732).
@@ -1966,6 +1967,7 @@ class LiveViewWebSocket {
             // outcome (#4322): lost with the connection, unless we closed it.
             cancelEventRequests(this, null, {status: this._intentionalDisconnect ? 'cancelled' : 'disconnected'});
             takeServerUpdates(this);
+            window.djust.uploads?.connectionLost?.(this, this._intentionalDisconnect);
 
             // Remove loading indicators from DOM
             clearOptimisticPending();

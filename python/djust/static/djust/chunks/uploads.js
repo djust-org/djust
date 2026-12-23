@@ -51,11 +51,11 @@ const __djScope = window.djust._chunkScope;
     // single browser session without requiring full-file hashing on
     // upload start).
     //
-    // On WS reconnect the client sends `upload_resume` with the saved
-    // ref; server replies with bytes_received + chunks_received and
-    // the client seeks past them. If IndexedDB is unavailable
-    // (private mode, old browser) we fall back to in-memory only —
-    // resume works within the same tab load but not across reloads.
+    // The page resumes with uploadFile(file, slot, {resumeRef}): the client
+    // sends `upload_resume` with the saved ref; server replies with
+    // bytes_received + chunks_received and the client seeks past them. A lost
+    // connection ends the running upload (see connectionLost) and keeps its
+    // record. Without IndexedDB (private mode, old browser) no record is kept.
 
     const RESUMABLE_DB_NAME = 'djust_uploads';
     const RESUMABLE_STORE_NAME = 'pending';
@@ -271,6 +271,12 @@ const __djScope = window.djust._chunkScope;
         const chunkSize = (config && config.chunk_size) || DEFAULT_CHUNK_SIZE;
         const isResumable = !!(opts.resumable || (config && config.resumable));
         const slotFields = __djScope.slotFrameFields(opts.targetId || null);
+        // An upload belongs to the connection it was registered on.
+        const socket = ws && ws.ws;
+        const requireSocket = () => {
+            if (!socket || ws.ws !== socket || socket.readyState !== WebSocket.OPEN) throw new Error(NOT_SENT);
+        };
+        requireSocket();
 
         let refBytes;
         let ref;
@@ -290,6 +296,7 @@ const __djScope = window.djust._chunkScope;
         // Resumable path: try to resume first.
         if (opts.resumeRef) {
             const resumePayload = await sendResumeAndWait(ws, ref, slotFields);
+            requireSocket();
             if (resumePayload && resumePayload.status === 'resumed') {
                 startOffset = Number(resumePayload.bytes_received || 0);
                 if (startOffset > file.size) startOffset = file.size;
@@ -335,7 +342,7 @@ const __djScope = window.djust._chunkScope;
 
         return new Promise((resolve, reject) => {
             activeUploads.set(ref, {
-                file, config, uploadName, refBytes, resolve, reject,
+                ws, file, config, uploadName, refBytes, resolve, reject,
                 chunkIndex: startChunkIndex, sent: startOffset,
                 resumable: isResumable, fileHint,
             });
@@ -349,19 +356,19 @@ const __djScope = window.djust._chunkScope;
 
                 function sendNextChunk() {
                     // Settled meanwhile (cancelled, failed, timed out on the
-                    // server, #4118): send nothing more.
+                    // server, #4118, or the connection was lost): send nothing more.
                     if (!activeUploads.has(ref)) return;
                     if (offset >= buffer.byteLength) {
                         // All chunks sent — send complete frame
                         const completeFrame = buildFrame(FRAME_COMPLETE, refBytes);
-                        ws.ws.send(completeFrame);
+                        socket.send(completeFrame);
                         return;
                     }
 
                     const end = Math.min(offset + chunkSize, buffer.byteLength);
                     const chunk = buffer.slice(offset, end);
                     const frame = buildFrame(FRAME_CHUNK, refBytes, chunk, chunkIndex);
-                    ws.ws.send(frame);
+                    socket.send(frame);
 
                     const upload = activeUploads.get(ref);
                     if (upload) {
@@ -373,7 +380,7 @@ const __djScope = window.djust._chunkScope;
                     chunkIndex++;
 
                     // Small delay to avoid overwhelming the WebSocket
-                    if (ws.ws.bufferedAmount > chunkSize * 4) {
+                    if (socket.bufferedAmount > chunkSize * 4) {
                         setTimeout(sendNextChunk, 10);
                     } else {
                         sendNextChunk();
@@ -695,6 +702,70 @@ const __djScope = window.djust._chunkScope;
             .forEach(item => item.remove());
     }
 
+    const NOT_SENT = 'Not sent: there is no connection.';
+    // How long the files left of a selection wait for a lost connection.
+    const RECONNECT_WAIT_MS = 30000;
+
+    /** Tell the page that `file` was not uploaded. */
+    function reportUploadError(file, error, detail) {
+        window.dispatchEvent(new CustomEvent('djust:upload:error', {
+            detail: { file: file.name, error, ...detail }
+        }));
+    }
+
+    /**
+     * The socket of `ws` is gone, and what the server had of its uploads with
+     * it: end each one, so its caller is told and the next file can go. A page
+     * that is being left (`leaving`) cancels them instead.
+     */
+    function connectionLost(ws, leaving) {
+        for (const [ref, upload] of Array.from(activeUploads)) {
+            if (upload.ws !== ws) continue;
+            // The resume record outlives the connection.
+            upload.fileHint = null;
+            const error = leaving ? 'Upload cancelled' : 'The connection was lost during the upload.';
+            handleUploadProgress({ ref, progress: 0, status: leaving ? 'cancelled' : 'error', error });
+            if (!leaving) reportUploadError(upload.file, error, { uploadName: upload.uploadName, ref });
+        }
+    }
+
+    /** Resolves to whether `ws` can carry an upload, waiting while it reconnects. */
+    async function uploadsReady(ws) {
+        const deadline = Date.now() + RECONNECT_WAIT_MS;
+        while (__djScope.liveViewWS === ws && ws && ws.enabled && ws.transportName !== 'sse') {
+            if (__djScope.isWSConnected() && ws.viewMounted) return true;
+            if (Date.now() >= deadline) break;
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return false;
+    }
+
+    /** Upload the files picked, dropped or pasted on `element`, one after another. */
+    async function uploadFiles(files, uploadName, config, element) {
+        const ws = __djScope.liveViewWS;
+        for (const file of files) {
+            // Validate client-side
+            if (config && file.size > config.max_file_size) {
+                console.warn('[Upload] File too large: %s (%d > %d)', String(file.name), file.size, config.max_file_size);
+                reportUploadError(file, 'File too large');
+                continue;
+            }
+            if (!(await uploadsReady(ws))) {
+                // The page was left: nobody is waiting for these files.
+                if (!element.isConnected) return;
+                console.error('[Upload] WebSocket not connected');
+                reportUploadError(file, NOT_SENT, { uploadName });
+                continue;
+            }
+            try {
+                const result = await uploadFile(ws, uploadName, file, config, { targetId: __djScope.slotIdFor(element) });
+                if (globalThis.djustDebug) console.log('[Upload] Complete: %s %o', String(file.name), result);
+            } catch (err) {
+                console.error('[Upload] Failed: %s %o', String(file.name), err);
+            }
+        }
+    }
+
     /**
      * Handle upload progress message from server.
      */
@@ -820,30 +891,7 @@ const __djScope = window.djust._chunkScope;
 
         // Auto-upload if configured (default)
         if (!config || config.auto_upload !== false) {
-            if (!__djScope.isWSConnected()) {
-                console.error('[Upload] WebSocket not connected');
-                return;
-            }
-
-            for (const file of files) {
-                // Validate client-side
-                if (config) {
-                    if (file.size > config.max_file_size) {
-                        console.warn('[Upload] File too large: %s (%d > %d)', String(file.name), file.size, config.max_file_size);
-                        window.dispatchEvent(new CustomEvent('djust:upload:error', {
-                            detail: { file: file.name, error: 'File too large' }
-                        }));
-                        continue;
-                    }
-                }
-
-                try {
-                    const result = await uploadFile(__djScope.liveViewWS, uploadName, file, config, { targetId: __djScope.slotIdFor(input) });
-                    if (globalThis.djustDebug) console.log('[Upload] Complete: %s %o', String(file.name), result);
-                } catch (err) {
-                    console.error('[Upload] Failed: %s %o', String(file.name), err);
-                }
-            }
+            await uploadFiles(files, uploadName, config, input);
         }
     }
 
@@ -940,24 +988,7 @@ const __djScope = window.djust._chunkScope;
                 clearProgressUI(uploadName);
                 await showPreviews(uploadName, files);
 
-                if (!__djScope.isWSConnected()) {
-                    console.error('[Upload] WebSocket not connected');
-                    return;
-                }
-
-                for (const file of files) {
-                    if (config && file.size > config.max_file_size) {
-                        window.dispatchEvent(new CustomEvent('djust:upload:error', {
-                            detail: { file: file.name, error: 'File too large' }
-                        }));
-                        continue;
-                    }
-                    try {
-                        await uploadFile(__djScope.liveViewWS, uploadName, file, config, { targetId: __djScope.slotIdFor(zone) });
-                    } catch (err) {
-                        console.error('[Upload] Drop upload failed: %s %o', String(file.name), err);
-                    }
-                }
+                await uploadFiles(files, uploadName, config, zone);
             });
             zone._djDropHandlers = handlers;
         });
@@ -990,24 +1021,7 @@ const __djScope = window.djust._chunkScope;
         clearProgressUI(uploadName);
         await showPreviews(uploadName, files);
 
-        if (!__djScope.isWSConnected()) {
-            console.error('[Upload] WebSocket not connected');
-            return;
-        }
-
-        for (const file of files) {
-            if (config && file.size > config.max_file_size) {
-                window.dispatchEvent(new CustomEvent('djust:upload:error', {
-                    detail: { file: file.name, error: 'File too large' }
-                }));
-                continue;
-            }
-            try {
-                await uploadFile(__djScope.liveViewWS, uploadName, file, config, { targetId: __djScope.slotIdFor(element) });
-            } catch (err) {
-                console.error('[Upload] Paste upload failed: %s %o', String(file.name), err);
-            }
-        }
+        await uploadFiles(files, uploadName, config, element);
     }
 
     // An upload_progress decided inside a turn (the view's cancel_upload(),
@@ -1022,6 +1036,7 @@ const __djScope = window.djust._chunkScope;
     window.djust.uploads = {
         setConfigs: setUploadConfigs,
         handleProgress: handleUploadProgress,
+        connectionLost: connectionLost,
         bindHandlers: bindUploadHandlers,
         cancelUpload: (ref) => cancelUpload(__djScope.liveViewWS, ref),
         activeUploads: activeUploads,
