@@ -13,10 +13,12 @@ import time
 import pytest
 from asgiref.sync import sync_to_async
 from django.contrib.auth.models import Group, User
+from django.template import engines
 from django.urls import include, path
 
 from djust import LiveView, _live_queries, _shared_render, event_handler, sse, state
 from djust.decorators import push_handler
+from djust.islands import island
 from djust.push import apush_to_view
 from djust.sse import sse_urlpatterns
 from djust.tenants import TenantInfo, TenantMixin, get_current_tenant
@@ -167,7 +169,27 @@ class PerTenant(TenantMixin, _Base):
         return super().get_context_data(mine=mine, **kwargs)
 
 
+class IslandReadsUser(_Base):
+    """The island is loaded once, by the page's own render, and reads the user there.
+    The next render reuses its markup, so it reads nothing private itself."""
+
+    template = "<div dj-root>{{ mine }}" + LIST + "</div>"
+
+    @island("mine.html")
+    def mine(self):
+        return {"me": self.request.user.username}
+
+
+class HasIsland(Shared):
+    template = "<div dj-root><b>{{ n }}</b>{{ rows }}</div>"
+
+    @island("rows.html")
+    def rows(self):
+        return {"groups": Group.objects.order_by("id")}
+
+
 PER_VIEWER = [
+    IslandReadsUser,
     ReadsUserInCode,
     ReadsSessionInCode,
     ReadsRequestDict,
@@ -189,6 +211,7 @@ urlpatterns = [
             HasCsrf,
             ChangesItself,
             PerTenant,
+            HasIsland,
         ]
     ),
     path("publicrequest/<int:board>/", PublicRequest.as_view()),
@@ -202,7 +225,11 @@ def inbox(request):
 
 
 @pytest.fixture(autouse=True)
-def _setup(settings, monkeypatch):
+def _setup(settings, monkeypatch, tmp_path):
+    (tmp_path / "mine.html").write_text("<i>{{ me }}</i>")
+    (tmp_path / "rows.html").write_text(LIST)
+    settings.TEMPLATES = copy.deepcopy(settings.TEMPLATES)
+    settings.TEMPLATES[0]["DIRS"].insert(0, str(tmp_path))
     settings.ROOT_URLCONF = __name__
     settings.ALLOWED_HOSTS = ["*"]
     settings.LIVEVIEW_ALLOWED_MODULES = [__name__]
@@ -214,6 +241,7 @@ def _setup(settings, monkeypatch):
     yield
     _live_queries._dispatcher.flush()
     _live_queries._registered.clear()
+    engines._engines = {}
 
 
 NAMES = ("ann", "bob", "cyd")
@@ -324,8 +352,9 @@ async def test_a_page_about_the_viewer_is_never_shared(view, settings):
     settings.TEMPLATES[0]["OPTIONS"]["context_processors"] = [
         "django.template.context_processors.request",
         "django.contrib.auth.context_processors.auth",
-        "%s.inbox" % __name__,
     ]
+    if view is ReadsProcessor:  # it alone: its value tells any two viewers apart
+        settings.TEMPLATES[0]["OPTIONS"]["context_processors"].append("%s.inbox" % __name__)
     pages = await _open(view)
     for written in ("first", "second"):
         await add_group(written)
@@ -452,3 +481,16 @@ async def test_queued_pushes_still_coalesce():
     _shared_render.superseded(second)
     assert second["djust_told"].share_id is None
     assert second["djust_told"].at <= time.monotonic()
+
+
+async def test_a_page_with_islands_goes_on_updating(settings, caplog):
+    settings.DJUST_LIVE_QUERIES = True
+    pages = await _open(HasIsland)
+    for name in ("one", "two"):
+        await add_group(name)
+        for page in pages:
+            assert name in json.dumps((await page.receive(("render",), timeout=5))["patches"])
+    assert [r.message for r in caplog.records if "shared_render" in r.message] == [
+        "HasIsland sets shared_render, but it has islands: it is rendered for each viewer instead."
+    ]
+    await _close(pages)

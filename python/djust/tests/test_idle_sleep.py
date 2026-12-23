@@ -11,10 +11,12 @@ import json
 
 import pytest
 from asgiref.sync import sync_to_async
+from django.template import engines
 from django.urls import include, path
 
 from djust import LiveView, _idle_sleep, event_handler, sse, state
 from djust.config import config
+from djust.islands import island
 from djust.push import apush_to_view
 from djust.sse import sse_urlpatterns
 from djust.testing import open_live_page
@@ -22,6 +24,7 @@ from djust.testing import open_live_page
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.asyncio]
 
 VIEWS: list = []
+LOADS: list = []
 
 
 class Table(LiveView):
@@ -49,6 +52,21 @@ class Table(LiveView):
         self.rows = rows
 
 
+class WithIsland(Table):
+    """``again`` patches the island in place, without a render of the page."""
+
+    template = Table.template.replace("</div>", "{{ total }}</div>")
+
+    @island("total.html")
+    def total(self):
+        LOADS.append(self)
+        return {"loads": sum(view is self for view in LOADS)}
+
+    @event_handler()
+    def again(self, **kwargs):
+        self.total.refresh()
+
+
 class Small(Table):
     size = 3
 
@@ -71,6 +89,7 @@ class Parent(LiveView):
 
 urlpatterns = [
     path("table/", Table.as_view()),
+    path("island/", WithIsland.as_view()),
     path("small/", Small.as_view()),
     path("parent/", Parent.as_view()),
     path("djust/", include(sse_urlpatterns)),
@@ -78,13 +97,20 @@ urlpatterns = [
 
 
 @pytest.fixture(autouse=True)
-def _setup(settings, monkeypatch):
+def _setup(settings, monkeypatch, tmp_path):
+    (tmp_path / "total.html").write_text("<i>{{ loads }}</i>")
+    settings.TEMPLATES = [
+        {**entry, "DIRS": [str(tmp_path), *entry.get("DIRS", [])]} for entry in settings.TEMPLATES
+    ]
     settings.ROOT_URLCONF = __name__
     settings.ALLOWED_HOSTS = ["*"]
     settings.LIVEVIEW_ALLOWED_MODULES = [__name__]
     monkeypatch.setattr(sse, "_SESSION_LINGER_S", 0)
     monkeypatch.setitem(config._config, _idle_sleep.SETTING, 0.01)
     VIEWS.clear()
+    LOADS.clear()
+    yield
+    engines._engines = {}
 
 
 async def _open(url, transport="ws"):
@@ -121,6 +147,18 @@ async def test_an_idle_page_sleeps_and_goes_on_the_same():
         assert _patches(frame) == _patches(await awake.send_event(event))
         assert frame["patches"]
         assert not VIEWS[1]._rust_view.sleeping()
+    await slept.close()
+    await awake.close()
+
+
+async def test_an_island_updates_alone_on_a_page_that_slept():
+    slept, awake = await _open("/island/"), await _open("/island/")
+    for event in ("again", "bump", "again"):
+        await _idle(slept)
+        assert VIEWS[1]._rust_view.sleeping()
+        frame = await slept.send_event(event)
+        assert _patches(frame) == _patches(await awake.send_event(event))
+        assert frame["patches"]
     await slept.close()
     await awake.close()
 

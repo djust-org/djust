@@ -201,9 +201,9 @@ class TestGuardCoversTheRenderSurface:
             # Serializes the committed tree a deferred patch turn left (a
             # WebSocket recovery or a frame that needs the page).
             "committed_html",
-            # ADR-032 (#2917): parses a component's HTML and diffs it into the
+            # ADR-032 (#2917): parses a component's or island's HTML and diffs it into the
             # page tree — the same parse + diff surface as `render_with_diff`.
-            "patch_component_subtree",
+            "patch_marked_subtree",
             "template_hash",
             "dj_model_fields",
             # Scan a whole rendered page for the LiveView root: every mount and

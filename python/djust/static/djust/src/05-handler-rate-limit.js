@@ -37,10 +37,13 @@ let teardownEventTransport = null;
 
 function cancelPendingRateLimits() {
     pendingElementRateLimits.forEach(wrapper => wrapper.cancel());
+    const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
     debounceTimers.forEach(state => clearTimeout(state.timerId));
     throttleState.forEach(state => clearTimeout(state.timeoutId));
     debounceTimers.clear();
     throttleState.clear();
+    // Never sent now: undo their optimistic local writes.
+    held.forEach(params => { if (params) window.djust._localBindings?.drop(params); });
 }
 
 function flushPendingRateLimits() {
@@ -285,6 +288,24 @@ function _handlerThrottleGate(eventName, params, dispatch, cfg) {
 function applyHandlerRateLimit(eventName, params, dispatch) {
     const cfg = _configFor(eventName);
     if (!cfg) return false;
+    // The last payload wins: the one it replaces is never sent, so its
+    // optimistic local writes are undone.
+    const replaced = _heldParams(eventName);
+    const stop = _applyRateGate(eventName, params, dispatch, cfg);
+    if (replaced && !isRateLimitPending(eventName, replaced)) window.djust._localBindings?.drop(replaced);
+    return stop;
+}
+
+function _heldParams(eventName) {
+    return debounceTimers.get(eventName)?.pendingData || throttleState.get(eventName)?.pendingData;
+}
+
+/** True while the gate holds exactly this payload for a later send. */
+function isRateLimitPending(eventName, params) {
+    return _heldParams(eventName) === params;
+}
+
+function _applyRateGate(eventName, params, dispatch, cfg) {
     if (cfg.debounce) {
         return _handlerDebounceGate(eventName, params, dispatch, cfg.debounce);
     }

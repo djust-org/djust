@@ -20,6 +20,9 @@ class AsyncBatch:
     """
 
     def __init__(self, owner: Any) -> None:
+        from .islands import queue_stale
+
+        queue_stale(owner)
         self.owner = owner
         self.queued = list(getattr(owner, "_async_tasks", {}).items())
         if hasattr(owner, "_async_tasks"):

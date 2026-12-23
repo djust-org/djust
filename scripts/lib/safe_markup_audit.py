@@ -117,6 +117,14 @@ AUDITED: dict[tuple[str, str], Audit] = {
         (PKG + "components/icons.py", "px = int(size)"),
         (PKG + "components/icons.py", "svg_inner = icon_data.get(name)"),
     ),
+    (PKG + "islands.py", "BoundIsland._render_template"): S(
+        1,
+        "the output of the template engine, which autoescapes every value of the method's dict: a whole file goes through the component file renderer (harden_context), a named part of a file is included by a name json.dumps quotes and the @island declaration (developer code) supplies",
+        (PKG + "islands.py", "html = _render_template_file(template_name, context"),
+        (PKG + "islands.py", "html = _render_source_with_markers("),
+        (PKG + "islands.py", "json.dumps(template_name)"),
+        unreached="the sweep draws components and template tags; an island is a method of a LiveView, escaped markup is asserted in python/djust/tests/test_islands.py",
+    ),
     (PKG + "forms.py", "FormMixin.as_live"): S(
         1,
         "joins adapter.render_field() output; BaseAdapter escapes wrapper/label/help text/errors/choices/values and (since #3774) checks attribute names in _build_tag; since #3818 the widget attrs it merges pass djust._attr_policy.passthrough_attrs (an inline event handler name is refused with ValueError, a rejected URL renders `#`, a submitting `type` is left out); a custom adapter owes the same (FrameworkAdapter contract)",

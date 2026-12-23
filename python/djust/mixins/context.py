@@ -653,6 +653,9 @@ class ContextMixin:
             ):
                 raise ExposureError("Component context provider no longer matches its declaration")
             context._provide("djust.components", name, declaration.__get__(self, type(self)))
+        from ..islands import provide as provide_islands
+
+        provide_islands(self, context)
 
         # Action/stream render namespaces are registered by their framework
         # APIs. They grant rendering permission only, never persistence/client.

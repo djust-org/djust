@@ -806,6 +806,11 @@ CHANGE_DETECTION_IGNORED: frozenset = frozenset(
         # mechanism (and made the "setting _changed_keys directly is
         # ineffective" doc claim false).
         "_changed_keys",
+        # Islands (``djust.islands``): their markup, made again after a restore,
+        # and the turn that renders them alone.
+        "_islands",
+        "_djust_islands_alone",
+        "_djust_islands_queued",
         # Snapshot reuse bookkeeping (``_snapshot_reuse``): the kept snapshot
         # and the turn counter ``run_turn`` bumps.
         "_djust_kept_snapshot",
