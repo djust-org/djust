@@ -74,6 +74,8 @@ _PROVIDER = "djust.generic"
 _STR = "__str__"
 _ALL_LABEL = "All"
 _MAX_SEARCH_LENGTH = 200
+#: Each word is one more condition on the query; words past this many are not used.
+_MAX_SEARCH_WORDS = 10
 
 
 # -- reading declared field names ------------------------------------------------------
@@ -127,6 +129,68 @@ def _check_declared(
     if column and hops[-1][1] is None:
         raise ImproperlyConfigured("%s names %r, which is not a database field." % (where, path))
     return hops
+
+
+def _check_lookup(view: Any, model: Type[models.Model], lookup: str) -> None:
+    """Refuse a filter on a sensitive field: which rows match would disclose its value.
+
+    ``lookup`` is a field path that may end in lookups or transforms (``due__year__gte``).
+    """
+    from .serialization import _floor_field_readable, _floor_for_model
+
+    current: Any = model
+    for part in lookup.split("__"):
+        if current is None:
+            return
+        if not _floor_field_readable(_floor_for_model(current), part):
+            raise ImproperlyConfigured(
+                "%s filters on %r, a sensitive field that djust does not show."
+                % (type(view).__name__, lookup)
+            )
+        try:
+            field = current._meta.pk if part == "pk" else current._meta.get_field(part)
+        except FieldDoesNotExist:
+            return
+        current = getattr(field, "related_model", None)
+
+
+def _order_discloses(model: Type[models.Model], seen: Tuple[Type[models.Model], ...] = ()) -> bool:
+    """Whether sorting by a relation to ``model`` could reveal a sensitive field.
+
+    Such a sort uses ``model``'s own ``Meta.ordering``. An ordering that is an expression this
+    cannot read counts as one that could.
+    """
+    from .serialization import _floor_field_readable, _floor_for_model
+
+    if model in seen:
+        return False
+    for entry in model._meta.ordering or ():
+        path = (
+            entry
+            if isinstance(entry, str)
+            else getattr(getattr(entry, "expression", entry), "name", None)
+        )
+        if not isinstance(path, str):
+            return True
+        if path == "?":
+            continue
+        hops = _field_path(model, path.lstrip("-+"))
+        for (owner, _field), part in zip(hops, path.lstrip("-+").split("__")):
+            if not _floor_field_readable(_floor_for_model(owner), part):
+                return True
+        related = getattr(hops[-1][1], "related_model", None)
+        if related is not None and _order_discloses(related, (*seen, model)):
+            return True
+    return False
+
+
+def _encodable(params: Mapping[str, Any]) -> Dict[str, Any]:
+    """``params``, or none of them if they hold text that no URL or page can carry."""
+    try:
+        urlencode(params, doseq=True)
+    except UnicodeEncodeError:  # a lone surrogate, which JSON can deliver
+        return {}
+    return dict(params)
 
 
 def _field_label(model: Type[models.Model], path: str) -> str:
@@ -315,17 +379,17 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
         for path in paths:
             hops = _check_declared(self, "search_fields", queryset.model, path, column=True)
             many = many or any(field.many_to_many or field.one_to_many for _m, field in hops)
-        found = queryset
-        for word in query.split():
-            found = found.filter(
-                functools.reduce(
-                    operator.or_, (models.Q(**{"%s__icontains" % path: word}) for path in paths)
-                )
+        for word in list(dict.fromkeys(query.split()))[:_MAX_SEARCH_WORDS]:
+            matches = functools.reduce(
+                operator.or_, (models.Q(**{"%s__icontains" % path: word}) for path in paths)
             )
-        if many:
-            # A join to many rows repeats a record once per match.
-            found = queryset.filter(pk__in=found.order_by().values("pk"))
-        return found
+            if many:
+                # A subquery per word: a join to many rows would repeat a record once per
+                # match, and one join per word would multiply those repeats together.
+                rows = queryset.model._base_manager.using(queryset.db).filter(matches)
+                matches = models.Q(pk__in=rows.order_by().values("pk"))
+            queryset = queryset.filter(matches)
+        return queryset
 
     def filter_queryset(
         self, queryset: "models.QuerySet[_ModelT]", filters: Mapping[str, Any]
@@ -333,6 +397,7 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
         """The rows of ``queryset`` matching ``filters``: ``{field name: cleaned value}``, with
         the filters nobody set left out."""
         for name, value in filters.items():
+            _check_lookup(self, queryset.model, name)
             queryset = queryset.filter(**{name: value})
         return queryset
 
@@ -355,11 +420,12 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
         if refused is not None:
             _form_data_bounds.warn(self, refused)
             given = {}
+        given = _encodable(given)
         if (given.get(self.search_param) or "") != (self._params().get(self.search_param) or ""):
             # Back, Forward or a link changed the search. The browser keeps the text of the box
             # that has the focus, so the box is replaced (see ``_search_context``).
             self._generic_search_box = getattr(self, "_generic_search_box", 0) + 1
-        self._generic_params: Dict[str, Any] = dict(given)
+        self._generic_params: Dict[str, Any] = given
         self._generic_uri = uri
 
     def _params(self) -> Dict[str, Any]:
@@ -377,7 +443,11 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
         """Move the list, and the browser's URL, to the current parameters plus ``changes``."""
         params = {
             name: value
-            for name, value in {**self._params(), self.page_param: None, **changes}.items()
+            for name, value in {
+                **self._params(),
+                self.page_param: None,
+                **_encodable(changes),
+            }.items()
             if value not in (None, "", [])
         }
         self._generic_params = params
@@ -417,7 +487,13 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
         if self.sort_fields is not None:
             names = list(self.sort_fields)
             for name in names:
-                _check_declared(self, "sort_fields", model, name, column=True)
+                hops = _check_declared(self, "sort_fields", model, name, column=True)
+                related = getattr(hops[-1][1], "related_model", None)
+                if related is not None and _order_discloses(related):
+                    raise ImproperlyConfigured(
+                        "%s.sort_fields names %r, whose model is ordered by a sensitive field."
+                        % (type(self).__name__, name)
+                    )
             return names
         sortable = []
         for name in self.list_display:
@@ -426,7 +502,9 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
             hops = _check_declared(self, "list_display", model, name, column=False)
             # A column on this side of every join: sorting across one would repeat rows.
             if all(f is not None and f.concrete and not f.many_to_many for _m, f in hops):
-                sortable.append(name)
+                related = getattr(hops[-1][1], "related_model", None)
+                if related is None or not _order_discloses(related):
+                    sortable.append(name)
         return sortable
 
     def get_filter_field(self, name: str) -> forms.Field:

@@ -14,6 +14,7 @@ import pytest
 from asgiref.sync import sync_to_async
 from django import forms
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db import connection, models
 from django.test import Client, override_settings
@@ -351,6 +352,59 @@ def test_a_repeated_filter_value_survives_an_event(projects):
     (nav,) = _navigation(client)
     assert nav["path"].endswith("?status__in=done&status__in=open")
     assert "/6/" not in client.render() and "]6/" in client.render()
+
+
+def test_each_search_word_past_a_to_many_relation_costs_one_subquery(projects):
+    """Joining once per word multiplied the rows: eight words took seconds, seventy failed."""
+    ada = projects[0].owner
+    for number in range(8):
+        ada.groups.add(Group.objects.create(name="team a%d" % number))
+
+    class Users(LiveListView):
+        model = get_user_model()
+        list_display = ["username"]
+        search_fields = ["groups__name"]
+
+    view = _client(Users).view_instance
+    everyone = get_user_model().objects.all()
+    found = view.search_queryset(everyone, "team a1 a2 a3 a4 a5 a6 a7")
+    assert [user.username for user in found] == ["ada"]
+    assert not view.search_queryset(everyone, "team nowhere")
+    # Repeated words count once, and the number used is bounded.
+    many = " ".join("a%d" % number for number in range(70))
+    assert str(view.search_queryset(everyone, many).query).count("SELECT") == 11
+    assert str(view.search_queryset(everyone, "a " * 70).query).count("SELECT") == 2
+
+
+class SecretFilter(forms.Form):
+    owner__password__startswith = forms.CharField(required=False)
+
+
+def test_a_filter_form_cannot_filter_on_a_sensitive_field(projects):
+    class Leaky(ProjectList):
+        filter_form_class = SecretFilter
+
+    with pytest.raises(ImproperlyConfigured, match="owner__password__startswith"):
+        _list("owner__password__startswith=pbkdf2", view=Leaky)
+
+
+def test_a_relation_ordered_by_a_sensitive_field_is_not_sortable(projects, monkeypatch):
+    client = _client(ProjectList)
+    assert "owner" in client.view_instance._sortable(GenericProject)
+    monkeypatch.setattr(get_user_model()._meta, "ordering", ["-password"])
+    assert "owner" not in client.view_instance._sortable(GenericProject)
+
+    class Explicit(ProjectList):
+        sort_fields = ["owner"]
+
+    with pytest.raises(ImproperlyConfigured, match="ordered by a sensitive field"):
+        _list(view=Explicit)
+
+
+def test_text_no_url_can_carry_is_not_kept(projects):
+    client = _client(ProjectList)
+    client.send_event("set_search", value="\ud800")
+    assert len(_names(client.render())) == 3
 
 
 class NoPages(LiveListView):

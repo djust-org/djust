@@ -100,7 +100,7 @@ keystroke. The rows are queried on every render, so each render shows current da
 Only what you declare works. A URL that sorts on another field, or names a status that does
 not exist, shows a message, and the rest of the URL still applies. Declaring a sensitive field
 (`password`, or a name in `DJUST_SENSITIVE_FIELDS`) as a column, filter, sort or search field
-is refused, because sorting by a secret reveals it.
+is refused, because sorting or filtering by a secret reveals it.
 
 A relation in `filter_fields` offers only the records your rows refer to, so the filter does
 not list customers or colleagues that this person cannot see.
@@ -133,8 +133,10 @@ holds the cleaned values that were set. `search_queryset(queryset, query)` repla
 search, for example with PostgreSQL full-text search. `get_cell(obj, name)` returns what a cell
 shows.
 
-Search matches with `icontains`, which reads every row the other filters leave. For a large
-table, override `search_queryset()` to use an index.
+Search matches with `icontains`, which reads every row the other filters leave, and uses the
+first ten different words. For a large table, override `search_queryset()` to use an index. A
+relation filter lists every record your rows refer to, so use one for owners or categories, not
+for a relation with thousands of values.
 
 ## Who may see what
 
@@ -169,7 +171,8 @@ class ProjectEdit(LiveUpdateView):
 The detail and edit views look the record up in `get_queryset()`, check
 `has_object_permission()` if you define it, and do both again before every event. A record that
 is missing and one that is out of reach get the same 403. System check `djust.S013` reports an
-edit view that has neither.
+edit view that has neither. It does not look at list and detail views, so scope those yourself:
+without it, a detail view shows any record to anyone who can open the page.
 
 ## Forms
 
