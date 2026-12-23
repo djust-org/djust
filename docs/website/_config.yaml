@@ -127,6 +127,11 @@ navigation:
     order: 5
     group: true
     children:
+      - title: Core, Extra and Experimental Features
+        slug: feature-tiers
+        file: guides/feature-tiers.md
+        order: 0.5
+        level: beginner
       - title: Streaming
         slug: streaming
         file: guides/streaming.md
