@@ -45,7 +45,7 @@ from contextvars import ContextVar
 from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple, Union
 
 from django.template.loader import get_template
-from django.utils.html import format_html, format_html_join
+from django.utils.html import format_html
 from django.utils.safestring import SafeString, mark_safe
 
 from . import _held_rows
@@ -408,7 +408,6 @@ class BoundIsland:
 
     def _markup(self) -> SafeString:
         declaration = self.declaration
-        attributes: List[Tuple[str, str]] = [("data-djust-island", self.name)]
         content = self._html
         if content is None:
             if declaration.placeholder is not None:
@@ -425,12 +424,16 @@ class BoundIsland:
                     content,
                 )
         if declaration.poll is not None and (self._html is not None or self._failed):
-            attributes += [
-                ("dj-poll", REFRESH_EVENT),
-                ("dj-poll-interval", str(max(1, int(declaration.poll * 1000)))),
-                ("dj-value-name", self.name),
-            ]
-        return format_html("<div{}>{}</div>", format_html_join("", ' {}="{}"', attributes), content)
+            return format_html(
+                '<div data-djust-island="{}" dj-poll="{}" dj-poll-interval="{}"'
+                ' dj-value-name="{}">{}</div>',
+                self.name,
+                REFRESH_EVENT,
+                max(1, int(declaration.poll * 1000)),
+                self.name,
+                content,
+            )
+        return format_html('<div data-djust-island="{}">{}</div>', self.name, content)
 
 
 # ---------------------------------------------------------------------------
