@@ -1243,10 +1243,11 @@ class RustBridgeMixin:
     def _on_live_change(self, tables: Any = None, **_kwargs: Any) -> None:
         """A table this ``live_queries`` view reads was written (:mod:`djust._live_queries`)."""
         from .._live_queries import live_nodes
+        from .._view_hooks import call_hook_sync
 
         self.rows_changed(*(tables or ()))
         for view in live_nodes(self):
-            view.handle_live_change(None if tables is None else list(tables))
+            call_hook_sync(view.handle_live_change, None if tables is None else list(tables))
 
     def handle_live_change(self, tables: Optional[List[str]]) -> None:
         """Hook: a ``live_queries`` view is about to render because ``tables`` were written.
