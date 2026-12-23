@@ -908,3 +908,4 @@ CHANGE_DETECTION_IGNORED: frozenset = frozenset(
         "_sse_session_id",
     }
 )
+        "_djust_page_path",

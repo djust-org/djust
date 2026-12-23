@@ -607,12 +607,15 @@ class LiveTaskMixin:
 
         Return a constant to find the same tasks on every path of the view.
         """
-        # An SSE mount's request is the stream's own; both live transports
-        # record the page's path here.
-        path = getattr(self, "_websocket_path", None)
-        if not path:
-            path = getattr(getattr(self, "request", None), "path", "")
-        return str(path)
+        # A live mount records the page's path on the page view, where an
+        # embedded view finds it too. An event's request can have another path.
+        view: Any = self
+        while view is not None:
+            path = vars(view).get("_djust_page_path")
+            if path:
+                return str(path)
+            view = getattr(view, "_parent_view", None)
+        return str(getattr(getattr(self, "request", None), "path", ""))
 
     def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
         context: Dict[str, Any] = super().get_context_data(**kwargs)  # type: ignore[misc]

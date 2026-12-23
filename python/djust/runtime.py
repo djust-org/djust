@@ -68,6 +68,8 @@ from typing import (
     runtime_checkable,
 )
 
+from urllib.parse import unquote, urlsplit
+
 from asgiref.sync import sync_to_async
 
 from . import _per_turn, _shared_render
@@ -2556,6 +2558,9 @@ class SSESessionTransport:
         request = getattr(session, "_request", None)
         if request is not None:
             view_instance._websocket_query_string = request.META.get("QUERY_STRING", "")
+            # The stream built its request for the page (``page_request``);
+            # unlike the mount frame's url, its path keeps a script prefix.
+            view_instance._djust_page_path = request.path
         # The server-push view group and the class-level NOTIFY groups, joined
         # here as the WebSocket transport joins them (#3885): after the mount
         # was admitted, before mount().
@@ -3811,6 +3816,9 @@ class ViewRuntime(RuntimeTurnPort):
 
         view_instance._djust_tab = _tab_id(data.get("tab"))
         view_instance._websocket_path = page_url
+        # The path as ``request.path`` has it on the page's own GET.
+        # ``on_view_mounted`` overwrites ``_websocket_path`` with the socket's.
+        view_instance._djust_page_path = unquote(urlsplit(page_url).path)
         view_instance._websocket_query_string = ""
 
         # Optional client timezone (validate IANA string).
@@ -6438,8 +6446,6 @@ class ViewRuntime(RuntimeTurnPort):
         affected; ``unquote`` is idempotent for the ones that are not.
         """
         try:
-            from urllib.parse import unquote
-
             from django.urls import resolve
 
             match = resolve(unquote(page_url))
