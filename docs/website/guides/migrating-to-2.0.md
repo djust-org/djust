@@ -41,6 +41,10 @@ rewrites such modules, and is the only code allowed to import them.
 
 ## Before you start
 
+djust 2.0 needs Python 3.12 or newer and Django 5.2 or newer. If your app runs
+on Python 3.11 or on Django 4.2 to 5.1, upgrade those first, while still on
+djust 1.3.
+
 1. Upgrade to the newest 1.3.x and finish [Upgrading to djust 1.3](upgrade-to-1.3.md).
    An app that still imports the old standalone packages (`djust_theming`,
    `djust_components`, `djust_auth`, `djust_tenants`, `djust_admin`) has to
@@ -1604,4 +1608,4 @@ removed setting at startup, and `exposure_policy = "legacy"`,
 module that states it is imported. `djust_exposure_inventory` lists any view
 still on `[policy: legacy]`; run `--fix` on it.
 
-<!-- generated-doc prose-sha256: d288e62c18bb -->
+<!-- generated-doc prose-sha256: 8630ba3860a4 -->

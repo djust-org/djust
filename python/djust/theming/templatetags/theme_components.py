@@ -1716,7 +1716,7 @@ def theme_sidebar_nav(context: Context, sections: Any = None, **attrs: Any) -> S
 # autoescaping applies to a variable inside it exactly as anywhere else in the
 # template, and the rendered result is already safe when it reaches the
 # component's `|safe` slot. These are raw `@register.tag` wrappers rather than
-# `simple_block_tag` (Django 5.2+) because djust supports Django 4.2; a wrapper
+# `simple_block_tag`, which Django 5.1 (under the old floor) lacked; a wrapper
 # of this shape — one `parser.parse((end,))`, body rendered as-is — is bridged
 # to djust's Rust engine by `djust.template_libraries` (ADR-030).
 # ---------------------------------------------------------------------------

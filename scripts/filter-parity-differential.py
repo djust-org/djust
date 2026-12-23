@@ -403,36 +403,8 @@ def _cb_plain(content):
     return "[" + str(content) + "]"
 
 
-if hasattr(_CUSTOM_LIBRARY, "simple_block_tag"):  # Django >= 5.1
-    _CUSTOM_LIBRARY.simple_block_tag(name="cb_ident", end_name="endcb_ident")(_cb_ident)
-    _CUSTOM_LIBRARY.simple_block_tag(name="cb_plain", end_name="endcb_plain")(_cb_plain)
-else:  # pragma: no cover — Django 4.2 / 5.0, which `pyproject.toml` still allows
-
-    def _register_block_probe(name, fn):
-        """`simple_block_tag`'s node, hand-rolled for Django < 5.1.
-
-        A transcription, and named as one: it exists so the axis is PRESENT on
-        an older Django rather than silently absent, which is the failure mode
-        this whole manifest is about. On Django >= 5.1 the real decorator is
-        used and this branch never runs.
-        """
-
-        class _Node(_django_template.Node):
-            def __init__(self, nodelist):
-                self.nodelist = nodelist
-
-            def render(self, context):
-                output = fn(self.nodelist.render(context))
-                return conditional_escape(output) if context.autoescape else output
-
-        @_CUSTOM_LIBRARY.tag(name=name)
-        def _compile(parser, token):
-            nodelist = parser.parse((f"end{name}",))
-            parser.delete_first_token()
-            return _Node(nodelist)
-
-    _register_block_probe("cb_ident", _cb_ident)
-    _register_block_probe("cb_plain", _cb_plain)
+_CUSTOM_LIBRARY.simple_block_tag(name="cb_ident", end_name="endcb_ident")(_cb_ident)
+_CUSTOM_LIBRARY.simple_block_tag(name="cb_plain", end_name="endcb_plain")(_cb_plain)
 
 
 @_CUSTOM_LIBRARY.simple_tag(name="ca_ident")

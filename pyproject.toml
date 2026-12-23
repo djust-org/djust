@@ -8,22 +8,18 @@ version = "2.0.0rc9"
 description = "Phoenix LiveView-style reactive components for Django with Rust-powered performance. Real-time UI updates over WebSocket, no JavaScript build step required."
 authors = [{name = "djust contributors"}]
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = {text = "MIT"}
 keywords = ["django", "rust", "reactive", "server-side-rendering", "websocket"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Framework :: Django",
-    "Framework :: Django :: 4.2",
-    "Framework :: Django :: 5.0",
-    "Framework :: Django :: 5.1",
     "Framework :: Django :: 5.2",
     "Framework :: Django :: 6.0",
     "Framework :: Django :: 6.1",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -42,7 +38,7 @@ classifiers = [
 # matrix (see `classifiers` above). Django is capped at the next untested
 # minor release; bumping a ceiling is deliberate, not a lockfile side effect.
 dependencies = [
-    "Django>=4.2.29,<6.2",
+    "Django>=5.2.12,<6.2",
     # Plain `channels`, not `channels[daphne]`: daphne pulls in twisted[tls],
     # which apps served by uvicorn/hypercorn never import but still have to
     # audit. Apps that serve with daphne install `djust[daphne]`.
@@ -233,7 +229,7 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.mypy]
 # --------------------------------------------------------------------------- #
@@ -248,7 +244,7 @@ target-version = "py311"
 # API (live_view / component / decorators / forms) since py.typed exposes our
 # types to consumers, with `_rust.pyi` typing the PyO3 boundary.
 # --------------------------------------------------------------------------- #
-python_version = "3.11"
+python_version = "3.12"
 warn_unused_configs = true
 # `import-untyped` is raised in the IMPORTING (strict-island) module for a 3rd-party
 # lib that is INSTALLED but ships no stubs (yaml/requests in a full dev env). It is a
@@ -286,17 +282,6 @@ ignore_errors = true
 [[tool.mypy.overrides]]
 module = ["yaml", "requests"]
 ignore_missing_imports = true
-
-# numpy is NOT a djust dependency, but typed dev deps reach it (pytest's
-# _pytest.python_api TYPE_CHECKING import; fakeredis.model). numpy >= 2.5 stubs
-# use the 3.12 `type` statement, which aborts the whole run under
-# python_version = "3.11" (#4254). follow_imports is ignored for .pyi stubs
-# unless follow_imports_for_stubs is set, so a plain skip does nothing. If
-# another library's 3.12-only stubs fail the same way, add it to this list.
-[[tool.mypy.overrides]]
-module = ["numpy"]
-follow_imports = "skip"
-follow_imports_for_stubs = true
 
 # --------------------------------------------------------------------------- #
 # STRICT ISLANDS — modules enforced under full strict rules. Each is verified to

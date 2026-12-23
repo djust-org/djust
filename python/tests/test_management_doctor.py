@@ -50,15 +50,15 @@ class TestCheckPythonVersion(SimpleTestCase):
         result = check_python_version()
         self.assertEqual(result.status, _CheckResult.FAIL)
 
-    @patch.object(sys, "version_info", (3, 10, 14, "final", 0))
-    def test_python_310_fails(self):
-        # 3.11 is the floor since 1.3 (#3059); 3.10 users stay on 1.2.
+    @patch.object(sys, "version_info", (3, 11, 9, "final", 0))
+    def test_python_311_fails(self):
+        # 3.12 is the floor since 2.0, the oldest version CI tests; 3.11 users stay on 1.3.
         result = check_python_version()
         self.assertEqual(result.status, _CheckResult.FAIL)
-        self.assertIn(">= 3.11", result.message)
+        self.assertIn(">= 3.12", result.message)
 
-    @patch.object(sys, "version_info", (3, 11, 0, "final", 0))
-    def test_python_311_is_the_floor(self):
+    @patch.object(sys, "version_info", (3, 12, 0, "final", 0))
+    def test_python_312_is_the_floor(self):
         result = check_python_version()
         self.assertEqual(result.status, _CheckResult.OK)
 
@@ -71,14 +71,14 @@ class TestCheckDjangoVersion(SimpleTestCase):
         else:
             self.assertEqual(result.status, _CheckResult.WARN)
 
-    @patch.object(django, "VERSION", (4, 1, 13, "final", 0))
+    @patch.object(django, "VERSION", (5, 1, 15, "final", 0))
     def test_below_the_floor_warns(self):
-        # 4.1 passed the old ``< (4, 0)`` threshold silently (#3504).
+        # One minor below the floor; an old threshold once let that pass silently (#3504).
         result = check_django_version()
         self.assertEqual(result.status, _CheckResult.WARN)
-        self.assertIn(">= 4.2 required", result.message)
+        self.assertIn(">= 5.2 required", result.message)
 
-    @patch.object(django, "VERSION", (4, 2, 29, "final", 0))
+    @patch.object(django, "VERSION", (5, 2, 12, "final", 0))
     def test_the_floor_is_ok(self):
         result = check_django_version()
         self.assertEqual(result.status, _CheckResult.OK)

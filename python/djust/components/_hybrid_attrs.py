@@ -1501,9 +1501,8 @@ def _include_source(name: str) -> str | None:
 def _relative_to(origin: str | None, name: str) -> str | None:
     """``name`` (a ``./`` / ``../`` literal) resolved against the template ``origin``, as Django's
     ``construct_relative_path`` does, or None when there is no ``origin`` or the result leaves the
-    template hierarchy. Done here rather than by that function: its ``allow_recursion`` keyword
-    exists only from Django 5.2 and djust supports 4.2+; this reads a source, it does not render,
-    so the self-reference check is not needed (#4265)."""
+    template hierarchy. Done here rather than by that function: this reads a
+    source, it does not render, so that function's self-reference check is not needed (#4265)."""
     if not origin:
         return None
     resolved = posixpath.normpath(posixpath.join(posixpath.dirname(origin.lstrip("/")), name))
