@@ -265,7 +265,7 @@ def test_the_search_box_is_replaced_only_when_the_url_changes_the_search(project
     client = _client(ProjectList)
 
     def box():
-        return re.search(r'data-key="(search-\d+)"', client.render()).group(1)
+        return re.search(r'dj-key="(search-\d+)"', client.render()).group(1)
 
     first = box()
     client.send_event("set_search", value="bill")

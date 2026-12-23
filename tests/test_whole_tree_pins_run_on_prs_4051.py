@@ -41,11 +41,11 @@ PIN_FILE = re.compile(r"ratchet|_audit_\d|structural|_pin(?:_|\.py$)|inventory_r
 #: ``Inventory::`` (a test class that inventories call sites), ``exactly_the``,
 #: ``expected_set`` and ``expected_modules`` since main went red on 8ed012dd4 on
 #: ``TestBoundaryInventory::test_the_template_bound_calls_are_the_expected_modules``, a set pin
-#: none of the first patterns matched. ``import_cycle`` since two PRs, each green, made one
-#: between them that only main's full run saw.
+#: none of the first patterns matched. ``import_cycle`` and
+#: ``has_no_data_arguments`` since green PRs broke each and only main's full run saw it.
 PIN_TEST = re.compile(
     r"ratchet|only_falls|exactly_the_known|known_ones|structural_pin"
-    r"|Inventory::|exactly_the|expected_set|expected_modules|import_cycle"
+    r"|Inventory::|exactly_the|expected_set|expected_modules|import_cycle|has_no_data_arguments"
 )
 
 #: Slow-tier tests that match the patterns and may stay out of the PR tier.
