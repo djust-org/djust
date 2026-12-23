@@ -36,6 +36,8 @@ TEMPLATES = {
     '<button dj-click="add">Add</button>',
     "users.html": "<b>{{ period }}:{{ users }}</b>",
     "slow.html": "<i>slow {{ n }}</i>",
+    "person.html": "[{{ person.username }}|{{ person.password }}|{{ title }}|{{ request.path }}]"
+    '<input dj-model="secret">',
     "part.html": "<div dj-root>{% partialdef box %}<b>{{ n }}</b>{% endpartialdef %}{{ box }}</div>",
     "wait.html": "<p>{% if failed %}failed{% else %}waiting{% endif %}</p>",
 }
@@ -156,7 +158,22 @@ class Twice(_Counted):
         Group.objects.create(name="added")
 
 
+class Guarded(LiveView):
+    template = "<div dj-root>{{ title }}{{ person }}</div>"
+    title = state("page-only")
+    secret = state("kept")
+
+    @island("person.html")
+    def person(self):
+        return {"person": User.objects.first()}
+
+    @event_handler()
+    def show(self, **kwargs):
+        self.title = self.secret
+
+
 urlpatterns = [
+    path("guarded/", Guarded.as_view()),
     path("board/", Board.as_view()),
     path("reads/", PageReads.as_view()),
     path("holds/", Holds.as_view()),
@@ -337,6 +354,21 @@ async def test_the_answer_does_not_wait_for_the_lazy_island_it_makes_stale(trans
     await _until(live, "slow 1")
     assert "two" in await _event(live, "rename")
     assert PAGE == ["Lazy"]
+    await live.close()
+
+
+@pytest.mark.asyncio
+async def test_what_an_island_does_not_open():
+    await sync_to_async(User.objects.create_user)("bob", password="pw")
+    live = await _open("/guarded/", "ws")
+    # Neither a sensitive field, nor the page's state, nor the request.
+    assert "[bob|||]" in json.dumps(list(live.frames))
+    # Only a declared island can be asked for, and only by the declared event.
+    await live.send_event("refresh_island", {"name": "__class__"})
+    assert (await live.send_event("person"))["type"] == "error"
+    # An input in an island's template makes no field writable.
+    await live.send_event("update_model", {"field": "secret", "value": "changed"})
+    assert "kept" in await _event(live, "show")
     await live.close()
 
 
