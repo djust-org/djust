@@ -1,0 +1,15 @@
+{# The page around djust's ready-made views (djust.generic). To put them in your own layout, add templates/djust/generic/base.html to your project with a "content" block, for example: extends "base.html". #}
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{{ ui.title }}{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'djust/djust-forms.css' %}">
+    <link rel="stylesheet" href="{% static 'djust/djust-generic.css' %}">
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+{% block content %}{% endblock %}
+</body>
+</html>

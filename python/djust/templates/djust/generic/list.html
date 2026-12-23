@@ -1,0 +1,61 @@
+{% extends "djust/generic/base.html" %}
+{% load djust_attrs %}
+{% block content %}
+<main dj-root class="dj-generic">
+    <header class="dj-generic-head">
+        <h1>{{ ui.title }}</h1>
+        {% if ui.create_url %}<a class="dj-generic-button" href="{{ ui.create_url|djust_url_attr }}">Add</a>{% endif %}
+    </header>
+    {% if ui.search or ui.filters %}
+    <form class="dj-generic-filters" method="get" role="search" dj-submit="apply_filters">
+        {% if ui.sort %}<input type="hidden" name="{{ ui.sort.name }}" value="{{ ui.sort.value }}">{% endif %}
+        {% if ui.search %}
+        <label>Search
+            <input type="search" data-key="{{ ui.search.key }}" name="{{ ui.search.name }}" value="{{ ui.search.value }}" maxlength="{{ ui.search.max_length }}" autocomplete="off" dj-input="set_search">
+        </label>
+        {% endif %}
+        {% for filter in ui.filters %}
+        <label>{{ filter.label }}
+            {% if filter.options is not None %}
+            <select name="{{ filter.name }}"{% if filter.multiple %} multiple{% else %} dj-patch="{{ filter.patch }}"{% endif %}>
+                {% for option in filter.options %}<option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+            </select>
+            {% else %}
+            <input type="{{ filter.type }}" name="{{ filter.name }}" value="{{ filter.value }}" dj-patch="{{ filter.patch }}">
+            {% endif %}
+        </label>
+        {% endfor %}
+        <button type="submit">Apply</button>
+        {% if ui.is_filtered %}<a href="{{ ui.clear_url|djust_url_attr }}">Clear</a>{% endif %}
+    </form>
+    {% endif %}
+    {% for error in ui.errors %}<p class="dj-generic-error" role="alert">{{ error.name }}: {{ error.message }}</p>{% endfor %}
+    <table class="dj-generic-table">
+        <thead>
+            <tr>
+                {% for column in ui.columns %}
+                <th scope="col"{% if column.direction %} aria-sort="{{ column.direction }}"{% endif %}>{% if column.sort_url %}<a href="{{ column.sort_url }}" dj-patch>{{ column.label }}</a>{% else %}{{ column.label }}{% endif %}</th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in ui.rows %}
+            <tr data-key="{{ row.pk }}">
+                {% for cell in row.cells %}<td>{% if forloop.first and row.url %}<a href="{{ row.url|djust_url_attr }}">{{ cell }}</a>{% else %}{{ cell }}{% endif %}</td>{% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% if not ui.rows %}<p class="dj-generic-empty">{% if ui.is_filtered %}Nothing matches.{% else %}Nothing here yet.{% endif %}</p>{% endif %}
+    {% if page_obj %}
+    <nav class="dj-generic-pages" aria-label="Pages">
+        <span>{{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.count }}</span>
+        {% if is_paginated %}
+        {% if page_obj.previous_url %}<a href="{{ page_obj.previous_url }}" rel="prev" dj-patch>Previous</a>{% endif %}
+        {% for page in page_obj.pages %}{% if page.current %}<strong aria-current="page">{{ page.label }}</strong>{% elif page.url %}<a href="{{ page.url }}" dj-patch>{{ page.label }}</a>{% else %}<span>{{ page.label }}</span>{% endif %}{% endfor %}
+        {% if page_obj.next_url %}<a href="{{ page_obj.next_url }}" rel="next" dj-patch>Next</a>{% endif %}
+        {% endif %}
+    </nav>
+    {% endif %}
+</main>
+{% endblock %}

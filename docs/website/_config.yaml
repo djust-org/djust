@@ -78,6 +78,11 @@ navigation:
         file: guides/markdown-editor.md
         order: 3
         level: intermediate
+      - title: Ready-Made List, Detail & Form Views
+        slug: generic-views
+        file: guides/generic-views.md
+        order: 4
+        level: beginner
 
   - title: State Management
     slug: state

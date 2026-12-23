@@ -1205,7 +1205,7 @@ def _model_form_hook_owner(cls: type, name: str) -> Optional[type]:
     from djust.forms import ModelFormMixin
     from djust.live_view import LiveView
 
-    framework = {ModelFormMixin, *LiveView.__mro__}
+    framework = {*ModelFormMixin.__mro__, *LiveView.__mro__}
     for owner in cls.__mro__:
         if name in vars(owner):
             return None if owner in framework else owner

@@ -367,6 +367,7 @@ module = [
     "djust.components.base",
     "djust.decorators",
     "djust.forms",
+    "djust.generic",
 ]
 ignore_errors = false
 disallow_untyped_defs = true

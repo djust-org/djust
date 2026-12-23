@@ -344,6 +344,12 @@ class ArticleEditView(FormMixin, LiveView):
 
 FormMixin populates `form_data` from the instance automatically. The template is the same pattern -- `value="{{ form_data.title }}"` etc.
 
+## Whole form pages
+
+`LiveCreateView`, `LiveUpdateView` and `LiveFormView` are complete pages around the mixins on
+this page: a template, saving, and where to go next. See
+[Ready-made views](generic-views.md).
+
 ## Editing one record with `ModelFormMixin`
 
 **Available from djust 1.3** (not in the 1.3.0rc1 pre-release).

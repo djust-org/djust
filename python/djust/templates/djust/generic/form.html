@@ -1,0 +1,16 @@
+{% extends "djust/generic/base.html" %}
+{% load djust_attrs live_tags %}
+{% block content %}
+<main dj-root class="dj-generic">
+    <h1>{{ ui.title }}</h1>
+    {% if success_message %}<p class="dj-generic-success" role="status">{{ success_message }}</p>{% endif %}
+    {% if error_message %}<p class="dj-generic-error" role="alert">{{ error_message }}</p>{% endif %}
+    {% for error in form_errors %}<p class="dj-generic-error" role="alert">{{ error }}</p>{% endfor %}
+    <form class="dj-generic-form" dj-submit="submit_form">
+        {% csrf_token %}
+        {% live_form view %}
+        <button type="submit" class="dj-generic-button">{{ ui.submit_label }}</button>
+        {% if ui.cancel_url %}<a href="{{ ui.cancel_url|djust_url_attr }}">Cancel</a>{% endif %}
+    </form>
+</main>
+{% endblock %}

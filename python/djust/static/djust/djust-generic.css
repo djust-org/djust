@@ -1,0 +1,22 @@
+/* The default look of djust's ready-made views (djust.generic). Loaded only by
+   templates/djust/generic/base.html; a project that replaces that file brings its own. */
+:root { color-scheme: light dark; }
+.dj-generic { max-width: 64rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+.dj-generic-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.dj-generic-button { padding: .4rem .9rem; border: 1px solid currentcolor; border-radius: .4rem; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+.dj-generic-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin: 1rem 0; }
+.dj-generic-filters label { display: grid; gap: .25rem; font-size: .875rem; }
+.dj-generic-filters :is(input, select, button) { padding: .35rem .5rem; font: inherit; }
+.dj-generic-table { width: 100%; border-collapse: collapse; }
+.dj-generic-table :is(th, td) { padding: .5rem; border-bottom: 1px solid #8884; text-align: start; }
+.dj-generic-table [aria-sort="ascending"] a::after { content: " ↑"; }
+.dj-generic-table [aria-sort="descending"] a::after { content: " ↓"; }
+.dj-generic-pages { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
+.dj-generic-fields div { display: grid; grid-template-columns: minmax(8rem, 1fr) 3fr; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid #8884; }
+.dj-generic-fields dt { font-weight: 600; }
+.dj-generic-fields dd { margin: 0; }
+.dj-generic-form { display: grid; gap: 1rem; max-width: 36rem; justify-items: start; }
+.dj-generic-form label { display: block; }
+.dj-generic-form :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { padding: .35rem .5rem; font: inherit; }
+.dj-generic-error { color: #c62828; }
+.dj-generic-success { color: #2e7d32; }

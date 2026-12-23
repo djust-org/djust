@@ -130,6 +130,10 @@ a missing, deleted, unauthorized, or invalid edit identifier. A failed edit look
 must stop the edit flow, not instantiate a new record. Generic create/update view
 classes and automatic URL generation are outside this ADR.
 
+*Since 2.0, `djust.generic` supplies those view classes on top of this adapter:
+`LiveUpdateView` uses `ModelFormMixin` unchanged, and `LiveCreateView` never reads a
+route's record.*
+
 ### D3. Resolve, authorize, bind; never reconstruct around authorization
 
 For the new adapter, the framework must establish this order:
