@@ -157,7 +157,8 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
             observer.observe(first);
             state.observedTop = first;
         }
-        if (state.bottomEvent && last && last !== state.observedBottom && last !== first) {
+        // A lone row is the bottom sentinel too, unless it already is the top one.
+        if (state.bottomEvent && last && last !== state.observedBottom && last !== state.observedTop) {
             observer.observe(last);
             state.observedBottom = last;
         }
@@ -165,6 +166,8 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
 
     function initInfiniteScroll(root) {
         const scope = root || document;
+        // Do not keep the lists of replaced pages alive.
+        TRACKED.forEach(container => { if (!container.isConnected) TRACKED.delete(container); });
         const containers = scope.querySelectorAll
             ? scope.querySelectorAll('[dj-viewport-top], [dj-viewport-bottom]')
             : [];
@@ -172,6 +175,7 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
             if (!STATE.has(container)) {
                 setup(container);
             } else {
+                TRACKED.add(container);
                 // Re-scan sentinels: children may have changed after VDOM morph.
                 observeSentinels(STATE.get(container));
             }

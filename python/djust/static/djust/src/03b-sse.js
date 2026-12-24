@@ -367,6 +367,7 @@ class LiveViewSSE {
                 this.remountSlots();
                 // The lazy views that were waiting for the page view to mount (#3252).
                 window.djust.lazyHydration?.pageMounted();
+                window.djust.navigation?.scrollToPendingHash();
                 // Trigger form recovery and dj-auto-recover after reconnect mount
                 if (window.djust._isReconnect) {
                     if (typeof window.djust._processFormRecovery === 'function') {

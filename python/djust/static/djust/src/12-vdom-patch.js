@@ -2015,16 +2015,14 @@ function _extractDjIfMarkerId(text) {
  * Reuses `isDjIfComment` to ignore non-dj-if comments.
  *
  * Inside `_applyPatchBatch` the per-batch map answers instead of a scan
- * (#3014). A miss there is final for InsertSubtree's "already present?"
- * probe, the common case (a fresh id); `scanOnMiss` makes Move/Remove, which
- * expect the marker, confirm a miss with the full scan.
+ * (#3014); Move/Remove expect the marker, so a miss is confirmed with the
+ * full scan.
  *
  * @param {string} targetId — the id substring to match (e.g. `"if-abc-0"`).
  * @param {Node} [root=document.body] — scoping root for the search.
- * @param {boolean} [scanOnMiss=false] — confirm a map miss with a scan.
  * @returns {Comment|null}
  */
-function _findDjIfOpenMarker(targetId, root, scanOnMiss = false) {
+function _findDjIfOpenMarker(targetId, root) {
     const scopeRoot = root || document.body;
     if (!scopeRoot) return null;
     const index = _djIfMarkerIndex;
@@ -2032,7 +2030,6 @@ function _findDjIfOpenMarker(targetId, root, scanOnMiss = false) {
         const hit = index.byId.get(targetId);
         // A marker a RemoveSubtree detached earlier in the batch is absent.
         if (hit && hit.isConnected && scopeRoot.contains(hit)) return hit;
-        if (!scanOnMiss) return null;
     }
     const walker = document.createTreeWalker(scopeRoot, NodeFilter.SHOW_COMMENT, null);
     let n = walker.nextNode();
@@ -2173,7 +2170,7 @@ function applyRemoveSubtree(patch, rootEl = null) {
         console.warn('[LiveView] RemoveSubtree patch missing id, skipping');
         return false;
     }
-    const open = _findDjIfOpenMarker(targetId, rootEl, true);
+    const open = _findDjIfOpenMarker(targetId, rootEl);
     if (!open) {
         // Idempotent no-op: the marker is already gone (likely removed by a
         // prior patch in the same batch, or an earlier patch cycle that
@@ -2371,6 +2368,19 @@ function _parseRootFrameHtml(html, root) {
 }
 
 /**
+ * True when `parent` itself holds the open marker `id`. Its children only: the
+ * same id can still sit in another element that a later patch of this batch
+ * replaces, and taking that one for this block would lose the content.
+ */
+function _holdsDjIfMarker(parent, id) {
+    // A fresh id, the common case, is not in the batch's map (#3014).
+    if (!id || (_djIfMarkerIndex && !_djIfMarkerIndex.byId.has(String(id)))) return false;
+    return Array.from(parent.childNodes).some((n) => n.nodeType === Node.COMMENT_NODE
+        && isDjIfComment(n.textContent || '')
+        && _extractDjIfMarkerId(n.textContent.trim()) === String(id));
+}
+
+/**
  * Apply an `InsertSubtree` patch: parse the server-emitted HTML
  * fragment (which carries its own `<!--dj-if id="..."-->...
  * <!--/dj-if-->` marker pair + content) and insert at `parent` /
@@ -2389,19 +2399,6 @@ function applyInsertSubtree(patch, rootEl = null) {
         console.warn('[LiveView] InsertSubtree patch missing html, skipping');
         return false;
     }
-    // Idempotent no-op: the marker with this id is already in the DOM.
-    // Inserting again would duplicate content. Skip. (Counterpart to the
-    // idempotency check in applyRemoveSubtree; see #1370 rc8.)
-    const existingId = String(patch.id || '');
-    if (existingId && _findDjIfOpenMarker(existingId, rootEl)) {
-        if (globalThis.djustDebug) {
-            console.log(
-                '[LiveView] InsertSubtree: marker already present id=%s (idempotent no-op)',
-                sanitizeIdForLog(existingId)
-            );
-        }
-        return true;
-    }
     // Resolve the parent node via the same path/d resolution other
     // child-ops use.
     const parent = getNodeByPath(patch.path, patch.d, rootEl);
@@ -2416,6 +2413,18 @@ function applyInsertSubtree(patch, rootEl = null) {
             console.log('[LiveView] InsertSubtree: parent is non-element (nodeType=%d), skipping', parent.nodeType);
         }
         return false;
+    }
+    // Idempotent no-op: the parent already holds the marker with this id.
+    // Inserting again would duplicate content. Skip. (Counterpart to the
+    // idempotency check in applyRemoveSubtree; see #1370 rc8.)
+    if (_holdsDjIfMarker(parent, patch.id)) {
+        if (globalThis.djustDebug) {
+            console.log(
+                '[LiveView] InsertSubtree: marker already present id=%s (idempotent no-op)',
+                sanitizeIdForLog(patch.id)
+            );
+        }
+        return true;
     }
     const fragment = _parseSubtreeHtml(patch.html, parent);
     // #2058: scan BEFORE insertion — a DocumentFragment's children move out
@@ -2485,7 +2494,7 @@ function applyMoveSubtree(patch, rootEl = null) {
         console.warn('[LiveView] MoveSubtree patch missing id, skipping');
         return false;
     }
-    const open = _findDjIfOpenMarker(targetId, rootEl, true);
+    const open = _findDjIfOpenMarker(targetId, rootEl);
     if (!open) {
         // Marker absent — nothing to move. Idempotent no-op (a prior patch in
         // the batch may have torn it down); returning false would trigger the
@@ -2755,7 +2764,7 @@ function _removeChildNode(parent, child) {
 
 /** The nodes of a dj-if span, open marker through close marker, or null. */
 function _djIfSpanNodes(id, rootEl) {
-    const open = _findDjIfOpenMarker(String(id || ''), rootEl, true);
+    const open = _findDjIfOpenMarker(String(id || ''), rootEl);
     if (!open) return null;
     const close = _findDjIfCloseMarker(open);
     if (!close) return null;
@@ -2832,7 +2841,7 @@ function _placeChildren(parent, ops, movedChildOf, rootEl, tally) {
             _registerDjIfMarkers(created);
             nodes = [created];
         } else if (op.type === 'InsertSubtree') {
-            if (op.id && _findDjIfOpenMarker(String(op.id), rootEl)) {
+            if (_holdsDjIfMarker(parent, op.id)) {
                 tally(true, op); // idempotent: already present
                 continue;
             }

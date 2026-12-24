@@ -51,7 +51,7 @@ function _installDjStickyScrollFor(el) {
             _scrollToBottom(el);
         }
     });
-    observer.observe(el, { childList: true, subtree: true });
+    observer.observe(el, { childList: true, characterData: true, subtree: true });
 
     _djStickyObservers.set(el, { observer: observer, onScroll: onScroll });
 }

@@ -308,6 +308,9 @@
     wrapper.addEventListener("keydown", function (e) {
       var active = document.activeElement;
       if (!active || !table.contains(active)) return;
+      // The arrows, Enter and Escape belong to a control being edited.
+      if (active.matches("input:not([type=checkbox]):not([type=button]), select, textarea") ||
+          active.isContentEditable) return;
 
       var td = active.closest("td") || active.closest("th");
       if (!td) return;

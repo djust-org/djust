@@ -135,6 +135,10 @@ const globalLoadingManager = {
         this.registeredElements.forEach((config, element) => {
             if (this.pendingScopes.get(config.eventName)?.has(this.scopeFor(element))) {
                 this.applyLoadingState(element, config);
+            } else if (config.modifiers.some(modifier => modifier.type === 'show')) {
+                // The server's HTML knows nothing of the inline style that
+                // hides an idle indicator, so an update can take it away.
+                this.hideIdle(element, config);
             }
         });
         if (globalThis.djustDebug) {
@@ -251,12 +255,17 @@ const globalLoadingManager = {
         });
     },
 
+    hideIdle(element, config) {
+        const idle = config.originalState.display || 'none';
+        if (element.style.display !== idle) element.style.display = idle;
+    },
+
     removeLoadingState(element, config) {
         config.modifiers.forEach(modifier => {
             if (modifier.type === 'disable') {
                 element.disabled = config.originalState.disabled || false;
             } else if (modifier.type === 'show') {
-                element.style.display = config.originalState.display || 'none';
+                this.hideIdle(element, config);
             } else if (modifier.type === 'hide') {
                 element.style.display = config.originalState.display || '';
             } else if (modifier.type === 'class') {

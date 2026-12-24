@@ -227,16 +227,23 @@ const lazyHydrationManager = {
         } else {
             // Queue mount for when WebSocket connects (handles multiple lazy elements)
             this.pendingMounts.push({ element, viewPath });
-
-            // Set up connection callback if not already done
-            if (this.pendingMounts.length === 1 && liveViewWS.ws) {
-                const originalOnOpen = liveViewWS.ws.onopen;
-                liveViewWS.ws.onopen = (event) => {
-                    if (originalOnOpen) originalOnOpen.call(liveViewWS.ws, event);
-                    this.processPendingMounts();
-                };
-            }
         }
+    },
+
+    // A socket opened: mount what was queued for it. Called for every
+    // connection, so a view queued while the first attempt failed is not lost.
+    connected() {
+        this.pendingMounts = this.pendingMounts.filter(({ element }) => element.isConnected);
+        if (this.pendingMounts.length) this.processPendingMounts();
+    },
+
+    // Register the lazy views an update inserted into the page.
+    registerNew(scope, changes) {
+        const selector = '[dj-view][dj-lazy]:not(html):not(head)';
+        const found = changes ? _scanSet(selector, changes) : (scope || document).querySelectorAll(selector);
+        found.forEach((element) => {
+            if (!this.known.has(element)) this.register(element);
+        });
     },
 
     // The page view is mounted, or it will not be: mount what waited for it.

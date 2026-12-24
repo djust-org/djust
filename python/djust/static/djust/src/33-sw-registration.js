@@ -343,9 +343,15 @@
         return typeof value === 'number' && value > 0 ? value : undefined;
     }
 
+    // Whether replies are listened for. Without the listener a lookup can only
+    // time out, holding every Back navigation up for that long.
+    let _vdomReplies = false;
+    let _stateReplies = false;
+
     function initVdomCache() {
         if (!_swAvailable()) return;
         if (!navigator.serviceWorker) return;
+        _vdomReplies = true;
         navigator.serviceWorker.addEventListener('message', function (event) {
             const data = event.data;
             if (!data || data.type !== 'VDOM_CACHE_REPLY') return;
@@ -369,6 +375,7 @@
     function initStateSnapshot() {
         if (!_swAvailable()) return;
         if (!navigator.serviceWorker) return;
+        _stateReplies = true;
         navigator.serviceWorker.addEventListener('message', function (event) {
             const data = event.data;
             if (!data || data.type !== 'STATE_SNAPSHOT_REPLY') return;
@@ -403,7 +410,7 @@
 
     function lookupVdom(url) {
         return new Promise(function (resolve) {
-            const ctrl = _swController();
+            const ctrl = _vdomReplies && _swController();
             if (!ctrl) {
                 resolve({ hit: false, stale: false, html: null });
                 return;
@@ -456,7 +463,7 @@
 
     function lookupState(url) {
         return new Promise(function (resolve) {
-            const ctrl = _swController();
+            const ctrl = _stateReplies && _swController();
             if (!ctrl) {
                 resolve({ hit: false, view_slug: null, state_json: null });
                 return;

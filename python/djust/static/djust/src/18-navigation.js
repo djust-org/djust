@@ -31,6 +31,35 @@
         window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
     });
 
+    /** Set a query parameter; a list becomes a repeated key, as Django reads it. */
+    function _setParam(searchParams, key, value) {
+        const values = (Array.isArray(value) ? value : [value])
+            .filter((item) => item !== null && item !== undefined && item !== '');
+        if (!values.length) return;
+        searchParams.delete(key);
+        values.forEach((item) => searchParams.append(key, String(item)));
+    }
+
+    let _pendingHash = '';
+
+    /** Scroll to `hash`'s element. False when the page has none. */
+    function _scrollToHash(hash) {
+        let id = hash.slice(1);
+        try {
+            id = decodeURIComponent(id);
+        } catch (_e) { /* not percent-encoded: use it as written */ }
+        const target = id && document.getElementById(id);
+        if (target) target.scrollIntoView({ behavior: 'instant' });
+        return !!target;
+    }
+
+    /** The new view is in the page: scroll to the anchor its URL named. */
+    function scrollToPendingHash() {
+        const hash = _pendingHash;
+        _pendingHash = '';
+        if (hash && hash === window.location.hash) _scrollToHash(hash);
+    }
+
     /**
      * Handle navigation commands from the server.
      *
@@ -67,9 +96,7 @@
             // Clear existing params and set new ones
             newUrl.search = '';
             for (const [key, value] of Object.entries(data.params || {})) {
-                if (value !== null && value !== undefined && value !== '') {
-                    newUrl.searchParams.set(key, String(value));
-                }
+                _setParam(newUrl.searchParams, key, value);
             }
         }
 
@@ -121,9 +148,7 @@
 
         if (data.params) {
             for (const [key, value] of Object.entries(data.params)) {
-                if (value !== null && value !== undefined && value !== '') {
-                    newUrl.searchParams.set(key, String(value));
-                }
+                _setParam(newUrl.searchParams, key, value);
             }
         }
 
@@ -246,21 +271,10 @@
         // rather than waiting for the WS mount round-trip. (#1756)
         updateAriaCurrent();
 
-        // Scroll to top on navigation (or to anchor if present)
-        const hash = newUrl.hash;
-        if (hash) {
-            try {
-                const target = document.querySelector(hash);
-                if (target) {
-                    target.scrollIntoView({ behavior: 'instant' });
-                }
-            } catch (_e) {
-                // Malformed hash (e.g. "#foo[bar]") — fall through to scroll top
-                window.scrollTo({ top: 0, behavior: 'instant' });
-            }
-        } else {
-            window.scrollTo({ top: 0, behavior: 'instant' });
-        }
+        // Scroll to top on navigation. An anchor is in the page being mounted,
+        // so it waits for that (scrollToPendingHash).
+        _pendingHash = newUrl.hash;
+        window.scrollTo({ top: 0, behavior: 'instant' });
 
         if (globalThis.djustDebug) console.log(`[LiveView] live_redirect: ${method} → ${newUrl.toString()}`);
 
@@ -405,16 +419,16 @@
             window.location.reload();
             return;
         }
-        // These two returns leave `_renderedPathname` on the previous value,
-        // which is deliberate and safe: nothing was re-rendered, so the
-        // tracker still names what is on screen. It is also self-correcting —
-        // a stale tracker can only make a later popstate look like a path
-        // change, and the worst that costs is a remount that was not needed.
-        // The reverse (a missed remount, the old view left under a new URL)
-        // cannot happen, because every cross-path entry djust pushes also
-        // carries `redirect: true` and that flag is OR'd in below.
-        if (!liveViewWS || !liveViewWS.viewMounted) return;
-        if (!isNavigationConnected()) return;
+        // Nothing mounted to answer (HTTP-only mode, or a dropped connection):
+        // load the page the address bar now names, or the old one would stay
+        // under it. A change of the anchor alone needs neither.
+        if (!liveViewWS || !liveViewWS.viewMounted || !isNavigationConnected()) {
+            if (window.location.pathname + window.location.search !== _renderedCacheKey) {
+                window.location.reload();
+            }
+            return;
+        }
+        _pendingHash = '';
 
         const url = new URL(window.location.href);
         const params = djustQueryParams(url.search);
@@ -528,9 +542,11 @@
 
         // Build new URL by merging params into current URL
         const newUrl = new URL(window.location.href);
-        for (const [k, v] of url.searchParams) {
-            newUrl.searchParams.set(k, v);
-        }
+        const patchKeys = new Set(url.searchParams.keys());
+        patchKeys.forEach((k) => {
+            newUrl.searchParams.delete(k);
+            url.searchParams.getAll(k).forEach((v) => newUrl.searchParams.append(k, v));
+        });
         if (patchValue.startsWith('/')) {
             newUrl.pathname = url.pathname;
         }
@@ -762,7 +778,7 @@
         // Only intercept paths the (auth-filtered) route map knows are LiveView
         // routes. Unknown paths (admin, plain Django views, routes the user
         // can't access) fall through to a normal navigation the server gates.
-        if (!resolveViewPath(url.pathname)) return;
+        if (!resolveLiveViewPath(url.pathname)) return;
         if (!isNavigationConnected()) return; // no transport → normal nav
 
         e.preventDefault();
@@ -784,16 +800,17 @@
                 }
                 return;
             }
-            window.history.pushState({ djust: true }, '', url.pathname + url.search);
+            window.history.pushState({ djust: true }, '', url.pathname + url.search + url.hash);
             _setRenderedPathname(url.pathname, url.search);
             liveViewWS.sendMessage({
                 type: 'url_change',
                 params: djustQueryParams(url.search),
                 uri: url.pathname + url.search,
             });
+            if (url.hash) _scrollToHash(url.hash);
         } else {
             // Cross-view → live_redirect over the existing WebSocket.
-            handleLiveRedirect({ path: url.pathname + url.search, replace: false });
+            handleLiveRedirect({ path: url.pathname + url.search + url.hash, replace: false });
         }
     }
 
@@ -871,6 +888,7 @@
     // Expose to djust namespace
     window.djust.navigation = {
         handleNavigation: handleNavigation,
+        scrollToPendingHash: scrollToPendingHash,
         bindDirectives: bindNavigationDirectives,
         resolveViewPath: resolveViewPath,
         updateAriaCurrent: updateAriaCurrent,

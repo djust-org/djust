@@ -360,7 +360,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
     // Snapshot before any await: teardown's scope ends after synchronous dispatch.
     const teardown = teardownEventTransport;
     if (teardown && teardown.collecting) {
-        teardown.pending.set(eventName, params);
+        collectTeardownEvent(eventName, params);
         return;
     }
     if (globalThis.djustDebug) {
