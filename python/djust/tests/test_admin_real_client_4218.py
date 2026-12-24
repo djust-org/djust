@@ -581,7 +581,7 @@ async def test_grouped_choices_are_kept_and_can_be_chosen(django_user_model, typ
     admin = await _admin(django_user_model)
     page = await sync_to_async(admin.page)(_change_url(row))
     select = page[page.index('<select name="kind"') :].split("</select>")[0]
-    assert '<optgroup label="Audio">' in select and select.count("---------") == 1
+    assert '<optgroup label="Audio">' in select and select.count('<option value=""') == 1
     await _save_on(admin, _change_url(row), {"name": "renamed", **typed}, "save_and_continue")
     saved = await sync_to_async(Kept.objects.values_list("name", "kind").get)(pk=row.pk)
     assert saved == ("renamed", kind)
