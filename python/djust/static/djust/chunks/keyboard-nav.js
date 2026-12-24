@@ -45,8 +45,8 @@ const __djScope = window.djust._chunkScope;
         '[tabindex]:not([tabindex="-1"])',
     ].join(',');
 
-    // Stack of currently-open modal dialogs (top = most recently opened).
-    // Each entry: { el: <dialog element>, returnFocus: <element|null> }.
+    // Stack of the dialogs in the page (top = most recently added). A closed one
+    // that is only hidden is on it too: _topDialog() skips it. Each entry: { el: <dialog element>, returnFocus: <element|null> }.
     const _dialogStack = [];
 
     // The last element focused outside any dialog. A native <dialog> may
@@ -106,11 +106,30 @@ const __djScope = window.djust._chunkScope;
         return false;
     }
 
-    // The currently top-most open dialog, or null.
-    function _topDialog() {
-        return _dialogStack.length
-            ? _dialogStack[_dialogStack.length - 1].el
-            : null;
+    // Whether `el` is displayed. Many dialogs stay in the page while closed: a
+    // theme modal under a `hidden` backdrop, a popover with `visibility: hidden`.
+    function _isShown(el) {
+        if (typeof el.checkVisibility === 'function') {
+            return el.checkVisibility({ visibilityProperty: true });
+        }
+        const view = el.ownerDocument.defaultView;
+        if (view.getComputedStyle(el).visibility === 'hidden') return false;
+        for (let node = el; node; node = node.parentElement) {
+            if (view.getComputedStyle(node).display === 'none') return false;
+        }
+        return true;
+    }
+
+    // The dialog that gets a key pressed on `target`: the top-most open one, or
+    // null. A non-modal dialog (a popover) gets only keys pressed inside it.
+    function _topDialog(target) {
+        for (let i = _dialogStack.length - 1; i >= 0; i--) {
+            const el = _at(_dialogStack, i).el;
+            const modal = el.getAttribute('aria-modal') === 'true' ||
+                el.classList.contains('dj-modal') || _isNativeModal(el);
+            if ((modal || el.contains(target)) && _isShown(el)) return el;
+        }
+        return null;
     }
 
     // Wrap-around index arithmetic. Covers index 0, mid, len-1 and the
@@ -380,8 +399,8 @@ const __djScope = window.djust._chunkScope;
         // 1. Modal / dialog — most specific. Focus trap + Esc-to-close.
         const dialog = target.closest('[role="dialog"], .dj-modal');
         if (dialog && _isDialog(dialog)) {
-            // With nested dialogs the trap always acts on the TOP dialog.
-            const top = _topDialog() || dialog;
+            // With nested dialogs the trap always acts on the TOP open dialog.
+            const top = _topDialog(target) || dialog;
             // A dropdown nested INSIDE this dialog still needs arrow roving
             // and Esc-to-close (#1533). `closest` matches a dropdown that is
             // a descendant of the dialog; `dialog.contains` makes the intent

@@ -239,6 +239,53 @@ describe('Focus preservation across VDOM patches', () => {
     });
 
     describe('save + restore roundtrip', () => {
+        const fields = () => [...document.querySelectorAll('[name="qty"]')];
+
+        it.each([
+            ['a repeated row field', '<input name="qty" dj-id="a"><input name="qty" dj-id="b"><input name="qty" dj-id="c">'],
+            ['a radio of a group', '<input type="radio" name="qty" value="1"><input type="radio" name="qty" value="2"><input type="radio" name="qty" value="3">'],
+        ])('keeps focus where it is when the element survives: %s', (_what, html) => {
+            document.body.innerHTML = html;
+            fields()[2].focus();
+            const seen = [];
+            document.addEventListener('focusin', event => seen.push(event.target));
+            restoreFocusState(saveFocusState());
+            expect(document.activeElement).toBe(fields()[2]);
+            expect(seen).toEqual([]);
+        });
+
+        it('a patch elsewhere on the page keeps focus in the third row', async () => {
+            document.body.innerHTML = '<div dj-view="v" dj-root dj-id="0"><p dj-id="1">a</p>' +
+                '<input name="qty" dj-id="a"><input name="qty" dj-id="b"><input name="qty" dj-id="c"></div>';
+            fields()[2].focus();
+            await dom.window.djust.applyPatches([{ type: 'SetAttr', path: [0], d: '1', key: 'title', value: 'x' }]);
+            expect(document.activeElement).toBe(fields()[2]);
+        });
+
+        it('a replaced field is found among its namesakes by dj-id, then by position', () => {
+            const rows = ids => ids.map(id => `<input name="qty" dj-id="${id}">`).join('');
+            document.body.innerHTML = rows(['a', 'b', 'c']);
+            fields()[1].focus();
+            let state = saveFocusState();
+            document.body.innerHTML = rows(['new', 'a', 'b', 'c']);
+            restoreFocusState(state);
+            expect(document.activeElement).toBe(fields()[2]);
+
+            state = saveFocusState();
+            document.body.innerHTML = rows(['w', 'x', 'y', 'z']);
+            restoreFocusState(state);
+            expect(document.activeElement).toBe(fields()[2]);
+        });
+
+        it('a removed row does not send focus to another row', () => {
+            document.body.innerHTML = '<input name="qty" dj-id="a"><input name="qty" dj-id="b">';
+            fields()[1].focus();
+            const state = saveFocusState();
+            fields()[1].remove();
+            restoreFocusState(state);
+            expect(document.activeElement).toBe(document.body);
+        });
+
         it('preserves focus through a simulated Replace patch', () => {
             // Setup: input is focused with cursor at position 5
             const input = document.createElement('input');

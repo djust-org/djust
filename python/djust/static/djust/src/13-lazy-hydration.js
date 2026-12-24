@@ -42,10 +42,14 @@ const lazyHydrationManager = {
     // Queue of elements waiting for WebSocket connection
     pendingMounts: [],
 
+    // Elements inside the page view waiting for its mount
+    awaitingPage: [],
+
     // Initialize lazy hydration
     init() {
         // Clear pending mounts on reinit (e.g., TurboNav navigation)
         this.pendingMounts = [];
+        this.awaitingPage = [];
         this.hydratedElements.clear();
         this.containers.clear();
         this.known = new WeakSet();
@@ -210,6 +214,13 @@ const lazyHydrationManager = {
             liveViewWS.connect();
         }
 
+        // Inside the page view, wait for the page's own mount: its HTML holds the
+        // placeholder and would replace the content of a view mounted before it.
+        if (liveViewWS.pendingPageMount && findPageViewContainer()?.contains(element)) {
+            this.awaitingPage.push({ element, viewPath });
+            return;
+        }
+
         // Wait for WebSocket connection then mount
         if (isWSConnected()) {
             this.mountElement(element, viewPath);
@@ -226,6 +237,13 @@ const lazyHydrationManager = {
                 };
             }
         }
+    },
+
+    // The page view is mounted, or it will not be: mount what waited for it.
+    pageMounted() {
+        this.pendingMounts.push(...this.awaitingPage.filter(({ element }) => element.isConnected));
+        this.awaitingPage = [];
+        if (this.pendingMounts.length) this.processPendingMounts();
     },
 
     // Process all queued mounts when WebSocket connects

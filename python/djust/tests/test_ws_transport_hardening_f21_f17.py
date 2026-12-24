@@ -338,6 +338,112 @@ class TestUploadFrameRateLimit:
             config.reset()
 
 
+class TestUploadOverTheLimit:
+    """An upload that runs into the limit fails visibly: a dropped chunk used to
+    leave a hole, answered ``complete``, or the client was disconnected."""
+
+    SIZE = 100  # bytes per chunk
+
+    async def _register(self, communicator, chunks):
+        ref = uuid.uuid4()
+        await communicator.send_json_to(
+            {
+                "type": "upload_register",
+                "upload_name": "files",
+                "ref": str(ref),
+                "client_name": "a.txt",
+                "client_type": "text/plain",
+                "client_size": chunks * self.SIZE,
+            }
+        )
+        assert (await communicator.receive_json_from())["type"] == "upload_registered"
+        return ref
+
+    def _chunk(self, ref, index):
+        return b"\x01" + ref.bytes + index.to_bytes(4, "big") + b"x" * self.SIZE
+
+    @pytest.mark.django_db
+    @override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DJUST_CONFIG=_FLOOD_CONFIG)
+    async def test_upload_is_stopped_and_its_rest_ignored(self):
+        """upload_burst=5, max_warnings=2: frame 6 stops the upload. The 3 frames
+        the client had already sent do not disconnect it."""
+        config.reset()
+        try:
+            communicator = await _connect_and_mount()
+            ref = await self._register(communicator, 8)
+            for index in range(8):
+                await communicator.send_to(bytes_data=self._chunk(ref, index))
+            await communicator.send_to(bytes_data=b"\x02" + ref.bytes)
+            await communicator.send_json_to({"type": "ping"})
+            frames = []
+            while not frames or frames[-1]["type"] != "pong":
+                frames.append(await communicator.receive_json_from())
+            assert {f["type"] for f in frames} == {"upload_progress", "pong"}
+            errors = [f for f in frames if f.get("status") == "error"]
+            assert [f["ref"] for f in errors] == [str(ref)]
+            assert "faster than the server accepts" in errors[0]["error"]
+            assert not [f for f in frames if f.get("status") == "complete"]
+            await communicator.disconnect()
+        finally:
+            config.reset()
+
+    @pytest.mark.django_db
+    @override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DJUST_CONFIG=_FLOOD_CONFIG)
+    async def test_a_client_that_keeps_sending_is_still_disconnected(self):
+        from ._ws_frames import receive_until
+
+        config.reset()
+        try:
+            communicator = await _connect_and_mount()
+            ref = await self._register(communicator, 50)
+            for index in range(40):
+                await communicator.send_to(bytes_data=self._chunk(ref, index))
+            frames = await receive_until(
+                communicator,
+                lambda frames: False,
+                what="the flood-abuse close (4429)",
+                allow_close=True,
+            )
+            assert frames[-1]["type"] == "websocket.close"
+            assert frames[-1]["code"] == 4429
+            await communicator.disconnect()
+        finally:
+            config.reset()
+
+    @pytest.mark.django_db
+    @override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__])
+    async def test_a_missing_chunk_is_not_complete(self):
+        communicator = await _connect_and_mount()
+        ref = await self._register(communicator, 3)
+        for index in (0, 2, 2):
+            await communicator.send_to(bytes_data=self._chunk(ref, index))
+        await communicator.send_to(bytes_data=b"\x02" + ref.bytes)
+        frame = await communicator.receive_json_from()
+        while frame.get("status") not in ("complete", "error"):
+            frame = await communicator.receive_json_from()
+        assert frame["status"] == "error"
+        assert frame["error"] == "Upload incomplete: 200 of 300 bytes arrived; try again."
+        await communicator.disconnect()
+
+    @pytest.mark.django_db
+    @override_settings(DJUST_CONFIG=_FLOOD_CONFIG)
+    async def test_connect_frame_names_the_limits(self):
+        from channels.testing import WebsocketCommunicator
+
+        from djust.testing import with_live_session
+        from djust.websocket import LiveViewConsumer
+
+        config.reset()
+        try:
+            communicator = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/")
+            await with_live_session(communicator).connect()
+            frame = await communicator.receive_json_from()
+            assert (frame["upload_rate"], frame["upload_burst"]) == (1, 5)
+            await communicator.disconnect()
+        finally:
+            config.reset()
+
+
 class TestUploadBucketAccounting:
     """Unit-level pins on the ConnectionRateLimiter upload bucket — proves the
     accounting is invoked and that a flood increments warnings toward

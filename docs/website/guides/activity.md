@@ -165,7 +165,7 @@ slips past the client-side gate (e.g. a mid-morph race), the server:
 | Feature                 | Preserves local DOM | Re-renders body | When to pick                             |
 | ----------------------- | ------------------- | --------------- | ---------------------------------------- |
 | `{% if %}`              | No                  | Yes             | Simple conditional content               |
-| `{% dj_activity %}`     | Yes                 | Yes (while visible) | Tabbed UIs, multi-step forms         |
+| `{% dj_activity %}`     | Yes                 | Yes (also while hidden) | Tabbed UIs, multi-step forms     |
 | `{% live_render %}`     | Yes (own view)      | Yes (own view)  | Embedding a full child LiveView          |
 | `dj-prefetch`           | N/A                 | Fetches ahead   | Pre-loading the *next page*              |
 | Sticky LiveView         | Yes (across routes) | Yes             | Persistent widget across route changes   |

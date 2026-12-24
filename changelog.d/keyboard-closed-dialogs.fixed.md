@@ -1,0 +1,1 @@
+- **Escape and Tab in a modal act on that modal when other dialogs are closed but still in the page.** With two theme modals, Escape in the first one closed or opened the second. A popover inside a modal blocked Tab and Escape in the modal.

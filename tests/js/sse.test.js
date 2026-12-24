@@ -39,6 +39,7 @@ global.storeSignedSnapshot = vi.fn();
 global.slotIdFor = vi.fn(() => null);
 global.slotFrameFields = (targetId) => (targetId ? { target_id: targetId } : {});
 global.globalLoadingManager = { stopLoading: vi.fn() };
+global._releaseControls = vi.fn();
 global.dispatchPushEventToHooks = vi.fn();
 
 // Minimal EventSource stub

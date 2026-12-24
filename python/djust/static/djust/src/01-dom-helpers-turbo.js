@@ -75,10 +75,10 @@ window.addEventListener('turbo:load', function(_event) {
 function reinitLiveViewForTurboNav() {
     if (globalThis.djustDebug) console.log('[LiveView:TurboNav] Reinitializing LiveView...');
 
-    // Reset scoped delegation so new page's scoped listeners get registered
-    if (typeof _scopedDelegationInstalled !== 'undefined') {
-        _scopedDelegationInstalled = false;
-    }
+    // Forget the old page's dj-window-* / dj-document-* elements; re-binding
+    // below registers the new page's. The listeners themselves stay: window
+    // and document survive the swap, so installing them again would send every
+    // event once more per navigation.
     if (typeof _scopedRegistry !== 'undefined') {
         _scopedRegistry.clear();
     }
