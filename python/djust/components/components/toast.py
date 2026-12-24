@@ -123,7 +123,7 @@ class Toast(Component):
         attrs_str = " ".join(attrs)
 
         parts = []
-        parts.append(f'<span class="dj-toast-message">{html.escape(self.message)}</span>')
+        parts.append(f'<span class="dj-toast-message">{html.escape(str(self.message))}</span>')
 
         if self.dismissible:
             dismiss_attrs = ['class="dj-toast-dismiss"', 'aria-label="Dismiss"']

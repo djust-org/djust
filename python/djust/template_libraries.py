@@ -1511,7 +1511,9 @@ def _engine_level(template: Any) -> Any:
 class _StubTemplate:
     engine = _StubEngine()
     name = "<djust library tag>"
-    origin = None
+    #: No node's origin: Django then adds no source lines to an error, which it would look for
+    #: in a template that does not exist.
+    origin = object()
 
 
 class _LoaderBackend:
@@ -2160,6 +2162,7 @@ class LibraryRawBlockTagHandler:
         from django.template import Context
         from django.utils.safestring import mark_safe
 
+        from ._include_guard import include_guard_scope
         from .template_bridge_floor import floor_scope
 
         try:
@@ -2168,9 +2171,17 @@ class LibraryRawBlockTagHandler:
             ctx = Context(dict(context), autoescape=autoescape, use_l10n=use_l10n, use_tz=use_tz)
             string_if_invalid, debug = self._string_if_invalid()
             ctx.template = _stub_template_with(string_if_invalid, debug)
+            if "request" in context:
+                ctx.request = context["request"]
             # The same as `_render_node` (#3044, #1646).
             _share_render_context(ctx, self.shares_render_context)
-            with self._recording_dj_model():
+            # `push_state` as `Template.render` does: with debug on, a node that raises in the
+            # body is looked up through `render_context.template`.
+            with (
+                self._recording_dj_model(),
+                include_guard_scope(),
+                ctx.render_context.push_state(ctx.template, isolated_context=False),
+            ):
                 with floor_scope(ctx):
                     output = self._compile(list(args), body).render(ctx)
             after = ctx.dicts[-1]

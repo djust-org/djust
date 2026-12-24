@@ -13,9 +13,16 @@ from urllib.parse import urlencode
 from django.contrib.admin.forms import AdminAuthenticationForm
 from django.contrib.auth import logout
 from django.contrib.auth.views import LoginView as DjangoLoginView
-from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import ForeignKey, OneToOneField, Q
+from django.db.models import (
+    ForeignKey,
+    OneToOneField,
+    ProtectedError,
+    Q,
+    RestrictedError,
+)
+from django.db.models.expressions import OrderBy
 from django.forms import CheckboxInput
 from django.http import (
     Http404,
@@ -299,6 +306,14 @@ class AdminIndexView(AdminBaseMixin, LiveView):
         }
 
 
+def _delete_refused(exc: "ProtectedError | RestrictedError") -> str:
+    """Why a delete was refused, by the kinds of object that still refer to the row. Never the
+    objects themselves: the user may not be allowed to see them, and their text may query."""
+    blocking = getattr(exc, "protected_objects", None) or getattr(exc, "restricted_objects", None)
+    kinds = sorted({str(obj._meta.verbose_name_plural) for obj in blocking or ()})
+    return "Nothing was deleted: other objects still refer to it (%s)." % ", ".join(kinds)
+
+
 class ModelListView(AdminBaseMixin, LiveView):
     """
     Model list view with real-time search, filtering, and bulk actions.
@@ -315,6 +330,7 @@ class ModelListView(AdminBaseMixin, LiveView):
     selected_ids: StateProperty[List[Any]] = state(default_factory=list)
     select_all = state(default=False)
     active_filters: StateProperty[Dict[str, Any]] = state(default_factory=dict)
+    action_error = state(default="")
 
     def check_permissions(self, request: HttpRequest) -> None:
         """Staff gate plus the ModelAdmin view permission."""
@@ -347,11 +363,7 @@ class ModelListView(AdminBaseMixin, LiveView):
     def _sortable_fields(self) -> Set[str]:
         """Field names the change list sorts on: the sortable ``list_display``
         columns plus the fields named in the ModelAdmin's ``ordering``."""
-        names: Set[str] = {
-            name
-            for name in self._model_admin.get_list_display(self.request) or ()
-            if isinstance(name, str) and name and name != "__str__"
-        }
+        names: Set[str] = set(self._model_admin.get_sort_fields(self.request))
         for entry in self._model_admin.get_ordering(self.request) or ():
             if isinstance(entry, str) and entry:
                 names.add(entry[1:] if entry.startswith("-") else entry)
@@ -363,6 +375,19 @@ class ModelListView(AdminBaseMixin, LiveView):
             return False
         name = ordering[1:] if ordering.startswith("-") else ordering
         return name in self._sortable_fields()
+
+    def _order_by(self, ordering: str) -> Any:
+        """What ``order_by()`` takes for ``ordering``, the column's name with an optional ``-``."""
+        descending = ordering.startswith("-")
+        name = ordering[1:] if descending else ordering
+        order_field = self._model_admin.get_sort_fields(self.request).get(name, name)
+        if isinstance(order_field, str):
+            if not descending:
+                return order_field
+            return order_field[1:] if order_field.startswith("-") else f"-{order_field}"
+        if not isinstance(order_field, OrderBy):
+            order_field = order_field.asc()
+        return order_field.copy().reverse_ordering() if descending else order_field
 
     def get_queryset(self) -> Any:
         """Get filtered and sorted queryset."""
@@ -396,7 +421,7 @@ class ModelListView(AdminBaseMixin, LiveView):
         # Apply ordering (sortable fields only)
         if self.ordering:
             if self._ordering_allowed(self.ordering):
-                qs = qs.order_by(self.ordering)
+                qs = qs.order_by(self._order_by(self.ordering))
             else:
                 logger.debug(
                     "Ignoring undeclared admin list ordering %s", sanitize_for_log(self.ordering)
@@ -413,6 +438,7 @@ class ModelListView(AdminBaseMixin, LiveView):
     def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
         page = self.get_page()
         list_display = self._model_admin.get_list_display(self.request)
+        sort_fields = self._model_admin.get_sort_fields(self.request)
 
         # Build column headers
         columns: List[Dict[str, Any]] = []
@@ -421,16 +447,17 @@ class ModelListView(AdminBaseMixin, LiveView):
                 {
                     "name": field_name,
                     "label": self._model_admin.get_field_display_name(field_name),
-                    "sortable": field_name != "__str__",
+                    "sortable": field_name in sort_fields,
                 }
             )
 
-        # Build rows
+        # Build rows. Keys are compared as text: a restored selection holds a UUID as its text.
+        selected = {str(pk) for pk in self.selected_ids}
         rows: List[Dict[str, Any]] = []
         for obj in page:
             row: Dict[str, Any] = {
                 "pk": obj.pk,
-                "selected": obj.pk in self.selected_ids,
+                "selected": str(obj.pk) in selected,
                 "edit_url": reverse(
                     f"{self._admin_site.name}:{self._model._meta.app_label}_{self._model._meta.model_name}_change",
                     args=[obj.pk],
@@ -456,7 +483,8 @@ class ModelListView(AdminBaseMixin, LiveView):
         # Serialize actions
         actions_raw = self._model_admin.get_actions(self.request)
         actions = [
-            {"name": name, "label": info.get("label", name)} for name, info in actions_raw.items()
+            {"name": name, "label": info.get("description", name)}
+            for name, info in actions_raw.items()
         ]
 
         # Build filter options
@@ -520,6 +548,7 @@ class ModelListView(AdminBaseMixin, LiveView):
             "selected_ids": self.selected_ids,
             "select_all": self.select_all,
             "active_filters": self.active_filters,
+            "action_error": self.action_error,
             "filters": filters,
             "has_filters": len(filters) > 0,
             "actions": actions,
@@ -561,10 +590,16 @@ class ModelListView(AdminBaseMixin, LiveView):
         self.select_all = False
 
     @event_handler
-    def toggle_select(self, pk: int) -> None:
+    def toggle_select(self, pk: Any) -> None:
         """Toggle selection of a single row."""
-        if pk in self.selected_ids:
-            self.selected_ids = [x for x in self.selected_ids if x != pk]
+        try:
+            pk = self._model._meta.pk.to_python(pk)
+        except (ValidationError, ValueError, TypeError):
+            logger.debug("Ignoring a selected key of the wrong type: %s", sanitize_for_log(str(pk)))
+            return
+        remaining = [x for x in self.selected_ids if str(x) != str(pk)]
+        if len(remaining) < len(self.selected_ids):
+            self.selected_ids = remaining
         else:
             self.selected_ids = self.selected_ids + [pk]
         self.select_all = False
@@ -623,7 +658,12 @@ class ModelListView(AdminBaseMixin, LiveView):
         # Only rows the ModelAdmin's queryset holds, as Django's admin acts on
         # get_queryset(request): a selected pk outside it is ignored.
         queryset = self._model_admin.get_queryset(self.request).filter(pk__in=self.selected_ids)
-        result = action_func(self.request, queryset)
+        self.action_error = ""
+        try:
+            result = action_func(self.request, queryset)
+        except (ProtectedError, RestrictedError) as exc:
+            self.action_error = _delete_refused(exc)
+            return None
 
         self.selected_ids = []
         self.select_all = False
@@ -999,6 +1039,7 @@ class ModelDeleteView(AdminBaseMixin, LiveView):
 
     confirmed = state(default=False)
     is_deleting = state(default=False)
+    delete_error = state(default="")
     redirect_url: StateProperty[Optional[str]] = state(default=None)
 
     def mount(self, request: HttpRequest, object_id: Optional[Any] = None, **kwargs: Any) -> None:
@@ -1028,6 +1069,7 @@ class ModelDeleteView(AdminBaseMixin, LiveView):
             "title": f"Delete {self.object_str}",
             "object_str": self.object_str,
             "is_deleting": self.is_deleting,
+            "delete_error": self.delete_error,
             "redirect_url": self.redirect_url,
             "list_url": reverse(
                 f"{self._admin_site.name}:{self._model._meta.app_label}_{self._model._meta.model_name}_changelist",
@@ -1046,7 +1088,13 @@ class ModelDeleteView(AdminBaseMixin, LiveView):
         if not self._model_admin.has_delete_permission(self.request, obj):
             raise PermissionDenied("You do not have permission to delete this object.")
         self.is_deleting = True
-        obj.delete()
+        self.delete_error = ""
+        try:
+            obj.delete()
+        except (ProtectedError, RestrictedError) as exc:
+            self.delete_error = _delete_refused(exc)
+            self.is_deleting = False
+            return
         self.redirect_url = reverse(
             f"{self._admin_site.name}:{self._model._meta.app_label}_{self._model._meta.model_name}_changelist"
         )

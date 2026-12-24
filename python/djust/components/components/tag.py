@@ -99,7 +99,7 @@ class Tag(Component):
             classes.append(html.escape(self.custom_class))
 
         class_str = " ".join(classes)
-        label_escaped = html.escape(self.label)
+        label_escaped = html.escape(str(self.label))
 
         parts = [f'<span class="dj-tag-label">{label_escaped}</span>']
 

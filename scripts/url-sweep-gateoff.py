@@ -264,8 +264,8 @@ MUTATIONS: list[tuple[str, pathlib.Path, str, str, str, str]] = [
     (
         "theming pagination: the formatted url is not neutralised",
         THEMING,
-        '        return _neutralise_url("url_pattern", url_pattern.format(page))',
-        "        return url_pattern.format(page)",
+        '        return _neutralise_url("url_pattern", url)',
+        "        return url",
         THEMING_TEST,
         "TestEverySink and theme_pagination",
     ),

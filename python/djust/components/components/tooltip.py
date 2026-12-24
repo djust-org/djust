@@ -39,7 +39,7 @@ class Tooltip(Component):
         cls = f"dj-tooltip dj-tooltip--{html.escape(self.position)}"
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
-        e_text = html.escape(self.text)
+        e_text = html.escape(str(self.text))
         return (
             f'<span class="{cls}">'
             f"{conditional_escape(self.content)}"

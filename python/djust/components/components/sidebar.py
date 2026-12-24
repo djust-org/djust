@@ -51,7 +51,7 @@ class Sidebar(Component):
             cls += f" {html.escape(self.custom_class)}"
         header_html = ""
         if self.title:
-            e_title = html.escape(self.title)
+            e_title = html.escape(str(self.title))
             header_html = (
                 f'<div class="dj-sidebar__header">'
                 f'<span class="dj-sidebar__title">{e_title}</span>'

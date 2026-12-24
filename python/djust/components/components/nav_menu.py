@@ -47,7 +47,7 @@ class NavMenu(Component):
             cls += f" {html.escape(self.custom_class)}"
         brand_html = ""
         if self.brand:
-            e_brand = html.escape(self.brand)
+            e_brand = html.escape(str(self.brand))
             e_href = data_url_attr(self.brand_href)
             brand_html = f'<a class="dj-nav__brand" href="{e_href}">{e_brand}</a>'
         if self.items:

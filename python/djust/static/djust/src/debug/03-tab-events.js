@@ -105,7 +105,14 @@
 
         onEventNameFilter(value) {
             this.state.filters.eventName = value;
+            const caret = this.panel.querySelector('.events-filter-input')?.selectionStart;
             this.renderTabContent();
+            // The render replaced the field that is being typed in.
+            const input = this.panel.querySelector('.events-filter-input');
+            if (input) {
+                input.focus();
+                if (typeof caret === 'number') input.setSelectionRange(caret, caret);
+            }
         }
 
         onEventStatusFilter(value) {

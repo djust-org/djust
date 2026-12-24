@@ -51,7 +51,7 @@ class SplitButton(Component):
     def _render_custom(self) -> str:
         """Render the splitbutton HTML."""
         options = self.options or []
-        e_label = html.escape(self.label)
+        e_label = html.escape(str(self.label))
         variant_cls = f" split-btn-{html.escape(self.variant)}"
         size_cls = f" split-btn-{html.escape(self.size)}" if self.size != "md" else ""
         cls = f"split-btn{variant_cls}{size_cls}"

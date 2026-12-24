@@ -133,7 +133,7 @@ class PivotTable(Component):
             )
 
         # Header row
-        header_cells = [f'<th class="dj-pivot__corner">{html.escape(self.rows)}</th>']
+        header_cells = [f'<th class="dj-pivot__corner">{html.escape(str(self.rows))}</th>']
         for ck in col_keys:
             header_cells.append(f'<th class="dj-pivot__colheader">{html.escape(ck)}</th>')
         if self.show_totals:

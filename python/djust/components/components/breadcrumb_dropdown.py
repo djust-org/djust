@@ -70,7 +70,7 @@ class BreadcrumbDropdown(Component):
         if not isinstance(self.items, list):
             return f'<nav class="{cls}" aria-label="Breadcrumb"><ol class="dj-breadcrumb__list"></ol></nav>'
 
-        e_sep = html.escape(self.separator)
+        e_sep = html.escape(str(self.separator))
 
         try:
             max_vis = int(self.max_visible)

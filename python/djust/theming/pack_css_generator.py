@@ -123,16 +123,33 @@ class ThemePackCSSGenerator:
 
     def generate_css(self) -> str:
         """Generate complete CSS for the theme pack."""
-        config = get_theme_config()
-        use_layers = config.get("use_css_layers", True)
-
         # Base theme CSS (already layer-wrapped by CompleteThemeCSSGenerator)
         base_css = self.theme_generator.generate_css()
 
         # Design system tokens (typography, layout, surface, animation)
         ds_css = self._generate_design_system_vars()
 
-        # Pack-specific additions
+        pack_css = self.generate_pack_additions()
+
+        parts = [
+            f"/* Theme Pack: {self.pack.display_name} */",
+            f"/* {self.pack.description} */",
+            "",
+            "/* Base Theme CSS */",
+            base_css,
+            "",
+            "/* Design System Tokens */",
+            ds_css,
+            "",
+        ]
+
+        parts.append(pack_css)
+
+        return "\n".join(parts)
+
+    def generate_pack_additions(self) -> str:
+        """The pack's own icon, animation, pattern, interaction and illustration styles, in the
+        ``theme`` layer when CSS layers are on. The deferred stylesheet carries them too."""
         pack_parts = [
             "/* Icon Styles */",
             self._generate_icon_css(),
@@ -150,25 +167,9 @@ class ThemePackCSSGenerator:
             self._generate_illustration_css(),
         ]
         pack_css = "\n".join(pack_parts)
-
-        parts = [
-            f"/* Theme Pack: {self.pack.display_name} */",
-            f"/* {self.pack.description} */",
-            "",
-            "/* Base Theme CSS */",
-            base_css,
-            "",
-            "/* Design System Tokens */",
-            ds_css,
-            "",
-        ]
-
-        if use_layers:
-            parts.append(f"@layer theme {{\n{pack_css}\n}}")
-        else:
-            parts.append(pack_css)
-
-        return "\n".join(parts)
+        if get_theme_config().get("use_css_layers", True):
+            return f"@layer theme {{\n{pack_css}\n}}"
+        return pack_css
 
     def _generate_framework_css(self) -> str:
         """Generate theme-aware CSS overrides for the active CSS framework.
@@ -348,33 +349,33 @@ class ThemePackCSSGenerator:
         elif icon.style == "rounded":
             style_css = f"""
 /* Rounded icon style */
-svg {{
+{svg} {{
   fill: currentColor !important;
   stroke: none !important;
   stroke-width: {icon.stroke_width} !important;
   stroke-linecap: round !important;
   stroke-linejoin: round !important;
 }}
-svg path, svg circle, svg rect, svg polygon, svg line {{
+{svg} path, {svg} circle, {svg} rect, {svg} polygon, {svg} line {{
   fill: currentColor !important;
   stroke: none !important;
 }}
 /* Add slight rounding to shapes */
-svg rect {{
+{svg} rect {{
   rx: 2 !important;
 }}
 """
         elif icon.style == "sharp":
             style_css = f"""
 /* Sharp icon style */
-svg {{
+{svg} {{
   fill: currentColor !important;
   stroke: currentColor !important;
   stroke-width: {icon.stroke_width} !important;
   stroke-linecap: square !important;
   stroke-linejoin: miter !important;
 }}
-svg path, svg circle, svg rect, svg polygon, svg line {{
+{svg} path, {svg} circle, {svg} rect, {svg} polygon, {svg} line {{
   fill: currentColor !important;
   stroke: currentColor !important;
   stroke-width: {icon.stroke_width} !important;
@@ -383,14 +384,14 @@ svg path, svg circle, svg rect, svg polygon, svg line {{
         elif icon.style == "thin":
             style_css = f"""
 /* Thin icon style */
-svg {{
+{svg} {{
   fill: none !important;
   stroke: currentColor !important;
   stroke-width: {icon.stroke_width} !important;
   stroke-linecap: round !important;
   stroke-linejoin: round !important;
 }}
-svg path, svg circle, svg rect, svg polygon, svg line {{
+{svg} path, {svg} circle, {svg} rect, {svg} polygon, {svg} line {{
   fill: none !important;
   stroke: currentColor !important;
   stroke-width: {icon.stroke_width} !important;
@@ -420,7 +421,7 @@ svg path, svg circle, svg rect, svg polygon, svg line {{
         elif anim.hover_effect == "glow":
             hover_css = """
 .btn:hover, .card:hover {
-  box-shadow: 0 0 20px hsla(var(--primary), 0.5);
+  box-shadow: 0 0 20px hsl(var(--primary) / 0.5);
 }
 """
 
@@ -436,7 +437,7 @@ svg path, svg circle, svg rect, svg polygon, svg line {{
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle, hsla(var(--primary-foreground), 0.3) 0%, transparent 70%);
+  background: radial-gradient(circle, hsl(var(--primary-foreground) / 0.3) 0%, transparent 70%);
   animation: ripple 0.6s ease-out;
 }
 
@@ -542,7 +543,7 @@ svg path, svg circle, svg rect, svg polygon, svg line {{
   display: inline-block;
   width: 1rem;
   height: 1rem;
-  border: 2px solid hsla(var(--primary), 0.3);
+  border: 2px solid hsl(var(--primary) / 0.3);
   border-top-color: hsl(var(--primary));
   border-radius: 50%;
   animation: spin {anim.duration_normal} linear infinite;
@@ -578,8 +579,8 @@ body::before {{
   position: fixed;
   inset: 0;
   background-image:
-    linear-gradient(hsla(var(--foreground), {pattern.pattern_opacity}) 1px, transparent 1px),
-    linear-gradient(90deg, hsla(var(--foreground), {pattern.pattern_opacity}) 1px, transparent 1px);
+    linear-gradient(hsl(var(--foreground) / {pattern.pattern_opacity}) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--foreground) / {pattern.pattern_opacity}) 1px, transparent 1px);
   background-size: {pattern.pattern_scale} {pattern.pattern_scale};
   pointer-events: none;
   z-index: -1;
@@ -604,8 +605,8 @@ body::before {{
   position: fixed;
   inset: 0;
   background: linear-gradient(135deg,
-    hsla(var(--primary), {pattern.pattern_opacity}) 0%,
-    hsla(var(--secondary), {pattern.pattern_opacity}) 100%);
+    hsl(var(--primary) / {pattern.pattern_opacity}) 0%,
+    hsl(var(--secondary) / {pattern.pattern_opacity}) 100%);
   pointer-events: none;
   z-index: -1;
 }}
@@ -615,7 +616,7 @@ body::before {{
         if pattern.surface_style == "glass":
             surface_css = f"""
 .card, .modal, .dropdown {{
-  background: hsla(var(--card), 0.8);
+  background: hsl(var(--card) / 0.8);
   backdrop-filter: blur({pattern.backdrop_blur});
   -webkit-backdrop-filter: blur({pattern.backdrop_blur});
 }}
@@ -625,8 +626,8 @@ body::before {{
 .card {
   background: hsl(var(--background));
   box-shadow:
-    8px 8px 16px hsla(var(--foreground), 0.1),
-    -8px -8px 16px hsla(var(--background), 1);
+    8px 8px 16px hsl(var(--foreground) / 0.1),
+    -8px -8px 16px hsl(var(--background) / 1);
 }
 """
 
@@ -646,7 +647,7 @@ body::before {{
         elif interact.button_hover == "scale":
             button_hover = "transform: scale(1.05);"
         elif interact.button_hover == "glow":
-            button_hover = "box-shadow: 0 0 16px hsla(var(--primary), 0.5);"
+            button_hover = "box-shadow: 0 0 16px hsl(var(--primary) / 0.5);"
         elif interact.button_hover == "darken":
             button_hover = "filter: brightness(0.9);"
 
@@ -656,7 +657,7 @@ body::before {{
         elif interact.link_hover == "color":
             link_hover = "color: hsl(var(--primary-text));"
         elif interact.link_hover == "background":
-            link_hover = "background-color: hsla(var(--primary), 0.1);"
+            link_hover = "background-color: hsl(var(--primary) / 0.1);"
 
         card_hover = ""
         if interact.card_hover == "lift":

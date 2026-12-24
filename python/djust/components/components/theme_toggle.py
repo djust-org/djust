@@ -34,7 +34,7 @@ class ThemeToggle(Component):
         cls = "dj-theme-toggle"
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
-        e_current = html.escape(self.current)
+        e_current = html.escape(str(self.current))
         ea = self.event_attrs(self.event)
         click_attr = f" {ea}" if ea else ""
         themes = [

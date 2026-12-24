@@ -230,7 +230,11 @@ def generate_deferred_css_for_state(state: "ThemeState", css_prefix: str = "") -
             from .pack_css_generator import ThemePackCSSGenerator
 
             pack_gen = ThemePackCSSGenerator(pack_name=state.pack)
-            return pack_gen.theme_generator.generate_deferred_css()
+            return (
+                pack_gen.theme_generator.generate_deferred_css()
+                + "\n"
+                + pack_gen.generate_pack_additions()
+            )
         except ValueError:
             pass
 
@@ -284,6 +288,11 @@ class ThemeManager:
         self.request = request
         self.config = get_theme_config()
         self._session_key = self.config["session_key"]
+        # What was set on this manager, by state key. It wins over the theme
+        # cookies, which are those the request arrived with: a live
+        # connection's request keeps them for its whole life.
+        self._set_here: dict[str, Any] = {}
+        self._ignore_cookies = False
 
     @property
     def session(self) -> Any:
@@ -313,6 +322,8 @@ class ThemeManager:
         later change to the project's configured defaults still takes effect
         for this user.
         """
+        self._set_here = {}
+        self._ignore_cookies = True
         session = self.session
         if session is not None:
             session.pop(self._session_key, None)
@@ -353,7 +364,7 @@ class ThemeManager:
         pack = None
         layout = ""
         enable_client_override = bool(self.config.get("enable_client_override", True))
-        if self.request and enable_client_override:
+        if self.request and enable_client_override and not self._ignore_cookies:
             cookies = self.request.COOKIES
             ns = (self.config.get("cookie_namespace") or "").strip()
             prefix = f"{ns}_" if ns else ""
@@ -386,6 +397,10 @@ class ThemeManager:
             )
         elif self.request:
             logger.debug("Cookies skipped — DJUST_CONFIG.theme.enable_client_override=False")
+
+        theme = self._set_here.get("theme", theme)
+        preset = self._set_here.get("preset", preset)
+        pack = self._set_here.get("pack", pack)
 
         # Fall back to session, then config default
         if not theme:
@@ -470,7 +485,7 @@ class ThemeManager:
             return False
 
         session_data = self._get_session_data()
-        session_data["theme"] = theme_name
+        session_data["theme"] = self._set_here["theme"] = theme_name
         self._set_session_data(session_data)
         return True
 
@@ -490,7 +505,7 @@ class ThemeManager:
             return False
 
         session_data = self._get_session_data()
-        session_data["preset"] = preset_name
+        session_data["preset"] = self._set_here["preset"] = preset_name
         self._set_session_data(session_data)
         return True
 
@@ -515,6 +530,7 @@ class ThemeManager:
             return False
 
         session_data = self._get_session_data()
+        self._set_here["pack"] = pack_name
         if pack_name is None:
             session_data.pop("pack", None)
         else:
@@ -556,7 +572,10 @@ class ThemeManager:
 
         # Toggle based on resolved mode
         new_mode = "light" if state.resolved_mode == "dark" else "dark"
-        self.set_mode(new_mode)
+        if not self.set_mode(new_mode):
+            # ``enable_dark_mode`` is off: there is no dark mode to switch to.
+            new_mode = "light"
+            self.set_mode(new_mode)
         return new_mode
 
     def get_preset(self) -> ThemePreset:

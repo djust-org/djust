@@ -54,16 +54,18 @@ class FormGroup(Component):
         for_attr = f' for="{html.escape(self.for_input)}"' if self.for_input else ""
         required_html = '<span class="form-required"> *</span>' if self.required else ""
         label_html = (
-            f'<label class="form-label"{for_attr}>{html.escape(self.label)}{required_html}</label>'
+            f'<label class="form-label"{for_attr}>{html.escape(str(self.label))}{required_html}</label>'
             if self.label
             else ""
         )
         error_html = (
-            f'<span class="form-error-message">{html.escape(self.error)}</span>'
+            f'<span class="form-error-message">{html.escape(str(self.error))}</span>'
             if self.error
             else ""
         )
         helper_html = (
-            f'<span class="form-helper">{html.escape(self.helper)}</span>' if self.helper else ""
+            f'<span class="form-helper">{html.escape(str(self.helper))}</span>'
+            if self.helper
+            else ""
         )
         return f'<div class="{cls}">{label_html}{conditional_escape(self.content)}{error_html}{helper_html}</div>'

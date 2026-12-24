@@ -108,8 +108,8 @@ class StatCard(Component):
         if self.icon:
             parts.append(f'<div class="dj-stat-card-icon">{conditional_escape(self.icon)}</div>')
 
-        parts.append(f'<div class="dj-stat-card-label">{html.escape(self.label)}</div>')
-        parts.append(f'<div class="dj-stat-card-value">{html.escape(self.value)}</div>')
+        parts.append(f'<div class="dj-stat-card-label">{html.escape(str(self.label))}</div>')
+        parts.append(f'<div class="dj-stat-card-value">{html.escape(str(self.value))}</div>')
 
         if self.trend:
             trend_classes = [
@@ -117,7 +117,7 @@ class StatCard(Component):
                 f"dj-stat-card-trend-{attr_text(self.trend)}",
             ]
             trend_class_str = " ".join(trend_classes)
-            trend_text = html.escape(self.trend_value) if self.trend_value else ""
+            trend_text = html.escape(str(self.trend_value)) if self.trend_value else ""
             parts.append(f'<div class="{trend_class_str}">{trend_text}</div>')
 
         content = "".join(parts)

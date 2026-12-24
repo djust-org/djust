@@ -1,3 +1,4 @@
+import hashlib
 from typing import Any
 
 from django.http import HttpRequest, HttpResponse
@@ -20,11 +21,19 @@ def _generate_css_content(request: HttpRequest) -> str:
     return generate_css_for_state(state, css_prefix=get_css_prefix())
 
 
+def _generate_deferred_css_content(request: HttpRequest) -> str:
+    """Generate the deferred CSS content based on the request."""
+    state = get_theme_manager(request).get_state()
+    return generate_deferred_css_for_state(state, css_prefix=get_css_prefix())
+
+
+def _content_etag(css: str) -> str:
+    return hashlib.sha256(css.encode("utf-8")).hexdigest()[:32]
+
+
 def _css_etag(request: HttpRequest, *args: Any, **kwargs: Any) -> str:
-    """Generate ETag based on theme state."""
-    manager = get_theme_manager(request)
-    state = manager.get_state()
-    return f"{state.theme}-{state.preset}-{state.mode}-{state.pack}"
+    """ETag of the stylesheet's content, so a release or a theme edit changes it."""
+    return _content_etag(_generate_css_content(request))
 
 
 @cache_control(max_age=3600, private=True)  # Cache for 1 hour, private (vary by user)
@@ -44,10 +53,8 @@ def theme_css_view(request: HttpRequest) -> HttpResponse:
 
 
 def _deferred_css_etag(request: HttpRequest, *args: Any, **kwargs: Any) -> str:
-    """Generate ETag for deferred CSS based on theme state."""
-    manager = get_theme_manager(request)
-    state = manager.get_state()
-    return f"deferred-{state.theme}-{state.preset}-{state.mode}-{state.pack}"
+    """ETag of the deferred stylesheet's content."""
+    return _content_etag(_generate_deferred_css_content(request))
 
 
 @cache_control(max_age=3600, private=True)
@@ -60,9 +67,7 @@ def deferred_theme_css_view(request: HttpRequest) -> HttpResponse:
     when the ``critical_css`` config option is enabled. Contains styles
     that are not needed for first paint.
     """
-    manager = get_theme_manager(request)
-    state = manager.get_state()
-    css = generate_deferred_css_for_state(state, css_prefix=get_css_prefix())
+    css = _generate_deferred_css_content(request)
     response = HttpResponse(css, content_type="text/css")
     patch_vary_headers(response, ["Cookie"])
     return response

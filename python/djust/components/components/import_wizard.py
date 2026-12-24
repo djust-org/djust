@@ -67,7 +67,7 @@ class ImportWizard(Component):
             classes.append(html.escape(self.custom_class))
         class_str = " ".join(classes)
 
-        e_formats = html.escape(self.accepted_formats)
+        e_formats = html.escape(str(self.accepted_formats))
 
         # Step indicator
         steps = ["upload", "map", "preview"]

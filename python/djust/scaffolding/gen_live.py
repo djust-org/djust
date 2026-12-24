@@ -140,12 +140,35 @@ def get_search_filter(fields: List[Dict[str, Any]]) -> str:
     return "            qs = qs.filter(%s)\n" % conditions
 
 
+def build_form_class(fields: List[Dict[str, Any]], model_name: str) -> str:
+    """
+    Generate the ``<Model>Form`` the create and update handlers save through.
+
+    A model form gives an emptied input its meaning for each field (``None``, ``""`` or
+    "this field is required") and parses dates, numbers and foreign keys.
+    """
+    if not fields:
+        return ""
+    names = ", ".join('"%s"' % f["name"] for f in fields)
+    return (
+        "# Without the fields a form can't set (``auto_now_add`` ones).\n"
+        "_FIELDS = [%(names)s]\n"
+        "%(model)sForm = modelform_factory(\n"
+        "    %(model)s, fields=[n for n in _FIELDS if %(model)s._meta.get_field(n).editable]\n"
+        ")\n\n\n"
+    ) % {"names": names, "model": model_name}
+
+
+#: The last lines of both handlers: save, or say what is wrong with the input.
+_SAVE_FORM = """\
+        self.form_errors = [f"{name}: {' '.join(errors)}" for name, errors in form.errors.items()]
+        if not self.form_errors:
+"""
+
+
 def build_create_body(fields: List[Dict[str, Any]], model_name: str) -> str:
     """
     Generate the create handler body.
-
-    Bug #3 fix: Uses ``model_name`` parameter directly, not from field dict.
-    Bug #5 fix: FK type check uses ``f["type"] == "fk"``.
 
     Args:
         fields: Parsed field definitions.
@@ -156,49 +179,15 @@ def build_create_body(fields: List[Dict[str, Any]], model_name: str) -> str:
     """
     if not fields:
         return "        %s.objects.create()\n" % model_name
-
-    # Find first text field for validation guard
-    text_fields = [f for f in fields if f["type"] in TEXT_TYPES]
-
-    lines = []
-    # Guard: require at least one text field to be non-empty
-    if text_fields:
-        first = text_fields[0]["name"]
-        lines.append("        if %s and %s.strip():" % (first, first))
-        indent = "            "
-    else:
-        indent = "        "
-
-    # Build create kwargs
-    create_kwargs = []
-    for f in fields:
-        if f["type"] == "fk":
-            create_kwargs.append("%s_id=%s_id" % (f["name"], f["name"]))
-        elif f["type"] in TEXT_TYPES:
-            create_kwargs.append("%s=%s.strip()" % (f["name"], f["name"]))
-        elif f["type"] == "boolean":
-            create_kwargs.append("%s=bool(%s)" % (f["name"], f["name"]))
-        elif f["type"] in ("integer",):
-            create_kwargs.append("%s=int(%s) if %s else 0" % (f["name"], f["name"], f["name"]))
-        elif f["type"] in ("float", "decimal"):
-            create_kwargs.append("%s=float(%s) if %s else 0" % (f["name"], f["name"], f["name"]))
-        else:
-            create_kwargs.append("%s=%s" % (f["name"], f["name"]))
-
-    lines.append("%s%s.objects.create(" % (indent, model_name))
-    for kwarg in create_kwargs:
-        lines.append("%s    %s," % (indent, kwarg))
-    lines.append("%s)" % indent)
-
-    return "\n".join(lines) + "\n"
+    return "        form = %sForm(form_data)\n%s            form.save()\n" % (
+        model_name,
+        _SAVE_FORM,
+    )
 
 
 def build_update_body(fields: List[Dict[str, Any]], model_name: str) -> str:
     """
     Generate the update handler body.
-
-    Bug #3 fix: Uses ``model_name`` parameter directly.
-    Bug #5 fix: FK type check uses ``f["type"] == "fk"``.
 
     Args:
         fields: Parsed field definitions.
@@ -207,80 +196,21 @@ def build_update_body(fields: List[Dict[str, Any]], model_name: str) -> str:
     Returns:
         String of Python code for the update body.
     """
-    lines = []
-    lines.append("        try:")
-    lines.append("            obj = %s.objects.get(pk=item_id)" % model_name)
-
-    for f in fields:
-        if f["type"] == "fk":
-            lines.append("            obj.%s_id = %s_id" % (f["name"], f["name"]))
-        elif f["type"] in TEXT_TYPES:
-            lines.append(
-                "            obj.%s = %s.strip() if %s else obj.%s"
-                % (f["name"], f["name"], f["name"], f["name"])
-            )
-        elif f["type"] == "boolean":
-            lines.append("            obj.%s = bool(%s)" % (f["name"], f["name"]))
-        elif f["type"] in ("integer",):
-            lines.append(
-                "            obj.%s = int(%s) if %s else obj.%s"
-                % (f["name"], f["name"], f["name"], f["name"])
-            )
-        elif f["type"] in ("float", "decimal"):
-            lines.append(
-                "            obj.%s = float(%s) if %s else obj.%s"
-                % (f["name"], f["name"], f["name"], f["name"])
-            )
-        else:
-            lines.append(
-                "            obj.%s = %s if %s else obj.%s"
-                % (f["name"], f["name"], f["name"], f["name"])
-            )
-
-    lines.append("            obj.save()")
-    lines.append("            self.selected = obj")
-    lines.append("        except %s.DoesNotExist:" % model_name)
-    lines.append("            pass")
-
-    return "\n".join(lines) + "\n"
-
-
-def _build_create_params(fields: List[Dict[str, Any]]) -> str:
-    """Build the parameter list for the create handler."""
-    params = []
-    for f in fields:
-        if f["type"] == "fk":
-            params.append("%s_id: int = 0" % f["name"])
-        elif f["type"] == "boolean":
-            params.append('%s: str = ""' % f["name"])
-        elif f["type"] in ("integer",):
-            params.append('%s: str = ""' % f["name"])
-        elif f["type"] in ("float", "decimal"):
-            params.append('%s: str = ""' % f["name"])
-        else:
-            params.append('%s: str = ""' % f["name"])
-    if params:
-        return ", ".join(params) + ", "
-    return ""
-
-
-def _build_update_params(fields: List[Dict[str, Any]]) -> str:
-    """Build the parameter list for the update handler."""
-    params = []
-    for f in fields:
-        if f["type"] == "fk":
-            params.append("%s_id: int = 0" % f["name"])
-        elif f["type"] == "boolean":
-            params.append('%s: str = ""' % f["name"])
-        elif f["type"] in ("integer",):
-            params.append('%s: str = ""' % f["name"])
-        elif f["type"] in ("float", "decimal"):
-            params.append('%s: str = ""' % f["name"])
-        else:
-            params.append('%s: str = ""' % f["name"])
-    if params:
-        return ", ".join(params) + ", "
-    return ""
+    body = (
+        "        obj = %s.objects.filter(pk=item_id).first()\n"
+        "        if obj is None:\n"
+        "            return\n"
+    ) % model_name
+    if not fields:
+        return body + "        self.selected = obj\n"
+    return (
+        body
+        + "        form = %sForm(form_data, instance=obj)\n%s            self.selected = form.save()\n"
+        % (
+            model_name,
+            _SAVE_FORM,
+        )
+    )
 
 
 def _build_form_fields_html(fields: List[Dict[str, Any]]) -> str:
@@ -378,7 +308,7 @@ def generate_liveview(
     # views.py
     q_import = ""
     if _needs_q_import(fields):
-        q_import = "from django.db.models import Q\n\n"
+        q_import = "from django.db.models import Q\n"
 
     view_ctx = {
         "app_name": app_name,
@@ -387,8 +317,8 @@ def generate_liveview(
         "view_class": view_class,
         "q_import": q_import,
         "search_filter": get_search_filter(fields),
-        "create_params": _build_create_params(fields),
-        "update_params": _build_update_params(fields),
+        "form_import": "from django.forms import modelform_factory\n\n" if fields else "",
+        "form_class": build_form_class(fields, model_name),
         "create_body": build_create_body(fields, model_name),
         "update_body": build_update_body(fields, model_name),
     }

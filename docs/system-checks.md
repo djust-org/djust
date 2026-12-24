@@ -1041,7 +1041,7 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 - **Method**: Regex (template scan)
 - **What it detects**: Old `@click="..."` / `@input="..."` attribute syntax, replaced by `dj-click` / `dj-input`
 - **Suppression**: `SILENCED_SYSTEM_CHECKS = ["djust.T001"]`
-- **False positives**: None; the old syntax is deprecated
+- **False positives**: Alpine.js uses the same `@click` spelling, so a template that contains `x-data` is skipped. A partial that relies on an `x-data` in another file is still reported. Text inside `{% verbatim %}` is not read
 
 ### T002 — dj-view without dj-root
 - **Severity**: Info

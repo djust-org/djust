@@ -50,6 +50,10 @@ What each class of row is for, and what removes it
 
 from __future__ import annotations
 
+import json
+import re
+from html import unescape
+from urllib.parse import unquote
 import ast
 import inspect
 import pathlib
@@ -314,6 +318,12 @@ class TestOnlyKnownTemplateSourceBuildersExist:
 # ---------------------------------------------------------------------------
 
 
+def _manifest(html: str) -> dict:
+    """The manifest in the ``data:`` URI, decoded as a browser does: a ``#`` ends the URL."""
+    href = unescape(re.search(r'<link rel="manifest" href="([^"]*)"', html)[1])
+    return json.loads(unquote(href.split("#", 1)[0].split(",", 1)[1]))
+
+
 class TestShapeChecks:
     @pytest.mark.parametrize("engine", ["native", "django"])
     @pytest.mark.parametrize("tag", ["djust_pwa_head", "djust_pwa_manifest"])
@@ -341,7 +351,7 @@ class TestShapeChecks:
             if engine == "native"
             else _django(tag, "background_color", bad)
         )
-        assert "&quot;background_color&quot;: &quot;#ffffff&quot;" in out, (
+        assert _manifest(out)["background_color"] == "#ffffff", (
             "a non-colour background_color must fall back to the default, not render"
         )
 
@@ -354,7 +364,7 @@ class TestShapeChecks:
             if engine == "native"
             else _django(tag, "background_color", good)
         )
-        assert "&quot;background_color&quot;: &quot;%s&quot;" % good in out
+        assert _manifest(out)["background_color"] == good
 
     @pytest.mark.parametrize("engine", ["native", "django"])
     @pytest.mark.parametrize(
@@ -417,12 +427,12 @@ class TestOrdinaryValuesAreUnchanged:
         assert '<meta name="application-name" content="My App">' in out
         assert "&lt;meta" not in out
 
-    def test_manifest_with_ordinary_literals_keeps_its_bytes(self) -> None:
+    def test_manifest_with_ordinary_literals_keeps_its_values(self) -> None:
         out = _rust.render_template(
             '{% djust_pwa_manifest name="My App" theme_color="#123456" %}', {}
         )
         assert out.startswith('<meta name="theme-color" content="#123456">\n<link rel="manifest"')
-        assert "&quot;name&quot;: &quot;My App&quot;" in out
+        assert _manifest(out)["name"] == "My App"
 
     def test_a_variable_with_an_ordinary_value_renders_like_a_literal(self) -> None:
         lit = _rust.render_template('{% djust_pwa_head name="My App" %}', {})

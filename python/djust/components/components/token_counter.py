@@ -88,7 +88,7 @@ class TokenCounter(Component):
         label_html = ""
         if self.show_label:
             if self.label:
-                display_label = html.escape(self.label)
+                display_label = html.escape(str(self.label))
             else:
                 display_label = f"{self.current:,} / {self.max:,}"
             label_html = f'<span class="dj-token__label">{display_label}</span>'

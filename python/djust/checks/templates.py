@@ -55,6 +55,7 @@ _DJ_VIEW_RE = re.compile(r"(?<![\w-])dj-view(?![\w-])")
 _DEPRECATED_ATTR_RE = re.compile(
     r"@(click|input|change|submit|blur|focus|keydown|keyup|mouseenter|mouseleave)="
 )
+_ALPINE_COMPONENT_RE = re.compile(r"(?<![\w-])x-data(?![\w-])")
 # A070 / A071 — ``{% dj_activity %}`` block tag scanner (v0.7.0).
 # Captures the raw argument list after the tag name so we can inspect it
 # for a ``name=`` / first-positional string and detect missing / duplicate
@@ -735,9 +736,18 @@ def check_templates(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
         content = _blank_template_comments(raw_content)
         relpath = os.path.relpath(filepath)
 
-        # T001 -- deprecated @click/@input syntax
+        # What T001, T004, T005 and T013 read: a page that shows djust markup inside
+        # ``{% verbatim %}`` does not use it.
+        live_content = _strip_verbatim_blocks(content)
+
+        # T001 -- deprecated @click/@input syntax. In a template with an Alpine.js component,
+        # ``@click`` is Alpine's.
         _line_counter = LineCounter(content)
-        for match in _DEPRECATED_ATTR_RE.finditer(content):
+        for match in (
+            ()
+            if _ALPINE_COMPONENT_RE.search(live_content)
+            else _DEPRECATED_ATTR_RE.finditer(live_content)
+        ):
             lineno = _line_counter.line_at(match.start())
             old_attr = match.group(0).rstrip("=")
             new_attr = old_attr.replace("@", "dj-")
@@ -861,7 +871,7 @@ def check_templates(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
         # suppress_checks (mirrors T002/C013).
         if not _is_check_suppressed("djust.T004"):
             _line_counter = LineCounter(content)
-            for match in _DOC_DJUST_EVENT_RE.finditer(content):
+            for match in _DOC_DJUST_EVENT_RE.finditer(live_content):
                 event_name = match.group(1)
                 if event_name in _DOC_DISPATCHED_DJUST_EVENTS:
                     continue
@@ -886,7 +896,7 @@ def check_templates(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
 
         # T005 -- dj-view and dj-root on different elements
         if has_djust_view and has_djust_root:
-            _check_view_root_same_element(content, relpath, filepath, errors)
+            _check_view_root_same_element(live_content, relpath, filepath, errors)
 
         # T010 -- dj-click used for navigation instead of dj-patch
         _check_click_for_navigation(content, relpath, filepath, errors)
@@ -933,7 +943,7 @@ def check_templates(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
 
         # T013 -- dj-view with empty or invalid value
         _line_counter = LineCounter(content)
-        for match in re.finditer(r'dj-view="([^"]*)"', content):
+        for match in re.finditer(r'dj-view="([^"]*)"', live_content):
             value = match.group(1)
             # {{ ... }} is a valid dynamic injection pattern (base-template use case)
             # — the USER sets the variable (#395). But three names were taught by

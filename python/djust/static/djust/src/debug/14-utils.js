@@ -188,6 +188,7 @@
         }
 
         formatBytes(bytes) {
+            if (bytes === null || bytes === undefined) return 'N/A';
             if (bytes < 1024) return `${bytes}B`;
             if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
             return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
@@ -195,7 +196,7 @@
 
         toggleExpand(headerElement) {
             const item = headerElement.parentElement;
-            const details = item.querySelector('.event-details, .patch-details, .network-details');
+            const details = item.querySelector('.event-details, .patch-details, .network-details, .variable-details');
             const icon = headerElement.querySelector('.expand-icon');
 
             if (!details) return;

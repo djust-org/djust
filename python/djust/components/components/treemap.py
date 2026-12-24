@@ -153,14 +153,14 @@ class Treemap(Component):
         parts = [
             f'<svg class="dj-treemap__svg" viewBox="0 0 {w} {h}" '
             f'width="{w}" height="{h}" xmlns="http://www.w3.org/2000/svg" '
-            f'role="img" aria-label="{html.escape(self.title or "Treemap")}">'
+            f'role="img" aria-label="{html.escape(str(self.title or "Treemap"))}">'
         ]
 
         if self.title:
             parts.append(
                 f'<text class="dj-treemap__title" x="{w / 2}" y="16" '
                 f'text-anchor="middle" font-size="13" font-weight="600">'
-                f"{html.escape(self.title)}</text>"
+                f"{html.escape(str(self.title))}</text>"
             )
 
         for rx, ry, rw, rh, label, val, idx in rects:

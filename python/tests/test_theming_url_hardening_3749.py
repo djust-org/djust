@@ -325,6 +325,9 @@ PASSTHROUGH_TAGS = {
     "theme_input": "{% theme_input name='q' ATTR=u %}",
     "theme_select": "{% theme_select 'c' options=opts ATTR=u %}",
     "theme_progress": "{% theme_progress value=1 ATTR=u %}",
+    "theme_textarea": "{% theme_textarea 't' ATTR=u %}",
+    "theme_checkbox": "{% theme_checkbox 'k' ATTR=u %}",
+    "theme_radio": "{% theme_radio 'r' options=opts ATTR=u %}",
 }
 
 #: The pass-through attributes theming JUDGES besides ``href`` / ``src`` / ``action`` /
@@ -352,9 +355,13 @@ DRIVEN_ATTRS = sorted(
 )
 
 
+#: ``theme_radio`` prints the attributes on each option, so there has to be one.
+OPTIONS = [{"value": "1", "label": "One"}]
+
+
 def _passthrough(engine, tag: str, attr: str, value) -> str:
     source = PASSTHROUGH_TAGS[tag].replace("ATTR", attr)
-    return _render(engine, "theme_components", source, {"u": value, "opts": []})
+    return _render(engine, "theme_components", source, {"u": value, "opts": OPTIONS})
 
 
 def _attribute_value(html: str, attr: str) -> str | None:
@@ -582,8 +589,8 @@ def _calls(node: ast.AST, name: str) -> bool:
 #: starts to print arbitrary attributes, is a decision made here.
 NAMED_ATTRS_ONLY = {
     *("theme_%s" % n for n in (
-        "card", "badge", "alert", "modal", "dropdown", "tabs", "table", "pagination", "textarea",
-        "checkbox", "radio", "breadcrumb", "avatar", "toast", "skeleton", "tooltip", "nav_item",
+        "card", "badge", "alert", "modal", "dropdown", "tabs", "table", "pagination",
+        "breadcrumb", "avatar", "toast", "skeleton", "tooltip", "nav_item",
         "nav_group", "nav", "sidebar_nav",
     )),
     *("theme_%s_page" % n for n in (
@@ -652,7 +659,10 @@ class TestThePassthroughSetIsPinned:
             }
         )
         names = {Path(p).name for p in printers}
-        assert names == {"button.html", "input.html", "select.html", "progress.html"}, printers
+        assert names == {
+            "button.html", "input.html", "select.html", "progress.html", "textarea.html",
+            "checkbox.html", "radio.html",
+        }, printers  # fmt: skip
         # the sweep's baseline excuses unjudged names on exactly these tags (#4130)
         assert set(PASSTHROUGH_TAGS) == url_sweep.PASSTHROUGH_TAGS
 

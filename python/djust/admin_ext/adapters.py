@@ -345,7 +345,7 @@ class AdminTailwindAdapter(TailwindAdapter):
                 )
 
             # One empty option for an optional field: a model field's choices already have it.
-            choices = list(field.choices)
+            choices = list(self._field_choices(field))
             blank = any(v is None or str(v) == "" for v, _ in self._flat_choices(choices))
             if not field.required and not blank and not multiple:
                 html += '<option value="">---------</option>'

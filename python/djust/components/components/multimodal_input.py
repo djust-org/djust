@@ -85,7 +85,7 @@ class MultimodalInput(Component):
             cls += f" {html.escape(self.custom_class)}"
 
         e_name = html.escape(self.name)
-        e_placeholder = html.escape(self.placeholder)
+        e_placeholder = html.escape(str(self.placeholder))
         e_accept = html.escape(self.file_accept)
         disabled_attr = " disabled" if self.disabled else ""
 

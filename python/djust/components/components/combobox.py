@@ -70,10 +70,10 @@ class Combobox(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
         e_name = html.escape(self.name)
-        e_label = html.escape(self.label)
-        e_value = html.escape(self.value)
+        e_label = html.escape(str(self.label))
+        e_value = html.escape(str(self.value))
         # The visible text is the selected option's label, not its value.
-        shown = self.value
+        shown = str(self.value)
         for opt in options:
             if isinstance(opt, dict) and str(opt.get("value", "")) == str(self.value):
                 shown = str(opt.get("label", self.value))
@@ -82,7 +82,7 @@ class Combobox(Component):
         event = self.event or self.name
         search_event = self.search_event
         filter_attr = "" if search_event else ' data-filter="client"'
-        e_placeholder = html.escape(self.placeholder)
+        e_placeholder = html.escape(str(self.placeholder))
         label_html = f'<label class="form-label">{e_label}</label>' if self.label else ""
         aria = field_aria_attrs(str(self.name), describedby=self.describedby, invalid=self.invalid)
         options_html = ""

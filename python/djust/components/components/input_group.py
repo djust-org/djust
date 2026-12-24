@@ -42,7 +42,7 @@ class InputGroup(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
         error_html = (
-            f'<span class="form-error-message">{html.escape(self.error)}</span>'
+            f'<span class="form-error-message">{html.escape(str(self.error))}</span>'
             if self.error
             else ""
         )

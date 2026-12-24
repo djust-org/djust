@@ -1896,7 +1896,14 @@
 
         onEventNameFilter(value) {
             this.state.filters.eventName = value;
+            const caret = this.panel.querySelector('.events-filter-input')?.selectionStart;
             this.renderTabContent();
+            // The render replaced the field that is being typed in.
+            const input = this.panel.querySelector('.events-filter-input');
+            if (input) {
+                input.focus();
+                if (typeof caret === 'number') input.setSelectionRange(caret, caret);
+            }
         }
 
         onEventStatusFilter(value) {
@@ -2050,7 +2057,7 @@
                                 ${hasPayload ? `
                                     <div class="network-details" style="display: none;">
                                         <div class="network-payload">
-                                            <button class="network-copy-btn" onclick="window.djustDebugPanel.copyNetworkPayload(this, ${index})">Copy JSON</button>
+                                            <button class="network-copy-btn" onclick="window.djustDebugPanel.copyNetworkPayload(this, ${messages.indexOf(msg)})">Copy JSON</button>
                                             <pre>${payloadJson}</pre>
                                         </div>
                                     </div>
@@ -2191,13 +2198,6 @@
             `).join('');
         }
 
-        formatBytes(bytes) {
-            if (bytes === null || bytes === undefined) return 'N/A';
-            if (bytes < 1024) return bytes + ' B';
-            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-        }
-
         renderStateSizeSection() {
             const debugInfo = window.DJUST_DEBUG_INFO;
             if (!debugInfo || !debugInfo.state_sizes) return '';
@@ -2296,7 +2296,7 @@
 
                             return `
                                 <div class="state-entry ${hasChanges ? 'has-changes' : ''} ${isExpanded ? 'expanded' : ''}" data-index="${index}">
-                                    <div class="state-entry-header" onclick="window.djustDebugPanel.toggleStateEntry(${index})">
+                                    <div class="state-entry-header" onclick="window.djustDebugPanel.toggleStateEntry(${origIndex})">
                                         <span class="expand-icon">▶</span>
                                         <span class="state-trigger ${entry.trigger === 'mount' ? 'trigger-mount' : 'trigger-event'}">
                                             ${entry.trigger === 'mount' ? '🚀' : '⚡'} ${entry.trigger}
@@ -2716,22 +2716,6 @@
             `;
         }
 
-        toggleExpand(headerElement) {
-            const item = headerElement.parentElement;
-            const details = item.querySelector('.variable-details');
-            const icon = headerElement.querySelector('.expand-icon');
-
-            if (details.style.display === 'none') {
-                details.style.display = 'block';
-                icon.textContent = '▼';
-                item.classList.add('expanded');
-            } else {
-                details.style.display = 'none';
-                icon.textContent = '▶';
-                item.classList.remove('expanded');
-            }
-        }
-
         // Event capture methods
         captureEvent(event) {
             this.eventHistory.unshift({
@@ -3105,6 +3089,7 @@
             if (debugInfo.patches && debugInfo.patches.length > 0) {
                 this.patchHistory.unshift({
                     patches: debugInfo.patches,
+                    count: debugInfo.patches.length,
                     timestamp: Date.now(),
                     performance: debugInfo.performance || null,
                 });
@@ -3584,7 +3569,7 @@
 
             const sortedRecs = [...recommendations].sort((a, b) => {
                 const priorityOrder = { high: 0, medium: 1, low: 2 };
-                return (priorityOrder[a.priority] || 2) - (priorityOrder[b.priority] || 2);
+                return (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2);
             });
 
             let html = '<div class="recommendations-list">';
@@ -3799,6 +3784,7 @@
         }
 
         formatBytes(bytes) {
+            if (bytes === null || bytes === undefined) return 'N/A';
             if (bytes < 1024) return `${bytes}B`;
             if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
             return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
@@ -3806,7 +3792,7 @@
 
         toggleExpand(headerElement) {
             const item = headerElement.parentElement;
-            const details = item.querySelector('.event-details, .patch-details, .network-details');
+            const details = item.querySelector('.event-details, .patch-details, .network-details, .variable-details');
             const icon = headerElement.querySelector('.expand-icon');
 
             if (!details) return;

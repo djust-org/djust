@@ -2,6 +2,7 @@
 
 import html
 from djust import Component
+from djust.components.utils import iso_day
 from typing import Any
 
 
@@ -56,13 +57,14 @@ class DatePicker(Component):
         import datetime
         import calendar
 
+        selected = iso_day(self.selected)
         today = datetime.date.today()
         year = self.year or today.year
         month = self.month or today.month
         cls = "date-picker"
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
-        e_label = html.escape(self.label)
+        e_label = html.escape(str(self.label))
         label_html = f'<label class="form-label">{e_label}</label>' if self.label else ""
         month_name = calendar.month_name[month]
         weekdays = "".join(
@@ -80,7 +82,7 @@ class DatePicker(Component):
                     day_cls = "dp-day"
                     if date_str == today_str:
                         day_cls += " dp-day-today"
-                    if date_str == self.selected:
+                    if date_str == selected:
                         day_cls += " dp-day-selected"
                     day_cells += (
                         f'<button class="{day_cls}" '

@@ -56,8 +56,8 @@ class Fab(Component):
             cls += f" {html.escape(self.custom_class)}"
         ea = self.event_attrs(self.event)
         click_attr = f" {ea}" if ea else ""
-        aria_label = f' aria-label="{html.escape(self.label)}"' if self.label else ""
-        e_icon = html.escape(self.icon)
+        aria_label = f' aria-label="{html.escape(str(self.label))}"' if self.label else ""
+        e_icon = html.escape(str(self.icon))
         return (
             f'<div class="fab-container fab-{html.escape(pos_cls)}">'
             f'<button class="{cls}"{click_attr}{aria_label}>'

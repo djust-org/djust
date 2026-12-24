@@ -110,7 +110,7 @@ class ModelSelector(Component):
 
     def _render_custom(self) -> str:
         e_name = html.escape(self.name)
-        e_placeholder = html.escape(self.placeholder)
+        e_placeholder = html.escape(str(self.placeholder))
         disabled_attr = " disabled" if self.disabled else ""
         disabled_cls = " dj-model-sel--disabled" if self.disabled else ""
 
@@ -147,7 +147,9 @@ class ModelSelector(Component):
 
         label_html = ""
         if self.label:
-            label_html = f'<label class="dj-model-sel__label">{html.escape(self.label)}</label>'
+            label_html = (
+                f'<label class="dj-model-sel__label">{html.escape(str(self.label))}</label>'
+            )
 
         # `data-open` is what `components.css` keys the open state on. Without
         # it the option list carried `display: none` and no rule anywhere turned
@@ -160,7 +162,7 @@ class ModelSelector(Component):
         return (
             f'<div class="{cls}"{open_attr}>'
             f"{label_html}"
-            f'<input type="hidden" name="{e_name}" value="{html.escape(self.value)}">'
+            f'<input type="hidden" name="{e_name}" value="{html.escape(str(self.value))}">'
             f'<button type="button" class="dj-model-sel__trigger" role="combobox" '
             f"{toggle_attrs} "
             f'aria-expanded="{expanded}" aria-haspopup="listbox"{disabled_attr}>'

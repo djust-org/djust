@@ -165,7 +165,7 @@ class JsonViewer(Component):
             f'data-collapsed-depth="{self.collapsed_depth}">'
             f'<div class="dj-json-viewer__header">'
             f'<span class="dj-json-viewer__label">'
-            f"{html.escape(self.root_label)}</span>"
+            f"{html.escape(str(self.root_label))}</span>"
             f"{copy_html}</div>"
             f'<div class="dj-json-viewer__tree">{tree_html}</div>'
             f'<script type="application/json" class="dj-json-viewer__raw">'

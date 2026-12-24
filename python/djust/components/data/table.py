@@ -4,7 +4,7 @@ Table component for djust.
 Provides data tables with sorting, selection, and actions.
 """
 
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 from django.utils.html import conditional_escape, escape
 from djust.components.utils import attr_text, csp_strict
@@ -134,6 +134,25 @@ class TableComponent(LiveComponent):
                 return False
         return True
 
+    def _sort_key(self, rows: List[Dict[str, Any]]) -> Callable[[Dict[str, Any]], Any]:
+        """The sort key of ``sort_column``: rows without a value come together, before the
+        others, and values that cannot be compared with each other are compared as text."""
+        column = str(self.sort_column)
+        values = [row.get(column) for row in rows]
+        try:
+            sorted(value for value in values if value is not None and value != "")
+            as_text = False
+        except TypeError:
+            as_text = True
+
+        def key(row: Dict[str, Any]) -> Any:
+            value = row.get(column)
+            if value is None or value == "":
+                return (0,)
+            return (1, str(value) if as_text else value)
+
+        return key
+
     def _visible_rows(self) -> List[Dict[str, Any]]:
         """The rows the table renders: ``rows`` filtered, then sorted — the
         ``search -> filter -> sort`` order of ``DataTableMixin.refresh_table``.
@@ -142,7 +161,7 @@ class TableComponent(LiveComponent):
         if self.sort_column:
             visible = sorted(
                 visible,
-                key=lambda x: x.get(self.sort_column, ""),
+                key=self._sort_key(visible),
                 reverse=self.sort_direction == "desc",
             )
         return visible

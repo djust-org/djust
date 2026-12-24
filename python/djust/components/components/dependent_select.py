@@ -116,10 +116,10 @@ class DependentSelect(Component):
             req = ' <span class="form-required">*</span>' if self.required else ""
             label_html = (
                 f'<label class="form-label" for="{e_name}">'
-                f"{html_mod.escape(self.label)}{req}</label>"
+                f"{html_mod.escape(str(self.label))}{req}</label>"
             )
 
-        opt_parts = [f'<option value="">{html_mod.escape(self.placeholder)}</option>']
+        opt_parts = [f'<option value="">{html_mod.escape(str(self.placeholder))}</option>']
         for opt in self.options:
             if isinstance(opt, dict):
                 raw_ov = opt.get("value", "")
@@ -140,7 +140,7 @@ class DependentSelect(Component):
         )
 
         error_html = (
-            f'<span class="form-error-message" role="alert">{html_mod.escape(self.error)}</span>'
+            f'<span class="form-error-message" role="alert">{html_mod.escape(str(self.error))}</span>'
             if self.error
             else ""
         )

@@ -39,6 +39,7 @@ Block handlers implement:  render(self, args, content, context) -> str
 """
 
 import decimal
+import itertools
 import json as _json
 import math
 import re as _re_filters
@@ -504,7 +505,7 @@ class AccordionHandler:
                 pos = match.end()
                 continue
             item_id, title, own_open, own_event, _length = payload
-            is_open = bool(own_open) or (item_id or f"item-{index}") == active
+            is_open = bool(own_open) or _names_item(active, item_id or f"item-{index}")
             new_before, new_after = _accordion_item_parts(
                 accordion_id, index, item_id, title, is_open, own_event or event, cid_attr
             )
@@ -537,6 +538,14 @@ class AccordionItemHandler:
         before, after = _accordion_item_standalone(_json.loads(text))
         key = text.encode("utf-8").hex()
         return _safe(f"<!--djust-accordion-item:{key}-->{before}{content}{after}")
+
+
+def _names_item(active: object, item_id: object) -> bool:
+    """Whether ``active`` (one id, or a list of them) names ``item_id``. Compared as text: a
+    click sends the id back as text, whatever type it was."""
+    if isinstance(active, (list, tuple, set, frozenset)):
+        return any(str(one) == str(item_id) for one in active)
+    return str(active) == str(item_id)
 
 
 _CLASS_TOKEN = _re_filters.compile(r"[A-Za-z0-9_-]+")
@@ -1054,6 +1063,10 @@ class DataTableHandler:
         editing_row_set = {str(v) for v in editing_rows}
         expanded_set = {str(v) for v in expanded_rows}
         collapsed_group_set = {str(v) for v in collapsed_groups}
+        # ``DataTableMixin`` marks a column the user switched off as ``hidden``: the
+        # columns menu lists it, the table does not draw it.
+        menu_columns = columns
+        columns = [col for col in columns if not (isinstance(col, dict) and col.get("hidden"))]
         num_cols = len(columns)
 
         # --- Table classes ---
@@ -1113,7 +1126,8 @@ class DataTableHandler:
 
         if column_visibility:
             vis_items = ""
-            for col in columns:
+            for col in menu_columns:
+                shown = not (isinstance(col, dict) and col.get("hidden"))
                 if isinstance(col, dict):
                     ckey = escape(str(col.get("key", "")))
                     clabel = escape(str(col.get("label", col.get("key", ""))))
@@ -1121,7 +1135,7 @@ class DataTableHandler:
                     ckey = clabel = escape(str(col))
                 vis_items += (
                     f'<label class="data-table-visibility-item">'
-                    f'<input type="checkbox" checked data-col-key="{ckey}"> {clabel}'
+                    f'<input type="checkbox"{" checked" if shown else ""} data-col-key="{ckey}"> {clabel}'
                     f"</label>"
                 )
             toolbar_parts.append(
@@ -1399,14 +1413,6 @@ class DataTableHandler:
                 for _ in computed_columns:
                     expression_cells.append("<th></th>")
 
-        # Prepend expand column
-        if expandable:
-            header_cells.insert(0, '<th class="data-table-expand-col" role="columnheader"></th>')
-            if has_filters:
-                filter_cells.insert(0, "<th></th>")
-            if expression_cells:
-                expression_cells.insert(0, "<th></th>")
-
         # Prepend selection column
         if selectable:
             header_cells.insert(
@@ -1415,6 +1421,14 @@ class DataTableHandler:
                 f' aria-label="Select all rows"'
                 f' dj-click="{select_event}" dj-value-value="__all__"></th>',
             )
+            if has_filters:
+                filter_cells.insert(0, "<th></th>")
+            if expression_cells:
+                expression_cells.insert(0, "<th></th>")
+
+        # Prepend expand column
+        if expandable:
+            header_cells.insert(0, '<th class="data-table-expand-col" role="columnheader"></th>')
             if has_filters:
                 filter_cells.insert(0, "<th></th>")
             if expression_cells:
@@ -1439,46 +1453,32 @@ class DataTableHandler:
         # --- Multi-level column group header row ---
         group_header_row = ""
         if column_groups:
-            group_cells = []
-            if expandable:
-                group_cells.append('<th rowspan="2"></th>')
-            if selectable:
-                group_cells.append('<th rowspan="2"></th>')
-            # Build a mapping of col_key -> group info
-            grouped_keys = set()
+            # One cell for each header cell below, in the same order; the
+            # columns of a group that stand side by side share one.
+            group_of: dict[str, dict[str, Any]] = {}
             for grp in column_groups:
                 if isinstance(grp, dict):
-                    grp_cols = grp.get("columns", [])
-                    grouped_keys.update(grp_cols)
-
-            col_idx = 0
-            while col_idx < len(columns):
-                col = columns[col_idx]
-                col_key = col.get("key", col) if isinstance(col, dict) else str(col)
-                # Check if this col starts a group
-                found_group = None
-                for grp in column_groups:
-                    if isinstance(grp, dict):
-                        grp_cols = grp.get("columns", [])
-                        if grp_cols and grp_cols[0] == col_key:
-                            found_group = grp
-                            break
-                if found_group:
+                    for grp_key in grp.get("columns", []):
+                        group_of.setdefault(str(grp_key), grp)
+            group_cells = ["<th></th>"] * (bool(row_drag) + bool(expandable) + bool(selectable))
+            column_group = [
+                group_of.get(str(col.get("key", col) if isinstance(col, dict) else col))
+                for col in columns
+            ]
+            for found_group, run in itertools.groupby(column_group):
+                span = len(list(run))
+                if found_group is None:
+                    group_cells.extend(["<th></th>"] * span)
+                else:
                     grp_label = conditional_escape(str(found_group.get("label", "")))
-                    span = len(found_group.get("columns", []))
                     group_cells.append(
                         f'<th class="data-table-column-group" colspan="{span}">{grp_label}</th>'
                     )
-                    col_idx += span
-                elif col_key not in grouped_keys:
-                    group_cells.append('<th rowspan="2"></th>')
-                    col_idx += 1
-                else:
-                    col_idx += 1
+            group_cells.extend(
+                ["<th></th>"] * len([cc for cc in computed_columns if isinstance(cc, dict)])
+            )
             if editable_rows:
-                group_cells.append('<th rowspan="2"></th>')
-            if row_drag:
-                group_cells.append('<th rowspan="2"></th>')
+                group_cells.append("<th></th>")
             group_header_row = (
                 f'<tr class="data-table-group-header-row">{"".join(group_cells)}</tr>'
             )
@@ -1526,6 +1526,7 @@ class DataTableHandler:
             is_selected = row_id in selected_set
             is_editing = row_id in editing_row_set
             is_expanded = row_id in expanded_set
+            row_form_id = f"{save_row_event}-{escape(row_id)}"
             row_attrs = ""
             row_classes = []
 
@@ -1759,11 +1760,12 @@ class DataTableHandler:
 
                 # Editable row mode: all cells become inputs when row is editing
                 if editable_rows and is_editing:
-                    raw_val = escape(str(_row_get(row, col_k)))
+                    edited = _row_get(row, col_k)
+                    raw_val = "" if edited is None else escape(str(edited))
                     cells += (
                         f"<td{td_cls_str}{label_attr}{colspan_attr}>"
                         f'<input type="text" value="{raw_val}"'
-                        f' name="{escape(col_k_str)}"'
+                        f' name="cell_{escape(col_k_str)}" form="{row_form_id}"'
                         f' aria-label="Edit {escape(col_k_str)}">'
                         f"</td>"
                     )
@@ -1784,10 +1786,11 @@ class DataTableHandler:
                 if is_editing:
                     cells += (
                         f'<td class="data-table-row-actions">'
-                        f'<button class="save-btn"'
-                        f' dj-click="{save_row_event}"'
-                        f' dj-value-value="{escape(row_id)}">Save</button>'
-                        f' <button class="cancel-btn"'
+                        # The inputs of the other cells belong to it by ``form=``.
+                        f'<form id="{row_form_id}" dj-submit="{save_row_event}"'
+                        f' dj-value-value="{escape(row_id)}">'
+                        f'<button type="submit" class="save-btn">Save</button></form>'
+                        f' <button type="button" class="cancel-btn"'
                         f' dj-click="{cancel_row_event}"'
                         f' dj-value-value="{escape(row_id)}">Cancel</button>'
                         f"</td>"
@@ -1890,6 +1893,8 @@ class DataTableHandler:
         has_stats = any(isinstance(col, dict) and col.get("stats", False) for col in columns)
         if has_stats and column_stats:
             stat_cells = []
+            if row_drag:
+                stat_cells.append("<td></td>")
             if expandable:
                 stat_cells.append("<td></td>")
             if selectable:
@@ -1910,6 +1915,7 @@ class DataTableHandler:
                         stat_cells.append('<td class="data-table-stats-cell">-</td>')
                 else:
                     stat_cells.append("<td></td>")
+            stat_cells.extend(["<td></td>"] * num_computed)
             if editable_rows:
                 stat_cells.append("<td></td>")
             tfoot_html = (
@@ -1966,6 +1972,7 @@ class DataTableHandler:
                     )
                 else:
                     agg_cells.append("<td></td>")
+            agg_cells.extend(["<td></td>"] * num_computed)
             if editable_rows:
                 agg_cells.append("<td></td>")
             agg_row = f'<tr class="data-table-footer-row">{"".join(agg_cells)}</tr>'
@@ -2486,7 +2493,9 @@ def _nav_key_matches(key: str, active: object) -> bool:
         item_id, href = _json.loads(bytes.fromhex(key).decode("utf-8"))
     except (ValueError, TypeError):
         return False
-    return bool(active) and (bool(item_id and item_id == active) or bool(href and href == active))
+    return bool(active) and (
+        bool(item_id and str(item_id) == str(active)) or bool(href and href == active)
+    )
 
 
 class NavItemHandler:

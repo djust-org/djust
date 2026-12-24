@@ -61,6 +61,15 @@ describe('#3310 -- nonce on the style a live preset switch creates', () => {
         expect(style.getAttribute('nonce')).toBe('from-critical');
     });
 
+    it('takes the place of the inline critical CSS, whose unlayered tokens would win', () => {
+        const dom = createDom('<style data-djust-theme-critical nonce="n">a{}</style><style id="mine"></style>', 'n');
+        dom.window.djustTheme.setPresetWithoutReload('rose', CSS);
+        dom.window.djustTheme.setPresetWithoutReload('blue', CSS + 'b{}');
+        const styles = Array.from(dom.window.document.querySelectorAll('style'));
+        expect(styles.map(style => style.id)).toEqual(['djust-theme-css', 'mine']);
+        expect(styles[0].textContent).toBe(CSS + 'b{}');
+    });
+
     it('reuses the server-rendered nonced <style id> in place (no second element)', () => {
         const dom = createDom('<style id="djust-theme-css" data-djust-theme nonce="n1">old{}</style>', 'n1');
         dom.window.djustTheme.setPresetWithoutReload('rose', CSS);

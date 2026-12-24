@@ -370,8 +370,13 @@
                         styleElement.textContent = css;
                     }
                 } else if (css) {
-                    // Create style element if it doesn't exist
-                    document.head.appendChild(this._createThemeStyle(css, null));
+                    // The inline critical CSS sets the same tokens outside any
+                    // cascade layer, so it would win over the new ones: the
+                    // full CSS, which contains it, takes its place.
+                    const critical = document.querySelector('style[data-djust-theme-critical]');
+                    const newStyle = this._createThemeStyle(css, critical);
+                    if (critical) critical.replaceWith(newStyle);
+                    else document.head.appendChild(newStyle);
                 }
 
                 // Dispatch event

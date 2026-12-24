@@ -48,7 +48,7 @@ class FileDropzone(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
         e_name = html.escape(self.name)
-        e_label = html.escape(self.label)
+        e_label = html.escape(str(self.label))
         e_accept = html.escape(self.accept)
         label_html = f'<label class="form-label">{e_label}</label>' if self.label else ""
         multiple_attr = " multiple" if self.multiple else ""

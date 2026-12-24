@@ -45,7 +45,7 @@ class Sheet(Component):
     def _render_custom(self) -> str:
         """Render the sheet HTML."""
         e_side = html.escape(self.side)
-        e_title = html.escape(self.title)
+        e_title = html.escape(str(self.title))
         close_attrs = self.event_attrs(self.close_event)
         open_attr = ' data-open="true"' if self.is_open else ""
         cls = f"sheet sheet-{e_side}"

@@ -107,7 +107,7 @@ class TimePicker(Component):
         if self.label:
             parts.append(
                 f'<label class="dj-time-picker__label" for="{e_name}">'
-                f"{html.escape(self.label)}</label>"
+                f"{html.escape(str(self.label))}</label>"
             )
 
         ea = self.event_attrs(self.event, trigger="change")
@@ -116,7 +116,7 @@ class TimePicker(Component):
 
         # Hidden input for form value
         parts.append(
-            f'<input type="hidden" name="{e_name}" value="{html.escape(self.value)}"{event_attr}>'
+            f'<input type="hidden" name="{e_name}" value="{html.escape(str(self.value))}"{event_attr}>'
         )
 
         # Hour select

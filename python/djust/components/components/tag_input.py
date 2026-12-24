@@ -57,8 +57,8 @@ class TagInput(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
         e_name = html.escape(self.name)
-        e_label = html.escape(self.label)
-        e_placeholder = html.escape(self.placeholder)
+        e_label = html.escape(str(self.label))
+        e_placeholder = html.escape(str(self.placeholder))
         dj_event = self.event or self.name
         label_html = f'<label class="form-label">{e_label}</label>' if self.label else ""
         tag_parts = []

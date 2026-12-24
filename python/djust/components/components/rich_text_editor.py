@@ -55,9 +55,9 @@ class RichTextEditor(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
         e_name = html.escape(self.name)
-        e_placeholder = html.escape(self.placeholder)
+        e_placeholder = html.escape(str(self.placeholder))
         e_height = html.escape(safe_css_length(self.height, "200px"))
-        e_label = html.escape(self.label)
+        e_label = html.escape(str(self.label))
         label_html = f'<label class="form-label">{e_label}</label>' if self.label else ""
         return (
             f'<div class="form-group">{label_html}'

@@ -47,19 +47,23 @@ class EmptyState(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
         icon_html = (
-            f'<div class="empty-state-icon">{html.escape(self.icon)}</div>' if self.icon else ""
+            f'<div class="empty-state-icon">{html.escape(str(self.icon))}</div>'
+            if self.icon
+            else ""
         )
         title_html = (
-            f'<h3 class="empty-state-title">{html.escape(self.title)}</h3>' if self.title else ""
+            f'<h3 class="empty-state-title">{html.escape(str(self.title))}</h3>'
+            if self.title
+            else ""
         )
         desc_html = (
-            f'<p class="empty-state-description">{html.escape(self.description)}</p>'
+            f'<p class="empty-state-description">{html.escape(str(self.description))}</p>'
             if self.description
             else ""
         )
         action_html = ""
         if self.action_label:
-            e_label = html.escape(self.action_label)
+            e_label = html.escape(str(self.action_label))
             action_html = (
                 f'<button class="btn btn-primary empty-state-action" '
                 f"{self.event_attrs(self.action_event)}>{e_label}</button>"

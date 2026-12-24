@@ -78,20 +78,4 @@
             `;
         }
 
-        toggleExpand(headerElement) {
-            const item = headerElement.parentElement;
-            const details = item.querySelector('.variable-details');
-            const icon = headerElement.querySelector('.expand-icon');
-
-            if (details.style.display === 'none') {
-                details.style.display = 'block';
-                icon.textContent = '▼';
-                item.classList.add('expanded');
-            } else {
-                details.style.display = 'none';
-                icon.textContent = '▶';
-                item.classList.remove('expanded');
-            }
-        }
-
         // Event capture methods

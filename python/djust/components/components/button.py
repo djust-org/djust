@@ -195,7 +195,7 @@ class Button(Component):
             )
 
         # Label
-        content_parts.append(f'<span class="dj-btn-label">{html.escape(self.label)}</span>')
+        content_parts.append(f'<span class="dj-btn-label">{html.escape(str(self.label))}</span>')
 
         # Icon (right position)
         if self.icon and self.icon_position == "right":

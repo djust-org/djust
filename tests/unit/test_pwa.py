@@ -7,8 +7,8 @@ Tests the templatetags in djust_pwa.py and the generate_sw management command.
 import json
 import os
 import tempfile
-from html import unescape
 from io import StringIO
+from urllib.parse import unquote
 
 from django.template import Template, Context
 from django.test import override_settings
@@ -30,7 +30,7 @@ class TestDjustPwaManifest:
         assert "data:application/manifest+json," in result
 
         # Parse the manifest JSON from the data URI
-        manifest_json = unescape(result.split("data:application/manifest+json,")[1].split('"')[0])
+        manifest_json = unquote(result.split("data:application/manifest+json,")[1].split('"')[0])
         manifest = json.loads(manifest_json)
 
         assert manifest["name"] == "djust App"
@@ -53,7 +53,7 @@ class TestDjustPwaManifest:
         assert '<meta name="theme-color" content="#ff5500">' in result
 
         # Parse manifest
-        manifest_json = unescape(result.split("data:application/manifest+json,")[1].split('"')[0])
+        manifest_json = unquote(result.split("data:application/manifest+json,")[1].split('"')[0])
         manifest = json.loads(manifest_json)
 
         assert manifest["name"] == "My App"
@@ -74,7 +74,7 @@ class TestDjustPwaManifest:
         template = Template("{% load djust_pwa %}{% djust_pwa_manifest %}")
         result = template.render(Context({}))
 
-        manifest_json = unescape(result.split("data:application/manifest+json,")[1].split('"')[0])
+        manifest_json = unquote(result.split("data:application/manifest+json,")[1].split('"')[0])
         manifest = json.loads(manifest_json)
 
         assert manifest["name"] == "Settings App"
@@ -87,7 +87,7 @@ class TestDjustPwaManifest:
             template = Template('{% load djust_pwa %}{% djust_pwa_manifest name="Explicit Name" %}')
             result = template.render(Context({}))
 
-            manifest_json = unescape(
+            manifest_json = unquote(
                 result.split("data:application/manifest+json,")[1].split('"')[0]
             )
             manifest = json.loads(manifest_json)
@@ -99,7 +99,7 @@ class TestDjustPwaManifest:
         template = Template("{% load djust_pwa %}{% djust_pwa_manifest %}")
         result = template.render(Context({}))
 
-        manifest_json = unescape(result.split("data:application/manifest+json,")[1].split('"')[0])
+        manifest_json = unquote(result.split("data:application/manifest+json,")[1].split('"')[0])
         manifest = json.loads(manifest_json)
 
         assert "icons" in manifest

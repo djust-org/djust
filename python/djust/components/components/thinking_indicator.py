@@ -61,7 +61,7 @@ class ThinkingIndicator(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
 
-        e_label = html.escape(self.label) if self.label else ""
+        e_label = html.escape(str(self.label)) if self.label else ""
 
         if safe_status == "thinking":
             anim = (

@@ -160,8 +160,8 @@ class MarkdownEditor(Component):
         class_str = " ".join(classes)
 
         e_name = html.escape(self.name)
-        e_value = html.escape(self.value)
-        e_placeholder = html.escape(self.placeholder)
+        e_value = html.escape(str(self.value))
+        e_placeholder = html.escape(str(self.placeholder))
 
         disabled_attr = " disabled" if self.disabled else ""
         ea = self.event_attrs(self.event, trigger="input")

@@ -58,6 +58,8 @@ class PaginationComponent(LiveComponent):
         # Calculate total_pages from total_items if not provided
         if self.total_items and not kwargs.get("total_pages"):
             self.total_pages = (self.total_items + self.items_per_page - 1) // self.items_per_page
+        # An empty result is one empty page, as Django's Paginator has it.
+        self.total_pages = max(1, self.total_pages or 1)
 
     def get_context(self) -> Dict[str, Any]:
         """Get pagination context"""

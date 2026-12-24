@@ -1,11 +1,4 @@
 
-        formatBytes(bytes) {
-            if (bytes === null || bytes === undefined) return 'N/A';
-            if (bytes < 1024) return bytes + ' B';
-            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-        }
-
         renderStateSizeSection() {
             const debugInfo = window.DJUST_DEBUG_INFO;
             if (!debugInfo || !debugInfo.state_sizes) return '';
@@ -104,7 +97,7 @@
 
                             return `
                                 <div class="state-entry ${hasChanges ? 'has-changes' : ''} ${isExpanded ? 'expanded' : ''}" data-index="${index}">
-                                    <div class="state-entry-header" onclick="window.djustDebugPanel.toggleStateEntry(${index})">
+                                    <div class="state-entry-header" onclick="window.djustDebugPanel.toggleStateEntry(${origIndex})">
                                         <span class="expand-icon">▶</span>
                                         <span class="state-trigger ${entry.trigger === 'mount' ? 'trigger-mount' : 'trigger-event'}">
                                             ${entry.trigger === 'mount' ? '🚀' : '⚡'} ${entry.trigger}

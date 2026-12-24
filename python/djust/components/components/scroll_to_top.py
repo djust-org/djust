@@ -54,8 +54,8 @@ class ScrollToTop(Component):
             classes.append(html.escape(self.custom_class))
         class_str = " ".join(classes)
 
-        e_threshold = html.escape(self.threshold)
-        e_label = html.escape(self.label)
+        e_threshold = html.escape(str(self.threshold))
+        e_label = html.escape(str(self.label))
 
         return (
             f'<button class="{class_str}" '

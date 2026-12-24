@@ -41,7 +41,7 @@ class ScrollArea(Component):
         cls = "dj-scroll-area"
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
-        e_label = html.escape(self.label)
+        e_label = html.escape(str(self.label))
         e_max = html.escape(safe_css_length(self.max_height, "400px"))
         return (
             f'<div class="{cls}" role="region" aria-label="{e_label}"'

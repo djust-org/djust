@@ -173,6 +173,6 @@ class Badge(Component):
             classes.append(html.escape(self.custom_class))
 
         class_str = " ".join(classes)
-        label_escaped = html.escape(self.label)
+        label_escaped = html.escape(str(self.label))
 
         return f'<span class="{class_str}">{label_escaped}</span>'

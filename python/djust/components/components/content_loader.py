@@ -90,7 +90,7 @@ class ContentLoader(Component):
         e_event = html.escape(self.loading_event)
 
         if self.error:
-            e_error = html.escape(self.error)
+            e_error = html.escape(str(self.error))
             retry_html = ""
             if self.error_event:
                 retry_html = f'<button class="dj-content-loader__retry" {self.event_attrs(self.error_event)}>Retry</button>'

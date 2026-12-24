@@ -43,7 +43,7 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from djust._class_snapshot import namespace as _class_namespace
 from djust._exposure import ProviderContract
 from djust._exposure_providers import provide_context, require_mixin_before_view
-from djust.components.utils import format_cell, interpolate_color_gradient
+from djust.components.utils import format_cell, interpolate_color_gradient, table_column
 from djust.decorators import event_handler
 
 __all__ = ["DataTableMixin"]
@@ -697,24 +697,48 @@ class DataTableMixin:
         """Handle column reorder. value is comma-separated column keys.
 
         The columns are rendered in the new order: the browser sends the order and leaves the
-        table to this render. A column the value does not name keeps its place after the others.
+        table to this render. A column the value does not name keeps its place.
         """
         new_order = [k.strip() for k in str(value).split(",") if k.strip()]
+        # The page sends the columns it shows: they take the places the shown
+        # columns had, and a hidden one keeps its own.
+        order = [key for key, _col in self._table_arranged_columns()]
+        new_order = [key for key in dict.fromkeys(new_order) if key in order]
         if new_order:
-            self.table_column_order = new_order
-            rank = {key: position for position, key in enumerate(new_order)}
-
-            def position(column: Any) -> int:
-                key = column.get("key", column) if isinstance(column, dict) else column
-                return rank.get(str(key), len(rank))
-
-            self.table_columns = sorted(self.table_columns or [], key=position)
+            moved = iter(new_order)
+            self.table_column_order = [next(moved) if key in new_order else key for key in order]
+            self.table_columns = [col for _key, col in self._table_arranged_columns()]
 
     @event_handler()
     def on_table_visibility(self, value: Any, **kwargs: Any) -> None:
         """Handle column visibility toggle. value is comma-separated visible keys."""
         visible = [k.strip() for k in str(value).split(",") if k.strip()]
-        self.table_visible_columns = visible
+        self.table_column_order = [key for key, _col in self._table_arranged_columns()]
+        self.table_visible_columns = [key for key in self.table_column_order if key in visible]
+
+    def _table_arranged_columns(self) -> List[Tuple[str, Any]]:
+        """``(key, column)`` of ``table_columns`` in the order the user gave them; a
+        column added since then comes last."""
+        columns = []
+        for col in self.table_columns or []:
+            read = table_column(col)
+            columns.append((str(read.get("key", "") if isinstance(read, dict) else read), col))
+        place = {str(key): i for i, key in enumerate(self.table_column_order)}
+        return sorted(columns, key=lambda item: place.get(item[0], len(place)))
+
+    def _table_drawn_columns(self) -> List[Any]:
+        """``table_columns`` as the user arranged them, a switched-off one marked ``hidden``."""
+        # Only a column that was on the menu can have been switched off there.
+        hidden = {str(key) for key in self.table_column_order}
+        hidden -= {str(key) for key in self.table_visible_columns}
+        drawn: List[Any] = []
+        for key, col in self._table_arranged_columns():
+            if key in hidden:
+                read = table_column(col)
+                fields = read if isinstance(read, dict) else {"key": col, "label": col}
+                col = {**fields, "hidden": True}
+            drawn.append(col)
+        return drawn
 
     @event_handler()
     def on_table_density(self, value: Any, **kwargs: Any) -> None:
@@ -734,7 +758,10 @@ class DataTableMixin:
     def on_table_row_save(self, value: Any, **kwargs: Any) -> None:
         """Handle saving an edited row. Override handle_row_save to persist."""
         row_id = str(value)
-        self.handle_row_save(row_id, kwargs)
+        # The row's inputs are named ``cell_<column>``, so that a column may be
+        # called like the event's own arguments.
+        data = {name[5:]: text for name, text in kwargs.items() if name.startswith("cell_")}
+        self.handle_row_save(row_id, data)
         if row_id in self.table_editing_rows:
             self.table_editing_rows.remove(row_id)
 
@@ -746,7 +773,12 @@ class DataTableMixin:
             self.table_editing_rows.remove(row_id)
 
     def handle_row_save(self, row_key: str, data: Dict[str, Any]) -> None:
-        """Override this to persist row edits. Called by on_table_row_save."""
+        """Override this to persist row edits. Called by on_table_row_save.
+
+        ``data`` maps each shown column's key to the text in its input (``""`` for an
+        emptied one, and for a value that was ``None``). The keys come from the browser, so
+        take the columns you expect instead of writing every key to the row.
+        """
         pass
 
     # ── Phase 3 Event Handlers ──
@@ -1349,7 +1381,7 @@ class DataTableMixin:
             return _PRE_MOUNT_TABLE_CONTEXT
         return {
             "rows": self.table_rows,
-            "columns": self.table_columns,
+            "columns": self._table_drawn_columns(),
             "sort_by": self.table_sort_by,
             "sort_desc": self.table_sort_desc,
             "sort_event": self.table_sort_event,

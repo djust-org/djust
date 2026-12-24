@@ -66,7 +66,7 @@ class CronInput(Component):
             cls += f" {html.escape(self.custom_class)}"
 
         e_name = html.escape(self.name)
-        e_value = html.escape(self.value)
+        e_value = html.escape(str(self.value))
 
         parts = self.value.split()
         while len(parts) < 5:

@@ -93,9 +93,9 @@ class ApprovalGate(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
 
-        e_msg = html.escape(self.message)
-        e_approve_lbl = html.escape(self.approve_label)
-        e_reject_lbl = html.escape(self.reject_label)
+        e_msg = html.escape(str(self.message))
+        e_approve_lbl = html.escape(str(self.approve_label))
+        e_reject_lbl = html.escape(str(self.reject_label))
 
         risk_icon = {
             "low": (

@@ -409,8 +409,7 @@ class TestEveryComponentSelfTargetIsADecoratedRoutedHandler:
         # Every framework branch and every attribute kind contributed a control.
         assert {row[1] for row in controls} == set(_FRAMEWORKS)
         assert {row[2] for row in controls} == set(_EVENT_ATTRS)
-        # Both target shapes are represented (bare ``sort_by`` and ``toggle(1)``).
-        assert {"(" in row[3] for row in controls} == {True, False}
+        assert {"(" in row[3] for row in controls} == {False}
 
     @pytest.mark.parametrize(
         "cls,framework,attr,target,tag,routed_id,component_id",
@@ -436,9 +435,12 @@ class TestEveryComponentSelfTargetIsADecoratedRoutedHandler:
         )
         # The params the control sends must be accepted by the handler's
         # signature (#2776: ``data-column`` vs ``column_key``). Call-form args
-        # are positional, as the client sends them (``_args``); a bare ``value``
-        # argument on dj-change/dj-input is the element's value.
+        # are positional, as the client sends them (``_args``). A dj-change /
+        # dj-input also sends the element's value as ``value`` to a handler that
+        # declares it, so ``select(value)`` there passes it twice.
         params = _client_params(dict(_ATTR.findall(tag)))
+        if attr != "dj-click" and "value" in inspect.signature(handler).parameters:
+            params.setdefault("value", "1")
         positional = [a.strip().strip("'\"") for a in args.split(",")] if args else []
         result = validate_handler_params(
             handler,

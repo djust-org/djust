@@ -13,7 +13,7 @@
       "hashes": [
         {
           "alg": "SHA-384",
-          "content": "7c3491a6315f4160c3a52efe98dd9368b144412eec29a7f2bcf728b4ffdb3ecc7ff28639e8ee7b6f1e760a3d02e7f071"
+          "content": "8661898cb1bd145cfabe3d0174f932289e56fcf60ea44e3719219aa525ec1b45bce4301c3f1b60d6c1cb617146d9c298"
         }
       ],
       "name": "admin-css",
@@ -2198,7 +2198,7 @@
     "properties": [
       {
         "name": "djust:manifest-digest",
-        "value": "3f6651ed16ce69b0fc8d5c6b2c76400065f221a467d1b2eb88667bedcc1bb975"
+        "value": "9cb51719cda8acd6a9fc9188d34c64c89a552405c0ee95514906f22dedc83800"
       }
     ],
     "tools": {

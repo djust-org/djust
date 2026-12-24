@@ -45,7 +45,7 @@ class TableOfContents(Component):
         cls = "toc"
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
-        e_title = html.escape(self.title)
+        e_title = html.escape(str(self.title))
         items_html = ""
         for item in self.items:
             if not isinstance(item, dict):

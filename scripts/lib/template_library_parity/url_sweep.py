@@ -1143,7 +1143,17 @@ def component_holes(cells: Iterable[ComponentCell]) -> dict[tuple[str, str, str,
 
 #: The theming tags whose ``**attrs`` reach the element as ``name="value"`` pairs (pinned against
 #: the templates that print ``{{ extra_attrs }}`` by ``test_theming_url_hardening_3749.py``).
-PASSTHROUGH_TAGS = frozenset({"theme_button", "theme_input", "theme_select", "theme_progress"})
+PASSTHROUGH_TAGS = frozenset(
+    {
+        "theme_button",
+        "theme_input",
+        "theme_select",
+        "theme_progress",
+        "theme_textarea",
+        "theme_checkbox",
+        "theme_radio",
+    }
+)
 
 #: Names the scanner reads as URL attributes that theming deliberately does NOT judge, with the
 #: decision (#3765). HTML URL attributes that no browser follows on the elements these tags print

@@ -94,7 +94,7 @@
                                 ${hasPayload ? `
                                     <div class="network-details" style="display: none;">
                                         <div class="network-payload">
-                                            <button class="network-copy-btn" onclick="window.djustDebugPanel.copyNetworkPayload(this, ${index})">Copy JSON</button>
+                                            <button class="network-copy-btn" onclick="window.djustDebugPanel.copyNetworkPayload(this, ${messages.indexOf(msg)})">Copy JSON</button>
                                             <pre>${payloadJson}</pre>
                                         </div>
                                     </div>

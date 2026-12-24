@@ -173,7 +173,7 @@ class RichSelect(Component):
     def _render_custom(self) -> str:
         """Render the rich select HTML."""
         e_name = html.escape(self.name)
-        e_placeholder = html.escape(self.placeholder)
+        e_placeholder = html.escape(str(self.placeholder))
         disabled_attr = " disabled" if self.disabled else ""
         disabled_cls = " rich-select--disabled" if self.disabled else ""
 
@@ -218,7 +218,9 @@ class RichSelect(Component):
             )
 
         label_html = (
-            f'<label class="form-label">{html.escape(self.label)}</label>' if self.label else ""
+            f'<label class="form-label">{html.escape(str(self.label))}</label>'
+            if self.label
+            else ""
         )
 
         # Opening, closing and keyboard toggling are the client bundle's
@@ -236,7 +238,7 @@ class RichSelect(Component):
         return (
             f'<div class="rich-select{disabled_cls}">'
             f"{label_html}"
-            f'<input type="hidden" name="{e_name}" value="{html.escape(self.value)}">'
+            f'<input type="hidden" name="{e_name}" value="{html.escape(str(self.value))}">'
             f'<div class="rich-select-trigger{trigger_variant_cls}" '
             f'tabindex="{tabindex}" role="combobox" aria-controls="{listbox_id}" '
             f'aria-expanded="false" aria-haspopup="listbox"{aria_field}{aria_disabled}{disabled_attr}>'

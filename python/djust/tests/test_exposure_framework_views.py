@@ -902,9 +902,9 @@ def _generated_view_sources() -> dict[str, str]:
         "view_class": "PostLiveView",
         "q_import": "",
         "search_filter": "            pass\n",
-        "create_params": "",
+        "form_import": "",
+        "form_class": "",
         "create_body": "        pass\n",
-        "update_params": "",
         "update_body": "        pass\n",
     }
     sources["gen_live:html"] = G.VIEWS_PY_TEMPLATE % gen_live

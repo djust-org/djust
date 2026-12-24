@@ -50,6 +50,13 @@ class _FieldIds(NamedTuple):
     invalid: bool
 
 
+def _wants_label(options: Dict[str, Any]) -> bool:
+    """Whether to draw the label: ``render_label`` for one field, ``render_labels`` as the form
+    tags name it, else the ``render_labels`` setting."""
+    default = options.get("render_labels", config.get("render_labels", True))
+    return bool(options.get("render_label", default))
+
+
 class FrameworkAdapter(ABC):
     """
     Abstract base class for CSS framework adapters.
@@ -172,10 +179,18 @@ class BaseAdapter(FrameworkAdapter):
         )
         kwargs = {**kwargs, "_dj_ids": ids}
 
+        if field_type == "hidden":
+            # No label, help text or wrapper: there is nothing to see.
+            hidden = {"type": "hidden", "name": field_name, "id": control_id}
+            hidden["value"] = "" if value is None else str(value)
+            self._merge_widget_attrs(field, hidden)
+            errors_html = self.render_errors(errors, error_id=ids.error) if show_errors else ""
+            return self._build_tag("input", hidden) + errors_html
+
         wrapper_class = kwargs.get("wrapper_class", self.css_class("wrapper"))
         html = f'<div class="{escape(wrapper_class)}">' if wrapper_class else "<div>"
 
-        render_label = kwargs.get("render_label", config.get("render_labels", True))
+        render_label = _wants_label(kwargs)
 
         # Widget. A checkbox carries its own label, and a choice group names
         # itself with a <legend>, so neither gets the label above the control.
@@ -337,6 +352,21 @@ class BaseAdapter(FrameworkAdapter):
                 if "type" in judged:
                     return str(judged["type"])
 
+        # A widget that is a different kind of control from the field class's own.
+        if isinstance(widget, forms.HiddenInput):
+            return "hidden"
+        if not isinstance(field, (forms.ChoiceField, forms.BooleanField)):
+            if isinstance(widget, forms.CheckboxSelectMultiple):
+                return "checkbox_multiple"
+            if isinstance(widget, forms.RadioSelect):
+                return "radio"
+            if isinstance(widget, forms.Select):
+                return "select"
+            if isinstance(widget, forms.Textarea):
+                return "textarea"
+            if isinstance(widget, (forms.FileInput, forms.URLInput)):
+                return str(widget.input_type)
+
         # Check EmailField before CharField (EmailField inherits from CharField)
         if isinstance(field, forms.EmailField):
             return "email"
@@ -363,8 +393,15 @@ class BaseAdapter(FrameworkAdapter):
             return "date"
         elif isinstance(field, forms.DateTimeField):
             return "datetime-local"
+        elif isinstance(field, forms.TimeField):
+            return "time"
         else:
             return "text"
+
+    @staticmethod
+    def _field_choices(field: forms.Field) -> Any:
+        """The choices to draw: the field's, or its widget's (``CharField(widget=Select(...))``)."""
+        return getattr(field, "choices", None) or getattr(field.widget, "choices", ())
 
     def _label_text(self, field: forms.Field, field_name: str, **kwargs: Any) -> str:
         return str(kwargs.get("label", field.label or field_name.replace("_", " ").title()))
@@ -404,6 +441,8 @@ class BaseAdapter(FrameworkAdapter):
             attrs["class"] = field_class
         if field.required:
             attrs["required"] = "required"
+        if field.disabled:
+            attrs["disabled"] = "disabled"
         self._aria_attrs(ids, attrs)
         if kwargs.get("auto_validate", config.get("auto_validate_on_change", True)):
             attrs[kwargs.get("dom_event", "dj-change")] = kwargs.get("event_name", "validate_field")
@@ -421,10 +460,11 @@ class BaseAdapter(FrameworkAdapter):
             return self._render_select(field, field_name, value, has_errors, attrs)
         else:
             attrs["type"] = field_type
-            # Only an absent value is an empty input: ``0`` is a stored value, and a blank
-            # input would save it as NULL.
-            blank = value is None or value is False or (hasattr(value, "__len__") and not value)
-            attrs["value"] = "" if blank else str(value)
+            if field_type != "file":  # a browser ignores one, and it would name the stored file
+                # Only an absent value is an empty input: ``0`` is a stored value, and a blank
+                # input would save it as NULL.
+                blank = value is None or value is False or (hasattr(value, "__len__") and not value)
+                attrs["value"] = "" if blank else str(value)
             # Merge widget.attrs (placeholder, pattern, min, max, etc.) —
             # existing keys (type, value, name, id, class, dj-change) take
             # precedence over widget defaults.
@@ -459,7 +499,7 @@ class BaseAdapter(FrameworkAdapter):
         has_errors: bool,
         attrs: Dict[str, str],
     ) -> str:
-        choices = list(field.choices)
+        choices = list(self._field_choices(field))
         selected = self._selected_values(value)
 
         def option(choice_value: Any, choice_label: Any) -> str:
@@ -500,6 +540,8 @@ class BaseAdapter(FrameworkAdapter):
             attrs["checked"] = "checked"
         if field.required:
             attrs["required"] = "required"
+        if field.disabled:
+            attrs["disabled"] = "disabled"
         self._aria_attrs(ids, attrs)
         if kwargs.get("auto_validate", config.get("auto_validate_on_change", True)):
             attrs[kwargs.get("dom_event", "dj-change")] = kwargs.get("event_name", "validate_field")
@@ -545,11 +587,11 @@ class BaseAdapter(FrameworkAdapter):
         ``dj-radio-option`` / ``dj-checkbox-option`` on each choice, and
         ``dj-radio-group--<variant>`` with ``group_variant="segmented"``.
         """
-        if not hasattr(field, "choices"):
+        if not hasattr(field, "choices") and not hasattr(field.widget, "choices"):
             return "<!-- ERROR: Radio field must have choices -->"
 
         radio = field_type == "radio"
-        render_label = kwargs.get("render_label", config.get("render_labels", True))
+        render_label = _wants_label(kwargs)
         kind = "radio" if radio else "checkbox"
         ids: Optional[_FieldIds] = kwargs.get("_dj_ids")
         group_id = ids.control if ids else f"id_{field_name}"
@@ -594,7 +636,9 @@ class BaseAdapter(FrameworkAdapter):
 
         selected = self._selected_values(value)
         live = kwargs.get("auto_validate", config.get("auto_validate_on_change", True))
-        for index, (choice_value, choice_label) in enumerate(self._flat_choices(field.choices)):
+        for index, (choice_value, choice_label) in enumerate(
+            self._flat_choices(self._field_choices(field))
+        ):
             raw = "" if choice_value is None else str(choice_value)
             option_id = f"{group_id}_{index}"
             attrs: Dict[str, str] = {
@@ -611,6 +655,8 @@ class BaseAdapter(FrameworkAdapter):
                 # One radio of the group must be checked. (On a checkbox
                 # group ``required`` would demand every box.)
                 attrs["required"] = "required"
+            if field.disabled:
+                attrs["disabled"] = "disabled"
             if live and (radio or kwargs.get("dom_event")):
                 # The client sends ``field`` (this input's name) and ``value``
                 # (the checked radio's value): exactly what validate_field takes.
