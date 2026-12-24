@@ -1,7 +1,8 @@
 """What a template reads off the rows of a QuerySet, against Django's engine.
 
 ``DjustTemplateBackend`` turns a QuerySet into rows of plain data before the Rust engine sees it.
-A ``.values()`` row came out empty: its keys are not attributes.
+A ``.values()`` row came out empty (its keys are not attributes), and a ``Decimal`` or a ``UUID``
+came out as text, so ``{% if r.price > 5 %}`` was false for every row.
 """
 
 from __future__ import annotations
@@ -108,3 +109,56 @@ def test_projection_rows_on_the_backend(items, source, expected) -> None:
         }
 
     assert _same_as_django(_backend_render, source, context).startswith(expected)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("{% for r in rows %}{% if r.price > 5 %}{{ r.name }},{% endif %}{% endfor %}", "ink,pad,"),
+        ("{% for r in rows %}{% if r.price > limit %}{{ r.name }},{% endif %}{% endfor %}", "ink,"),
+        (
+            "{% for r in rows %}{% if r.price == pen.price %}{{ r.name }}{% endif %}{% endfor %}",
+            "pen",
+        ),
+        (
+            "{% for r in rows %}{% if r.doubled > 10 %}{{ r.name }},{% endif %}{% endfor %}",
+            "ink,pad,",
+        ),
+        ("{% for r in rows %}{% if r.halved > 5 %}{{ r.name }},{% endif %}{% endfor %}", "ink,"),
+        ("{% for r in rows %}{% if r.prices.1 > 20 %}{{ r.name }},{% endif %}{% endfor %}", "ink,"),
+        ("{% for r in rows %}{% if r.ref == ref %}{{ r.name }}{% endif %}{% endfor %}", "pen"),
+        ("{% for r in rows %}{% if r.ref == pen.ref %}{{ r.name }}{% endif %}{% endfor %}", "pen"),
+        ("{% for r in rows %}{% if r.ref in refs %}{{ r.name }}{% endif %}{% endfor %}", "pen"),
+        ("{% for r in rows %}{{ r.price|add:1 }},{% endfor %}", "5,13,6,"),
+        ("{% for r in rows %}{{ r.price|stringformat:'.1f' }},{% endfor %}", "4.5,12.0,5.5,"),
+        ("{% for r in rows %}{{ r.price }} {{ r.ref }},{% endfor %}", f"4.50 {REF},"),
+        (
+            "{% for s in shelves %}{% for r in s.items.all %}{% if r.price > 5 %}{{ r.name }},"
+            "{% endif %}{% endfor %}{% endfor %}",
+            "pad,ink,",
+        ),
+    ],
+)
+def test_decimals_and_uuids_compare_on_the_backend(items, source, expected) -> None:
+    def context() -> dict:
+        return {
+            "rows": items.all(),
+            "limit": Decimal("5.5"),
+            "pen": RowItem.objects.get(name="pen"),
+            "ref": REF,
+            "refs": [REF],
+            "shelves": RowShelf.objects.order_by("pk"),
+        }
+
+    assert _same_as_django(_backend_render, source, context).startswith(expected)
+
+
+def test_a_custom_callable_still_gets_the_rows_as_dicts(items) -> None:
+    """``value["name"]`` works in a filter handed a QuerySet's rows on the backend."""
+    from djust._rust import serialize_queryset
+
+    rows = serialize_queryset(list(items), ["name", "price", "ref"], keep_types=True)
+    assert rows[0] == {"name": "pen", "price": Decimal("4.50"), "ref": str(REF)}
+    # A LiveView's rows go to the client: text, as before.
+    rows = serialize_queryset(list(items), ["name", "price", "ref"])
+    assert rows[0] == {"name": "pen", "price": "4.50", "ref": str(REF)}

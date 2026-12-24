@@ -506,8 +506,11 @@ class DjustTemplate:
 
             # Serialize with Rust (5-10x faster)
             # The same row cap the LiveView path passes (#3788, #1646).
+            # These rows are only rendered, never sent to a client or stored, so a
+            # Decimal stays what it is: as text, ``{% if r.price > 5 %}``
+            # was false for every row.
             items = list(queryset)
-            result = serialize_queryset(items, paths_for_var, all_row_cap())
+            result = serialize_queryset(items, paths_for_var, all_row_cap(), keep_types=True)
 
             logger.debug(
                 "[JIT] Serialized %s objects for '%s' using Rust", len(result), variable_name

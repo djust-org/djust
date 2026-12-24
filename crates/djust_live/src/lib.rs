@@ -5595,14 +5595,19 @@ fn json_value_to_py(py: Python, value: &serde_json::Value) -> PyResult<Py<PyAny>
 /// paths = ['user.email', 'user.get_full_name', 'active_leases.0.property.name', 'phone']
 /// result_list = serialize_queryset(tenants, paths)  # Returns Python list directly!
 /// ```
-#[pyfunction(name = "serialize_queryset", signature = (objects, field_paths, all_row_cap=None))]
+#[pyfunction(name = "serialize_queryset", signature = (objects, field_paths, all_row_cap=None, keep_types=false))]
 fn serialize_queryset_py(
     py: Python,
     objects: &Bound<'_, PyList>,
     field_paths: Vec<String>,
     all_row_cap: Option<usize>,
+    keep_types: bool,
 ) -> PyResult<Py<PyList>> {
     guard_panic("serialize_queryset_py", move || {
+        let rules = RowRules {
+            cap: all_row_cap,
+            keep_types,
+        };
         // Parse paths into tree structure for efficient traversal. A path the
         // template reads whole AND walks into (`groups.all` next to
         // `groups.all.name`) is marked, because the tree alone cannot tell
@@ -5618,7 +5623,7 @@ fn serialize_queryset_py(
 
         // Iterate over objects
         for obj in objects.iter() {
-            let serialized = serialize_object_with_paths(py, &obj, &path_tree, gate, all_row_cap)?;
+            let serialized = serialize_object_with_paths(py, &obj, &path_tree, gate, rules)?;
             result_list.append(serialized)?;
         }
 
@@ -6196,6 +6201,16 @@ fn call_all<'py>(value: &Bound<'py, PyAny>) -> PyResult<CalledAll<'py>> {
     }
 }
 
+/// How [`serialize_queryset_py`] builds its rows.
+#[derive(Clone, Copy)]
+struct RowRules {
+    /// At most this many rows are read per called `all` (#3788).
+    cap: Option<usize>,
+    /// Keep a `Decimal` as it is, for rows that are only rendered.
+    /// A LiveView's rows are state that goes to the client, so there they are text.
+    keep_types: bool,
+}
+
 /// The rows a called `all` yields, at most `cap` of them (#3788).
 ///
 /// A related manager's `all()` is an UNEVALUATED QuerySet, and iterating it
@@ -6399,15 +6414,15 @@ fn serialize_all_row(
     row: &Bound<'_, PyAny>,
     tree: &std::collections::HashMap<String, PathNode>,
     gate: &Bound<'_, PyAny>,
-    cap: Option<usize>,
+    rules: RowRules,
 ) -> PyResult<Py<PyAny>> {
     if row.is_instance_of::<PyDict>()
         || row.is_instance_of::<PyList>()
         || row.is_instance_of::<PyTuple>()
     {
-        queryset_template_value(row, 0)
+        queryset_template_value(row, 0, rules.keep_types)
     } else {
-        serialize_object_with_paths(py, row, tree, gate, cap)
+        serialize_object_with_paths(py, row, tree, gate, rules)
     }
 }
 
@@ -6508,7 +6523,7 @@ fn serialize_all_methods(
     queryset: &Bound<'_, PyAny>,
     nested: &std::collections::HashMap<String, PathNode>,
     gate: &Bound<'_, PyAny>,
-    cap: Option<usize>,
+    rules: RowRules,
 ) -> PyResult<Py<PyAny>> {
     let out = PyDict::new(py);
     for (name, node) in nested {
@@ -6529,9 +6544,9 @@ fn serialize_all_methods(
         }
         let shipped = match node {
             PathNode::Object(row_tree) if name == "first" || name == "last" => {
-                method_row_value(py, &value, row_tree, gate, cap)?
+                method_row_value(py, &value, row_tree, gate, rules)?
             }
-            _ => queryset_template_value(&value, 0)?,
+            _ => queryset_template_value(&value, 0, rules.keep_types)?,
         };
         out.set_item(name, shipped)?;
     }
@@ -6549,9 +6564,9 @@ fn method_row_value(
     value: &Bound<'_, PyAny>,
     row_tree: &std::collections::HashMap<String, PathNode>,
     gate: &Bound<'_, PyAny>,
-    cap: Option<usize>,
+    rules: RowRules,
 ) -> PyResult<Py<PyAny>> {
-    let row = serialize_all_row(py, value, row_tree, gate, cap)?;
+    let row = serialize_all_row(py, value, row_tree, gate, rules)?;
     if row_tree.contains_key(WHOLE_MARK)
         && !(value.is_instance_of::<PyDict>()
             || value.is_instance_of::<PyList>()
@@ -6606,7 +6621,7 @@ fn serialize_object_with_paths(
     obj: &Bound<'_, PyAny>,
     tree: &std::collections::HashMap<String, PathNode>,
     gate: &Bound<'_, PyAny>,
-    cap: Option<usize>,
+    rules: RowRules,
 ) -> PyResult<Py<PyAny>> {
     let result = PyDict::new(py);
 
@@ -6688,13 +6703,15 @@ fn serialize_object_with_paths(
                             // characters and an EMPTY relation was truthy
                             // (#3777).
                             let method_result = if attr_name == "all" {
-                                called_all_to_list(py, &method_result, cap)?
+                                called_all_to_list(py, &method_result, rules.cap)?
                             } else {
                                 method_result
                             };
                             // Method call succeeded - use the result
-                            result
-                                .set_item(attr_name, queryset_template_value(&method_result, 0)?)?;
+                            result.set_item(
+                                attr_name,
+                                queryset_template_value(&method_result, 0, rules.keep_types)?,
+                            )?;
                         }
                         Err(err) => {
                             // A call that raises something other than the
@@ -6711,7 +6728,10 @@ fn serialize_object_with_paths(
                     }
                 } else {
                     // Not callable - it's a direct attribute value
-                    result.set_item(attr_name, queryset_template_value(&attr_value, 0)?)?;
+                    result.set_item(
+                        attr_name,
+                        queryset_template_value(&attr_value, 0, rules.keep_types)?,
+                    )?;
                 }
             }
             PathNode::Object(nested_tree) => {
@@ -6724,7 +6744,7 @@ fn serialize_object_with_paths(
                         CalledAll::Called(queryset) if all_is_read_for_length(nested_tree) => {
                             result.set_item(
                                 attr_name,
-                                all_length_placeholders(py, &queryset, cap)?,
+                                all_length_placeholders(py, &queryset, rules.cap)?,
                             )?;
                             continue;
                         }
@@ -6735,16 +6755,16 @@ fn serialize_object_with_paths(
                             if all_is_read_through_methods(&queryset, nested_tree) {
                                 result.set_item(
                                     attr_name,
-                                    serialize_all_methods(py, &queryset, nested_tree, gate, cap)?,
+                                    serialize_all_methods(py, &queryset, nested_tree, gate, rules)?,
                                 )?;
                                 continue;
                             }
-                            capped_rows_or_empty(&queryset, cap)?
+                            capped_rows_or_empty(&queryset, rules.cap)?
                         }
                     };
                     let mut serialized = Vec::with_capacity(rows.len());
                     for row in &rows {
-                        serialized.push(serialize_all_row(py, row, nested_tree, gate, cap)?);
+                        serialized.push(serialize_all_row(py, row, nested_tree, gate, rules)?);
                     }
                     result.set_item(attr_name, PyList::new(py, serialized)?)?;
                     continue;
@@ -6770,7 +6790,7 @@ fn serialize_object_with_paths(
                     } else {
                         result.set_item(
                             attr_name,
-                            method_row_value(py, &value, nested_tree, gate, cap)?,
+                            method_row_value(py, &value, nested_tree, gate, rules)?,
                         )?;
                     }
                     continue;
@@ -6781,9 +6801,9 @@ fn serialize_object_with_paths(
                     || attr_value.is_instance_of::<PyList>()
                     || attr_value.is_instance_of::<PyTuple>()
                 {
-                    queryset_template_value(&attr_value, 0)?
+                    queryset_template_value(&attr_value, 0, rules.keep_types)?
                 } else {
-                    serialize_object_with_paths(py, &attr_value, nested_tree, gate, cap)?
+                    serialize_object_with_paths(py, &attr_value, nested_tree, gate, rules)?
                 };
                 result.set_item(attr_name, nested_result)?;
             }
@@ -6806,7 +6826,7 @@ fn serialize_object_with_paths(
                 let iterable = if rows_are_called_all {
                     // The index read (`all.0.name`) is the whole read of this
                     // `all`: the extractor keeps the index only then (#3862).
-                    let Some(rows) = called_all_rows_upto(&attr_value, *upto, cap)? else {
+                    let Some(rows) = called_all_rows_upto(&attr_value, *upto, rules.cap)? else {
                         continue;
                     };
                     PyList::new(py, rows)?.into_any()
@@ -6842,9 +6862,9 @@ fn serialize_object_with_paths(
                             Err(_) => continue,
                         };
                         let item_result = if rows_are_called_all {
-                            serialize_all_row(py, &item_obj, nested_tree, gate, cap)?
+                            serialize_all_row(py, &item_obj, nested_tree, gate, rules)?
                         } else {
-                            serialize_object_with_paths(py, &item_obj, nested_tree, gate, cap)?
+                            serialize_object_with_paths(py, &item_obj, nested_tree, gate, rules)?
                         };
                         list_results.push(item_result);
                     }
@@ -6860,7 +6880,11 @@ fn serialize_object_with_paths(
 
 /// Preserve native temporal values for Django filters; normalize other leaves
 /// using the existing queryset scalar conversion contract.
-fn queryset_template_value(value: &Bound<'_, PyAny>, depth: usize) -> PyResult<Py<PyAny>> {
+fn queryset_template_value(
+    value: &Bound<'_, PyAny>,
+    depth: usize,
+    keep_types: bool,
+) -> PyResult<Py<PyAny>> {
     let py = value.py();
     // Properties can return cyclic containers. Refuse before exhausting the
     // native stack, matching Python's recursion-error failure mode.
@@ -6876,7 +6900,7 @@ fn queryset_template_value(value: &Bound<'_, PyAny>, depth: usize) -> PyResult<P
         for (key, item) in pairs {
             result.set_item(
                 key.extract::<String>()?,
-                queryset_template_value(&item, depth + 1)?,
+                queryset_template_value(&item, depth + 1, keep_types)?,
             )?;
         }
         return Ok(result.into_any().unbind());
@@ -6891,7 +6915,7 @@ fn queryset_template_value(value: &Bound<'_, PyAny>, depth: usize) -> PyResult<P
     if let Some(items) = items {
         let values = items
             .iter()
-            .map(|item| queryset_template_value(item, depth + 1))
+            .map(|item| queryset_template_value(item, depth + 1, keep_types))
             .collect::<PyResult<Vec<_>>>()?;
         return Ok(PyList::new(py, values)?.into_any().unbind());
     }
@@ -6900,6 +6924,9 @@ fn queryset_template_value(value: &Bound<'_, PyAny>, depth: usize) -> PyResult<P
         || value.is_instance_of::<pyo3::types::PyTime>()
         || value.is_instance_of::<pyo3::types::PyDelta>()
     {
+        return Ok(value.clone().unbind());
+    }
+    if keep_types && djust_core::is_decimal(value) {
         return Ok(value.clone().unbind());
     }
     json_value_to_py(py, &queryset_value_to_json(value)?)
