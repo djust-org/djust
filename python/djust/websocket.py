@@ -63,6 +63,7 @@ from .change_detection import (
     deep_fingerprint,
     fingerprints_by_content,
     native_digest,
+    object_leaf,
     warn_fingerprint_truncated,
 )
 from .serialization import DjangoJSONEncoder, fast_json_loads
@@ -609,9 +610,11 @@ def _snapshot_assigns(
         elif isinstance(v, _IMMUTABLE_TYPES):
             snapshot[k] = v
         else:
-            # For other objects, just use id — reassignment is detected,
-            # in-place mutation is not (same as Phoenix LiveView).
-            snapshot[k] = vid
+            # A date, Decimal or UUID by value, any other object by identity:
+            # reassignment is detected, in-place mutation is not (same as
+            # Phoenix LiveView). Not ``id()``: a handler that assigns twice can
+            # put its second object at the first one's address.
+            snapshot[k] = object_leaf(v)
     # Streams (#3639). ``_streams`` is a framework attribute, so the walk above
     # skips it, and a handler whose ONLY effect was ``stream_insert`` /
     # ``stream_delete`` / ``stream_prune`` / ``stream_reset`` changed nothing it
@@ -1296,7 +1299,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         if not self.view_instance:
             return
 
-        from .mixins.async_work import track_async_task, track_running_async_task
+        from .mixins.async_work import spawn_async_task
 
         if event_name is _CURRENT_EVENT:
             event_name = getattr(self, "_current_event_name", None)
@@ -1313,11 +1316,12 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             # Spawn all pending tasks. Each is recorded as running until it
             # finishes, so cancel_async_all() can mark it cancelled (#2969).
             for task_name, (callback, args, kwargs) in list(tasks.items()):
-                future = asyncio.ensure_future(
-                    self._run_async_work(task_name, callback, args, kwargs, event_name=event_name)
+                spawn_async_task(
+                    self.view_instance,
+                    task_name,
+                    callback,
+                    self._run_async_work(task_name, callback, args, kwargs, event_name=event_name),
                 )
-                track_async_task(self.view_instance, future, callback)
-                track_running_async_task(self.view_instance, task_name, future)
             # Clear all scheduled tasks
             self.view_instance._async_tasks = {}
 
@@ -1396,12 +1400,12 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             return
 
         # Check if task was cancelled before starting
-        if hasattr(view, "_async_cancelled"):
-            if task_name in view._async_cancelled:
-                view._async_cancelled.discard(task_name)
-                logger.debug("Async task %s was cancelled, skipping execution", task_name)
-                await self._settle_cancelled_async(view, event_name)
-                return
+        from .mixins.async_work import consume_async_cancel, run_async_callback
+
+        if consume_async_cancel(view, task_name):
+            logger.debug("Async task %s was cancelled, skipping execution", task_name)
+            await self._settle_cancelled_async(view, event_name)
+            return
 
         # The callback starts only under current authority. Under the render
         # lock: the check stashes, then pops, the view's authorized request,
@@ -1416,10 +1420,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 self._end_explicit_turn(view)
             # cancel_async() may have arrived while this waited for the
             # lock: the callback must not start then either (#2969).
-            cancelled = getattr(view, "_async_cancelled", None)
-            cancelled_now = cancelled is not None and task_name in cancelled
-            if cancelled_now and cancelled is not None:
-                cancelled.discard(task_name)
+            cancelled_now = consume_async_cancel(view, task_name)
         if cancelled_now:
             logger.debug("Async task %s was cancelled, skipping execution", task_name)
             await self._settle_cancelled_async(view, event_name)
@@ -1433,8 +1434,6 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             # can never drift from the runtime twin (#2020, #2016 / #1646). It
             # awaits an async callback directly and thread-dispatches a sync one
             # (with the legacy coroutine-return unwrap for pre-v0.4.2 callbacks).
-            from .mixins.async_work import run_async_callback
-
             result = await run_async_callback(callback, args, kwargs, owner=view)
 
             # Teardown identity-guard (#1940, #245/#1198 commit-or-rollback /
@@ -1464,12 +1463,10 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 return
 
             # Check if task was cancelled during execution
-            if hasattr(view, "_async_cancelled"):
-                if task_name in view._async_cancelled:
-                    view._async_cancelled.discard(task_name)
-                    logger.debug("Async task %s was cancelled, skipping re-render", task_name)
-                    await self._settle_cancelled_async(view, event_name)
-                    return
+            if consume_async_cancel(view, task_name):
+                logger.debug("Async task %s was cancelled, skipping re-render", task_name)
+                await self._settle_cancelled_async(view, event_name)
+                return
 
             # Serialise on the SAME lock server_push / db_notify / _tick_once
             # use, and for the same reason: the render helper documents that its

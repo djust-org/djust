@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -501,7 +502,7 @@ def test_messages_are_escaped(queued_only):
 # -- over a real WebSocket ---------------------------------------------------
 
 
-async def _connect(session_key):
+async def _connect(session_key, url="/orders/1/"):
     from channels.testing import WebsocketCommunicator
 
     from djust.websocket import LiveViewConsumer
@@ -512,9 +513,7 @@ async def _connect(session_key):
     connected, _ = await communicator.connect()
     assert connected
     await communicator.receive_json_from()
-    await communicator.send_json_to(
-        {"type": "mount", "view": f"{MOD}.ExportView", "url": "/orders/1/"}
-    )
+    await communicator.send_json_to({"type": "mount", "view": f"{MOD}.ExportView", "url": url})
     for _ in range(8):
         frame = await communicator.receive_json_from(timeout=30)
         if legacy_type(frame) == "mount":
@@ -562,6 +561,56 @@ async def test_progress_result_and_reload_over_a_websocket(live, event):
     await _until(second, "succeeded")
     await first.disconnect()
     await second.disconnect()
+
+
+async def _connect_sse(session_key, url):
+    """The page's SSE stream: ``(session, mount frame)``."""
+    from importlib import import_module
+
+    from django.conf import settings
+
+    from djust.sse import DjustSSEStreamView, _sse_sessions
+
+    sid = str(uuid.uuid4())
+    request = RequestFactory().get(
+        f"/djust/sse/{sid}/", {"view": f"{MOD}.ExportView", "_djust_url": url}
+    )
+    request.user = AnonymousUser()
+    engine = import_module(settings.SESSION_ENGINE)
+    request.session = await sync_to_async(engine.SessionStore)(session_key)
+    await DjustSSEStreamView().get(request, session_id=sid)
+    session = _sse_sessions[sid]
+    while True:
+        frame = session.queue.get_nowait()
+        if legacy_type(frame) == "mount":
+            return session, frame
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/orders/1/", "/orders/a%20b/"])
+async def test_a_task_belongs_to_the_page_not_the_connection(live, path):
+    """Started over a socket: on its own page over HTTP, SSE and WebSocket, and on no other."""
+    socket, _ = await _connect(live, path)
+    await socket.send_json_to({"type": "event", "event": "go", "params": {}})
+    await _until(socket, "queued")
+    await socket.disconnect()
+
+    assert "export" in await sync_to_async(lambda: page(path, session=live).live_tasks)()
+    for url, shown in ((path, True), ("/orders/2/", False)):
+        socket, mounted = await _connect(live, url)
+        await socket.disconnect()
+        assert ("queued" in json.dumps(mounted)) is shown
+        stream, mounted = await _connect_sse(live, url)
+        stream.shutdown()
+        assert ("queued" in json.dumps(mounted)) is shown
+
+
+@pytest.mark.django_db
+def test_an_embedded_view_uses_the_pages_path():
+    parent, child = page("/djust/sse/x/"), page("/djust/sse/x/message/")
+    parent._djust_page_path = "/orders/1/"
+    child._parent_view = parent
+    assert child.get_live_task_scope() == "/orders/1/"
 
 
 @pytest.mark.asyncio
