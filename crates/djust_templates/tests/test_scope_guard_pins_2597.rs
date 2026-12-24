@@ -142,14 +142,14 @@ fn the_renderer_declares_reviewed_drop_guard_types() {
         .filter_map(|rest| rest.split_whitespace().next())
         .filter(|name| name.ends_with("Guard"))
         .collect();
-    // `PartialRecursionGuard` guards partial depth, unrelated to the
+    // `RecursionGuard` guards include and partial depth, unrelated to the
     // language/timezone family. It restores depth on return, error, or unwind.
     // DynamicIncludeGuard restores the dynamic include scope on unwind. Keep
     // both in this broad inventory so further Drop guards require review.
     let expected: BTreeSet<&str> = [
         "ActiveTimezoneGuard",
         "DynamicIncludeGuard",
-        "PartialRecursionGuard",
+        "RecursionGuard",
         "ScopeExitGuard",
         "UseL10nGuard",
     ]

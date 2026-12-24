@@ -1179,6 +1179,12 @@ class RequestMixin:
 
         if not service_worker_cache_eligible(self):
             response[SW_CACHE_HEADER] = SW_CACHE_NO_STORE
+        if not getattr(self, "streaming_render", False):
+            # The page is rendered. An object of the context that holds the view
+            # would keep both alive through the renderer (`_clear_live_handles`).
+            from ..websocket import _clear_live_handles
+
+            _clear_live_handles(self)
         return response
 
     def get_http_status(self) -> Optional[int]:

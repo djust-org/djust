@@ -444,6 +444,7 @@ def _attributes(view: Any, rendered: bool = False) -> Dict[str, Any]:
     cached = _cached_property_names(type(view)) if rendered else frozenset()
 
     framework: FrozenSet[str] = view.__dict__.get("_framework_attrs", frozenset())
+    framework -= view.__dict__.get("_djust_set_before_init", frozenset())
     found: Dict[str, Any] = {}
     for name, value in list(view.__dict__.items()):
         if name in framework or name in CHANGE_DETECTION_IGNORED or name in _BOOKKEEPING:

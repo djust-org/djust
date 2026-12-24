@@ -935,7 +935,9 @@ class UploadManager:
         self._configs: Dict[str, UploadConfig] = {}
         self._entries: Dict[str, UploadEntry] = {}  # ref -> UploadEntry
         self._name_to_refs: Dict[str, List[str]] = {}  # upload_name -> [refs]
-        self._temp_dir = temp_dir or tempfile.mkdtemp(prefix="djust_uploads_")
+        # Made when the first file is written: every page GET builds a manager,
+        # and only a live view is torn down.
+        self._temp_dir = temp_dir
         self._csrf_token: Optional[str] = None
         # #4118 — the event-loop timers that enforce ``timeout=``, by ref.
         self._deadline_handles: Dict[str, Any] = {}
@@ -1201,9 +1203,16 @@ class UploadManager:
             return None
 
         # Check MIME
-        if client_type and not config.validate_mime(client_type):
-            logger.warning("MIME type not accepted: %s", client_type)
-            return None
+        if client_type:
+            if not config.validate_mime(client_type):
+                logger.warning("MIME type not accepted: %s", client_type)
+                return None
+        elif config.accepted_mimes and not config.accepted_extensions:
+            # No type was sent and the slot lists types only: the extension says it.
+            guessed = mime_from_extension(client_name)
+            if guessed is None or not config.validate_mime(guessed):
+                logger.warning("No MIME type sent for %s, extension not accepted", client_name)
+                return None
 
         # Finding #20 — reject browser-executable active content (SVG, HTML,
         # XHTML, JS) by default. This gate is INDEPENDENT of the accept /
@@ -1399,6 +1408,8 @@ class UploadManager:
             logger.warning("Upload writer finalize failed for %s: %s", ref, entry.error)
             return None
 
+        if self._temp_dir is None:
+            self._temp_dir = tempfile.mkdtemp(prefix="djust_uploads_")
         if entry.finalize(self._temp_dir):
             self._drop_deadline(ref)
             return entry

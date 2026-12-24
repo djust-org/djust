@@ -241,6 +241,20 @@ def counting(monkeypatch: Any) -> Counts:
     return counts
 
 
+def _pass_the_shared_ints() -> None:
+    """Move the object serials of the fingerprints past CPython's cached ints.
+
+    An int up to 256 is one object for the whole process, so a fingerprint that
+    holds such a serial costs nothing when the state holds the same number and
+    28 bytes when it does not. The serials count up as tests run, so without
+    this the size of the baseline followed the test order.
+    """
+    from djust import change_detection
+
+    while next(change_detection._serials) <= 256:
+        pass
+
+
 @contextmanager
 def ws_settings(module: str, **extra: Any) -> Iterator[None]:
     """Allow *module*'s views, lift the event rate limit, drop tenants."""
@@ -249,6 +263,7 @@ def ws_settings(module: str, **extra: Any) -> Iterator[None]:
 
     from djust.config import config as djust_config
 
+    _pass_the_shared_ints()
     config = {k: v for k, v in settings.DJUST_CONFIG.items() if not k.startswith("TENANT_")}
     config["rate_limit"] = {"rate": 10**6, "burst": 10**6, "max_warnings": 10**6}
     try:
