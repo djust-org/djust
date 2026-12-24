@@ -124,7 +124,7 @@ await self.stream_to("output", html="<p>Processing...</p>")
 ```
 
 > **Prefer passing `html=` for a single element.** The no-`html=` form
-> re-renders the **entire** template and regex-extracts the target element —
+> re-renders the **entire** template and extracts the target element —
 > convenient, but it does a full render per call and is easy to double-write
 > against the main diff. If you already have the fragment (e.g. from
 > `render_markdown(...)`), pass it as `html=`.

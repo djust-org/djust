@@ -85,6 +85,9 @@ class Change(NamedTuple):
     unknown: bool = False
     #: Tables written only by one view's own turn, which renders them itself.
     own: Tuple[Tuple[str, Any], ...] = ()
+    #: Writes may have been missed (the listener was away): every live view reads
+    #: again, one that names its tables too. ``unknown`` alone does not reach those.
+    missed: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -348,7 +351,7 @@ class _Listener:
                 renewal = self.loop.create_task(self._renew(channel))
                 # Joining again after an outage: what was written meanwhile was sent to nobody.
                 if _registered:
-                    deliver(Change(frozenset(), unknown=True))
+                    deliver(Change(frozenset(), unknown=True, missed=True))
                 while True:
                     receive_message(await self._layer.receive(channel))
             except asyncio.CancelledError:
@@ -453,7 +456,7 @@ def _matches(view: Any, change: Change) -> Optional[Tuple[Optional[List[str]]]]:
             table for table, origin in change.own if (origin() if origin else None) is view
         }
     if named:
-        hit = written & tables
+        hit = tables if change.missed else written & tables
         return (sorted(hit),) if hit else None
     if change.unknown:
         return (None,)
@@ -638,7 +641,9 @@ def sync(target: Any, view: Any) -> None:
 def _missed_since(since: Optional[float]) -> List[Tuple[float, Change]]:
     """The batches delivered after ``since``, when the view may already have read."""
     if since is None or since <= _recent_dropped[0]:
-        return [(time.monotonic(), Change(frozenset(), unknown=True))] if _recent else []
+        return (
+            [(time.monotonic(), Change(frozenset(), unknown=True, missed=True))] if _recent else []
+        )
     return [(at, change) for at, change in _recent if at >= since]
 
 

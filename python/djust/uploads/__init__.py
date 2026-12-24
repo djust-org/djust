@@ -939,6 +939,10 @@ class UploadManager:
         self._csrf_token: Optional[str] = None
         # #4118 — the event-loop timers that enforce ``timeout=``, by ref.
         self._deadline_handles: Dict[str, Any] = {}
+        # Entries handed to a handler whose temp files are still to be deleted.
+        self._consumed: List[UploadEntry] = []
+        # The last entry of a ``consume_entries()`` that stopped early: when, slot, entry.
+        self._unfinished: Optional[Tuple[float, str, UploadEntry]] = None
 
     def configure(
         self,
@@ -1540,25 +1544,58 @@ class UploadManager:
 
         Yields UploadEntry objects and removes them from the manager.
         This is the primary API for processing uploads in event handlers.
+
+        An entry is consumed once it has been yielded, also when the caller stops
+        early (``break``, ``return``, ``next()``). One that was being processed when
+        the handler raised goes back to its slot (:meth:`restore_unfinished_entry`).
         """
+        self._clean_consumed()
         refs = self._name_to_refs.get(upload_name, [])
-        consumed = []
+        consumed: List[str] = []
+        exhausted = False
 
         # Over a copy: the list can change while a handler holds the
         # generator (an entry cancelled meanwhile), which must not skip one.
-        for ref in list(refs):
-            entry = self._entries.get(ref)
-            if entry and entry.complete:
-                yield entry
-                consumed.append(ref)
+        try:
+            for ref in list(refs):
+                entry = self._entries.get(ref)
+                if entry and entry.complete:
+                    consumed.append(ref)
+                    yield entry
+            exhausted = True
+        finally:
+            for ref in consumed:
+                entry = self._entries.pop(ref, None)
+                if entry:
+                    self._consumed.append(entry)
+                if ref in refs:
+                    refs.remove(ref)
+            if exhausted:
+                self._clean_consumed()
+            elif self._consumed:
+                # The caller may still be reading the last entry, as after
+                # ``entry = next(...)``: its file goes at the next consume or cleanup.
+                self._unfinished = (time.perf_counter(), upload_name, self._consumed[-1])
 
-        # Remove consumed entries
-        for ref in consumed:
-            entry = self._entries.pop(ref, None)
-            if entry:
-                entry.cleanup()
-            if ref in refs:
-                refs.remove(ref)
+    def _clean_consumed(self) -> None:
+        """Delete the temp files of entries that were consumed."""
+        self._unfinished = None
+        while self._consumed:
+            self._consumed.pop().cleanup()
+
+    def restore_unfinished_entry(self, since: float) -> None:
+        """Put back the entry a handler was processing when it raised.
+
+        ``since`` is when that handler started (``time.perf_counter()``): an entry an
+        earlier handler took with ``break`` or ``next()`` is not put back.
+        """
+        if self._unfinished is None or self._unfinished[0] < since:
+            return
+        _, upload_name, entry = self._unfinished
+        self._unfinished = None
+        self._consumed.remove(entry)
+        self._entries[entry.ref] = entry
+        self._name_to_refs.setdefault(upload_name, []).insert(0, entry.ref)
 
     def get_entries(self, upload_name: str) -> List[UploadEntry]:
         """Get all entries (including in-progress) for an upload slot."""
@@ -1620,6 +1657,7 @@ class UploadManager:
         for handle in self._deadline_handles.values():
             handle.cancel()
         self._deadline_handles.clear()
+        self._clean_consumed()
         for entry in self._entries.values():
             if entry.writer_instance is not None and not entry._complete:
                 # Imported here, and only for a live writer: the module is also

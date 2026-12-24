@@ -23,8 +23,10 @@ Usage:
 
 import asyncio
 import logging
+import re
 import time
-from typing import Any, Awaitable, Callable, Dict, List, Optional, TYPE_CHECKING
+from html.parser import HTMLParser
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, TYPE_CHECKING
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +76,61 @@ def _queue_stream_op(queued: Optional[List[dict]], op: dict) -> List[dict]:
             break
     ops.append(op)
     return ops
+
+
+_VOID_ELEMENTS = frozenset(
+    "area base br col embed hr img input link meta param source track wbr".split()
+)
+
+
+class _ElementFinder(HTMLParser):
+    """Finds the content of the first element with a given attribute value.
+
+    Counts nested elements of the same name, so the content ends at the element's
+    own closing tag and not at the first one inside it.
+    """
+
+    def __init__(self, html: str, name: str, value: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self._html = html
+        self._wanted = (name.lower(), value)
+        self._line_starts = [0, *(m.end() for m in re.finditer("\n", html))]
+        self._tag: Optional[str] = None
+        self._depth = 0
+        self._start = 0
+        self._end: Optional[int] = None
+
+    def inner_html(self) -> Optional[str]:
+        self.feed(self._html)
+        self.close()
+        if self._tag is None:
+            return None
+        return self._html[self._start : self._end]
+
+    def _offset(self) -> int:
+        line, column = self.getpos()
+        return self._line_starts[line - 1] + column
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        if self._tag is None:
+            if self._wanted in attrs:
+                self._tag = tag
+                self._start = self._offset() + len(self.get_starttag_text() or "")
+                self._depth = 1
+                if tag in _VOID_ELEMENTS:
+                    self._end = self._start
+        elif self._end is None and tag == self._tag:
+            self._depth += 1
+
+    def handle_startendtag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        # ``<div/>`` opens a div in HTML: the slash means nothing there.
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._end is None and tag == self._tag:
+            self._depth -= 1
+            if self._depth == 0:
+                self._end = self._offset()
 
 
 class StreamingMixin:
@@ -446,32 +503,21 @@ class StreamingMixin:
     @staticmethod
     def _extract_element_html(html: str, selector: str) -> str:
         """
-        Extract innerHTML of an element matching a CSS selector from HTML string.
+        The innerHTML of the element *selector* matches in *html*.
 
-        Uses a simple approach: find the element by id or attribute and extract content.
+        Understands ``#id`` and ``[attr='value']``. For another selector, or when
+        nothing matches, returns *html* unchanged.
         """
-        import re
-
-        # Handle #id selectors
         if selector.startswith("#"):
-            element_id = selector[1:]
-            # Match <tag id="element_id" ...>content</tag>
-            pattern = rf'<(\w+)[^>]*\bid=["\']?{re.escape(element_id)}["\']?[^>]*>(.*?)</\1>'
-            match = re.search(pattern, html, re.DOTALL)
-            if match:
-                return match.group(2)
-
-        # Handle [attr='value'] selectors
-        attr_match = re.match(r"\[(\w[\w-]*)=['\"]?([^'\"]+)['\"]?\]", selector)
-        if attr_match:
-            attr_name, attr_value = attr_match.groups()
-            pattern = rf'<(\w+)[^>]*\b{re.escape(attr_name)}=["\']?{re.escape(attr_value)}["\']?[^>]*>(.*?)</\1>'
-            match = re.search(pattern, html, re.DOTALL)
-            if match:
-                return match.group(2)
-
-        # Fallback: return full HTML
-        return html
+            name, value = "id", selector[1:]
+        else:
+            attr_match = re.fullmatch(r"\[([\w:-]+)=['\"]?([^'\"]+)['\"]?\]", selector.strip())
+            if attr_match is None:
+                return html
+            name, value = attr_match.groups()
+        finder = _ElementFinder(html, name, value)
+        inner = finder.inner_html()
+        return html if inner is None else inner
 
     def _stream_send_target(self) -> Optional[Callable[[Dict[str, Any]], Awaitable[None]]]:
         """The sink stream frames go to, or ``None`` (#4232).

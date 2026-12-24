@@ -753,6 +753,20 @@ def _discard_turn_effects(view: Any) -> None:
             method()
 
 
+def _abandon_failed_turn(view: Any, started: float) -> None:
+    """Drop what a handler queued before it raised.
+
+    Otherwise its redirect, push events and background work go out with the user's
+    next, unrelated event. An upload it was reading when it raised goes back to its
+    slot, so the user can try again. ``started`` is when the handler was called
+    (``time.perf_counter()``).
+    """
+    manager = getattr(view, "_upload_manager", None)
+    if manager is not None:
+        manager.restore_unfinished_entry(started)
+    _discard_turn_effects(view)
+
+
 async def apply_restored_state(
     view: Any, restored: Dict[str, Any], request: Any, *, run_hook: bool = True
 ) -> None:
@@ -4866,6 +4880,7 @@ class ViewRuntime(RuntimeTurnPort):
                 logger=logger,
                 log_message=f"Error in handler {view.__class__.__name__}.{sanitize_for_log(event_name)}()",
             )
+            _abandon_failed_turn(view, _handler_start)
             await self.transport.send(response)
             return
         if _pre_box:
@@ -5233,11 +5248,13 @@ class ViewRuntime(RuntimeTurnPort):
 
         # --- handler invocation -------------------------------------------
         pre_assigns = _snapshot_assigns(self.view_instance)
+        _handler_start = time.perf_counter()
         try:
             await _call_handler(handler, call_kwargs or None, positional_args=call_args)
             restrict_diagnostics(target_view)
         except Exception:  # noqa: BLE001 — never break the flush
             restrict_diagnostics(target_view)
+            _abandon_failed_turn(target_view, _handler_start)
             from ._exposure_diagnostics import server_exception_detail_enabled
 
             # The server log may name the failure under the #4180 opt-in.
@@ -5541,9 +5558,11 @@ class ViewRuntime(RuntimeTurnPort):
         coerced_params = validation.get("coerced_params", params)
         call_args, call_kwargs = validated_call_arguments(validation)
 
+        _handler_start = time.perf_counter()
         try:
             await _call_handler(handler, call_kwargs or None, positional_args=call_args)
         except Exception:  # noqa: BLE001 — no handler values in client errors
+            _abandon_failed_turn(target_view, _handler_start)
             await self.transport.send_error("Child event failed.", code="event_error")
             return
 
@@ -5725,6 +5744,7 @@ class ViewRuntime(RuntimeTurnPort):
             if isinstance(component, (BoundComponent, ComponentDeclaration))
             else None
         )
+        _handler_start = time.perf_counter()
         try:
             await _call_handler(handler, call_kwargs or None, positional_args=call_args)
         except EventRefused as refusal:
@@ -5759,6 +5779,7 @@ class ViewRuntime(RuntimeTurnPort):
                     f"{sanitize_for_log(event_name)}() (component event)"
                 ),
             )
+            _abandon_failed_turn(view, _handler_start)
             await self.transport.send(response)
             return True
 
