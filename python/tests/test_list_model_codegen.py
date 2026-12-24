@@ -11,7 +11,7 @@ Covers:
 6. _get_template_content resolves template inheritance + includes
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, NonCallableMagicMock, patch
 
 from django.db import models as django_models
 
@@ -77,7 +77,7 @@ class TestListModelCodegenPath:
         code = generate_serializer_code("Post", paths, "serialize_posts_test2")
         serializer = compile_serializer(code, "serialize_posts_test2")
 
-        category = MagicMock()
+        category = NonCallableMagicMock()  # a related object is not callable
         category.name = "Tech"
         obj = MagicMock()
         obj.title = "Hello"

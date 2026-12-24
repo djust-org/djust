@@ -656,9 +656,35 @@ pub fn item_html_is_parse_cache_eligible(item_html: &str) -> bool {
         return false;
     }
     match first_element_tag(item_html) {
-        Some(tag) => !djust_core::html_whitespace::is_inline_level_tag(&tag),
+        Some(tag) => {
+            !djust_core::html_whitespace::is_inline_level_tag(&tag) && !is_svg_only_tag(&tag)
+        }
         None => false,
     }
+}
+
+/// An element of `<svg>` that HTML does not have: such an item is inside an `<svg>`, where
+/// `djust_vdom::splice_loop_placeholders` refuses the cached parse, so a placeholder for it
+/// would only cost a second parse. A name missing here costs that and nothing else.
+fn is_svg_only_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "g" | "rect"
+            | "circle"
+            | "ellipse"
+            | "line"
+            | "path"
+            | "polygon"
+            | "polyline"
+            | "text"
+            | "tspan"
+            | "use"
+            | "defs"
+            | "symbol"
+            | "marker"
+            | "stop"
+            | "foreignobject"
+    )
 }
 
 /// Does `html` contain the literal placeholder-tag prefix `<dj-pc` (case-

@@ -51,8 +51,11 @@ in ``TestTheWireStillStringifies`` rather than left silent.
 
 from __future__ import annotations
 
+import datetime
+import enum
 import json
 import random
+import uuid
 
 import pytest
 
@@ -359,6 +362,68 @@ class TestNotMorePermissive:
 # ===========================================================================
 # The wire is still lossy, and says so.
 # ===========================================================================
+
+
+class TestAnObjectKeyIsTheObject:
+    """``{% for customer, total in totals.items %}{{ customer.name }}`` printed nothing: a key that
+    is an object crossed as its text. And two keys that print alike were one entry."""
+
+    class Customer:
+        def __init__(self, name: str, pk: int) -> None:
+            self.name, self.pk = name, pk
+
+        def __str__(self) -> str:
+            return self.name
+
+        __repr__ = __str__
+
+    class Plain:
+        pk = 7
+
+    class Color(enum.Enum):
+        RED = "r"
+
+    def _context(self) -> dict:
+        bob, other_bob = self.Customer("Bob", 1), self.Customer("Bob", 2)
+        plain = self.Plain()
+        return {
+            "totals": {bob: 10, other_bob: 20},
+            "pairs": {(bob, 1): "x", (other_bob, 1): "y"},
+            "days": {datetime.date(2024, 2, 3): "x"},
+            "colors": {self.Color.RED: 1},
+            "refs": {uuid.UUID(int=5): 1},
+            "plain": plain,
+            "plains": {plain: 1},
+            "stranger": self.Plain(),
+            "day": datetime.date(2024, 2, 3),
+        }
+
+    @pytest.mark.parametrize(
+        "src",
+        [
+            "{% for c, t in totals.items %}{{ c.name }}{{ c.pk }}={{ t }},{% endfor %}",
+            "{% for c in totals %}{{ c }}{{ c.pk }},{% endfor %}{{ totals|length }}",
+            "{% for c in totals.keys %}{{ c.pk }}{% endfor %}",
+            "{% for c, t in totals.items reversed %}{{ c.pk }}{% endfor %}",
+            "{% for k, v in pairs.items %}{{ k.0.pk }}{{ v }}{% endfor %}",
+            "{% for d, v in days.items %}{{ d }}{{ d.year }}{{ d|date:'Y' }}{% endfor %}",
+            "{% for c, v in colors.items %}{{ c.name }}{{ c.value }}{% endfor %}",
+            "{% for r, v in refs.items %}{{ r }}{{ r.hex }}{% endfor %}",
+            "{% for c in plains %}{% if c == plain %}{{ c.pk }}{% endif %}{% endfor %}",
+            "{% if plain in plains %}Y{% endif %}{% if stranger in plains %}N{% endif %}",
+            "{% if day in days %}Y{% endif %}",
+            "{{ totals }}{{ days }}",
+        ],
+    )
+    def test_agrees_with_django(self, src) -> None:
+        assert_agrees(src, self._context())
+
+    def test_a_model_key_is_floored(self) -> None:
+        from django.contrib.auth.models import User
+
+        ctx = {"d": {User(pk=1, username="ann", password="sentinel-hash"): 1}}
+        src = "{% for u, n in d.items %}{{ u.username }}{{ u.pk }}[{{ u.password }}]{% endfor %}"
+        assert djust_render(src, ctx) == "ann1[]"
 
 
 class TestTheWireStillStringifies:

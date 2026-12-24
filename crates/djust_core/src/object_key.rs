@@ -117,7 +117,7 @@ pub enum ObjectKey {
     /// member — so that such a dict is still a MAPPING rather than collapsing
     /// to its own repr.
     ///
-    /// Carries BOTH forms because a template can reach both and they differ:
+    /// Carries BOTH text forms because a template can reach both and they differ:
     /// `{% for k in d %}{{ k }}{% endfor %}` emits `str(key)` while `{{ d }}`
     /// shows `repr(key)`. Distinct from `Str` so `{'x': 1}` and an object
     /// whose `repr()` is `x` cannot collide, and so [`ObjectKey::py_repr`]
@@ -129,20 +129,20 @@ pub enum ObjectKey {
     Other(Box<OtherKey>),
 }
 
-/// The two forms an [`ObjectKey::Other`] carries.
+/// What an [`ObjectKey::Other`] carries.
 #[derive(Debug, Clone)]
 pub struct OtherKey {
     /// `str(key)`.
     pub display: String,
     /// `repr(key)`.
     pub repr: String,
-}
-
-impl ObjectKey {
-    /// An [`ObjectKey::Other`] of its two forms.
-    pub fn other(display: String, repr: String) -> Self {
-        ObjectKey::Other(Box::new(OtherKey { display, repr }))
-    }
+    /// `hash(key)`. Two keys of one dict can print alike (two customers named
+    /// "Bob"); Python tells them apart by this and by `==`.
+    pub hash: isize,
+    /// The key as a value of the engine: what `{% for k in d %}` binds, so that
+    /// `{{ k.name }}` reads the object. Converted like any other value, so a
+    /// model is its floored handle.
+    pub value: crate::Value,
 }
 
 /// The canonical numeric value of a key, when it has one.
@@ -212,9 +212,7 @@ impl From<ObjectKey> for crate::Value {
             ObjectKey::Tuple(items) => {
                 crate::Value::Tuple(items.into_iter().map(crate::Value::from).collect())
             }
-            // The DISPLAY form, because that is what `str()` of the original
-            // object gave and what a bound loop variable must render as.
-            ObjectKey::Other(other) => crate::Value::String(other.display),
+            ObjectKey::Other(other) => other.value,
         }
     }
 }
@@ -324,9 +322,8 @@ impl PartialEq for ObjectKey {
                     ObjectKey::Str(b) | ObjectKey::Method(b),
                 ) => a == b,
                 (ObjectKey::None, ObjectKey::None) => true,
-                // By `repr`, which is the more discriminating of the two: two
-                // distinct objects can share a `str()`.
-                (ObjectKey::Other(a), ObjectKey::Other(b)) => a.repr == b.repr,
+                // Without asking Python, as this runs with no GIL held.
+                (ObjectKey::Other(a), ObjectKey::Other(b)) => a.hash == b.hash && a.repr == b.repr,
                 (ObjectKey::Tuple(a), ObjectKey::Tuple(b)) => a == b,
                 // A Decimal/BigInt whose digits do not parse falls here.
                 (ObjectKey::Decimal(a), ObjectKey::Decimal(b)) => a == b,
@@ -426,7 +423,7 @@ impl Hash for ObjectKey {
             ObjectKey::Other(other) => {
                 state.write_u8(NON_STR_TAG);
                 state.write_u8(3);
-                other.repr.hash(state);
+                other.hash.hash(state);
             }
             ObjectKey::Tuple(items) => {
                 state.write_u8(NON_STR_TAG);
@@ -493,6 +490,23 @@ impl<'de> serde::Deserialize<'de> for ObjectKey {
 mod tests {
     use super::*;
     use indexmap::IndexMap;
+
+    /// An object key that prints as `text`.
+    fn other(text: &str, hash: isize) -> ObjectKey {
+        ObjectKey::Other(Box::new(OtherKey {
+            display: text.into(),
+            repr: text.into(),
+            hash,
+            value: crate::Value::String(text.into()),
+        }))
+    }
+
+    /// Two customers named "Bob" are two entries of a dict.
+    #[test]
+    fn two_objects_that_print_alike_are_two_keys() {
+        assert_eq!(other("Bob", 1), other("Bob", 1));
+        assert_ne!(other("Bob", 1), other("Bob", 2));
+    }
 
     #[test]
     fn a_str_key_hashes_exactly_as_its_str_does() {
@@ -566,7 +580,7 @@ mod tests {
             ObjectKey::None,
             ObjectKey::Decimal("1".into()),
             ObjectKey::BigInt("1".into()),
-            ObjectKey::other("obj".into(), "<obj>".into()),
+            other("obj", 7),
             ObjectKey::Tuple(vec![ObjectKey::Int(1)]),
             ObjectKey::Float(1.5),
         ];
@@ -590,10 +604,7 @@ mod tests {
 
     #[test]
     fn other_is_not_a_str_that_reads_the_same() {
-        assert_ne!(
-            ObjectKey::other("x".into(), "x".into()),
-            ObjectKey::Str("x".into())
-        );
+        assert_ne!(other("x", 7), ObjectKey::Str("x".into()));
     }
 
     /// #4267: a called method's key is a `Str` to everything but `dictsort`: one bucket, equal,

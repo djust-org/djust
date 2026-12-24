@@ -6319,7 +6319,16 @@ fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
                         // smart-if makes both in and not-in false on errors.
                         return Ok(false);
                     };
-                    Ok(map.contains_key(&key))
+                    // An object's key form is its text; the object keys of the map
+                    // are compared as `==` compares two values.
+                    Ok(map.contains_key(&key)
+                        || matches!(needle, Value::Encoded(_))
+                            && map.keys().any(|key| match key {
+                                djust_core::ObjectKey::Other(other) => {
+                                    values_equal(&needle, &other.value)
+                                }
+                                _ => false,
+                            }))
                 }
                 _ => return Ok(false),
             };
@@ -7157,6 +7166,13 @@ fn values_equal(a: &Value, b: &Value) -> bool {
         // there and so stays `false` here, which is what Django answers and
         // what this wildcard already answered before the arm existed.
         (Value::Encoded(a), Value::Encoded(b)) => encoded_equal(a, b),
+        // A UUID read off a model row is its text (the floor hands out no UUID
+        // object, and neither does a LiveView's state), while one in the context
+        // is a UUID: `{% if row.ref == ref %}` compares the two spellings. Python
+        // says a `UUID` never equals a `str`; that cannot be told apart here.
+        (Value::Encoded(e), Value::String(s)) | (Value::String(s), Value::Encoded(e)) => {
+            uuid_text(e) == Some(s.as_str())
+        }
         // An opaque NUMBER against a real one (#2480). `complex(0) == 0` is
         // True in Python and Django, and no `(Encoded, Encoded)` arm reaches
         // it. A `Bool` has already become an `Integer` at the top of this
@@ -7239,6 +7255,11 @@ pub(crate) fn encoded_partial_cmp(a: &Encoded, b: &Encoded) -> Option<std::cmp::
     }
 }
 
+/// The text of a carried `uuid.UUID`, which is what it is equal by.
+fn uuid_text(e: &Encoded) -> Option<&str> {
+    (e.type_name == "UUID").then(|| e.display.text())
+}
+
 /// Python's `==` for two [`Encoded`]s (#2480).
 ///
 /// Equality goes through [`encoded_partial_cmp`] for every class that HAS an
@@ -7246,6 +7267,9 @@ pub(crate) fn encoded_partial_cmp(a: &Encoded, b: &Encoded) -> Option<std::cmp::
 /// are the arms here, and they are the reason this is a separate function
 /// rather than a `== Some(Equal)` at the call site.
 fn encoded_equal(a: &Encoded, b: &Encoded) -> bool {
+    if let (Some(a), Some(b)) = (uuid_text(a), uuid_text(b)) {
+        return a == b;
+    }
     match (a.eq_class, b.eq_class) {
         // Two numbers: the components, exactly. `f64`'s own `==` is Python's
         // — `0.0 == -0.0` is true on both, and a NaN component is equal to

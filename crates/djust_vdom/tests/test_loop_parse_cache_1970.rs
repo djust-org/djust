@@ -314,3 +314,25 @@ fn splice_of_block_items_matches_full_parse_whitespace_2999() {
         "the inner inline space is kept on both paths"
     );
 }
+
+/// A cached item was parsed alone in a `<body>`; inside an `<svg>`, a `<math>` or an open
+/// `<p>` it parses to something else, so the splice refuses and the page is parsed whole.
+#[test]
+fn splice_refuses_a_place_where_the_item_parses_differently() {
+    let item = "<div>a</div>";
+    for (open, close, spliced) in [
+        ("<svg><g>", "</g></svg>", false),
+        ("<math>", "</math>", false),
+        ("<p>", "</p>", false),
+        ("<section>", "</section>", true),
+    ] {
+        let reduced = format!("<div>{open}<{SENTINEL} h=\"1\"></{SENTINEL}>{close}</div>");
+        let subtrees = HashMap::from([(1, parse_item(item))]);
+        let mut tree = parse_html_continue(&reduced).unwrap();
+        assert_eq!(
+            splice_loop_placeholders(&mut tree, &subtrees, 0, SENTINEL).is_ok(),
+            spliced,
+            "{open}"
+        );
+    }
+}
