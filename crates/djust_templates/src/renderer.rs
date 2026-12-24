@@ -6319,7 +6319,16 @@ fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
                         // smart-if makes both in and not-in false on errors.
                         return Ok(false);
                     };
-                    Ok(map.contains_key(&key))
+                    // An object's key form is its text; the object keys of the map
+                    // are compared as `==` compares two values.
+                    Ok(map.contains_key(&key)
+                        || matches!(needle, Value::Encoded(_))
+                            && map.keys().any(|key| match key {
+                                djust_core::ObjectKey::Other(other) => {
+                                    values_equal(&needle, &other.value)
+                                }
+                                _ => false,
+                            }))
                 }
                 _ => return Ok(false),
             };
