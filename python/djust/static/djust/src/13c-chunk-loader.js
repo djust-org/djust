@@ -483,6 +483,12 @@ window.djust._chunkReady = function (name) {
 // (CHUNK_SPECS) to a read through this object, so a reassigned binding
 // (liveViewWS) is read live. Only the core bundle exposes it: the build calls
 // this from the core bundle's last line.
+//
+// That line is outside the double-load guard's block (00-namespace.js) while
+// this function is inside it, so the build must reach it through window.djust.
+// Called by name, it works unminified, but terser inlines the function at the
+// call, outside the block, where none of these bindings exist: every read of
+// the scope then threw a ReferenceError in client-core.min.js only.
 function _djustExposeChunkScope() {
     window.djust._chunkScope = Object.freeze({
         get liveViewWS() { return liveViewWS; },
@@ -494,6 +500,7 @@ function _djustExposeChunkScope() {
     });
 }
 
+window.djust._exposeChunkScope = _djustExposeChunkScope;
 window.djust.loadClientChunk = loadClientChunk;
 window.djust._neededClientChunks = _djustNeededChunks;
 window.djust._loadWidgetAsset = _djustLoadWidgetAsset;
