@@ -121,11 +121,13 @@ class TestPyprojectContent:
         content = (_pkg_root(tmp_path, "my-pkg") / "pyproject.toml").read_text()
         assert "Jane Doe" in content
 
-    def test_pyproject_has_djust_theming_dependency(self, tmp_path):
+    def test_pyproject_depends_on_djust(self, tmp_path):
         _call_create_package("my-pkg", f"--dir={tmp_path}")
 
         content = (_pkg_root(tmp_path, "my-pkg") / "pyproject.toml").read_text()
-        assert "djust-theming" in content
+        # djust.theming ships in djust; the standalone djust-theming is retired.
+        assert '"djust>=2.0.0rc1"' in content
+        assert "djust-theming" not in content
 
     def test_pyproject_has_correct_python_package_name(self, tmp_path):
         _call_create_package("my-pkg", f"--dir={tmp_path}")

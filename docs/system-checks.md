@@ -1176,7 +1176,9 @@ Added in v1.0.0 (#1605). The older mechanism (`SILENCED_SYSTEM_CHECKS` / `DJUST_
 - **False positives avoided**: a dotted attribute tail (`row.options`)
   resolves on the root name only; `{{ value|default:"x" }}` resolves on
   `value` alone; framework-injected names and template-declared loop vars are
-  never flagged; a view whose `get_context_data()` does anything this check
+  never flagged, nor is a name a tag binds with `as` or `asvar`
+  (`{% url "home" as home_url %}`), a translated literal (`{{ _("Yes") }}`),
+  or anything inside a comment or `{% verbatim %}`; a view whose `get_context_data()` does anything this check
   can't statically follow (anything beyond a literal dict return or a bare
   `super().get_context_data(...)` delegation) is skipped **entirely**, never
   partially trusted.

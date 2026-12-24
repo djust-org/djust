@@ -106,7 +106,7 @@ class AccessibilityValidator:
 
     def validate_theme_accessibility(
         self,
-        design_system_name: str = "minimal",
+        design_system_name: str = "minimalist",
         color_preset_name: str = "default",
         check_dark_mode: bool = True,
     ) -> AccessibilityReport:
@@ -392,7 +392,7 @@ class AccessibilityValidator:
 
 
 def validate_accessibility(
-    design_system_name: str = "minimal", color_preset_name: str = "default"
+    design_system_name: str = "minimalist", color_preset_name: str = "default"
 ) -> AccessibilityReport:
     """Convenience function to validate a single theme combination."""
     validator = AccessibilityValidator()

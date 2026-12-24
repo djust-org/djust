@@ -9,6 +9,7 @@ Usage:
     python manage.py djust_check --fix            # auto-fix safe issues
 """
 
+import ast
 import json
 from typing import Optional, Any
 import logging
@@ -75,6 +76,53 @@ def _is_fixable(check: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _line_count(path: str) -> int:
+    """Number of lines in *path*, or 0 when it cannot be read."""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return sum(1 for _ in fh)
+    except (OSError, UnicodeDecodeError):
+        return 0
+
+
+def _with_event_handler_import(lines: list[str], line_number: int) -> Optional[list[str]]:
+    """*lines* with ``event_handler`` imported above the statement at *line_number*.
+
+    Returns the lines unchanged when a module-level import above it already binds
+    the name, and None when the source does not parse. The position comes from the
+    syntax tree: the last line that starts with ``from`` or ``import`` can be the
+    first line of a parenthesised import, or be inside a function.
+    """
+    try:
+        tree = ast.parse("".join(lines))
+    except (SyntaxError, ValueError):
+        return None
+
+    insert_at = 0
+    for position, node in enumerate(tree.body):
+        end = node.end_lineno or node.lineno
+        if end >= line_number:
+            break  # the class that holds the method
+        is_docstring = (
+            position == 0
+            and isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        )
+        if is_docstring or isinstance(node, (ast.Import, ast.ImportFrom)):
+            insert_at = end
+        if isinstance(node, ast.ImportFrom) and node.module in ("djust", "djust.decorators"):
+            if any(alias.name == "event_handler" and not alias.asname for alias in node.names):
+                return lines
+    if insert_at and not lines[insert_at - 1].endswith("\n"):
+        return None
+    return [
+        *lines[:insert_at],
+        "from djust.decorators import event_handler\n",
+        *lines[insert_at:],
+    ]
+
+
 def _fix_v004_add_event_handler(check: Any) -> Optional[str]:
     """Add @event_handler() decorator to a method missing it.
 
@@ -99,8 +147,9 @@ def _fix_v004_add_event_handler(check: Any) -> Optional[str]:
     target_line = lines[idx]
     # Verify it looks like a def line
     stripped = target_line.lstrip()
-    if not stripped.startswith("def "):
+    if not stripped.startswith(("def ", "async def ")):
         return None
+    original_count = len(lines)
 
     # Calculate indentation
     indent = target_line[: len(target_line) - len(stripped)]
@@ -109,24 +158,18 @@ def _fix_v004_add_event_handler(check: Any) -> Optional[str]:
     if idx > 0 and "event_handler" in lines[idx - 1]:
         return None
 
-    # Insert @event_handler() decorator
-    decorator_line = indent + "@event_handler()\n"
-    lines.insert(idx, decorator_line)
+    imported = _with_event_handler_import(lines, line_number)
+    if imported is None:
+        return None
+    lines = list(imported)
+    # The import may have moved the def down.
+    idx += len(lines) - original_count
+    lines.insert(idx, indent + "@event_handler()\n")
 
-    # Ensure 'from djust.decorators import event_handler' is present
-    content = "".join(lines)
-    if "from djust.decorators import event_handler" not in content:
-        # Find the right place to insert (after last import, or at top)
-        import_line = "from djust.decorators import event_handler\n"
-        last_import_idx = -1
-        for i, line in enumerate(lines):
-            if line.strip().startswith("from ") or line.strip().startswith("import "):
-                last_import_idx = i
-        # Insert after last import, or at top if no imports found
-        if last_import_idx >= 0:
-            lines.insert(last_import_idx + 1, import_line)
-        else:
-            lines.insert(0, import_line)
+    try:
+        ast.parse("".join(lines))
+    except (SyntaxError, ValueError):
+        return None
 
     try:
         with open(file_path, "w", encoding="utf-8") as fh:
@@ -463,10 +506,18 @@ class Command(BaseCommand):
         # Apply safe fixes
         fixed = []
         failed = []
-        for check in fixable:
+        # A fix only inserts lines at or above its finding. So go down each file and
+        # move the later findings by the number of lines the file has grown.
+        grown: dict[str, int] = {}
+        for check in sorted(fixable, key=lambda c: getattr(c, "line_number", None) or 0):
             handler = _FIX_HANDLERS.get(check.id)
             if handler:
+                path = getattr(check, "file_path", "") or ""
+                before = _line_count(path)
+                if getattr(check, "line_number", None):
+                    check.line_number += grown.get(path, 0)
                 result = handler(check)
+                grown[path] = grown.get(path, 0) + _line_count(path) - before
                 if result:
                     fixed.append(result)
                 else:

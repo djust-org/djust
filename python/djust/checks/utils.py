@@ -216,14 +216,43 @@ def _get_template_dirs() -> list[str]:
     return dirs
 
 
+def _installed_app_names() -> list[str]:
+    """``INSTALLED_APPS`` in order, with each AppConfig path replaced by its app's name.
+
+    ``"djust.apps.DjustConfig"`` installs ``djust`` just as ``"djust"`` does, so a
+    check that compares names must see the same thing for both spellings.
+    """
+    from django.apps import apps
+    from django.conf import settings
+
+    names = {
+        f"{type(config).__module__}.{type(config).__qualname__}": config.name
+        for config in apps.get_app_configs()
+    }
+    return [names.get(entry, entry) for entry in getattr(settings, "INSTALLED_APPS", None) or []]
+
+
+def _walk_project(directory: str, skip: frozenset[str]) -> Iterator[tuple[str, list[str]]]:
+    """``(root, files)`` under *directory*, without entering a directory named in *skip*.
+
+    The names are pruned from the walk, so nothing below them is read either. A
+    listed *directory* that itself has such a name yields nothing.
+    """
+    if os.path.basename(directory) in skip:
+        return
+    for root, dirs, files in os.walk(directory):
+        dirs[:] = [name for name in dirs if name not in skip]
+        yield root, files
+
+
+_PYTHON_SKIP_DIRS = frozenset({"migrations", "tests", "__pycache__", ".venv", "node_modules"})
+_JS_SKIP_DIRS = frozenset({"node_modules", "__pycache__", ".venv"})
+
+
 def _iter_python_files(directories: Iterable[str]) -> Iterator[str]:
     """Yield .py file paths from directories, skipping migrations/tests."""
     for directory in directories:
-        for root, _dirs, files in os.walk(directory):
-            # Skip common non-project directories
-            basename = os.path.basename(root)
-            if basename in ("migrations", "tests", "__pycache__", ".venv", "node_modules"):
-                continue
+        for root, files in _walk_project(directory, _PYTHON_SKIP_DIRS):
             for fname in files:
                 if fname.endswith(".py"):
                     yield os.path.join(root, fname)
@@ -248,10 +277,7 @@ def _iter_template_files(directories: Iterable[str]) -> Iterator[str]:
 def _iter_js_files(directories: Iterable[str]) -> Iterator[str]:
     """Yield .js file paths from directories."""
     for directory in directories:
-        for root, _dirs, files in os.walk(directory):
-            basename = os.path.basename(root)
-            if basename in ("node_modules", "__pycache__", ".venv"):
-                continue
+        for root, files in _walk_project(directory, _JS_SKIP_DIRS):
             for fname in files:
                 if fname.endswith(".js"):
                     yield os.path.join(root, fname)
@@ -271,7 +297,9 @@ def _parse_python_file(
         # Prepend empty string so source_lines[1] == first line of file
         lines = [""] + source.splitlines()
         return tree, lines
-    except SyntaxError:
+    except (OSError, SyntaxError, ValueError):
+        # OSError: an unreadable file or a dangling symlink, such as the lock file
+        # Emacs leaves beside a buffer with unsaved changes. ValueError: a null byte.
         return None, []
 
 
