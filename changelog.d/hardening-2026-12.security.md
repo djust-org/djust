@@ -18,7 +18,8 @@
   - Nested defaults in `temporary_assigns` and in class-level components are copied for each view;
     a view that sets state before `super().__init__()` is no longer rendered once for several
     visitors; rows of two models in one list keep their own related objects.
-  - `render_slot` escapes the `content` of a dict that is not a slot.
+  - `render_slot` escapes the `content` of a dict that is not a slot. Markup of a dict you build
+    yourself needs `mark_safe`.
   - Presence keys that differ only in punctuation no longer share a channel group, and keys with
     spaces or `@` can be broadcast to.
   - A template that includes itself without end raises `RecursionError` instead of crashing the

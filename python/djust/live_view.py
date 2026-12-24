@@ -717,10 +717,11 @@ class LiveView(
         _warn_ignored_sticky_update_inputs(cls)
 
     def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
         # Set by a subclass before it called this: its own state, although the
         # ``_framework_attrs`` snapshot below holds the names too.
-        self._djust_set_before_init: frozenset = frozenset(self.__dict__)
+        before = frozenset(self.__dict__)
+        super().__init__(**kwargs)
+        self._djust_set_before_init: frozenset = before
         self._validate_exposure_configuration()
         self._rust_view: Optional[RustLiveView] = None
         self._rust_view_explicit: bool = False

@@ -161,7 +161,7 @@ async def test_every_frame_costs_a_message(frame):
             charged.append(name) or original(self, name)
         )
         await communicator.send_to(text_data=frame)
-        assert (await communicator.receive_json_from(timeout=5))["type"] == "error"
+        assert (await communicator.receive_json_from())["type"] == "error"
     finally:
         ConnectionRateLimiter.check = original
         await communicator.disconnect()
