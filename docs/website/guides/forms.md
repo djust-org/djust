@@ -198,8 +198,9 @@ rules keep the list honest:
 - A checkbox group (two or more checkboxes of one name in the same form) and a
   `<select multiple>` are lists even with one value selected (`["x"]`) or none (`[]`).
   An unticked group is sent as `[]`, not left out, so the list the server held before is
-  replaced rather than kept. A **lone** checkbox stays scalar, as on a native post: its
-  value when ticked, absent when not. A `CheckboxSelectMultiple` with a single choice is
+  replaced rather than kept. A **lone** checkbox stays scalar: its value when
+  ticked, `""` when not, so unticking it is saved. (A handler that declares a parameter of
+  that name gets the parameter's default instead of `""`.) A `CheckboxSelectMultiple` with a single choice is
   therefore a lone checkbox to the browser.
 - Any other repeated name is a list too. A handler that read a repeated name as one
   string (the hidden-input-plus-checkbox idiom, `<input type="hidden" name="x" value="0">`

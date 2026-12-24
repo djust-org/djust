@@ -142,7 +142,7 @@ describe('dj-submit: a repeated name is a list (#3959)', () => {
         expect(p.tags).toBeUndefined();
     });
 
-    it('an unticked lone checkbox is absent, as on a native post (not turned into a list)', async () => {
+    it('an unticked lone checkbox is an empty value, not a list (submit_unticked_checkbox.test.js)', async () => {
         const html = `
             <form dj-submit="save_open">
                 <input type="checkbox" name="agree" value="yes">
@@ -151,7 +151,7 @@ describe('dj-submit: a repeated name is a list (#3959)', () => {
         const t = setup(html, handlers);
         submit(t.win, t.$('form'), t.$('button'));
         await t.settle();
-        expect('agree' in sentOnly(t)).toBe(false);
+        expect(sentOnly(t).agree).toBe('');
     });
 });
 

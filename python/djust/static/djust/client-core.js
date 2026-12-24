@@ -6813,11 +6813,18 @@ function _changeValue(field) {
 const _SUBMITTER_NAME = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 const _SUBMITTER_RESERVED = ['event', 'params', 'component_id', 'view_id', 'csrfmiddlewaretoken', ...UNSAFE_KEYS];
 
+/** What `_submitParams` gives a lone checkbox that is not ticked. */
+const UNTICKED_BOX = Symbol('unticked');
+
 /**
  * The fields of a dj-submit form as event params (#3959, #3958): a repeated
  * name is a list in document order, a checkbox group and a <select multiple>
  * are lists even when one or no value is selected (an absent name would leave
- * the server's earlier list in place), everything else stays scalar. With
+ * the server's earlier list in place), everything else stays scalar. A lone
+ * checkbox that is not ticked is UNTICKED_BOX, which the binder turns into an
+ * empty string for a ** catch-all only (`submit_form`, the wizard: an absent
+ * name would leave the saved value ticked); a handler that names the field
+ * gets its own default. With
  * `submitter`, the pressed button's own name=value is a field too, as on a
  * native post.
  */
@@ -6827,14 +6834,14 @@ function _submitParams(form, submitter) {
         && _SUBMITTER_NAME.test(submitter.name) && !_SUBMITTER_RESERVED.includes(submitter.name)) {
         data.append(submitter.name, submitter.value);
     }
-    const boxes = new Set();
+    const boxes = new Map();
     const multi = new Set();
     for (const field of form.elements) {
         if (!field.name) continue;
         if (field.type === 'select-multiple') multi.add(field.name);
         else if (field.type === 'checkbox') {
             if (boxes.has(field.name)) multi.add(field.name);
-            boxes.add(field.name);
+            boxes.set(field.name, field);
         }
     }
     const entries = Array.from(new Set(data.keys()), name => {
@@ -6842,6 +6849,9 @@ function _submitParams(form, submitter) {
         return [name, all.length > 1 || multi.has(name) ? all : all[0]];
     });
     for (const name of multi) if (!data.has(name)) entries.push([name, []]);
+    for (const [name, box] of boxes) {
+        if (!multi.has(name) && !data.has(name) && !box.matches(':disabled')) entries.push([name, UNTICKED_BOX]);
+    }
     return Object.fromEntries(entries);
 }
 
@@ -9099,7 +9109,11 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
         const sent = Object.create(null);
         for (const key of Object.keys(generated)) {
             // eslint-disable-next-line security/detect-object-injection
-            if (named.has(key) || open) sent[key] = generated[key];
+            const value = generated[key];
+            // eslint-disable-next-line security/detect-object-injection
+            if (value === UNTICKED_BOX) { if (open && !named.has(key)) sent[key] = ''; }
+            // eslint-disable-next-line security/detect-object-injection
+            else if (named.has(key) || open) sent[key] = value;
         }
         // #4285: keys the framework stamped (a component's identity `name`) are
         // sent only when the handler declares them, like generated values.

@@ -15,3 +15,4 @@
   - The tour bubble is placed where its target ends up, and `dj-sticky-scroll` follows text that grows in place.
   - Data-table arrow keys leave a field being edited alone, and the theme's modal and dropdown scripts stand down on LiveView pages.
   - `{% if %}` content no longer vanishes when an element without a `dj-key` is inserted before the one that holds it.
+  - Unticking a lone checkbox in a form that only submits is saved. A `dj-submit` handler with a `**` parameter (`submit_form` and the wizard included) now receives the unticked box as `""`, where the name used to be missing; test the value, not `"name" in form_data`. A handler that names the field still gets its own default.
