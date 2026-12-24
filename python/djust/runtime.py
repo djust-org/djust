@@ -1198,7 +1198,7 @@ def navigation_title(view: Any) -> Optional[str]:
 
     Conservative by design: returns ``None`` (the title is left alone, as it
     was before) when the template has no ``<head><title>``, when the title
-    uses ``{{ block.super }}`` (flattened inheritance loses the parent block),
+    reads ``block.super`` in an expression (flattened inheritance has no value for it),
     when a variable it reads is not a value the view holds, or when anything
     fails. Never raises.
     """

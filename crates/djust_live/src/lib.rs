@@ -7042,7 +7042,14 @@ fn queryset_template_value(
     {
         return Ok(value.clone().unbind());
     }
-    if keep_types && djust_core::is_decimal(value) {
+    // Also as they are for a template: a safe string (its JSON form is a plain
+    // one, which is then escaped) and an integer wider than 64 bits (its JSON
+    // form is a float).
+    if keep_types
+        && (djust_core::is_decimal(value)
+            || (value.is_instance_of::<pyo3::types::PyString>() && value.hasattr("__html__")?)
+            || (value.is_instance_of::<pyo3::types::PyInt>() && value.extract::<i64>().is_err()))
+    {
         return Ok(value.clone().unbind());
     }
     json_value_to_py(py, &queryset_value_to_json(value)?)

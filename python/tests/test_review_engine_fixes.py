@@ -229,3 +229,49 @@ def test_a_loop_is_not_served_unescaped_to_an_escaping_include(tmp_path):
     view.set_loop_render_cache_enabled(True)
     html, _patches = event(view, l=["<b>1</b>"])
     assert "<b" in html and "&lt;b&gt;1&lt;/b&gt;" in html
+
+
+@pytest.mark.parametrize(
+    "leaf, expected",
+    [
+        ("[{{ block.super }}]", "[H1]"),
+        ("[{{ block.super|lower }}]", "[h1]"),
+        ("{% if a %}{{ block.super }}{% endif %}!", "H1!"),
+    ],
+)
+def test_block_super_in_a_flattened_page_is_the_parent_body(tmp_path, leaf, expected):
+    from djust._rust import resolve_template_inheritance
+
+    (tmp_path / "base.html").write_text("<p>{% block head %}H{{ a }}{% endblock %}</p>")
+    (tmp_path / "mid.html").write_text(
+        '{% extends "base.html" %}{% block head %}{{ block.super }}'
+        "{% block tail %}{% endblock %}{% endblock %}"
+    )
+    (tmp_path / "leaf.html").write_text(
+        '{% extends "mid.html" %}{% block head %}' + leaf + "{% endblock %}"
+    )
+    source = resolve_template_inheritance("leaf.html", [str(tmp_path)])
+    html = RustLiveView("<div dj-root>" + source + "</div>")
+    html.update_state({"a": 1})
+    assert expected in html.render()
+
+
+def test_whitespace_in_an_attribute_value_is_kept():
+    from djust._rust import strip_html_comments_and_whitespace
+
+    html = '<input   value="a  b\nc"  class="x\n   y">'
+    assert strip_html_comments_and_whitespace(html) == '<input value="a  b\nc" class="x y">'
+
+
+def test_a_queryset_leaf_keeps_a_safe_string_and_a_wide_integer():
+    from django.utils.safestring import SafeString, mark_safe
+
+    from djust._rust import serialize_queryset
+
+    class Row:
+        safe = mark_safe("<b>x</b>")
+        big = 2**63 + 1
+
+    row = serialize_queryset([Row()], ["safe", "big"], keep_types=True)[0]
+    assert row["safe"] == "<b>x</b>" and row["big"] == 2**63 + 1
+    assert isinstance(row["safe"], SafeString)

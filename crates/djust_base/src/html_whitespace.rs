@@ -287,8 +287,51 @@ fn markup_token_end(html: &[u8], start: usize) -> Option<usize> {
     Some(html.len())
 }
 
+/// The byte ranges inside the tag `html[start..end]` whose whitespace is part
+/// of a value: the quoted attribute values, except `class`, which is a list of
+/// names separated by any whitespace. The quoting rule is
+/// [`markup_token_end`]'s. A comment has none.
+fn attribute_value_ranges(html: &[u8], start: usize, end: usize) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    if html[start..].starts_with(b"<!--") {
+        return ranges;
+    }
+    // (quote, start of the value, whether the value is kept)
+    let mut open: Option<(u8, usize, bool)> = None;
+    let mut last = b'<';
+    let mut last_equals = start;
+    for (i, &c) in html.iter().enumerate().take(end).skip(start + 1) {
+        match open {
+            Some((quote, from, keep)) if c == quote => {
+                if keep {
+                    ranges.push((from, i));
+                }
+                open = None;
+            }
+            Some(_) => {}
+            None if (c == b'"' || c == b'\'') && last == b'=' => {
+                let before = html[start..last_equals].trim_ascii_end();
+                let name_start = before
+                    .iter()
+                    .rposition(|b| b.is_ascii_whitespace() || matches!(b, b'"' | b'\''))
+                    .map_or(0, |n| n + 1);
+                let is_class = before[name_start..].eq_ignore_ascii_case(b"class");
+                open = Some((c, i + 1, !is_class));
+            }
+            None if c == b'=' => last_equals = i,
+            None => {}
+        }
+        if !c.is_ascii_whitespace() {
+            last = c;
+        }
+    }
+    ranges
+}
+
 /// The whitespace runs the egress normalizer folds to one `" "`: every run
-/// inside markup (tags, the comments that survive), and every text run made
+/// inside markup (tags, the comments that survive) that is not part of an
+/// attribute value (the browser hands those to forms and scripts as they are;
+/// `class` is folded, its whitespace only separates names), and every text run made
 /// only of whitespace (which [`collapse_inter_tag_whitespace`] then keeps or
 /// drops). The whitespace of a text run that has content is never touched.
 ///
@@ -338,7 +381,12 @@ pub fn fold_whitespace_edits(html: &str) -> Vec<(usize, usize)> {
             fold_runs(text_start, i, &mut edits);
         }
         if bytes[i] == b'<' {
-            fold_runs(i, end, &mut edits);
+            let mut from = i;
+            for (value_start, value_end) in attribute_value_ranges(bytes, i, end) {
+                fold_runs(from, value_start, &mut edits);
+                from = value_end;
+            }
+            fold_runs(from, end, &mut edits);
         }
         i = end;
         text_start = end;
@@ -769,6 +817,18 @@ mod tests {
         assert_eq!(
             fold_whitespace("<!--dj-if\n id=\"if-1\"-->\n\n<!--/dj-if-->"),
             "<!--dj-if id=\"if-1\"--> <!--/dj-if-->"
+        );
+    }
+
+    #[test]
+    fn fold_keeps_attribute_values_but_folds_class() {
+        assert_eq!(
+            fold_whitespace("<input  value = \"a  b\nc\"\n data-x='\t'  CLASS=\"p\n  q\">"),
+            "<input value = \"a  b\nc\" data-x='\t' CLASS=\"p q\">"
+        );
+        assert_eq!(
+            fold_whitespace("<i data-class=\"a  b\"class='a  b'>"),
+            "<i data-class=\"a  b\"class='a b'>"
         );
     }
 

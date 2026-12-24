@@ -8,4 +8,7 @@
   - A variable used only as the argument of a filter on a quoted literal (`{% if "x"|add:b == "xc" %}`) updates the page when it changes, and `{% resetcycle %}` is applied in every update.
   - `{% comment %}` ends at the first `{% endcomment %}`, and an unclosed one is an error instead of dropping the rest of the page.
   - An escaped quote inside a `{% with %}` or `{% cycle %}` literal, and `stringformat` with a precision above 65535, no longer raise.
+  - `{{ block.super }}` inside a live root that is in the base template renders the parent block, on the first load and in updates. Live navigation can now use a `<title>` that contains it, and an asset block that contains it fingerprints with the parent's assets.
+  - White space inside an attribute value (a hidden field, a `data-*` attribute) reaches the page unchanged. `class` is still collapsed.
+  - With the template backend, a `mark_safe` or `format_html` property of a QuerySet row is no longer escaped, and an integer above 64 bits keeps its digits.
   - The cache of compiled templates has an upper limit.
