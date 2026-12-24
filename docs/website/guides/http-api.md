@@ -102,9 +102,9 @@ On failure the response body is:
 | 400 | `invalid_json` | Request body isn't a JSON object |
 | 400 | `invalid_params` | Missing or wrong-type parameters. `details` has `expected`, `provided`, `type_errors`. |
 | 401 | `unauthenticated` | No auth class accepted the request |
-| 401 | `login_required` | View requires login but the user isn't authenticated |
+| 401 | `login_required` | The view, or one of its `on_mount` hooks, sends an anonymous visitor elsewhere (a login page). Both run before `mount()` |
 | 403 | `csrf_failed` | Session auth without a valid CSRF token |
-| 403 | `permission_denied` | `@permission_required` / `check_view_auth` denied |
+| 403 | `permission_denied` | `@permission_required` / `check_view_auth` denied, or an `on_mount` hook redirects a user who is logged in |
 | 404 | `unknown_view` | No view registered under that slug |
 | 404 | `unknown_handler` | No handler by that name on the view |
 | 404 | `handler_not_exposed` | Handler exists but lacks `expose_api=True` |

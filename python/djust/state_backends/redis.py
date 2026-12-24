@@ -9,6 +9,7 @@ from typing import Optional, Dict, Any, Tuple, cast
 from djust._rust import RustLiveView
 from djust.profiler import profiler
 
+from .._log_utils import redis_label
 from .base import (
     StateBackend,
     DEFAULT_COMPRESSION_THRESHOLD_KB,
@@ -106,7 +107,7 @@ class RedisStateBackend(StateBackend):
             self._client.ping()
             compression_status = "enabled" if self._compression_enabled else "disabled"
             logger.info(
-                f"RedisStateBackend initialized: {redis_url} "
+                f"RedisStateBackend initialized: {redis_label(self._client)} "
                 f"(TTL={default_ttl}s, compression={compression_status})"
             )
         except redis.ConnectionError as e:

@@ -18,6 +18,8 @@ default = ["liveview"]
 liveview = ["dep:djust_vdom", "dep:djust_components"]
 
 [dependencies]
+# Room on the stack for a template that includes itself.
+stacker = "0.1.23"
 indexmap = { workspace = true }
 pyo3.workspace = true
 serde.workspace = true

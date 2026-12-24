@@ -27,6 +27,7 @@ from .serialization import (  # noqa: F401
     decode_state_roundtrip,
     encode_private_model_refs,
 )
+from .utils import copy_default
 from .session_utils import (  # noqa: F401
     DEFAULT_SESSION_TTL,
     cleanup_expired_sessions,
@@ -1979,12 +1980,9 @@ class LiveView(  # type: ignore[misc]  # StreamsMixin(sync) + StreamingMixin(asy
         for assign_name, default_value in self.temporary_assigns.items():
             if hasattr(self, assign_name):
                 # Reset to default value (make a copy to avoid sharing state)
-                if isinstance(default_value, list):
-                    setattr(self, assign_name, list(default_value))
-                elif isinstance(default_value, dict):
-                    setattr(self, assign_name, dict(default_value))
-                elif isinstance(default_value, set):
-                    setattr(self, assign_name, set(default_value))
+                if isinstance(default_value, (list, dict, set)):
+                    # All the way down: the declaration is shared by every session.
+                    setattr(self, assign_name, copy_default(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 
@@ -2002,12 +2000,9 @@ class LiveView(  # type: ignore[misc]  # StreamsMixin(sync) + StreamingMixin(asy
 
         for assign_name, default_value in self.temporary_assigns.items():
             if not hasattr(self, assign_name):
-                if isinstance(default_value, list):
-                    setattr(self, assign_name, list(default_value))
-                elif isinstance(default_value, dict):
-                    setattr(self, assign_name, dict(default_value))
-                elif isinstance(default_value, set):
-                    setattr(self, assign_name, set(default_value))
+                if isinstance(default_value, (list, dict, set)):
+                    # All the way down: the declaration is shared by every session.
+                    setattr(self, assign_name, copy_default(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 

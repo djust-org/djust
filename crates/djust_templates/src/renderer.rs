@@ -594,6 +594,59 @@ pub fn render_nodes(nodes: &[Node], context: &Context) -> Result<String> {
     render_nodes_with_loader(nodes, context, None::<&NoOpLoader>)
 }
 
+thread_local! {
+    static RECURSION_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static RECURSION_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(1000) };
+}
+
+/// One level of `{% include %}`: a template can include itself.
+///
+/// Django's recursion is bounded by the interpreter's configurable recursion
+/// limit, not a fixed template-specific limit. It is read once per outermost
+/// level, including detached LiveView renders.
+struct RecursionGuard;
+
+impl RecursionGuard {
+    fn enter() -> Result<Self> {
+        let depth = RECURSION_DEPTH.with(|d| d.get());
+        if depth == 0 {
+            let limit = Python::try_attach(|py| {
+                py.import("sys")
+                    .and_then(|sys| sys.call_method0("getrecursionlimit"))
+                    .and_then(|limit| limit.extract::<usize>())
+                    .unwrap_or(1000)
+            })
+            .unwrap_or(1000);
+            RECURSION_LIMIT.with(|l| l.set(limit));
+        }
+        if depth >= RECURSION_LIMIT.with(|l| l.get()) {
+            return Err(DjangoRustError::PythonException(
+                pyo3::exceptions::PyRecursionError::new_err(
+                    "maximum recursion depth exceeded while rendering a template",
+                ),
+            ));
+        }
+        RECURSION_DEPTH.with(|d| d.set(depth + 1));
+        Ok(RecursionGuard)
+    }
+}
+
+impl Drop for RecursionGuard {
+    fn drop(&mut self) {
+        RECURSION_DEPTH.with(|d| d.set(d.get() - 1));
+    }
+}
+
+/// Run one recursion level with room on the stack.
+///
+/// Rust template frames are substantially larger than Python frames. Grow on
+/// this same thread before recursing; the larger red zone also leaves room for
+/// context-value cloning between levels. This does not bound unrelated
+/// recursive Value clones or drops.
+fn grow_stack<T>(render: impl FnOnce() -> T) -> T {
+    stacker::maybe_grow(2 * 1024 * 1024, 8 * 1024 * 1024, render)
+}
+
 /// Render nodes with an optional template loader for {% include %} support.
 ///
 /// Assignment effects remain visible to following siblings and recursive
@@ -4516,8 +4569,11 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                             nodes
                         };
 
-                    let mut output =
-                        render_nodes_output::<L, R>(&nodes, include_context, Some(loader))?;
+                    // A template may include itself, as deep as its data goes.
+                    let _recursion = RecursionGuard::enter()?;
+                    let mut output = grow_stack(|| {
+                        render_nodes_output::<L, R>(&nodes, include_context, Some(loader))
+                    })?;
                     if R::TRACKED && output.has_origin() {
                         output.identify(&format!("include:{}", name));
                     }
