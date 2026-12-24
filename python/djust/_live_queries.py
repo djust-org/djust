@@ -343,7 +343,9 @@ class _Listener:
         while True:
             renewal: Optional["asyncio.Task[None]"] = None
             try:
-                channel = await self._layer.new_channel(prefix="djust_live")
+                # No prefix of our own: channels_redis has one receive lock per layer, and a
+                # receiver waiting on another prefix starves every WebSocket of this process.
+                channel = await self._layer.new_channel()
                 await self._layer.group_add(GROUP, channel)
                 renewal = self.loop.create_task(self._renew(channel))
                 # Joining again after an outage: what was written meanwhile was sent to nobody.
