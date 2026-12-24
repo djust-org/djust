@@ -2,7 +2,8 @@
 
 ``DjustTemplateBackend`` turns a QuerySet into rows of plain data before the Rust engine sees it.
 A ``.values()`` row came out empty (its keys are not attributes), and a ``Decimal`` or a ``UUID``
-came out as text, so ``{% if r.price > 5 %}`` was false for every row.
+came out as text, so ``{% if r.price > 5 %}`` was false for every row. On a LiveView too, a read
+through a METHOD of a row (``{{ r.get_shelf.name }}``) printed nothing.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from django.db import connection, models
 from python.tests.test_queryset_all_traversal_3777 import (
     _backend_render,
     _django_render,
+    _liveview_render,
 )
 
 REF = uuid.UUID("5b1c9c5e-0000-4000-8000-000000000001")
@@ -52,6 +54,41 @@ class RowItem(models.Model):
     def prices(self) -> list:
         return [self.price, self.doubled]
 
+    def get_shelf(self) -> RowShelf:
+        return self.shelf
+
+    def siblings(self):
+        return RowItem.objects.filter(shelf=self.shelf).order_by("pk")
+
+    def lines(self) -> list:
+        return [{"k": 1}, {"k": 2}]
+
+    def info(self) -> dict:
+        return {"a": 1, "shelf": self.shelf}
+
+    def nothing(self) -> None:
+        return None
+
+    def with_argument(self, x) -> str:
+        return x
+
+    def remove(self) -> RowShelf:
+        raise AssertionError("an alters_data method was called")
+
+    remove.alters_data = True
+
+    @property
+    def shelves(self) -> list:
+        return [self.shelf, self.shelf]
+
+    @property
+    def shelf_map(self) -> dict:
+        return {"mine": self.shelf}
+
+    @property
+    def neighbours(self):
+        return self.siblings()
+
 
 @pytest.fixture
 def items(transactional_db):
@@ -73,7 +110,7 @@ def items(transactional_db):
 
 def _same_as_django(render, source: str, context) -> str:
     """Render *source* with fresh querysets on both engines; returns what both printed."""
-    want = _django_render(source, context())
+    want = html_lib.unescape(_django_render(source, context()))
     got = html_lib.unescape(render(source, context())).replace("<!--dj-if-->", "")
     assert got == want
     return got
@@ -151,6 +188,53 @@ def test_decimals_and_uuids_compare_on_the_backend(items, source, expected) -> N
         }
 
     assert _same_as_django(_backend_render, source, context).startswith(expected)
+
+
+METHOD_READS = [
+    "{{ r.get_shelf.name }}",
+    "{{ r.get_shelf }}{{ r.get_shelf.name }}",
+    "{% for s in r.siblings %}{{ s.name }}{% endfor %}",
+    "{% for s in r.siblings %}{{ s.pk }}{{ s.get_shelf.name }}{% endfor %}",
+    "{{ r.siblings.count }}{{ r.siblings|length }}",
+    "{{ r.siblings.first.name }}{{ r.siblings.0.name }}",
+    "{% if r.siblings %}{{ r.siblings.count }}{% endif %}{% for s in r.siblings %}{{ s.name }}"
+    "{% endfor %}",
+    "{% for l in r.lines %}{{ l.k }}{% endfor %}{{ r.lines.1.k }}",
+    "{% for l in r.lines %}{{ l }}{% endfor %}",
+    "{{ r.info.a }}{{ r.info.shelf.name }}",
+    "{% for s in r.shelves %}{{ s.name }}{% endfor %}",
+    "{{ r.shelf_map.mine.name }}",
+    "{% for s in r.neighbours %}{{ s.name }}{% endfor %}",
+    "{{ r.nothing.name }}{% for x in r.nothing %}{{ x.name }}{% endfor %}",
+    "{{ r.with_argument.x }}{% for x in r.with_argument %}{{ x.y }}{% endfor %}",
+    "{{ r.remove.name }}{% for x in r.remove %}{{ x.name }}{% endfor %}",
+]
+
+
+@pytest.mark.parametrize("shape", ["QuerySet", "list"])
+@pytest.mark.parametrize("render", [_backend_render, _liveview_render])
+@pytest.mark.parametrize("read", METHOD_READS)
+def test_reads_through_a_method_of_a_row(items, read, render, shape) -> None:
+    def context() -> dict:
+        return {"rows": items.all() if shape == "QuerySet" else list(items)}
+
+    _same_as_django(render, "{% for r in rows %}[" + read + "]{% endfor %}", context)
+
+
+def test_a_method_result_still_goes_through_the_serialization_gate(items, monkeypatch) -> None:
+    """A field the related model excludes is not shipped because a method led to it."""
+    from djust._rust import serialize_queryset
+    from djust.optimization.codegen import compile_serializer, generate_serializer_code
+
+    monkeypatch.setattr(RowShelf, "djust_exclude_fields", ("name",), raising=False)
+    paths = ["get_shelf.name", "get_shelf.pk"]
+    pen = items[0]
+    expected = [{"get_shelf": {"pk": pen.shelf.pk}}]
+    assert serialize_queryset([pen], paths) == expected
+    serializer = compile_serializer(
+        generate_serializer_code("RowItem", paths, "ser_gate"), "ser_gate"
+    )
+    assert [serializer(pen)] == expected
 
 
 def test_a_custom_callable_still_gets_the_rows_as_dicts(items) -> None:

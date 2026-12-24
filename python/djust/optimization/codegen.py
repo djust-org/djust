@@ -169,7 +169,15 @@ def leaf_value(value: Any) -> Any:
     related model's ``get_*`` methods (``ContentType.get_all_objects_for_this_type``):
     one query or more per row on every sync. A ``__str__`` that raises ships
     nothing, as Rust's leaf does.
+
+    A method is called, as Django and Rust's leaf call it. Left as the bound method, a
+    loop over it failed the render (``'method' object is not iterable``). One that cannot
+    be called is left as it was.
     """
+    if callable(value) and not _is_manager_or_queryset(value):
+        called = _call_method(value)
+        if called is not _OMITTED:
+            value = called
     if hasattr(value, "_meta") and hasattr(value, "pk") and not isinstance(value, type):
         try:
             return str(value)
@@ -180,7 +188,7 @@ def leaf_value(value: Any) -> Any:
 
 
 #: The path-tree key that records a node's own name is ALSO read whole (#3788).
-#: Only an ``all`` node carries it. It is never an attribute: the helpers that
+#: It is never an attribute: the helpers that
 #: list a node's names skip it, as they skip ``__list_item__``.
 ALL_WHOLE_KEY = "__djust_whole__"
 
@@ -427,6 +435,19 @@ def _is_manager_or_queryset(value: Any) -> bool:
 #: :func:`manager_method_row`'s answer for a refused or failing call: omit the name.
 _OMITTED = object()
 
+
+def _call_method(method: Any) -> Any:
+    """``method()``, or :data:`_OMITTED` when the call guard refuses it or it fails, which is
+    mostly a method that needs arguments. The Rust twin is ``called_method_value``."""
+    if getattr(method, "alters_data", False) or getattr(method, "do_not_call_in_templates", False):
+        return _OMITTED
+    try:
+        return method()
+    except Exception:  # noqa: BLE001 -- as the generated code does for a leaf
+        logger.debug("Method %s() failed during serialization", getattr(method, "__name__", "?"))
+        return _OMITTED
+
+
 #: :func:`manager_method_row`'s answer when ``owner.name`` is not a manager's /
 #: QuerySet's ``first`` / ``last``: walk it as an attribute, as before.
 NOT_A_METHOD_ROW = object()
@@ -444,7 +465,7 @@ def manager_method_row(owner: Any, name: str, subtree: Dict[str, Any]) -> Any:
     The Rust twin is ``serialize_object_with_paths``' ``first`` / ``last`` arm.
     """
     if name not in ("first", "last") or not _is_manager_or_queryset(owner):
-        return NOT_A_METHOD_ROW
+        return _model_method_value(owner, name, subtree)
     method = getattr(owner, name, None)
     if not callable(method):
         return NOT_A_METHOD_ROW
@@ -460,6 +481,30 @@ def manager_method_row(owner: Any, name: str, subtree: Dict[str, Any]) -> Any:
     if ALL_WHOLE_KEY in subtree and isinstance(value, dict):
         value["__str__"] = str(row)
     return value
+
+
+def _model_method_value(owner: Any, name: str, subtree: Dict[str, Any]) -> Any:
+    """``i.owner.name`` / ``{% for s in i.siblings %}{{ s.name }}`` where the name read INTO
+    is a method: what it returns, taken by ``subtree``.
+
+    The method was walked as an object and shipped ``{}``, so the read printed nothing.
+    A property that returns a QuerySet is read the same way. ``all`` has its own branch.
+    """
+    from django.db.models import QuerySet
+
+    if name == "all":
+        return NOT_A_METHOD_ROW
+    value = getattr(owner, name, None)
+    if callable(value) and not _is_manager_or_queryset(value):
+        value = _call_method(value)
+        if value is _OMITTED or value is None:
+            return value
+    elif not isinstance(value, QuerySet):
+        return NOT_A_METHOD_ROW
+    if "__list_item__" in subtree:
+        subtree = {**subtree, **subtree["__list_item__"]}
+        del subtree["__list_item__"]
+    return take_by_tree(value, subtree)
 
 
 def _related_model(model: Any, name: str) -> Any:
@@ -482,6 +527,22 @@ def _related_model(model: Any, name: str) -> Any:
     return related if isinstance(related, type) else None
 
 
+def _is_computed(model: Any, name: str) -> bool:
+    """Is ``name`` a method or a property of ``model``, read off the class? It may return a
+    QuerySet, which only a call can tell."""
+    import inspect
+
+    attribute = inspect.getattr_static(model, name, None) if model is not None else None
+    return inspect.isfunction(attribute) or isinstance(attribute, property)
+
+
+def _reads_rows_and_methods(subtree: Dict[str, Any]) -> bool:
+    """``{% for s in i.siblings %}`` beside ``{{ i.siblings.count }}``."""
+    names = tree_names(subtree)
+    methods = [name for name in names if name in ALL_CHAIN_METHODS]
+    return bool(methods) and (ALL_WHOLE_KEY in subtree or len(methods) < len(names))
+
+
 def _tree_mixes_all_methods_with_rows(tree: Dict[str, Any], model: Any) -> bool:
     for name, subtree in tree.items():
         if name in ("__list_item__", ALL_WHOLE_KEY) or not isinstance(subtree, dict):
@@ -501,6 +562,8 @@ def _tree_mixes_all_methods_with_rows(tree: Dict[str, Any], model: Any) -> bool:
             if _tree_mixes_all_methods_with_rows(subtree, model):
                 return True
             continue
+        if _is_computed(model, name) and _reads_rows_and_methods(subtree):
+            return True
         if subtree and _tree_mixes_all_methods_with_rows(subtree, row_model):
             return True
     return False
@@ -537,10 +600,24 @@ def take_by_tree(value: Any, tree: Dict[str, Any]) -> Any:
     """
     if not tree or value is None:
         return value
-    if isinstance(value, dict) or isinstance(value, (str, bytes, int, float, bool)):
+    if isinstance(value, dict):
+        # ``{% for k, v in i.info.items %}`` has no name for the values: they stay whole.
+        read_into = [key for key in value if isinstance(key, str) and tree.get(key)]
+        if not read_into:
+            return value
+        return {**value, **{key: take_by_tree(value[key], tree[key]) for key in read_into}}
+    if isinstance(value, (str, bytes, int, float, bool)):
         return value
     if _is_sequence(value):
-        return [take_by_tree(item, tree) for item in value]
+        from django.db.models import QuerySet
+
+        if isinstance(value, QuerySet) and "all" not in tree:
+            methods = all_methods_value(value, tree)
+            if methods is not None:
+                return methods
+            value = capped_all_rows(value)
+        if not isinstance(value, QuerySet):
+            return [take_by_tree(item, tree) for item in value]
     if _empty_file(value):
         return {}
     names = tree_names(tree)
@@ -789,8 +866,9 @@ def _merge_mixed_all_nodes(tree: Dict[str, Any]) -> None:
 
 
 def _mark_whole_all_nodes(tree: Dict[str, Any], paths: List[str]) -> None:
-    """Record, on every ``all`` node the template reads whole AND walks into,
-    that it does (#3788).
+    """Record, on every ``all`` node the template reads whole AND walks into, that it
+    does (#3788). So does a name read whole AND through a QuerySet method (``siblings``
+    beside ``siblings.count``): it can be a method that returns a QuerySet.
 
     ``{% for g in u.groups.all %}{{ g.name }}`` extracts ``groups.all`` and
     ``groups.all.name``; ``{{ u.groups.all.count }}`` extracts
@@ -801,10 +879,12 @@ def _mark_whole_all_nodes(tree: Dict[str, Any], paths: List[str]) -> None:
     split = [tuple(path.split(".")) for path in paths]
     known = set(split)
     for parts in split:
-        for end, part in enumerate(parts, start=1):
+        for end in range(1, len(parts) + 1):
             if (
-                part not in ("all", "first", "last")
-                or end >= len(parts)
+                end >= len(parts)
+                or not (
+                    parts[end - 1] in ("all", "first", "last") or parts[end] in ALL_CHAIN_METHODS
+                )
                 or parts[end].isdigit()
                 or parts[:end] not in known
             ):
@@ -866,7 +946,8 @@ def _generate_nested_access(
             # If the value is a dict (e.g., JSONField), serialize it whole —
             # dict keys aren't Python attributes, so nested attribute access
             # would fail. Otherwise, create empty dict and recurse for models.
-            lines.append(f"{ind}    if isinstance({obj_access}, dict):")
+            _method_row_lines(lines, ind, obj_var, root_attr, tree, f"{result_var}['{root_attr}']")
+            lines.append(f"{ind}    elif isinstance({obj_access}, dict):")
             lines.append(f"{ind}        {result_var}['{root_attr}'] = {obj_access}")
             # A list (a property returning a list of dicts or objects): take
             # each item by the subtree (N-32).
@@ -989,6 +1070,9 @@ def _generate_nested_access(
             # Check if subtree contains list iteration marker. A relation's
             # ``all`` read by index is the ``all`` branch's (#3862).
             if "__list_item__" in subtree and attr_name != "all":
+                method_target = _build_dict_path(result_var, new_path)
+                _method_row_lines(lines, ind, obj_var, attr_name, subtree, method_target)
+                lines.append(f"{ind}    else:")
                 # This is a list/queryset attribute - handle specially
                 dict_path = _build_dict_path(result_var, current_path)
                 lines.append(f"{ind}    # List iteration for {attr_name}")
@@ -999,7 +1083,7 @@ def _generate_nested_access(
                     obj_access,
                     result_var,
                     None,
-                    indent + 1,
+                    indent + 2,
                     gate_var="",
                     counter=counter,
                 )
@@ -1062,20 +1146,10 @@ def _generate_nested_access(
             else:
                 # Has nested attributes - create nested dict and recurse
                 dict_path = _build_dict_path(result_var, current_path)
-                if attr_name in ("first", "last"):
-                    # ``u.groups.first.name`` (#4326): a manager's ``first`` is a
-                    # method; :func:`manager_method_row` calls it, or says to walk
-                    # the attribute as before (a model field named ``first``).
-                    lines.append(
-                        f"{ind}    _mrow = _djust_method_row({obj_var}, '{attr_name}', {subtree!r})"
-                    )
-                    lines.append(f"{ind}    if _mrow is _djust_omitted:")
-                    lines.append(f"{ind}        pass")
-                    lines.append(f"{ind}    elif _mrow is not _djust_not_a_method_row:")
-                    lines.append(f"{ind}        {dict_path}['{attr_name}'] = _mrow")
-                    lines.append(f"{ind}    elif isinstance({obj_access}, dict):")
-                else:
-                    lines.append(f"{ind}    if isinstance({obj_access}, dict):")
+                _method_row_lines(
+                    lines, ind, obj_var, attr_name, subtree, f"{dict_path}['{attr_name}']"
+                )
+                lines.append(f"{ind}    elif isinstance({obj_access}, dict):")
                 lines.append(f"{ind}        {dict_path}['{attr_name}'] = {obj_access}")
                 lines.append(f"{ind}    elif _djust_is_sequence({obj_access}):")
                 lines.append(
@@ -1125,6 +1199,18 @@ def _generate_nested_access(
                 lines.append(
                     f"{ind}    {dict_path_full}['{attr_name}'] = _djust_leaf({obj_access})"
                 )
+
+
+def _method_row_lines(
+    lines: List[str], ind: str, obj_var: str, name: str, subtree: Dict[str, Any], target: str
+) -> None:
+    """The branches for a name read INTO that is a method (:func:`manager_method_row` calls
+    it) or a QuerySet, before the ``elif`` that walks the attribute."""
+    lines.append(f"{ind}    _mrow = _djust_method_row({obj_var}, '{name}', {subtree!r})")
+    lines.append(f"{ind}    if _mrow is _djust_omitted:")
+    lines.append(f"{ind}        pass")
+    lines.append(f"{ind}    elif _mrow is not _djust_not_a_method_row:")
+    lines.append(f"{ind}        {target} = _mrow")
 
 
 def _row_text_line(lines: List[str], indent: int, obj_var: str, dict_path: str) -> None:

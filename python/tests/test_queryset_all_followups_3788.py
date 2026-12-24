@@ -892,7 +892,13 @@ class TestTheWholeMark3788:
         tree = _build_path_tree(["groups.all.count"])
         assert ALL_WHOLE_KEY not in tree["groups"]["all"]
 
-    def test_only_an_all_node_is_ever_marked(self) -> None:
+    def test_a_name_read_through_a_queryset_method_is_marked(self) -> None:
+        """``siblings`` can be a method that returns a QuerySet: ``{% if i.siblings %}``
+        beside ``{{ i.siblings.count }}``."""
+        tree = _build_path_tree(["siblings", "siblings.count"])
+        assert ALL_WHOLE_KEY in tree["siblings"]
+
+    def test_a_relation_read_by_field_is_not_marked(self) -> None:
         tree = _build_path_tree(["groups", "groups.all.name", "groups.all", "owner", "owner.name"])
         assert ALL_WHOLE_KEY not in tree["groups"]
         assert ALL_WHOLE_KEY not in tree["owner"]
@@ -905,7 +911,8 @@ class TestTheWholeMark3788:
         assert f"hasattr(item_5, '{ALL_WHOLE_KEY}')" not in code
         carriers = [line for line in code.splitlines() if ALL_WHOLE_KEY in line]
         assert carriers and all(
-            ("_djust_take(" in c or "_djust_all_methods(" in c) for c in carriers
+            ("_djust_take(" in c or "_djust_all_methods(" in c or "_djust_method_row(" in c)
+            for c in carriers
         )
 
 
