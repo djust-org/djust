@@ -2,8 +2,8 @@
  * djust-components Data Table Pro — Client-side enhancements.
  *
  * Handles column resize, column reorder, column visibility toggle,
- * and inline cell editing activation. These features run entirely
- * in the browser — no server round-trip for drag/resize operations.
+ * and inline cell editing activation. A column reorder is sent to the
+ * view, which renders the new order; resizing runs entirely in the browser.
  *
  * Auto-initializes on DOMContentLoaded and observes for dynamically
  * inserted tables (djust LiveView patches).

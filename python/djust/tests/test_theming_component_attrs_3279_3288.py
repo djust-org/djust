@@ -354,3 +354,25 @@ class TestOverridesThatIgnoreThePassthrough:
         (tmp_path / "components").mkdir()
         (tmp_path / "components" / "button.html").write_text(shipped.read_text())
         assert [i for i in check_theme_compat(tmp_path) if i.severity == "warning"] == []
+
+
+@pytest.mark.parametrize("engine", ["django", "djust"])
+@pytest.mark.parametrize(
+    "value, shown", [(0, "0"), (0.0, "0.0"), (7, "7"), ("", None), (None, None)]
+)
+def test_a_zero_value_is_drawn_and_an_absent_one_is_not(engine, value, shown):
+    from django.template.backends.django import DjangoTemplates
+
+    from djust.template.backend import DjustTemplateBackend
+
+    cls = {"django": DjangoTemplates, "djust": DjustTemplateBackend}[engine]
+    backend = cls({"NAME": "zero", "DIRS": [], "APP_DIRS": True, "OPTIONS": {}})
+
+    def html(tag):
+        source = "{%% load theme_components %%}{%% %s value=v %%}" % tag
+        return backend.from_string(source).render({"v": value})
+
+    attribute = 'value="%s"' % shown
+    for tag in ('theme_input "n" type="number"', 'theme_checkbox "n"'):
+        assert (attribute in html(tag)) if shown else ("value=" not in html(tag)), tag
+    assert ">%s</textarea>" % (shown or "") in html('theme_textarea "n"')

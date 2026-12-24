@@ -1078,6 +1078,22 @@ impl RustLiveViewBackend {
         }
     }
 
+    /// The cycle collector's view of the sidecar. A view owns this object and the
+    /// sidecar can hold the view again (a component's parent, a bound method in
+    /// the context): without these two a page rendered over HTTP is never freed.
+    fn __traverse__(&self, visit: pyo3::PyVisit<'_>) -> Result<(), pyo3::PyTraverseError> {
+        if let Some(values) = &self.raw_py_values {
+            for value in values.values() {
+                visit.call(value)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn __clear__(&mut self) {
+        self.raw_py_values = None;
+    }
+
     /// Whether a render-time handle overlay is attached (#3936). The sync skips sending an
     /// empty overlay to a view that has none (train/2.0-ah review N3: the flag-off cost).
     fn has_render_handles(&self) -> bool {
@@ -5595,14 +5611,19 @@ fn json_value_to_py(py: Python, value: &serde_json::Value) -> PyResult<Py<PyAny>
 /// paths = ['user.email', 'user.get_full_name', 'active_leases.0.property.name', 'phone']
 /// result_list = serialize_queryset(tenants, paths)  # Returns Python list directly!
 /// ```
-#[pyfunction(name = "serialize_queryset", signature = (objects, field_paths, all_row_cap=None))]
+#[pyfunction(name = "serialize_queryset", signature = (objects, field_paths, all_row_cap=None, keep_types=false))]
 fn serialize_queryset_py(
     py: Python,
     objects: &Bound<'_, PyList>,
     field_paths: Vec<String>,
     all_row_cap: Option<usize>,
+    keep_types: bool,
 ) -> PyResult<Py<PyList>> {
     guard_panic("serialize_queryset_py", move || {
+        let rules = RowRules {
+            cap: all_row_cap,
+            keep_types,
+        };
         // Parse paths into tree structure for efficient traversal. A path the
         // template reads whole AND walks into (`groups.all` next to
         // `groups.all.name`) is marked, because the tree alone cannot tell
@@ -5618,7 +5639,7 @@ fn serialize_queryset_py(
 
         // Iterate over objects
         for obj in objects.iter() {
-            let serialized = serialize_object_with_paths(py, &obj, &path_tree, gate, all_row_cap)?;
+            let serialized = serialize_object_with_paths(py, &obj, &path_tree, gate, rules)?;
             result_list.append(serialized)?;
         }
 
@@ -6196,6 +6217,16 @@ fn call_all<'py>(value: &Bound<'py, PyAny>) -> PyResult<CalledAll<'py>> {
     }
 }
 
+/// How [`serialize_queryset_py`] builds its rows.
+#[derive(Clone, Copy)]
+struct RowRules {
+    /// At most this many rows are read per called `all` (#3788).
+    cap: Option<usize>,
+    /// Keep a `Decimal` as it is, for rows that are only rendered.
+    /// A LiveView's rows are state that goes to the client, so there they are text.
+    keep_types: bool,
+}
+
 /// The rows a called `all` yields, at most `cap` of them (#3788).
 ///
 /// A related manager's `all()` is an UNEVALUATED QuerySet, and iterating it
@@ -6399,15 +6430,15 @@ fn serialize_all_row(
     row: &Bound<'_, PyAny>,
     tree: &std::collections::HashMap<String, PathNode>,
     gate: &Bound<'_, PyAny>,
-    cap: Option<usize>,
+    rules: RowRules,
 ) -> PyResult<Py<PyAny>> {
     if row.is_instance_of::<PyDict>()
         || row.is_instance_of::<PyList>()
         || row.is_instance_of::<PyTuple>()
     {
-        queryset_template_value(row, 0)
+        queryset_template_value(row, 0, rules.keep_types)
     } else {
-        serialize_object_with_paths(py, row, tree, gate, cap)
+        serialize_object_with_paths(py, row, tree, gate, rules)
     }
 }
 
@@ -6432,7 +6463,9 @@ const LENGTH_KEY: &str = djust_templates::parser::LENGTH_PATH;
 const ALL_CHAIN_METHODS: [&str; 4] = ["count", "exists", "first", "last"];
 
 /// `paths` plus a [`WHOLE_MARK`] child under every `…all` path that the template
-/// reads whole as well as walks into (#3788).
+/// reads whole as well as walks into (#3788), and under every path it reads whole
+/// and through a QuerySet method (`siblings` beside `siblings.count`): that can be
+/// a method that returns a QuerySet.
 ///
 /// `{% for g in u.groups.all %}{{ g.name }}{% endfor %}` extracts as
 /// `groups.all` and `groups.all.name`; `{{ u.groups.all.count }}` extracts as
@@ -6448,10 +6481,12 @@ fn with_whole_marks(paths: &[String]) -> Vec<String> {
         let mut end = 0;
         for segment in path.split('.') {
             end += segment.len();
-            if end < path.len() && matches!(segment, "all" | "first" | "last") {
+            if end < path.len() {
                 let prefix = &path[..end];
                 let next = path[end + 1..].split('.').next().unwrap_or("");
-                if known.contains(prefix) && next.parse::<usize>().is_err() {
+                let marked = matches!(segment, "all" | "first" | "last")
+                    || ALL_CHAIN_METHODS.contains(&next);
+                if marked && known.contains(prefix) && next.parse::<usize>().is_err() {
                     marks.insert(format!("{prefix}.{WHOLE_MARK}"));
                 }
             }
@@ -6508,7 +6543,7 @@ fn serialize_all_methods(
     queryset: &Bound<'_, PyAny>,
     nested: &std::collections::HashMap<String, PathNode>,
     gate: &Bound<'_, PyAny>,
-    cap: Option<usize>,
+    rules: RowRules,
 ) -> PyResult<Py<PyAny>> {
     let out = PyDict::new(py);
     for (name, node) in nested {
@@ -6529,9 +6564,9 @@ fn serialize_all_methods(
         }
         let shipped = match node {
             PathNode::Object(row_tree) if name == "first" || name == "last" => {
-                method_row_value(py, &value, row_tree, gate, cap)?
+                method_row_value(py, &value, row_tree, gate, rules)?
             }
-            _ => queryset_template_value(&value, 0)?,
+            _ => queryset_template_value(&value, 0, rules.keep_types)?,
         };
         out.set_item(name, shipped)?;
     }
@@ -6549,9 +6584,9 @@ fn method_row_value(
     value: &Bound<'_, PyAny>,
     row_tree: &std::collections::HashMap<String, PathNode>,
     gate: &Bound<'_, PyAny>,
-    cap: Option<usize>,
+    rules: RowRules,
 ) -> PyResult<Py<PyAny>> {
-    let row = serialize_all_row(py, value, row_tree, gate, cap)?;
+    let row = serialize_all_row(py, value, row_tree, gate, rules)?;
     if row_tree.contains_key(WHOLE_MARK)
         && !(value.is_instance_of::<PyDict>()
             || value.is_instance_of::<PyList>()
@@ -6600,13 +6635,100 @@ fn row_value_text(py: Python<'_>) -> PyResult<&Py<PyAny>> {
     })
 }
 
+/// What a name the template reads INTO (`i.owner.name`, `{% for s in i.siblings %}{{ s.name }}`)
+/// stands for: a method is called, as Django calls it, and anything else is itself.
+///
+/// `None` when the call guard refuses it (the name is left out, as a leaf's is) or the call
+/// fails, which is mostly a method that needs arguments. A manager is callable too, and is
+/// walked as the object it is.
+fn called_method_value<'py>(value: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
+    if !value.is_callable() || is_manager_or_queryset(value) {
+        return Ok(Some(value.clone()));
+    }
+    if !djust_core::template_call_guard(value).may_call() {
+        return Ok(None);
+    }
+    Ok(value.call0().ok())
+}
+
+/// `value` reduced to what `tree` reads of it. The Python twin is `take_by_tree`.
+///
+/// The template reads the ITEMS of a list, tuple, set or QuerySet, and the values of a dict.
+/// An object among them is walked by the same tree through the serialization gate; plain data
+/// is kept whole.
+fn value_by_tree(
+    py: Python,
+    value: &Bound<'_, PyAny>,
+    tree: &std::collections::HashMap<String, PathNode>,
+    gate: &Bound<'_, PyAny>,
+    rules: RowRules,
+    depth: usize,
+) -> PyResult<Py<PyAny>> {
+    if depth >= 64 {
+        return Err(pyo3::exceptions::PyRecursionError::new_err(
+            "queryset property exceeds the container nesting limit",
+        ));
+    }
+    if value.is_none() {
+        return Ok(py.None());
+    }
+    if value.is_instance_of::<PyDict>() {
+        // `{% for k, v in i.info.items %}{{ v.name }}` reads `name` off every value.
+        let every = ["items", "values"].iter().find_map(|name| tree.get(*name));
+        let whole = queryset_template_value(value, depth, rules.keep_types)?;
+        let shipped = whole.bind(py).cast::<PyDict>()?;
+        for (key, item) in value.cast::<PyDict>()?.iter() {
+            let Ok(name) = key.extract::<String>() else {
+                continue;
+            };
+            if let Some(PathNode::Object(nested)) = tree.get(&name).or(every) {
+                let item = value_by_tree(py, &item, nested, gate, rules, depth + 1)?;
+                shipped.set_item(name, item)?;
+            }
+        }
+        return Ok(whole);
+    }
+    let items: Vec<Bound<'_, PyAny>> = if value.is_instance_of::<PyList>()
+        || value.is_instance_of::<PyTuple>()
+        || value.is_instance_of::<pyo3::types::PySet>()
+        || value.is_instance_of::<pyo3::types::PyFrozenSet>()
+    {
+        value.try_iter()?.collect::<PyResult<_>>()?
+    } else if is_django_queryset(value) && !tree.contains_key("all") {
+        if all_is_read_through_methods(value, tree) {
+            return serialize_all_methods(py, value, tree, gate, rules);
+        }
+        capped_rows_or_empty(value, rules.cap)?
+    } else if depth > 0 && is_plain_scalar(value) {
+        return queryset_template_value(value, depth, rules.keep_types);
+    } else {
+        return serialize_object_with_paths(py, value, tree, gate, rules);
+    };
+    let shipped = items
+        .iter()
+        .map(|item| value_by_tree(py, item, tree, gate, rules, depth + 1))
+        .collect::<PyResult<Vec<_>>>()?;
+    Ok(PyList::new(py, shipped)?.into_any().unbind())
+}
+
+/// Plain data among a container's items: the engine reads into it by itself.
+fn is_plain_scalar(value: &Bound<'_, PyAny>) -> bool {
+    value.is_instance_of::<pyo3::types::PyString>()
+        || value.is_instance_of::<pyo3::types::PyInt>()
+        || value.is_instance_of::<pyo3::types::PyFloat>()
+        || value.is_instance_of::<pyo3::types::PyDate>()
+        || value.is_instance_of::<pyo3::types::PyTime>()
+        || value.is_instance_of::<pyo3::types::PyDelta>()
+        || djust_core::is_decimal(value)
+}
+
 /// Serialize a single Python object based on path tree
 fn serialize_object_with_paths(
     py: Python,
     obj: &Bound<'_, PyAny>,
     tree: &std::collections::HashMap<String, PathNode>,
     gate: &Bound<'_, PyAny>,
-    cap: Option<usize>,
+    rules: RowRules,
 ) -> PyResult<Py<PyAny>> {
     let result = PyDict::new(py);
 
@@ -6687,14 +6809,13 @@ fn serialize_object_with_paths(
                             // to its `repr` string: `|length` counted the
                             // characters and an EMPTY relation was truthy
                             // (#3777).
-                            let method_result = if attr_name == "all" {
-                                called_all_to_list(py, &method_result, cap)?
-                            } else {
-                                method_result
-                            };
+                            // So is a method that returns a QuerySet.
+                            let method_result = called_all_to_list(py, &method_result, rules.cap)?;
                             // Method call succeeded - use the result
-                            result
-                                .set_item(attr_name, queryset_template_value(&method_result, 0)?)?;
+                            result.set_item(
+                                attr_name,
+                                queryset_template_value(&method_result, 0, rules.keep_types)?,
+                            )?;
                         }
                         Err(err) => {
                             // A call that raises something other than the
@@ -6711,7 +6832,11 @@ fn serialize_object_with_paths(
                     }
                 } else {
                     // Not callable - it's a direct attribute value
-                    result.set_item(attr_name, queryset_template_value(&attr_value, 0)?)?;
+                    let attr_value = called_all_to_list(py, &attr_value, rules.cap)?;
+                    result.set_item(
+                        attr_name,
+                        queryset_template_value(&attr_value, 0, rules.keep_types)?,
+                    )?;
                 }
             }
             PathNode::Object(nested_tree) => {
@@ -6724,7 +6849,7 @@ fn serialize_object_with_paths(
                         CalledAll::Called(queryset) if all_is_read_for_length(nested_tree) => {
                             result.set_item(
                                 attr_name,
-                                all_length_placeholders(py, &queryset, cap)?,
+                                all_length_placeholders(py, &queryset, rules.cap)?,
                             )?;
                             continue;
                         }
@@ -6735,16 +6860,16 @@ fn serialize_object_with_paths(
                             if all_is_read_through_methods(&queryset, nested_tree) {
                                 result.set_item(
                                     attr_name,
-                                    serialize_all_methods(py, &queryset, nested_tree, gate, cap)?,
+                                    serialize_all_methods(py, &queryset, nested_tree, gate, rules)?,
                                 )?;
                                 continue;
                             }
-                            capped_rows_or_empty(&queryset, cap)?
+                            capped_rows_or_empty(&queryset, rules.cap)?
                         }
                     };
                     let mut serialized = Vec::with_capacity(rows.len());
                     for row in &rows {
-                        serialized.push(serialize_all_row(py, row, nested_tree, gate, cap)?);
+                        serialized.push(serialize_all_row(py, row, nested_tree, gate, rules)?);
                     }
                     result.set_item(attr_name, PyList::new(py, serialized)?)?;
                     continue;
@@ -6770,26 +6895,34 @@ fn serialize_object_with_paths(
                     } else {
                         result.set_item(
                             attr_name,
-                            method_row_value(py, &value, nested_tree, gate, cap)?,
+                            method_row_value(py, &value, nested_tree, gate, rules)?,
                         )?;
                     }
                     continue;
                 }
-                // JSONField and computed containers carry data keys, not model
-                // attributes. Preserve them just as the codegen root path does.
-                let nested_result = if attr_value.is_instance_of::<PyDict>()
-                    || attr_value.is_instance_of::<PyList>()
-                    || attr_value.is_instance_of::<PyTuple>()
-                {
-                    queryset_template_value(&attr_value, 0)?
-                } else {
-                    serialize_object_with_paths(py, &attr_value, nested_tree, gate, cap)?
+                let Some(value) = called_method_value(&attr_value)? else {
+                    continue;
                 };
-                result.set_item(attr_name, nested_result)?;
+                result.set_item(
+                    attr_name,
+                    value_by_tree(py, &value, nested_tree, gate, rules, 0)?,
+                )?;
             }
             PathNode::List(nested_tree, upto) => {
                 // Iterate over list and serialize each item
                 let mut list_results = Vec::new();
+                let attr_value = if attr_name == "all" {
+                    attr_value
+                } else {
+                    match called_method_value(&attr_value)? {
+                        Some(value) if value.is_none() => {
+                            result.set_item(attr_name, py.None())?;
+                            continue;
+                        }
+                        Some(value) => value,
+                        None => continue,
+                    }
+                };
 
                 // For Django QuerySets/Managers, we need to evaluate them first
                 // Try to call .all() if it exists (for QuerySets/Managers)
@@ -6806,7 +6939,7 @@ fn serialize_object_with_paths(
                 let iterable = if rows_are_called_all {
                     // The index read (`all.0.name`) is the whole read of this
                     // `all`: the extractor keeps the index only then (#3862).
-                    let Some(rows) = called_all_rows_upto(&attr_value, *upto, cap)? else {
+                    let Some(rows) = called_all_rows_upto(&attr_value, *upto, rules.cap)? else {
                         continue;
                     };
                     PyList::new(py, rows)?.into_any()
@@ -6842,9 +6975,9 @@ fn serialize_object_with_paths(
                             Err(_) => continue,
                         };
                         let item_result = if rows_are_called_all {
-                            serialize_all_row(py, &item_obj, nested_tree, gate, cap)?
+                            serialize_all_row(py, &item_obj, nested_tree, gate, rules)?
                         } else {
-                            serialize_object_with_paths(py, &item_obj, nested_tree, gate, cap)?
+                            serialize_object_with_paths(py, &item_obj, nested_tree, gate, rules)?
                         };
                         list_results.push(item_result);
                     }
@@ -6860,7 +6993,11 @@ fn serialize_object_with_paths(
 
 /// Preserve native temporal values for Django filters; normalize other leaves
 /// using the existing queryset scalar conversion contract.
-fn queryset_template_value(value: &Bound<'_, PyAny>, depth: usize) -> PyResult<Py<PyAny>> {
+fn queryset_template_value(
+    value: &Bound<'_, PyAny>,
+    depth: usize,
+    keep_types: bool,
+) -> PyResult<Py<PyAny>> {
     let py = value.py();
     // Properties can return cyclic containers. Refuse before exhausting the
     // native stack, matching Python's recursion-error failure mode.
@@ -6876,7 +7013,7 @@ fn queryset_template_value(value: &Bound<'_, PyAny>, depth: usize) -> PyResult<P
         for (key, item) in pairs {
             result.set_item(
                 key.extract::<String>()?,
-                queryset_template_value(&item, depth + 1)?,
+                queryset_template_value(&item, depth + 1, keep_types)?,
             )?;
         }
         return Ok(result.into_any().unbind());
@@ -6891,7 +7028,7 @@ fn queryset_template_value(value: &Bound<'_, PyAny>, depth: usize) -> PyResult<P
     if let Some(items) = items {
         let values = items
             .iter()
-            .map(|item| queryset_template_value(item, depth + 1))
+            .map(|item| queryset_template_value(item, depth + 1, keep_types))
             .collect::<PyResult<Vec<_>>>()?;
         return Ok(PyList::new(py, values)?.into_any().unbind());
     }
@@ -6900,6 +7037,9 @@ fn queryset_template_value(value: &Bound<'_, PyAny>, depth: usize) -> PyResult<P
         || value.is_instance_of::<pyo3::types::PyTime>()
         || value.is_instance_of::<pyo3::types::PyDelta>()
     {
+        return Ok(value.clone().unbind());
+    }
+    if keep_types && djust_core::is_decimal(value) {
         return Ok(value.clone().unbind());
     }
     json_value_to_py(py, &queryset_value_to_json(value)?)

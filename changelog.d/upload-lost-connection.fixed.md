@@ -1,0 +1,1 @@
+- **An upload whose connection is lost ends with an error, and the next file is sent.** The upload used to wait forever, or its remaining chunks went to the new connection, which refused them; the other selected files never started. `uploadFile()` now rejects, `djust:upload:error` fires, and the remaining files are sent after the reconnect.

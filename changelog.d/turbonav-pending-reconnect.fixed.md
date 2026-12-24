@@ -1,0 +1,1 @@
+- **Navigating with TurboNav while the connection is down no longer leaves two live connections.** The old page's pending reconnect still ran after the navigation, so the new page's view was mounted twice, on two sockets.

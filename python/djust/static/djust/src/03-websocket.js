@@ -463,8 +463,12 @@ class LiveViewWebSocket {
         this._intentionalDisconnect = true;
         // Clear reconnect attempts so we don't auto-reconnect
         this.reconnectAttempts = this.maxReconnectAttempts;
+        // ...nor by a backoff timer already armed: this instance is discarded,
+        // and its socket would mount the new page's view a second time.
+        clearTimeout(this._reconnectTimer);
 
         this._finishPageMount(false);
+        window.djust.uploads?.connectionLost?.(this, true);
         // Close WebSocket if open. For CONNECTING state, just null the
         // reference — calling close() on a CONNECTING socket triggers a
         // noisy "closed before established" error in the console (#732).
@@ -638,6 +642,7 @@ class LiveViewWebSocket {
             // outcome (#4322): lost with the connection, unless we closed it.
             cancelEventRequests(this, null, {status: this._intentionalDisconnect ? 'cancelled' : 'disconnected'});
             takeServerUpdates(this);
+            window.djust.uploads?.connectionLost?.(this, this._intentionalDisconnect);
 
             // Remove loading indicators from DOM
             clearOptimisticPending();
@@ -719,7 +724,7 @@ class LiveViewWebSocket {
 
                 // #3186: a derived URL is re-derived, so a failed provisional
                 // root attempt does not become the URL every retry reuses.
-                setTimeout(() => this.connect(derivedUrl ? null : url), jitteredDelay);
+                this._reconnectTimer = setTimeout(() => this.connect(derivedUrl ? null : url), jitteredDelay);
             } else {
                 console.warn('[LiveView] Max reconnection attempts reached.');
                 this.enabled = false;
@@ -863,6 +868,8 @@ class LiveViewWebSocket {
                 // The server refuses a frame over this size; 0 = no limit.
                 this.maxMessageSize = typeof data.max_message_size === 'number'
                     ? data.max_message_size : 0;
+                // What the server accepts of binary upload frames (15-uploads.js).
+                this.uploadLimits = { rate: data.upload_rate, burst: data.upload_burst };
                 if (globalThis.djustDebug) console.log('[LiveView] Session ID:', this.sessionId);
                 this.autoMount();
                 // The views hydrated beside the page view lived on the socket
@@ -1110,6 +1117,8 @@ class LiveViewWebSocket {
                         }
                     }
                 }
+                // The lazy views inside the page view that waited for this.
+                if (!inSlot && data.view === this.primaryViewPath) window.djust.lazyHydration?.pageMounted();
                 break;
             }
 
@@ -1246,7 +1255,10 @@ class LiveViewWebSocket {
                 // A failed page mount (e.g. "View not found") leaves no view to
                 // run a held action: release it to the HTTP fallback, as before
                 // the hold existed (#4425).
-                if (!inSlot) this._finishPageMount(true);
+                if (!inSlot && this.pendingPageMount) {
+                    this._finishPageMount(true);
+                    window.djust.lazyHydration?.pageMounted();
+                }
                 // codeql[js/log-injection] -- data.error and data.traceback are server-provided error messages, not user input
                 console.error('[LiveView] Server error:', data.error);
                 if (data.traceback) {
@@ -1381,11 +1393,15 @@ class LiveViewWebSocket {
                     // The dropped event's own request (#4309): settle it, end
                     // its loading state, and apply what it held back.
                     await settleRateLimitedEvent(this, data);
-                } else if (this.lastEventName) {
-                    // Stop loading state if applicable
-                    globalLoadingManager.stopLoading(this.lastEventName, this.lastTriggerElement);
-                    this.lastEventName = null;
-                    this.lastTriggerElement = null;
+                } else {
+                    // No answer will come for the dropped event.
+                    _releaseControls();
+                    if (this.lastEventName) {
+                        // Stop loading state if applicable
+                        globalLoadingManager.stopLoading(this.lastEventName, this.lastTriggerElement);
+                        this.lastEventName = null;
+                        this.lastTriggerElement = null;
+                    }
                 }
                 this._showRateLimitWarning();
                 break;
@@ -1912,6 +1928,15 @@ window.addEventListener('pageshow', (event) => {
     setTimeout(stopSuppressing, BFCACHE_QUIET_MS);
 
     if (!liveViewWS || typeof liveViewWS.connect !== 'function') return;
+    // An SSE stream needs its view and the page's URL, and its `connect()` does
+    // not refuse a duplicate: close the one the cache froze, then open another.
+    // At once, before the browser reports the frozen one as failed.
+    if (liveViewWS.transportName === 'sse') {
+        if (!liveViewWS.enabled || !liveViewWS.primaryViewPath) return;
+        liveViewWS.disconnect({status: 'disconnected'});
+        liveViewWS.connect(liveViewWS.primaryViewPath, djustQueryParams(window.location.search));
+        return;
+    }
     // `readyState` cannot be trusted here: a socket the browser has already
     // closed to make the page eligible still reads OPEN until the close is
     // dispatched a moment later. Treating that as a healthy connection was

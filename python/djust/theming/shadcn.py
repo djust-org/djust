@@ -9,6 +9,7 @@ Provides utilities to:
 
 from typing import Dict, Any
 import json
+import math
 import re
 from .presets import ThemePreset, THEME_PRESETS
 from ._types import ThemeTokens, ColorScale
@@ -62,8 +63,7 @@ def parse_shadcn_theme(theme_json: Dict[str, Any]) -> ThemePreset:
     dark_tokens = _parse_shadcn_vars(dark_vars)
 
     # Extract radius from light vars (same for both modes)
-    radius_str = light_vars.get("radius", "0.5rem")
-    radius = float(re.sub(r"[^\d.]", "", radius_str)) if radius_str else 0.5
+    radius = _parse_radius(light_vars.get("radius") or "0.5rem")
 
     return ThemePreset(
         name=name,
@@ -74,26 +74,92 @@ def parse_shadcn_theme(theme_json: Dict[str, Any]) -> ThemePreset:
     )
 
 
+def _parse_radius(value: str) -> float:
+    """A CSS length as rem. Raises ValueError for one that has no fixed rem value."""
+    match = re.fullmatch(r"(\d*\.?\d+)(rem|em|px)?", str(value).strip())
+    if not match:
+        raise ValueError(f"Cannot read radius {value!r}: use rem or px")
+    size = float(match.group(1))
+    return size / 16 if match.group(2) == "px" else size
+
+
+def _oklch_to_color(lightness: float, chroma: float, hue: float) -> ColorScale:
+    """Convert OKLCH (lightness 0-1, hue in degrees), clipping to the sRGB gamut."""
+    a = chroma * math.cos(math.radians(hue))
+    b = chroma * math.sin(math.radians(hue))
+    long = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    medium = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    short = (lightness - 0.0894841775 * a - 1.2914855480 * b) ** 3
+
+    def channel(linear: float) -> int:
+        linear = min(max(linear, 0.0), 1.0)
+        encoded = 12.92 * linear if linear <= 0.0031308 else 1.055 * linear ** (1 / 2.4) - 0.055
+        return round(encoded * 255)
+
+    return ColorScale.from_rgb(
+        channel(4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short),
+        channel(-1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short),
+        channel(-0.0041960863 * long - 0.7034186147 * medium + 1.7076147010 * short),
+    )
+
+
+def _parse_color(value: str) -> tuple[ColorScale, float]:
+    """Read a shadcn colour as ``(colour, alpha)``.
+
+    Accepts bare ``H S% L%``, ``hsl()``, ``oklch()`` (what shadcn writes for
+    Tailwind 4) and hex. Raises ValueError for anything else.
+    """
+    text = str(value).strip().lower()
+    try:
+        if text.startswith("#"):
+            digits = text[1:]
+            if len(digits) in (3, 4):
+                digits = "".join(c * 2 for c in digits)
+            if len(digits) not in (6, 8):
+                raise ValueError(text)
+            alpha = int(digits[6:], 16) / 255 if len(digits) == 8 else 1.0
+            return ColorScale.from_hex("#" + digits[:6]), alpha
+
+        match = re.fullmatch(r"(?:(hsla?|oklch)\((.*)\)|([^()]*))", text)
+        if not match:
+            raise ValueError(text)
+        parts = re.split(r"[\s,/]+", (match.group(2) or match.group(3) or "").strip())
+        if len(parts) not in (3, 4):
+            raise ValueError(text)
+
+        def number(part: str, whole: float = 100.0) -> float:
+            """*part* as a number; a percentage is of *whole*."""
+            if part == "none":
+                return 0.0
+            return float(part[:-1]) * whole / 100 if part.endswith("%") else float(part)
+
+        alpha = number(parts[3], 1.0) if len(parts) == 4 else 1.0
+        if match.group(1) == "oklch":
+            hue = number(parts[2].removesuffix("deg"))
+            return _oklch_to_color(number(parts[0], 1.0), number(parts[1], 0.4), hue), alpha
+        hue = number(parts[0].removesuffix("deg"))
+        return ColorScale(int(hue), int(number(parts[1])), int(number(parts[2]))), alpha
+    except ValueError:
+        raise ValueError(
+            f"Cannot read colour {value!r}: use 'H S% L%', hsl(), oklch() or hex"
+        ) from None
+
+
 def _parse_shadcn_vars(vars_dict: Dict[str, str]) -> ThemeTokens:
     """Parse shadcn CSS variables into ThemeTokens."""
 
-    def parse_hsl(hsl_str: str) -> ColorScale:
-        """Parse 'H S% L%' string to ColorScale."""
-        # Handle both "H S% L%" and "H S L" formats
-        hsl_str = hsl_str.strip()
-        parts = hsl_str.split()
+    page = _parse_color(vars_dict.get("background", "0 0% 100%"))[0]
 
-        if len(parts) != 3:
-            # Fallback to neutral gray
-            return ColorScale(0, 0, 50)
-
-        try:
-            h = float(parts[0])
-            s = float(parts[1].rstrip("%"))
-            l = float(parts[2].rstrip("%"))
-            return ColorScale(int(h), int(s), int(l))
-        except (ValueError, IndexError):
-            return ColorScale(0, 0, 50)
+    def parse_hsl(value: str) -> ColorScale:
+        color, alpha = _parse_color(value)
+        if alpha >= 1:
+            return color
+        # Tokens are opaque, so show what the colour looks like on the page.
+        mixed = [
+            round(alpha * top + (1 - alpha) * under)
+            for top, under in zip(color.to_rgb(), page.to_rgb())
+        ]
+        return ColorScale.from_rgb(*mixed)
 
     # Extract all required tokens (with fallbacks)
     background = parse_hsl(vars_dict.get("background", "0 0% 100%"))

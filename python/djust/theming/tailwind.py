@@ -49,6 +49,11 @@ def generate_tailwind_config(
         all_presets_config = _generate_all_presets_config()
         colors_config.update(all_presets_config)
 
+    # ``extend`` nests the keys one level deeper; without it they replace the
+    # defaults and sit directly in ``theme``.
+    theme_open = "    extend: {\n" if extend_colors else ""
+    theme_close = "    },\n" if extend_colors else ""
+
     # Generate the full config
     config_content = f"""/** @type {{import('tailwindcss').Config}} */
 module.exports = {{
@@ -58,8 +63,7 @@ module.exports = {{
     './**/*.py',  // For class names in Python code
   ],
   theme: {{
-    {"extend: {" if extend_colors else "{"}
-      colors: {{
+{theme_open}      colors: {{
 {_format_colors_config(colors_config, indent=8)}
       }},
       borderRadius: {{
@@ -67,8 +71,7 @@ module.exports = {{
         md: 'calc(var(--radius) - 2px)',
         sm: 'calc(var(--radius) - 4px)',
       }},
-    }},
-  }},
+{theme_close}  }},
   plugins: [],
 }}
 """
@@ -127,6 +130,11 @@ def _generate_color_config(preset: ThemePreset, extend: bool = True) -> Dict[str
             "foreground": "hsl(var(--warning-foreground))",
             "text": "hsl(var(--warning-text))",  # status as TEXT (#2885)
         },
+        "info": {
+            "DEFAULT": "hsl(var(--info))",
+            "foreground": "hsl(var(--info-foreground))",
+            "text": "hsl(var(--info-text))",  # status as TEXT (#2885)
+        },
     }
 
     return colors
@@ -154,18 +162,18 @@ def _format_colors_config(colors: Dict[str, Any], indent: int = 8) -> str:
     lines = []
     indent_str = " " * indent
 
+    def js_key(key: str) -> str:
+        # ``input-background`` and ``preset-*`` are not identifiers.
+        return key if key.isidentifier() else f"'{key}'"
+
     for key, value in colors.items():
         if isinstance(value, dict):
-            lines.append(f"{indent_str}{key}: {{")
+            lines.append(f"{indent_str}{js_key(key)}: {{")
             for sub_key, sub_value in value.items():
-                # Handle DEFAULT specially (no quotes needed)
-                if sub_key == "DEFAULT":
-                    lines.append(f"{indent_str}  DEFAULT: '{sub_value}',")
-                else:
-                    lines.append(f"{indent_str}  {sub_key}: '{sub_value}',")
+                lines.append(f"{indent_str}  {js_key(sub_key)}: '{sub_value}',")
             lines.append(f"{indent_str}}},")
         else:
-            lines.append(f"{indent_str}{key}: '{value}',")
+            lines.append(f"{indent_str}{js_key(key)}: '{value}',")
 
     return "\n".join(lines)
 

@@ -317,7 +317,7 @@ Combine both for the full pattern:
 <button dj-click="save" dj-lock dj-disable-with="Saving...">Save</button>
 ```
 
-All locked elements are unlocked when any server response arrives.
+All locked elements are unlocked when any server response arrives, an error included, and when the connection is lost.
 
 ## Mounted Event (`dj-mounted`)
 

@@ -47,7 +47,11 @@ from typing import Any, Dict, List, Optional, Set
 
 from django.core.management.base import CommandParser, BaseCommand
 
-from djust.checks.utils import LineCounter
+from djust.checks.utils import (
+    LineCounter,
+    _blank_template_comments,
+    _strip_verbatim_blocks,
+)
 from djust.management._introspect import (
     app_label_for_class as _app_label,
 )
@@ -87,7 +91,8 @@ _ALWAYS_AVAILABLE: Set[str] = {
 
 # Match `{{ expression|filter }}` — we want the leading identifier of
 # the expression, before any dot or filter pipe.
-_VAR_RE = re.compile(r"\{\{\s*([A-Za-z_][\w]*)")
+# ``_("text")`` is a translated literal, not a variable called ``_``.
+_VAR_RE = re.compile(r"\{\{\s*(?!_\()([A-Za-z_][\w]*)")
 
 # Match `{% tag ... %}` so we can extract identifiers per-tag-type.
 _TAG_RE = re.compile(r"\{%\s*(\w+)\s*([^%]*?)\s*%\}")
@@ -119,6 +124,12 @@ _IF_LITERAL_RE = re.compile(
     r"|(?<![\w.])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.])"
     r"|\|\s*[A-Za-z_]\w*"
 )
+
+# The names a tag binds with ``as`` (``{% url "home" as home %}``,
+# ``{% get_x as a, b %}``) or ``asvar`` (``{% blocktranslate asvar title %}``).
+# Scan with the string literals removed: `" as "` in a literal binds nothing.
+_TAG_AS_RE = re.compile(r"(?:^|\s)as(?:var)?\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)")
+_STRING_RE = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'""")
 
 # Silence pragma inline in templates.
 _NOQA_RE = re.compile(r"\{#\s*djust_typecheck:\s*noqa(?:\s+(\w+(?:\s*,\s*\w+)*))?\s*#\}")
@@ -267,6 +278,12 @@ def _extract_template_locals(src: str) -> Set[str]:
     for match in _TAG_RE.finditer(src):
         tag = match.group(1)
         args = match.group(2)
+        if tag not in {"if", "elif", "for"}:
+            # `{% url "home" as home_url %}`, `{% regroup x by c as groups %}`,
+            # `{% with 1 as n %}`: the convention every Django tag that stores its
+            # result follows, so it needs no list of tag names.
+            for bound in _TAG_AS_RE.finditer(_STRING_RE.sub('""', args)):
+                locals_.update(_IDENT_RE.findall(bound.group(1)))
         if tag == "for":
             # `{% for x, y in items %}` → bind x, y
             parts = args.split(" in ", 1)
@@ -455,11 +472,14 @@ def _check_view_source(
     available |= _public_class_attrs(cls)
     available |= _extract_context_keys_from_ast(cls)
     available |= _provider_context_names(cls)
-    available |= _extract_template_locals(src)
+    # Comments and verbatim bodies hold no references. The pragma below lives in a
+    # comment, so it is read from the original source.
+    scanned = _blank_template_comments(_strip_verbatim_blocks(src))
+    available |= _extract_template_locals(scanned)
     available |= _globals_from_settings()
 
     silenced = _template_noqa_names(src)
-    refs = _extract_referenced_names(src)
+    refs = _extract_referenced_names(scanned)
 
     missing: List[Dict[str, Any]] = []
     seen: Set[tuple] = set()

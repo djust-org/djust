@@ -245,7 +245,8 @@ pub fn ensure_id_counter_at_least(min_value: u64) {
 /// to the cache-OFF path.
 ///
 /// Returns `Ok(found_count)` = the number of placeholders replaced, or `Err` if
-/// a placeholder's hash had no cached subtree (`subtrees` miss) — the caller
+/// a placeholder's hash had no cached subtree (`subtrees` miss) or stands where
+/// the item parses differently ([`parses_items_differently`]) — the caller
 /// treats that as a validation failure and falls back to a full parse. After a
 /// successful return, NO `<dj-pc>` element remains in `tree` (the caller asserts
 /// this as defense-in-depth against foster-parenting having relocated one).
@@ -256,7 +257,7 @@ pub fn splice_loop_placeholders(
     sentinel_tag: &str,
 ) -> std::result::Result<usize, String> {
     let mut found = 0usize;
-    splice_children_placeholders(tree, subtrees, sentinel_tag, &mut found)?;
+    splice_children_placeholders(tree, subtrees, sentinel_tag, false, &mut found)?;
     // Re-assign all dj-ids pre-order from the counter base.
     set_id_counter(counter_base);
     rewalk_djust_ids(tree);
@@ -285,16 +286,29 @@ fn roots_are_whitespace_splice_safe(roots: &[VNode]) -> bool {
     }
 }
 
+/// Does an item inside a `tag` element parse to something else than it does alone
+/// in a `<body>`, which is how its cached subtree was parsed?
+///
+/// In `<svg>` and `<math>` a self-closing tag is honoured: `<rect/><text>` is two
+/// siblings there and a `<text>` inside a `<rect>` in HTML, where a browser does not
+/// draw it. An open `<p>` is closed by the first block element of the item.
+fn parses_items_differently(tag: &str) -> bool {
+    matches!(tag, "svg" | "math" | "p")
+}
+
 /// Recurse into `node`'s children, replacing `<dj-pc>` placeholder elements with
 /// their cached subtree roots. A placeholder can ONLY appear as a child (the
 /// loop emits it among sibling items), never as the diff root, so we operate on
-/// children vectors. Errors out on a subtree-cache miss.
+/// children vectors. Errors out on a subtree-cache miss, and where the cached
+/// parse does not hold (`refuse`: an ancestor [`parses_items_differently`]).
 fn splice_children_placeholders(
     node: &mut VNode,
     subtrees: &std::collections::HashMap<u64, Vec<VNode>>,
     sentinel_tag: &str,
+    refuse: bool,
     found: &mut usize,
 ) -> std::result::Result<(), String> {
+    let refuse = refuse || parses_items_differently(&node.tag);
     // First, recurse into NON-placeholder children so nested loops (if ever
     // eligible) and deep structure are handled; build a new children vector
     // that expands placeholders in place.
@@ -302,6 +316,9 @@ fn splice_children_placeholders(
     let mut new_children: Vec<VNode> = Vec::with_capacity(old_children.len());
     for mut child in old_children {
         if child.tag == sentinel_tag {
+            if refuse {
+                return Err("placeholder inside <svg>, <math> or <p>".to_string());
+            }
             let hash = child
                 .attrs
                 .get("h")
@@ -328,7 +345,7 @@ fn splice_children_placeholders(
         } else {
             // Recurse: a placeholder could be nested deeper in non-loop
             // structure in principle; handle it uniformly.
-            splice_children_placeholders(&mut child, subtrees, sentinel_tag, found)?;
+            splice_children_placeholders(&mut child, subtrees, sentinel_tag, refuse, found)?;
             new_children.push(child);
         }
     }
@@ -676,17 +693,22 @@ impl VNode {
 
 /// Splice old VDOM subtrees into a new VDOM for `dj-update="ignore"` nodes.
 ///
-/// After parsing a new render, this function walks both old and new VDOM trees
-/// in parallel. When it finds a node with `dj-update="ignore"` in the new tree,
-/// it replaces the new node's children with the old node's children (preserving
-/// IDs and cached HTML). This means:
+/// After parsing a new render, this function finds each `dj-update="ignore"`
+/// element of the new tree that was on the page before, still ignored, and
+/// replaces its children with the old node's children (preserving IDs). The
+/// old element is the one the diff pairs it with ([`diff::kept_ignores`]), not
+/// the one at the same position: a neighbour that comes, goes or moves does not
+/// hand it another element's content, and an element ignored for the first time
+/// keeps the content just rendered. This means:
 /// - The diff step sees identical subtrees → zero patches for ignored sections
 /// - `to_html()` uses `cached_html` → skip serialization for ignored sections
 pub fn splice_ignore_subtrees(old: &VNode, new: &mut VNode) {
-    if old.tag != new.tag {
-        return;
-    }
-    if new.attrs.get("dj-update").map(|v| v.as_str()) == Some("ignore") {
+    for kept in diff::kept_ignores(old, new) {
+        let old = kept.old_path.iter().fold(old, |n, &i| &n.children[i]);
+        let new = kept
+            .new_path
+            .iter()
+            .fold(&mut *new, |n, &i| &mut n.children[i]);
         // Replace the new subtree's children with old's (preserving IDs).
         // NOTE (#1252): Do NOT copy `old.cached_html` — that cache may be
         // stale relative to the spliced children if the surrounding markup
@@ -696,12 +718,6 @@ pub fn splice_ignore_subtrees(old: &VNode, new: &mut VNode) {
         new.children = old.children.clone();
         new.djust_id = old.djust_id.clone();
         new.cached_html = None;
-        return;
-    }
-    // Recurse into children by position
-    let len = old.children.len().min(new.children.len());
-    for i in 0..len {
-        splice_ignore_subtrees(&old.children[i], &mut new.children[i]);
     }
 }
 

@@ -25,7 +25,7 @@ pub use context::{
     template_call_guard, Context, LazyBlock, LazyBlockGuard, SharedValues, TemplateCallGuard,
 };
 pub use errors::{DjangoRustError, Result};
-pub use object_key::ObjectKey;
+pub use object_key::{ObjectKey, OtherKey};
 pub use render_env::RenderEnv;
 
 /// A value that can be used in Django templates
@@ -3995,14 +3995,22 @@ pub fn py_object_key(ob: &Bound<'_, PyAny>) -> ObjectKey {
     if let Ok(t) = ob.cast::<pyo3::types::PyTuple>() {
         return ObjectKey::Tuple(t.iter().map(|item| py_object_key(&item)).collect());
     }
-    ObjectKey::other(
-        ob.str()
+    let display = ob
+        .str()
+        .and_then(|s| s.extract::<String>())
+        .unwrap_or_default();
+    let value = ob
+        .extract::<Value>()
+        .unwrap_or_else(|_| Value::String(display.clone()));
+    ObjectKey::Other(Box::new(OtherKey {
+        repr: ob
+            .repr()
             .and_then(|s| s.extract::<String>())
             .unwrap_or_default(),
-        ob.repr()
-            .and_then(|s| s.extract::<String>())
-            .unwrap_or_default(),
-    )
+        hash: ob.hash().unwrap_or_default(),
+        display,
+        value,
+    }))
 }
 
 /// Called only after the caller has established that the value is a Python string.
@@ -6306,9 +6314,9 @@ impl<'py> IntoPyObject<'py> for Value {
                 for (k, v) in *o {
                     // The key goes back as the Python object it came from, so
                     // a round trip through Rust does not silently restring an
-                    // int-keyed dict (#2339). `ObjectKey::Other` is the one
-                    // lossy case — the original object is gone, so its
-                    // `str()` goes back as text.
+                    // int-keyed dict (#2339). An `ObjectKey::Other` goes back as
+                    // its value does: a date as the date, any other object as its
+                    // `str()`.
                     py_dict.set_item(object_key_into_py(py, k)?, v.into_pyobject(py)?)?;
                 }
                 Ok(py_dict.into_any())
@@ -6884,10 +6892,15 @@ pub fn value_into_handler_pyobject(py: Python<'_>, value: Value) -> PyResult<Bou
         Value::Object(map) => {
             let py_dict = PyDict::new(py);
             for (key, item) in *map {
-                py_dict.set_item(
-                    object_key_into_py(py, key)?,
-                    value_into_handler_pyobject(py, item)?,
-                )?;
+                // An object key crosses as the object a loop over the keys hands a
+                // handler, so `{{ d|get_item:k }}` finds the entry.
+                let key = match key {
+                    ObjectKey::Other(_) | ObjectKey::Tuple(_) => {
+                        value_into_handler_pyobject(py, Value::from(key))?
+                    }
+                    key => object_key_into_py(py, key)?,
+                };
+                py_dict.set_item(key, value_into_handler_pyobject(py, item)?)?;
             }
             Ok(py_dict.into_any())
         }

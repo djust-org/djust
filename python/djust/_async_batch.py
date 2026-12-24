@@ -2,11 +2,11 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
 from typing import Any
 from uuid import uuid4
 
-from .mixins.async_work import track_async_task, track_running_async_task
+from .mixins.async_work import spawn_async_task
 
 logger = logging.getLogger(__name__)
 
@@ -50,14 +50,14 @@ class AsyncBatch:
         self.queued = []
         self._finish(transport)
 
-    def dispatch(self, transport: Any, runner: Callable[..., Awaitable[None]]) -> None:
+    def dispatch(self, transport: Any, runner: Callable[..., Coroutine[Any, Any, None]]) -> None:
         if not self.queued:
             return
-        named = [
-            (name, callback, asyncio.ensure_future(runner(name, callback, args, kwargs)))
+        spawned = [
+            spawn_async_task(self.owner, name, callback, runner(name, callback, args, kwargs))
             for name, (callback, args, kwargs) in self.queued
         ]
-        tasks = {task for _name, _callback, task in named}
+        tasks = set(spawned)
         self.queued = []
 
         def settled(task: asyncio.Future[None]) -> None:
@@ -69,9 +69,5 @@ class AsyncBatch:
                 # removed. No rendering or state mutation occurs here.
                 self._finish(transport)
 
-        for name, callback, task in named:
-            # A survive_disconnect=True callback is not cancelled with its view (#4182).
-            track_async_task(self.owner, task, callback)
-            # cancel_async_all() marks running names cancelled (#2969).
-            track_running_async_task(self.owner, name, task)
+        for task in spawned:
             task.add_done_callback(settled)

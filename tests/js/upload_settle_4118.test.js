@@ -23,7 +23,7 @@ const FRAME_COMPLETE = 0x02;
 function createPage() {
     const dom = new JSDOM(
         '<!DOCTYPE html><html><body><div id="page" dj-view="app.Page" dj-root>' +
-        '<p>page</p></div></body></html>',
+        '<p>page</p><input type="file" id="files" dj-upload="doc" multiple></div></body></html>',
         { url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true }
     );
     const win = dom.window;
@@ -146,5 +146,158 @@ describe('#4118: the server stopping an upload settles uploadFile()', () => {
             payload: { ref, status: 'cancelled' } }] });
         await tick();
         expect(win.djust.uploads.activeUploads.has(ref)).toBe(true);
+    });
+});
+
+describe('a connection lost during an upload', () => {
+    const PAGE = '<p dj-id="1">page</p><input dj-id="2" type="file" id="files" dj-upload="doc" multiple>';
+    const greet = async (socket) => {
+        socket.onmessage({ data: JSON.stringify({ type: 'connect', protocol: PROTOCOL, session_id: 's' }) });
+        await tick();
+        socket.onmessage({ data: JSON.stringify({
+            type: 'mount', view: 'app.Page', version: 1, html: PAGE, has_ids: true,
+        }) });
+        await tick();
+    };
+    const drop = (socket) => {
+        socket.readyState = 3;
+        socket.onclose({ code: 1006, reason: '' });
+    };
+    function collect(win) {
+        const errors = [];
+        const progress = [];
+        win.addEventListener('djust:upload:error', (e) => errors.push(e.detail));
+        win.addEventListener('djust:upload:progress', (e) => progress.push(e.detail));
+        return { errors, progress };
+    }
+    async function pickFiles(page, names) {
+        const input = page.win.document.getElementById('files');
+        Object.defineProperty(input, 'files', { configurable: true, value:
+            names.map((name) => new page.win.File(['0123456789abcdef0123'], name, { type: 'text/plain' })) });
+        input.dispatchEvent(new page.win.Event('change', { bubbles: true }));
+        await tick(25);
+    }
+    const registered = (socket) => socket.sent.filter((f) => f.type === 'upload_register').map((f) => f.client_name);
+
+    it('rejects uploadFile(), reports the error and writes nothing to the next socket', async () => {
+        const { win, sockets, socket, ref, outcome } = await startUpload();
+        const { errors, progress } = collect(win);
+        const before = socket.binary.length;
+        drop(socket);
+        expect(await outcome).toEqual({ error: 'The connection was lost during the upload.' });
+        expect(errors).toMatchObject([
+            { file: 'a.txt', uploadName: 'doc', ref, error: 'The connection was lost during the upload.' },
+        ]);
+        expect(progress.map((d) => d.status)).toEqual(['error']);
+        await tick(1600);
+        expect(sockets.length).toBeGreaterThan(1);
+        expect(socket.binary.length).toBe(before);
+        expect(sockets[1].binary.length).toBe(0);
+    }, 10000);
+
+    it('the next selected file is sent once the page is connected and mounted again', async () => {
+        const page = createPage();
+        await tick();
+        await greet(page.sockets[0]);
+        page.win.djust.uploads.setConfigs({ doc: { chunk_size: 4, max_file_size: 1000 } });
+        const { errors } = collect(page.win);
+        await pickFiles(page, ['one.txt', 'two.txt']);
+        expect(registered(page.sockets[0])).toEqual(['one.txt']);
+        drop(page.sockets[0]);
+        await tick(1600);
+        expect(registered(page.sockets[1])).toEqual([]);
+        await greet(page.sockets[1]);
+        await tick(300);
+        expect(registered(page.sockets[1])).toEqual(['two.txt']);
+        expect(errors.map((d) => d.file)).toEqual(['one.txt']);
+    }, 10000);
+
+    it('reports every file left when the connection does not come back', async () => {
+        const page = createPage();
+        await tick();
+        await greet(page.sockets[0]);
+        page.win.djust.uploads.setConfigs({ doc: { chunk_size: 4, max_file_size: 1000 } });
+        const { errors } = collect(page.win);
+        await pickFiles(page, ['one.txt', 'two.txt', 'three.txt']);
+        page.sockets[0].readyState = 3;
+        // The server refuses the session: the client does not reconnect.
+        page.sockets[0].onclose({ code: 4401, reason: '' });
+        await tick(300);
+        expect(errors.map((d) => d.file)).toEqual(['one.txt', 'two.txt', 'three.txt']);
+        expect(errors[1].error).toBe('Not sent: there is no connection.');
+    });
+
+    it('leaving the page settles the upload as cancelled', async () => {
+        const { win, outcome } = await startUpload();
+        const { errors, progress } = collect(win);
+        win.djust.liveViewInstance.disconnect();
+        expect(await outcome).toEqual({ error: 'Upload cancelled' });
+        expect(errors).toEqual([]);
+        expect(progress.map((d) => d.status)).toEqual(['cancelled']);
+    });
+});
+
+describe('the server\'s upload limits', () => {
+    async function send(limits, bytes) {
+        const page = createPage();
+        await tick();
+        const socket = page.sockets[0];
+        socket.bufferedAmount = 0;
+        socket.onmessage({ data: JSON.stringify({
+            type: 'connect', protocol: PROTOCOL, session_id: 's1', ...limits,
+        }) });
+        await tick();
+        socket.onmessage({ data: JSON.stringify({
+            type: 'mount', view: 'app.Page', version: 1, html: '<p dj-id="1">page</p>', has_ids: true,
+        }) });
+        await tick();
+        page.win.djust.uploads.setConfigs({ doc: { chunk_size: 1, max_file_size: 1000 } });
+        const start = Date.now();
+        page.win.djust.uploads.uploadFile(new page.win.File(['x'.repeat(bytes)], 'a.txt'), 'doc', {}).catch(() => {});
+        return { socket, start };
+    }
+
+    it('are not exceeded: half a burst at once, then the rate', async () => {
+        const { socket, start } = await send({ upload_rate: 100, upload_burst: 20 }, 40);
+        await tick(50);
+        const first = chunksSent(socket);
+        expect(first).toBeGreaterThanOrEqual(10);
+        // 10 at once, then 90 a second.
+        expect(first).toBeLessThanOrEqual(10 + 0.09 * (Date.now() - start) + 1);
+        while (!completeSent(socket) && Date.now() - start < 3000) await tick(10);
+        expect(completeSent(socket)).toBe(true);
+        expect(chunksSent(socket)).toBe(40);
+        expect(Date.now() - start).toBeGreaterThan(300);
+    });
+
+    it('a very low rate waits a second at a time, not past the timer limit', async () => {
+        const page = createPage();
+        const delays = [];
+        const real = page.win.setTimeout;
+        page.win.setTimeout = (fn, ms, ...rest) => { delays.push(ms || 0); return real.call(page.win, fn, ms, ...rest); };
+        await tick();
+        const socket = page.sockets[0];
+        socket.bufferedAmount = 0;
+        socket.onmessage({ data: JSON.stringify({
+            type: 'connect', protocol: PROTOCOL, session_id: 's1', upload_rate: 1e-9, upload_burst: 1,
+        }) });
+        await tick();
+        socket.onmessage({ data: JSON.stringify({
+            type: 'mount', view: 'app.Page', version: 1, html: '<p dj-id="1">page</p>', has_ids: true,
+        }) });
+        await tick();
+        page.win.djust.uploads.setConfigs({ doc: { chunk_size: 1, max_file_size: 1000 } });
+        page.win.djust.uploads.uploadFile(new page.win.File(['xxx'], 'a.txt'), 'doc', {}).catch(() => {});
+        await tick(50);
+        expect(chunksSent(socket)).toBe(1);
+        expect(Math.max(...delays)).toBeLessThan(2 ** 31);
+        expect(delays).toContain(1000);
+    });
+
+    it('a server that names none is sent at the default ones', async () => {
+        const { socket } = await send({}, 1000);
+        await tick(50);
+        expect(chunksSent(socket)).toBeGreaterThanOrEqual(200);
+        expect(chunksSent(socket)).toBeLessThan(1000);
     });
 });

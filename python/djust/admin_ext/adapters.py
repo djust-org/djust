@@ -12,6 +12,20 @@ from django.utils.html import escape
 from djust.frameworks import TailwindAdapter, register_adapter
 
 
+def picker_value(value: Any, input_type: str) -> str:
+    """``value`` as a ``date`` / ``datetime-local`` / ``time`` input holds it.
+
+    The seconds are written when there are any: what the input holds is what an untouched Save
+    stores.
+    """
+    if not hasattr(value, "strftime"):
+        return str(value)
+    if input_type == "date":
+        return str(value.strftime("%Y-%m-%d"))
+    clock = "%H:%M:%S" if getattr(value, "second", 0) else "%H:%M"
+    return str(value.strftime(f"%Y-%m-%dT{clock}" if input_type == "datetime-local" else clock))
+
+
 class AdminTailwindAdapter(TailwindAdapter):
     """
     Tailwind CSS adapter extended for admin field types.
@@ -238,22 +252,14 @@ class AdminTailwindAdapter(TailwindAdapter):
         """Render date/datetime/time input."""
         field_class = self.FIELD_CLASS_INVALID if has_errors else self.FIELD_CLASS
 
-        # Format value based on type
-        formatted_value = ""
-        if value:
-            if hasattr(value, "strftime"):
-                if input_type == "datetime-local":
-                    formatted_value = value.strftime("%Y-%m-%dT%H:%M")
-                elif input_type == "date":
-                    formatted_value = value.strftime("%Y-%m-%d")
-                elif input_type == "time":
-                    formatted_value = value.strftime("%H:%M")
-            else:
-                formatted_value = str(value)
+        formatted_value = picker_value(value, input_type) if value else ""
 
         html = f'<input type="{input_type}" name="{field_name}" id="id_{field_name}" '
         html += f'value="{escape(formatted_value)}" class="{field_class}" '
         html += 'dj-change="validate_field"'
+        if input_type != "date" and formatted_value.count(":") > 1:
+            # A picker without a ``step`` edits whole minutes.
+            html += ' step="1"'
         if field.required:
             html += " required"
         html += " />"
@@ -308,7 +314,7 @@ class AdminTailwindAdapter(TailwindAdapter):
             html += 'rows="4" dj-input="validate_field"'
             if field.required:
                 html += " required"
-            html += f">{escape(str(value) if value else '')}</textarea>"
+            html += f">{escape('' if value is None else str(value))}</textarea>"
             return html
 
         elif field_type == "checkbox":
@@ -324,16 +330,33 @@ class AdminTailwindAdapter(TailwindAdapter):
 
         elif field_type == "select":
             html = f'<select name="{field_name}" id="id_{field_name}" class="{field_class}" '
+            multiple = getattr(field.widget, "allow_multiple_selected", False)
+            if multiple:
+                html += "multiple "
             html += 'dj-change="validate_field">'
 
-            if not field.required:
+            selected = self._selected_values(value)
+
+            def option(choice_value: Any, choice_label: Any) -> str:
+                raw = "" if choice_value is None else str(choice_value)
+                chosen = "selected" if raw in selected else ""
+                return (
+                    f'<option value="{escape(raw)}" {chosen}>{escape(str(choice_label))}</option>'
+                )
+
+            # One empty option for an optional field: a model field's choices already have it.
+            choices = list(self._field_choices(field))
+            blank = any(v is None or str(v) == "" for v, _ in self._flat_choices(choices))
+            if not field.required and not blank and not multiple:
                 html += '<option value="">---------</option>'
 
-            for choice_value, choice_label in self._field_choices(field):
-                selected = "selected" if str(value) == str(choice_value) else ""
-                opt_val = escape(str(choice_value))
-                opt_label = escape(str(choice_label))
-                html += f'<option value="{opt_val}" {selected}>{opt_label}</option>'
+            for choice_value, choice_label in choices:
+                if isinstance(choice_label, (list, tuple)):
+                    html += f'<optgroup label="{escape(str(choice_value))}">'
+                    html += "".join(option(v, label) for v, label in choice_label)
+                    html += "</optgroup>"
+                else:
+                    html += option(choice_value, choice_label)
 
             html += "</select>"
             return html

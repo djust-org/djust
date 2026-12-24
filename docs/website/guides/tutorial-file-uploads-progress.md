@@ -186,9 +186,10 @@ arrives by `dj-navigate`:
       avatarUploadError("");
     }
   });
-  // Over max_file_size: the client refuses the file before sending it.
+  // Over max_file_size (the client refuses the file before sending it), or the
+  // connection was lost during the upload.
   window.addEventListener("djust:upload:error", (e) => {
-    avatarUploadError(e.detail.file + " is larger than 5 MB.");
+    avatarUploadError(e.detail.file + ": " + e.detail.error);
   });
   // Wrong extension, MIME type or active content (SVG, HTML): the server
   // refuses to register the upload and answers with an error frame.
@@ -209,7 +210,7 @@ What each upload-specific piece does:
 | `dj-upload-preview="avatar"` | Container the client fills with a preview thumbnail for image files. |
 | `djust:upload:progress` | Window event fired as the server acknowledges chunks; `e.detail` carries `uploadName`, `progress` (0–100) and `status`. |
 | `dj-update="ignore"` + `id` on the `<progress>` | Keeps server re-renders from resetting the `value` the script sets. |
-| `djust:upload:error` | Window event fired when the client refuses a file itself: `e.detail.file` and `e.detail.error` (`"File too large"`). |
+| `djust:upload:error` | Window event fired when the client refuses a file itself (`"File too large"`) or the connection is lost before the file has arrived: `e.detail.file` and `e.detail.error`. |
 | `djust:error` with `"Upload rejected …"` | The server refused to register the file (extension or MIME type outside `accept`, active content, or `max_entries` reached). No upload entry exists, so the view never sees it. |
 
 **The upload starts when the file is picked or dropped**, and the

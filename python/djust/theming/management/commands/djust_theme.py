@@ -852,7 +852,20 @@ class Command(BaseCommand):
             (d / ".gitkeep").touch()
 
         # --- Write __init__.py ---
-        (py_pkg_dir / "__init__.py").write_text("")
+        # The registry imports each DJUST_THEMES entry and calls get_theme_manifest().
+        (py_pkg_dir / "__init__.py").write_text(
+            f'''"""{dist_name}: a djust theme package."""
+
+from pathlib import Path
+
+from djust.theming.manifest import ThemeManifest
+
+
+def get_theme_manifest() -> ThemeManifest:
+    """The manifest djust registers for this package."""
+    return ThemeManifest.from_toml(Path(__file__).parent / "theme.toml")
+'''
+        )
 
         # --- Write theme.toml ---
         manifest = ThemeManifest(
@@ -895,13 +908,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "{dist_name}"
 version = "0.1.0"
-description = "djust-theming theme package: {name}"
+description = "djust theme package: {name}"
 {author_line}
 requires-python = ">=3.12"
 license = {{text = "MIT"}}
 
 dependencies = [
-    "djust-theming>=0.3.0",
+    "djust>=2.0.0rc1",
 ]
 
 [tool.setuptools.packages.find]
@@ -920,7 +933,7 @@ include = ["{py_pkg_name}*"]
         # --- Write README.md ---
         readme_content = f"""# {dist_name}
 
-A theme package for [djust-theming](https://djust.org/theming).
+A theme package for [djust](https://djust.org).
 
 ## Installation
 
@@ -940,14 +953,10 @@ INSTALLED_APPS = [
 ]
 ```
 
-Then configure it in your djust-theming settings:
+Then name it in `DJUST_THEMES`, so djust registers its manifest:
 
 ```python
-DJUST_CONFIG = {{
-    "theme": {{
-        "packages": ["{dist_name}"],
-    }}
-}}
+DJUST_THEMES = ["{py_pkg_name}"]
 ```
 """
         (pkg_root / "README.md").write_text(readme_content)

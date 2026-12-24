@@ -1,0 +1,1 @@
+- A control with `dj-lock` or `dj-disable-with` is released again when its event ends in an error, a rate limit, a lost connection or failed background work. It stayed disabled before.

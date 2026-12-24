@@ -186,7 +186,7 @@ class TestWriterRefusal:
     def test_close_refusal(self, caplog):
         mgr = UploadManager()
         mgr.configure("doc", accept=".txt", writer=RefusingCloseWriter)
-        _register(mgr, "r1")
+        _register(mgr, "r1", size=4)
         assert mgr.add_chunk("r1", 0, b"0123") is not None
         with caplog.at_level(logging.WARNING, logger="djust.uploads"):
             assert mgr.complete_upload("r1") is None

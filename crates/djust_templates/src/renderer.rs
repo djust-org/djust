@@ -689,6 +689,55 @@ pub fn render_nodes(nodes: &[Node], context: &Context) -> Result<String> {
     render_nodes_with_loader(nodes, context, None::<&NoOpLoader>)
 }
 
+thread_local! {
+    static RECURSION_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static RECURSION_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(1000) };
+}
+
+/// One level of `{% partial %}` or `{% include %}`, which can both recurse.
+///
+/// Django's recursion is bounded by the interpreter's configurable recursion
+/// limit, not a fixed template-specific limit. It is read once per outermost
+/// level, including detached LiveView renders.
+struct RecursionGuard;
+
+impl RecursionGuard {
+    fn enter() -> Result<Self> {
+        let depth = RECURSION_DEPTH.with(|d| d.get());
+        if depth == 0 {
+            let limit = Python::try_attach(|py| {
+                py.import("sys")
+                    .and_then(|sys| sys.call_method0("getrecursionlimit"))
+                    .and_then(|limit| limit.extract::<usize>())
+                    .unwrap_or(1000)
+            })
+            .unwrap_or(1000);
+            RECURSION_LIMIT.with(|l| l.set(limit));
+        }
+        if depth >= RECURSION_LIMIT.with(|l| l.get()) {
+            return Err(DjangoRustError::TemplateRecursion);
+        }
+        RECURSION_DEPTH.with(|d| d.set(depth + 1));
+        Ok(RecursionGuard)
+    }
+}
+
+impl Drop for RecursionGuard {
+    fn drop(&mut self) {
+        RECURSION_DEPTH.with(|d| d.set(d.get() - 1));
+    }
+}
+
+/// Run one recursion level with room on the stack.
+///
+/// Rust template frames are substantially larger than Python frames. Grow on
+/// this same thread before recursing; the larger red zone also leaves room for
+/// context-value cloning between levels. This does not bound unrelated
+/// recursive Value clones or drops.
+fn grow_stack<T>(render: impl FnOnce() -> T) -> T {
+    stacker::maybe_grow(2 * 1024 * 1024, 8 * 1024 * 1024, render)
+}
+
 /// Render nodes with an optional template loader for {% include %} support.
 ///
 /// Assignment effects remain visible to following siblings and recursive
@@ -5425,8 +5474,11 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                             "Recursive named partials selected by dynamic includes are unsupported for LiveViews".to_string(),
                         ));
                     }
-                    let mut output =
-                        render_nodes_output::<L, R>(&nodes, include_context, Some(loader))?;
+                    // A template may include itself, as deep as its data goes.
+                    let _recursion = RecursionGuard::enter()?;
+                    let mut output = grow_stack(|| {
+                        render_nodes_output::<L, R>(&nodes, include_context, Some(loader))
+                    })?;
                     if R::TRACKED && output.has_origin() {
                         output.identify(&format!("include:{}", name));
                     }
@@ -5839,34 +5891,7 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
             registry,
             site_id,
         } => {
-            thread_local! {
-                static DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-                static LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(1000) };
-            }
-            // Django's recursion is bounded by the interpreter's configurable
-            // recursion limit, not a fixed template-specific limit. Read it once
-            // per outermost partial call, including detached LiveView renders.
-            if DEPTH.with(|d| d.get()) == 0 {
-                let limit = Python::try_attach(|py| {
-                    py.import("sys")
-                        .and_then(|sys| sys.call_method0("getrecursionlimit"))
-                        .and_then(|limit| limit.extract::<usize>())
-                        .unwrap_or(1000)
-                })
-                .unwrap_or(1000);
-                LIMIT.with(|l| l.set(limit));
-            }
-            struct PartialRecursionGuard;
-            impl Drop for PartialRecursionGuard {
-                fn drop(&mut self) {
-                    DEPTH.with(|d| d.set(d.get() - 1));
-                }
-            }
-            if DEPTH.with(|d| d.get()) >= LIMIT.with(|l| l.get()) {
-                return Err(DjangoRustError::TemplateRecursion);
-            }
-            DEPTH.with(|d| d.set(d.get() + 1));
-            let _guard = PartialRecursionGuard;
+            let _guard = RecursionGuard::enter()?;
             let registry = registry.as_ref().and_then(|r| r.upgrade()).ok_or_else(|| {
                 DjangoRustError::TemplateError(format!(
                     "Partial '{name}' is not defined in the current template."
@@ -5884,11 +5909,7 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                 Some(site) => format!("{parent_path}-i{site}"),
                 None => parent_path,
             };
-            // Rust template frames are substantially larger than Python frames.
-            // Grow on this same thread before recursing; the larger red zone also
-            // leaves room for context-value cloning between partial calls. This
-            // does not bound unrelated recursive Value clones or drops.
-            stacker::maybe_grow(2 * 1024 * 1024, 8 * 1024 * 1024, || {
+            grow_stack(|| {
                 context.with_dj_if_include_path(path, |context| {
                     context.with_template_render(|inner| {
                         render_nodes_output::<L, R>(nodes, inner, loader)
@@ -6319,7 +6340,16 @@ fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
                         // smart-if makes both in and not-in false on errors.
                         return Ok(false);
                     };
-                    Ok(map.contains_key(&key))
+                    // An object's key form is its text; the object keys of the map
+                    // are compared as `==` compares two values.
+                    Ok(map.contains_key(&key)
+                        || matches!(needle, Value::Encoded(_))
+                            && map.keys().any(|key| match key {
+                                djust_core::ObjectKey::Other(other) => {
+                                    values_equal(&needle, &other.value)
+                                }
+                                _ => false,
+                            }))
                 }
                 _ => return Ok(false),
             };
@@ -7157,6 +7187,13 @@ fn values_equal(a: &Value, b: &Value) -> bool {
         // there and so stays `false` here, which is what Django answers and
         // what this wildcard already answered before the arm existed.
         (Value::Encoded(a), Value::Encoded(b)) => encoded_equal(a, b),
+        // A UUID read off a model row is its text (the floor hands out no UUID
+        // object, and neither does a LiveView's state), while one in the context
+        // is a UUID: `{% if row.ref == ref %}` compares the two spellings. Python
+        // says a `UUID` never equals a `str`; that cannot be told apart here.
+        (Value::Encoded(e), Value::String(s)) | (Value::String(s), Value::Encoded(e)) => {
+            uuid_text(e) == Some(s.as_str())
+        }
         // An opaque NUMBER against a real one (#2480). `complex(0) == 0` is
         // True in Python and Django, and no `(Encoded, Encoded)` arm reaches
         // it. A `Bool` has already become an `Integer` at the top of this
@@ -7239,6 +7276,11 @@ pub(crate) fn encoded_partial_cmp(a: &Encoded, b: &Encoded) -> Option<std::cmp::
     }
 }
 
+/// The text of a carried `uuid.UUID`, which is what it is equal by.
+fn uuid_text(e: &Encoded) -> Option<&str> {
+    (e.type_name == "UUID").then(|| e.display.text())
+}
+
 /// Python's `==` for two [`Encoded`]s (#2480).
 ///
 /// Equality goes through [`encoded_partial_cmp`] for every class that HAS an
@@ -7246,6 +7288,9 @@ pub(crate) fn encoded_partial_cmp(a: &Encoded, b: &Encoded) -> Option<std::cmp::
 /// are the arms here, and they are the reason this is a separate function
 /// rather than a `== Some(Equal)` at the call site.
 fn encoded_equal(a: &Encoded, b: &Encoded) -> bool {
+    if let (Some(a), Some(b)) = (uuid_text(a), uuid_text(b)) {
+        return a == b;
+    }
     match (a.eq_class, b.eq_class) {
         // Two numbers: the components, exactly. `f64`'s own `==` is Python's
         // — `0.0 == -0.0` is true on both, and a NaN component is equal to

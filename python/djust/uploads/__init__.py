@@ -935,10 +935,16 @@ class UploadManager:
         self._configs: Dict[str, UploadConfig] = {}
         self._entries: Dict[str, UploadEntry] = {}  # ref -> UploadEntry
         self._name_to_refs: Dict[str, List[str]] = {}  # upload_name -> [refs]
-        self._temp_dir = temp_dir or tempfile.mkdtemp(prefix="djust_uploads_")
+        # Made when the first file is written: every page GET builds a manager,
+        # and only a live view is torn down.
+        self._temp_dir = temp_dir
         self._csrf_token: Optional[str] = None
         # #4118 — the event-loop timers that enforce ``timeout=``, by ref.
         self._deadline_handles: Dict[str, Any] = {}
+        # Entries handed to a handler whose temp files are still to be deleted.
+        self._consumed: List[UploadEntry] = []
+        # The last entry of a ``consume_entries()`` that stopped early: when, slot, entry.
+        self._unfinished: Optional[Tuple[float, str, UploadEntry]] = None
 
     def configure(
         self,
@@ -1201,9 +1207,16 @@ class UploadManager:
             return None
 
         # Check MIME
-        if client_type and not config.validate_mime(client_type):
-            logger.warning("MIME type not accepted: %s", client_type)
-            return None
+        if client_type:
+            if not config.validate_mime(client_type):
+                logger.warning("MIME type not accepted: %s", client_type)
+                return None
+        elif config.accepted_mimes and not config.accepted_extensions:
+            # No type was sent and the slot lists types only: the extension says it.
+            guessed = mime_from_extension(client_name)
+            if guessed is None or not config.validate_mime(guessed):
+                logger.warning("No MIME type sent for %s, extension not accepted", client_name)
+                return None
 
         # Finding #20 — reject browser-executable active content (SVG, HTML,
         # XHTML, JS) by default. This gate is INDEPENDENT of the accept /
@@ -1370,6 +1383,28 @@ class UploadManager:
                 )
             return None
 
+        # Every announced byte must be here: a file with a missing chunk is not
+        # the file. The buffered path counts what it holds, so a chunk sent
+        # twice does not stand in for one that never came.
+        uses_writer = config is not None and config.writer is not None
+        received = (
+            entry._total_received if uses_writer else sum(len(c) for c in entry._chunks.values())
+        )
+        if received < entry.client_size:
+            entry._error = (
+                f"Upload incomplete: {received} of {entry.client_size} bytes arrived; try again."
+            )
+            logger.warning(
+                "Incomplete upload refused (ref=%s, received=%d, announced=%d)",
+                ref,
+                received,
+                entry.client_size,
+            )
+            if uses_writer:
+                self._safe_abort_writer(entry, ValueError("incomplete upload"))
+            entry._chunks.clear()
+            return None
+
         if config is not None and config.writer is not None:
             if self._finalize_writer(entry):
                 self._drop_deadline(ref)
@@ -1377,6 +1412,8 @@ class UploadManager:
             logger.warning("Upload writer finalize failed for %s: %s", ref, entry.error)
             return None
 
+        if self._temp_dir is None:
+            self._temp_dir = tempfile.mkdtemp(prefix="djust_uploads_")
         if entry.finalize(self._temp_dir):
             self._drop_deadline(ref)
             return entry
@@ -1540,25 +1577,58 @@ class UploadManager:
 
         Yields UploadEntry objects and removes them from the manager.
         This is the primary API for processing uploads in event handlers.
+
+        An entry is consumed once it has been yielded, also when the caller stops
+        early (``break``, ``return``, ``next()``). One that was being processed when
+        the handler raised goes back to its slot (:meth:`restore_unfinished_entry`).
         """
+        self._clean_consumed()
         refs = self._name_to_refs.get(upload_name, [])
-        consumed = []
+        consumed: List[str] = []
+        exhausted = False
 
         # Over a copy: the list can change while a handler holds the
         # generator (an entry cancelled meanwhile), which must not skip one.
-        for ref in list(refs):
-            entry = self._entries.get(ref)
-            if entry and entry.complete:
-                yield entry
-                consumed.append(ref)
+        try:
+            for ref in list(refs):
+                entry = self._entries.get(ref)
+                if entry and entry.complete:
+                    consumed.append(ref)
+                    yield entry
+            exhausted = True
+        finally:
+            for ref in consumed:
+                entry = self._entries.pop(ref, None)
+                if entry:
+                    self._consumed.append(entry)
+                if ref in refs:
+                    refs.remove(ref)
+            if exhausted:
+                self._clean_consumed()
+            elif self._consumed:
+                # The caller may still be reading the last entry, as after
+                # ``entry = next(...)``: its file goes at the next consume or cleanup.
+                self._unfinished = (time.perf_counter(), upload_name, self._consumed[-1])
 
-        # Remove consumed entries
-        for ref in consumed:
-            entry = self._entries.pop(ref, None)
-            if entry:
-                entry.cleanup()
-            if ref in refs:
-                refs.remove(ref)
+    def _clean_consumed(self) -> None:
+        """Delete the temp files of entries that were consumed."""
+        self._unfinished = None
+        while self._consumed:
+            self._consumed.pop().cleanup()
+
+    def restore_unfinished_entry(self, since: float) -> None:
+        """Put back the entry a handler was processing when it raised.
+
+        ``since`` is when that handler started (``time.perf_counter()``): an entry an
+        earlier handler took with ``break`` or ``next()`` is not put back.
+        """
+        if self._unfinished is None or self._unfinished[0] < since:
+            return
+        _, upload_name, entry = self._unfinished
+        self._unfinished = None
+        self._consumed.remove(entry)
+        self._entries[entry.ref] = entry
+        self._name_to_refs.setdefault(upload_name, []).insert(0, entry.ref)
 
     def get_entries(self, upload_name: str) -> List[UploadEntry]:
         """Get all entries (including in-progress) for an upload slot."""
@@ -1620,6 +1690,7 @@ class UploadManager:
         for handle in self._deadline_handles.values():
             handle.cancel()
         self._deadline_handles.clear()
+        self._clean_consumed()
         for entry in self._entries.values():
             if entry.writer_instance is not None and not entry._complete:
                 # Imported here, and only for a live writer: the module is also

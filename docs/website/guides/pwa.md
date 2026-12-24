@@ -254,6 +254,8 @@ DJUST_CONFIG = {
 ```
 
 Unknown `PWA_CACHE_STRATEGY` values silently fall back to `cache_first`.
+No strategy stores a response that depends on the session (`Vary: Cookie`,
+`Cache-Control: private` or `no-store`), and `cache_first` caches static files only.
 
 The template tags take their values from their arguments
 (`{% djust_pwa_head name="My App" theme_color="#007bff" %}`) and fall back to
@@ -332,6 +334,11 @@ python manage.py generate_sw --cache-static
 # Custom cache version (--sw-version: Django reserves --version)
 python manage.py generate_sw --sw-version 2.1.0
 ```
+
+The script loads pages from the network and shows a stored one, or the offline
+page, only when the network fails. It stores static files, never a data request
+or a response that says `private`, `no-store` or `Vary: Cookie`. Run the command
+again after an upgrade of djust: the file on disk does not change by itself.
 
 ## Adding PWA to an Existing App
 

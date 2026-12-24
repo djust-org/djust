@@ -152,6 +152,9 @@ def test_a_registry_change_probes_again(monkeypatch):
 
 
 def test_a_subset_load_is_not_probed_again(monkeypatch):
+    # The whole library first: its own first bridging moves the registry generation, and
+    # no other test of this file need have run in this process.
+    template_libraries.load_libraries(["djust_components"])
     template_libraries.load_libraries(["badge", "from", "djust_components"])
     probes = []
     real = template_libraries._probe_still_bridged

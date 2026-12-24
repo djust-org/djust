@@ -341,6 +341,10 @@ function _focusInsertedAutofocus(scope, prior) {
     }
 }
 
+function _focusNamesakes(scope, name) {
+    return scope.querySelectorAll(`[name="${CSS.escape(name)}"]`);
+}
+
 function saveFocusState(rootEl = null) {
     const active = document.activeElement;
     if (!active || active === document.body || active === document.documentElement) {
@@ -359,7 +363,9 @@ function saveFocusState(rootEl = null) {
         return null;
     }
 
-    const state = { tag: active.tagName };
+    // The element itself: a patch rarely replaces it, and then nothing has to be
+    // looked up. The key below finds its replacement.
+    const state = { tag: active.tagName, el: active };
 
     // Build a matching key: prefer id, then name, then dj-id, then positional index
     if (active.id) {
@@ -368,6 +374,11 @@ function saveFocusState(rootEl = null) {
     } else if (active.name) {
         state.findBy = 'name';
         state.key = active.name;
+        // Rows of a formset and radios of a group share a name.
+        const namesakes = Array.from(_focusNamesakes(rootEl || document, active.name));
+        state.djId = active.getAttribute('dj-id');
+        state.index = namesakes.indexOf(active);
+        state.count = namesakes.length;
     } else if (active.getAttribute && active.getAttribute('dj-id')) {
         state.findBy = 'dj-id';
         state.key = active.getAttribute('dj-id');
@@ -408,12 +419,20 @@ function restoreFocusState(state, rootEl = null) {
 
     const scope = rootEl || document;
     let el = null;
-    if (state.findBy === 'id') {
+    if (state.el && state.el.isConnected) {
+        el = state.el;
+    } else if (state.findBy === 'id') {
         el = (rootEl && rootEl.querySelector)
             ? rootEl.querySelector('#' + CSS.escape(state.key))
             : document.getElementById(state.key);
     } else if (state.findBy === 'name') {
-        el = scope.querySelector(`[name="${CSS.escape(state.key)}"]`);
+        const namesakes = Array.from(_focusNamesakes(scope, state.key));
+        el = (state.djId && namesakes.find(field => field.getAttribute('dj-id') === state.djId)) || null;
+        // By position only while there are as many as before: otherwise the
+        // field was removed, or the position names another one.
+        if (!el && (state.count === undefined || state.count === namesakes.length)) {
+            el = namesakes[state.index || 0] || null;
+        }
     } else if (state.findBy === 'dj-id') {
         el = scope.querySelector(`[dj-id="${CSS.escape(state.key)}"]`);
     } else {
@@ -3013,21 +3032,10 @@ function applySinglePatch(patch, rootEl = null) {
     // parent view's dj-id namespace.
     const node = (patch.type === 'SetText' && _textNodeByParent(patch, rootEl))
         || getNodeByPath(patch.path, patch.d, rootEl);
-    // v0.7.0 — {% dj_activity %} gate. If the target node lives inside
-    // a HIDDEN activity wrapper that is NOT eager, we intentionally
-    // skip the subtree patch so local DOM state (form values, scroll
-    // offsets, transient JS state) is preserved across show/hide
-    // cycles. The server is the canonical source of visibility, so the
-    // next render after the activity is shown will re-sync state.
-    if (node && node.nodeType === 1 && node.closest) {
-        const hiddenActivity = node.closest('[data-djust-activity][hidden]:not([data-djust-eager="true"])');
-        if (hiddenActivity) {
-            if (globalThis.djustDebug) {
-                console.log('[LiveView:activity] skipping patch inside hidden activity:', hiddenActivity.getAttribute('data-djust-activity'), patch.type);
-            }
-            return true;
-        }
-    }
+    // A hidden {% dj_activity %} panel is patched like any other element: the
+    // patch may be the one that shows it, and the server does not send again
+    // what was skipped. Only what the render changed is touched, so typed
+    // values and scroll offsets stay.
     if (!node) {
         // Sanitize for logging (patches come from trusted server, but log defensively)
         const safePath = Array.isArray(patch.path) ? patch.path.map(Number).join('/') : 'invalid';

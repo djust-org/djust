@@ -63,6 +63,7 @@ from .change_detection import (
     deep_fingerprint,
     fingerprints_by_content,
     native_digest,
+    object_leaf,
     warn_fingerprint_truncated,
 )
 from .serialization import DjangoJSONEncoder, fast_json_loads
@@ -609,9 +610,11 @@ def _snapshot_assigns(
         elif isinstance(v, _IMMUTABLE_TYPES):
             snapshot[k] = v
         else:
-            # For other objects, just use id — reassignment is detected,
-            # in-place mutation is not (same as Phoenix LiveView).
-            snapshot[k] = vid
+            # A date, Decimal or UUID by value, any other object by identity:
+            # reassignment is detected, in-place mutation is not (same as
+            # Phoenix LiveView). Not ``id()``: a handler that assigns twice can
+            # put its second object at the first one's address.
+            snapshot[k] = object_leaf(v)
     # Streams (#3639). ``_streams`` is a framework attribute, so the walk above
     # skips it, and a handler whose ONLY effect was ``stream_insert`` /
     # ``stream_delete`` / ``stream_prune`` / ``stream_reset`` changed nothing it
@@ -942,6 +945,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         # ``PRESENCE_AUTH_INTERVAL_S`` (``_authorize_presence_turn``). Keyed by
         # the view, so a view mounted later never inherits the window.
         self._presence_authorized_at: Optional[Tuple[Any, float]] = None
+        # The same window for upload chunks (``_authorize_upload``).
+        self._upload_authorized_at: Optional[Tuple[Any, float]] = None
         # Set once Channels dispatches ``websocket.disconnect`` to us. The
         # ``__call__`` backstop (#3000) runs ``disconnect()`` itself only when
         # the dispatch loop died before that happened.
@@ -960,6 +965,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         # more of them (#3252).
         self._pending_uploads: Dict[str, Any] = {}
         self._aborted_uploads: Dict[str, Any] = {}
+        # Uploads the rate limit stopped: ref -> how many more of its frames are ignored.
+        self._rate_stopped_uploads: Dict[str, int] = {}
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         """Run the consumer; guarantee ``disconnect()`` cleanup (#3000).
@@ -1294,7 +1301,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         if not self.view_instance:
             return
 
-        from .mixins.async_work import track_async_task, track_running_async_task
+        from .mixins.async_work import spawn_async_task
 
         if event_name is _CURRENT_EVENT:
             event_name = getattr(self, "_current_event_name", None)
@@ -1311,11 +1318,12 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             # Spawn all pending tasks. Each is recorded as running until it
             # finishes, so cancel_async_all() can mark it cancelled (#2969).
             for task_name, (callback, args, kwargs) in list(tasks.items()):
-                future = asyncio.ensure_future(
-                    self._run_async_work(task_name, callback, args, kwargs, event_name=event_name)
+                spawn_async_task(
+                    self.view_instance,
+                    task_name,
+                    callback,
+                    self._run_async_work(task_name, callback, args, kwargs, event_name=event_name),
                 )
-                track_async_task(self.view_instance, future, callback)
-                track_running_async_task(self.view_instance, task_name, future)
             # Clear all scheduled tasks
             self.view_instance._async_tasks = {}
 
@@ -1394,12 +1402,12 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             return
 
         # Check if task was cancelled before starting
-        if hasattr(view, "_async_cancelled"):
-            if task_name in view._async_cancelled:
-                view._async_cancelled.discard(task_name)
-                logger.debug("Async task %s was cancelled, skipping execution", task_name)
-                await self._settle_cancelled_async(view, event_name)
-                return
+        from .mixins.async_work import consume_async_cancel, run_async_callback
+
+        if consume_async_cancel(view, task_name):
+            logger.debug("Async task %s was cancelled, skipping execution", task_name)
+            await self._settle_cancelled_async(view, event_name)
+            return
 
         # The callback starts only under current authority. Under the render
         # lock: the check stashes, then pops, the view's authorized request,
@@ -1414,10 +1422,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 self._end_explicit_turn(view)
             # cancel_async() may have arrived while this waited for the
             # lock: the callback must not start then either (#2969).
-            cancelled = getattr(view, "_async_cancelled", None)
-            cancelled_now = cancelled is not None and task_name in cancelled
-            if cancelled_now and cancelled is not None:
-                cancelled.discard(task_name)
+            cancelled_now = consume_async_cancel(view, task_name)
         if cancelled_now:
             logger.debug("Async task %s was cancelled, skipping execution", task_name)
             await self._settle_cancelled_async(view, event_name)
@@ -1431,8 +1436,6 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             # can never drift from the runtime twin (#2020, #2016 / #1646). It
             # awaits an async callback directly and thread-dispatches a sync one
             # (with the legacy coroutine-return unwrap for pre-v0.4.2 callbacks).
-            from .mixins.async_work import run_async_callback
-
             result = await run_async_callback(callback, args, kwargs, owner=view)
 
             # Teardown identity-guard (#1940, #245/#1198 commit-or-rollback /
@@ -1462,12 +1465,10 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 return
 
             # Check if task was cancelled during execution
-            if hasattr(view, "_async_cancelled"):
-                if task_name in view._async_cancelled:
-                    view._async_cancelled.discard(task_name)
-                    logger.debug("Async task %s was cancelled, skipping re-render", task_name)
-                    await self._settle_cancelled_async(view, event_name)
-                    return
+            if consume_async_cancel(view, task_name):
+                logger.debug("Async task %s was cancelled, skipping re-render", task_name)
+                await self._settle_cancelled_async(view, event_name)
+                return
 
             # Serialise on the SAME lock server_push / db_notify / _tick_once
             # use, and for the same reason: the render helper documents that its
@@ -2378,16 +2379,18 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         self.session_id = str(uuid.uuid4())
 
         # Per-IP connection limit and cooldown check
-        self._client_ip = self._get_client_ip()
+        client_ip = self._get_client_ip()
         rl_cfg = djust_config.get("rate_limit", {})
         if not isinstance(rl_cfg, dict):
             rl_cfg = {}
-        if self._client_ip:
+        if client_ip:
             max_per_ip = rl_cfg.get("max_connections_per_ip", 10)
-            if not ip_tracker.connect(self._client_ip, max_per_ip):
-                self._log_per_ip_refusal(self._client_ip, max_per_ip)
+            if not ip_tracker.connect(client_ip, max_per_ip):
+                self._log_per_ip_refusal(client_ip, max_per_ip)
                 await self.close(code=4429)
                 return
+        # Set once the slot is held: disconnect() gives back the slot of this address.
+        self._client_ip = client_ip
 
         # Add to hot reload broadcast group
         await self.channel_layer.group_add("djust_hotreload", self.channel_name)
@@ -2409,6 +2412,9 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 PROTOCOL_FIELD: PROTOCOL_VERSION,
                 # The client refuses to send a frame over this (0 = no limit).
                 "max_message_size": djust_config.get("max_message_size", 65536),
+                # The client keeps its upload frames within these.
+                "upload_rate": rl_cfg.get("upload_rate", 200),
+                "upload_burst": rl_cfg.get("upload_burst", 400),
             }
         )
 
@@ -2460,7 +2466,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             ip_tracker.disconnect(client_ip)
 
         # Remove from hot reload broadcast group
-        await self.channel_layer.group_discard("djust_hotreload", self.channel_name)
+        await self._discard_group("djust_hotreload")
 
         # Every view on the socket is torn down: the page view, then each view
         # mounted beside it (#3252). ``consumers`` holds the page view's
@@ -2556,6 +2562,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             else:
                 raw_size = 0
             if max_msg_size and raw_size > max_msg_size:
+                if await self._message_over_limit("unknown", {}):
+                    return
                 logger.warning("Message too large (%d bytes, max %d)", raw_size, max_msg_size)
                 await self.send_error(
                     # The "Message too large (N bytes)" prefix is parsed by
@@ -2581,6 +2589,10 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                     # dedicated higher-ceiling upload bucket so legitimate
                     # high-volume uploads aren't throttled, while a flood still
                     # depletes the bucket → should_disconnect() → close(4429).
+                    # The rest of an upload the limit already stopped is not a
+                    # flood: a client sends it before it hears of the stop.
+                    if self._is_rest_of_stopped_upload(bytes_data):
+                        return
                     if not self._rate_limiter.check_upload():
                         if self._rate_limiter.should_disconnect():
                             logger.warning("Upload-frame rate limit exceeded, disconnecting client")
@@ -2593,6 +2605,9 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                                 ip_tracker.add_cooldown(client_ip, cooldown)
                             await self.close(code=4429)
                             return
+                        # An upload with a frame missing is lost: say so.
+                        if await self._stop_rate_limited_upload(bytes_data):
+                            return
                         await self.send_json(
                             {
                                 "type": "rate_limit_exceeded",
@@ -2604,37 +2619,28 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                     return
 
             # Decode message
-            if bytes_data:
-                data = msgpack.unpackb(bytes_data, raw=False)
-            else:
-                # text_data is Optional[str] per the Channels signature; in the
-                # no-binary branch a real frame always carries text. Behavior is
-                # preserved verbatim (a None here raises TypeError, caught by the
-                # surrounding handler, exactly as before this annotation).
-                data = json.loads(text_data)  # type: ignore[arg-type]
+            try:
+                if bytes_data:
+                    data = msgpack.unpackb(bytes_data, raw=False)
+                else:
+                    # text_data is Optional[str] per the Channels signature; in the
+                    # no-binary branch a real frame always carries text. A None here
+                    # raises TypeError, caught by the surrounding handler.
+                    data = json.loads(text_data)  # type: ignore[arg-type]
+            except Exception:
+                # A frame that does not decode costs a message like any other.
+                if await self._message_over_limit("unknown", {}):
+                    return
+                raise
+            if not isinstance(data, dict):
+                if not await self._message_over_limit("unknown", {}):
+                    await self.send_error("Invalid message format")
+                return
 
             msg_type = data.get("type")
 
             # Global rate limit check — applies to ALL message types (#107)
-            if not self._rate_limiter.check(msg_type or "unknown"):
-                if self._rate_limiter.should_disconnect():
-                    logger.warning("Rate limit exceeded, disconnecting client")
-                    client_ip = getattr(self, "_client_ip", None)
-                    if client_ip:
-                        _rl = djust_config.get("rate_limit", {})
-                        cooldown = _rl.get("reconnect_cooldown", 5) if isinstance(_rl, dict) else 5
-                        ip_tracker.add_cooldown(client_ip, cooldown)
-                    await self.close(code=4429)
-                    return
-                refusal: Dict[str, Any] = {
-                    "type": "rate_limit_exceeded",
-                    "message": "Too many messages, some events are being dropped",
-                }
-                if msg_type == "event":
-                    # The dropped event's ref settles its pending request on
-                    # the client (#4309); without it the request never ends.
-                    refusal.update(_echoed_ref(data))
-                await self.send_json(refusal)
+            if await self._message_over_limit(msg_type or "unknown", data):
                 return
 
             # ---- Frame routing (#1852) -------------------------------------
@@ -2865,9 +2871,9 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         return None
 
     async def _fail_stopped_upload(self, consumer: Any, entry: Any) -> None:
-        """Tell the view an upload the busy-view path stopped has failed (#4312).
+        """Tell the view an upload the server stopped has failed (#4312).
 
-        The browser was told ``error`` ("The view is busy..."); the view hears
+        The browser was told ``error`` (:meth:`_abort_upload`); the view hears
         ``handle_upload_failed(name, entry, "error")``. Nothing for ``None``.
         """
         if entry is None:
@@ -2898,12 +2904,9 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         lets a client send in one burst, so an ordinary upload of a default-sized
         file (10 MB, 160 chunks of 63 KiB) fits behind a busy view many times over.
         """
-        rate_limit = djust_config.get("rate_limit", {})
-        burst = rate_limit.get("upload_burst", 400) if isinstance(rate_limit, dict) else 400
         size = djust_config.get("max_message_size", 65536)
-        burst = burst if type(burst) is int and burst > 0 else 400
         size = size if type(size) is int and size > 0 else 65536
-        return burst * size
+        return self._upload_burst() * size
 
     def _lanes(self) -> List["ViewLane"]:
         """The lane of the page view and of each view beside it that has one."""
@@ -3319,6 +3322,34 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         if self._slot_map().get(slot.target_id) is slot:
             await self._release_slot(slot, reason="view_unmounted")
 
+    async def _message_over_limit(self, msg_type: Any, data: Dict[str, Any]) -> bool:
+        """Charge one message to the connection's rate limit.
+
+        Returns True when the message must be dropped; the client has then been
+        told, or the socket closed after repeated abuse.
+        """
+        if self._rate_limiter.check(msg_type):
+            return False
+        if self._rate_limiter.should_disconnect():
+            logger.warning("Rate limit exceeded, disconnecting client")
+            client_ip = getattr(self, "_client_ip", None)
+            if client_ip:
+                _rl = djust_config.get("rate_limit", {})
+                cooldown = _rl.get("reconnect_cooldown", 5) if isinstance(_rl, dict) else 5
+                ip_tracker.add_cooldown(client_ip, cooldown)
+            await self.close(code=4429)
+            return True
+        refusal: Dict[str, Any] = {
+            "type": "rate_limit_exceeded",
+            "message": "Too many messages, some events are being dropped",
+        }
+        if msg_type == "event":
+            # The dropped event's ref settles its pending request on
+            # the client (#4309); without it the request never ends.
+            refusal.update(_echoed_ref(data))
+        await self.send_json(refusal)
+        return True
+
     async def handle_mount_batch(self, data: Dict[str, Any]) -> None:
         """Mount multiple views in one frame and reply with one batch frame.
 
@@ -3389,8 +3420,29 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         all_push_events: list,
         refused: Optional[list] = None,
     ) -> None:
-        """Mount each ``mount_batch`` entry in order, sorting the outcomes."""
-        for view_data in views_list:
+        """Mount each ``mount_batch`` entry in order, sorting the outcomes.
+
+        A batch is one message, so it may ask for as many views as the
+        connection may host, each target once. The other entries fail.
+        """
+        targets: set = set()
+        for position, view_data in enumerate(views_list):
+            if position >= self._max_slots():
+                logger.warning(
+                    "mount_batch: %d entries, only the first %d are mounted",
+                    len(views_list),
+                    position,
+                )
+                failures.extend(
+                    {
+                        "target_id": entry.get("target_id", ""),
+                        "view": entry.get("view", ""),
+                        "error": "Too many views on this connection",
+                    }
+                    for entry in views_list[position:]
+                    if isinstance(entry, dict)
+                )
+                break
             if not isinstance(view_data, dict):
                 failures.append(
                     {
@@ -3400,6 +3452,17 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                     }
                 )
                 continue
+            target_id = str(view_data.get("target_id", ""))
+            if valid_target_id(target_id) and target_id in targets:
+                failures.append(
+                    {
+                        "target_id": target_id,
+                        "view": view_data.get("view", ""),
+                        "error": "mount_batch names this target twice",
+                    }
+                )
+                continue
+            targets.add(target_id)
             # Propagate shared client_timezone if not per-view.
             if client_timezone and "client_timezone" not in view_data:
                 view_data = dict(view_data)
@@ -3472,6 +3535,38 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         binding = getattr(runtime, "_explicit_mount_binding", None)
         return upload_owner(binding) if binding is not None else None
 
+    async def _authorize_upload(self, every_time: bool = True) -> bool:
+        """An upload frame needs the authority of an event: a session that ended
+        (logout, revoked access) uploads nothing more.
+
+        Chunks come by the hundred, so ``every_time=False`` checks them at most
+        once per ``PRESENCE_AUTH_INTERVAL_S``, as :meth:`_authorize_presence_turn`
+        does, and under the render lock for the same reason: a refusal releases
+        the view.
+        """
+        view = self.view_instance
+        if view is None:
+            return False
+        if getattr(getattr(self, "_runtime", None), "_explicit_mount_binding", None) is None:
+            return True  # mounted without a session to check
+        last = self._upload_authorized_at
+        if (
+            not every_time
+            and last is not None
+            and last[0]() is view
+            and 0 <= _presence_clock() - last[1] < PRESENCE_AUTH_INTERVAL_S
+        ):
+            return True
+        async with self._render_lock:
+            if self.view_instance is not view:
+                return False
+            try:
+                allowed = await self._authorize_explicit_consumer_turn(view)
+            finally:
+                self._end_explicit_turn(view)
+        self._upload_authorized_at = (weakref.ref(view), _presence_clock()) if allowed else None
+        return allowed
+
     async def _handle_upload_register(self, data: Dict[str, Any]) -> None:
         """Handle upload_register message: client announces a file to upload."""
         if not self.view_instance:
@@ -3489,6 +3584,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         # post()): what only post() runs applies to it as to every event.
         if await _post_only_rules_deny(self.view_instance):
             await self.send_error("Permission denied", code="permission_denied")
+            return
+        if not await self._authorize_upload():
             return
 
         mgr = self.view_instance._upload_manager
@@ -3551,6 +3648,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         upload_id = data.get("ref") or data.get("upload_id")
         if not upload_id or not isinstance(upload_id, str):
             await self.send_error("upload_resume requires a ref")
+            return
+        if self.view_instance is not None and not await self._authorize_upload():
             return
         resumed_entry = None
 
@@ -3650,7 +3749,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             from .uploads import build_progress_message
 
             message = build_progress_message(ref, 0, "error")
-            message["error"] = "Upload cancelled because the view is busy."
+            message["error"] = "The server has stopped this upload."
             await aborted_owner.send_json(message)
             return
         owner = self._known_upload_owner(ref)
@@ -3674,8 +3773,61 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         owner = owner if owner is not None else self._default_consumer()
         await type(self)._handle_upload_frame_for_view(owner, frame)
 
+    def _upload_burst(self) -> int:
+        """``rate_limit.upload_burst``, or its default when that is no positive integer."""
+        rate_limit = djust_config.get("rate_limit", {})
+        burst = rate_limit.get("upload_burst", 400) if isinstance(rate_limit, dict) else 400
+        return burst if type(burst) is int and burst > 0 else 400
+
+    async def _stop_rate_limited_upload(self, data: bytes) -> bool:
+        """Stop the upload whose frame the rate limit has just refused.
+
+        False when the frame names no upload of this connection. Else the
+        client hears an ``upload_progress`` error for the ref, and what it sent
+        before that arrived is ignored (:meth:`_is_rest_of_stopped_upload`).
+        """
+        from .uploads import parse_upload_frame
+
+        frame = parse_upload_frame(data)
+        ref = frame["ref"] if frame else None
+        owner = self._known_upload_owner(ref)
+        if ref is None or owner is None:
+            return False
+        stopped: Dict[str, int] = getattr(self, "_rate_stopped_uploads", None) or {}
+        self._rate_stopped_uploads = stopped
+        stopped[ref] = self._upload_burst()
+        await self._abort_upload(
+            owner, ref, "The upload was sent faster than the server accepts; try again."
+        )
+        return True
+
+    def _is_rest_of_stopped_upload(self, data: bytes) -> bool:
+        """Whether a frame belongs to an upload the rate limit stopped.
+
+        At most ``upload_burst`` frames per stopped upload are ignored this way;
+        after that they count toward the limit again, so a client that keeps
+        sending is still disconnected.
+        """
+        stopped: Dict[str, int] = getattr(self, "_rate_stopped_uploads", None) or {}
+        if not stopped:
+            return False
+        from .uploads import parse_upload_frame
+
+        frame = parse_upload_frame(data)
+        left = stopped.get(frame["ref"], 0) if frame else 0
+        if not frame or left <= 0:
+            return False
+        stopped[frame["ref"]] = left - 1
+        return True
+
     async def _abort_busy_upload(self, owner: Any, ref: str) -> None:
-        """A busy view's lane has no room for more of this upload: stop the upload.
+        """A busy view's lane has no room for more of this upload: stop the upload."""
+        await self._abort_upload(
+            owner, ref, "The view is busy and cannot take more of this upload; try again."
+        )
+
+    async def _abort_upload(self, owner: Any, ref: str, reason: str) -> None:
+        """Stop the upload ``ref`` of the view ``owner`` runs, telling the client why.
 
         The client is told (an ``upload_progress`` error for the ref), the upload
         is cancelled if its entry exists (or when its queued register runs), and
@@ -3697,7 +3849,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             stopped = _live_upload_entry(manager, ref)
             manager.cancel_upload(ref)
         message = build_progress_message(ref, 0, "error")
-        message["error"] = "The view is busy and cannot take more of this upload; try again."
+        message["error"] = reason
         await owner.send_json(message)
         # Queued on the view's lane past its byte budget: a hook is not refused.
         await self._fail_stopped_upload(owner, stopped)
@@ -3706,7 +3858,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         """The consumer-like whose view registered the upload ``ref``, or None.
 
         None for a ref no view knows (never registered, or stopped by
-        :meth:`_abort_busy_upload`).
+        :meth:`_abort_upload`).
         """
         if ref in (getattr(self, "_aborted_uploads", None) or {}):
             return None
@@ -3738,6 +3890,10 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             return
 
         ref = frame["ref"]
+        if frame["type"] != "cancel" and not await self._authorize_upload(
+            every_time=frame["type"] == "complete"
+        ):
+            return
         # Every frame is checked against the upload's owner (#4175).
         owner = self._upload_owner()
 
@@ -4686,6 +4842,14 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         self._deferred_presence_untrack = []
         return pending
 
+    async def _discard_group(self, group: str) -> None:
+        """Leave one group while the socket closes. A channel-layer error is logged:
+        the rest of the teardown, the views' ``disconnected()`` included, must run."""
+        try:
+            await self.channel_layer.group_discard(group, self.channel_name)
+        except Exception:  # noqa: BLE001 - leaving is best effort
+            logger.warning("Error leaving channel group %s", group)
+
     async def _leave_view_groups(self, consumer: Any) -> None:
         """Leave every channel-layer group one view of the socket joined (disconnect).
 
@@ -4695,7 +4859,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         """
         # Leave per-view channel group
         if consumer._view_group:
-            await self.channel_layer.group_discard(consumer._view_group, self.channel_name)
+            await self._discard_group(consumer._view_group)
 
         # Leave every presence group the mounts joined (#3202)
         from .presence import leave_presence_groups

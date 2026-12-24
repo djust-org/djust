@@ -694,7 +694,11 @@ class DataTableMixin:
 
     @event_handler()
     def on_table_reorder(self, value: Any, **kwargs: Any) -> None:
-        """Handle column reorder. value is comma-separated column keys."""
+        """Handle column reorder. value is comma-separated column keys.
+
+        The columns are rendered in the new order: the browser sends the order and leaves the
+        table to this render. A column the value does not name keeps its place.
+        """
         new_order = [k.strip() for k in str(value).split(",") if k.strip()]
         # The page sends the columns it shows: they take the places the shown
         # columns had, and a hidden one keeps its own.
@@ -703,6 +707,7 @@ class DataTableMixin:
         if new_order:
             moved = iter(new_order)
             self.table_column_order = [next(moved) if key in new_order else key for key in order]
+            self.table_columns = [col for _key, col in self._table_arranged_columns()]
 
     @event_handler()
     def on_table_visibility(self, value: Any, **kwargs: Any) -> None:

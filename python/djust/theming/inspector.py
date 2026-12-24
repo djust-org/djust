@@ -28,7 +28,7 @@ class ThemeInspector:
         self.color_presets = THEME_PRESETS
 
     def get_theme_info(
-        self, design_system_name: str = "minimalistist", color_preset_name: str = "default"
+        self, design_system_name: str = "minimalist", color_preset_name: str = "default"
     ) -> Dict[str, Any]:
         """Get comprehensive information about a theme combination."""
 

@@ -16,7 +16,12 @@ from django.views import View
 from ._class_snapshot import namespace as _class_namespace
 from ._mapping import mapping_values
 from ._context_provider import ContextProviderMixin  # noqa: F401  # re-exported for back-compat
-from .change_detection import CHANGE_DETECTION_IGNORED, deep_digest, fingerprints_by_content
+from .change_detection import (
+    CHANGE_DETECTION_IGNORED,
+    deep_digest,
+    fingerprints_by_content,
+    object_leaf,
+)
 from .serialization import (  # noqa: F401
     DjangoJSONEncoder,
     StateRoundtripJSONEncoder,
@@ -57,6 +62,7 @@ from .mixins import (
     ActivityMixin,
 )
 from .mixins.request import UNDECLARED_STATUS_MAP
+from .utils import copy_default
 
 from ._rust import (
     RustLiveView,
@@ -716,7 +722,11 @@ class LiveView(
         _warn_ignored_sticky_update_inputs(cls)
 
     def __init__(self, **kwargs: Any) -> None:
+        # Set by a subclass before it called this: its own state, although the
+        # ``_framework_attrs`` snapshot below holds the names too.
+        before = frozenset(self.__dict__)
         super().__init__(**kwargs)
+        self._djust_set_before_init: frozenset = before
         self._validate_exposure_configuration()
         self._rust_view: Optional[RustLiveView] = None
         self._rust_view_explicit: bool = False
@@ -912,7 +922,7 @@ class LiveView(
             # a truncated walk is a fresh ``object()``, equal to nothing.
             digest, _truncated = deep_digest(v)
             return ("c", id(v), digest)
-        return ("id", id(v))
+        return ("o", object_leaf(v))
 
     def _capture_dirty_baseline(self) -> None:
         """Snapshot current public assigns as the dirty-tracking baseline.
@@ -1155,12 +1165,9 @@ class LiveView(
         for assign_name, default_value in self.temporary_assigns.items():
             if hasattr(self, assign_name):
                 # Reset to default value (make a copy to avoid sharing state)
-                if isinstance(default_value, list):
-                    setattr(self, assign_name, list(default_value))
-                elif isinstance(default_value, dict):
-                    setattr(self, assign_name, dict(default_value))
-                elif isinstance(default_value, set):
-                    setattr(self, assign_name, set(default_value))
+                if isinstance(default_value, (list, dict, set)):
+                    # All the way down: the declaration is shared by every session.
+                    setattr(self, assign_name, copy_default(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 
@@ -1178,12 +1185,9 @@ class LiveView(
 
         for assign_name, default_value in self.temporary_assigns.items():
             if not hasattr(self, assign_name):
-                if isinstance(default_value, list):
-                    setattr(self, assign_name, list(default_value))
-                elif isinstance(default_value, dict):
-                    setattr(self, assign_name, dict(default_value))
-                elif isinstance(default_value, set):
-                    setattr(self, assign_name, set(default_value))
+                if isinstance(default_value, (list, dict, set)):
+                    # All the way down: the declaration is shared by every session.
+                    setattr(self, assign_name, copy_default(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 

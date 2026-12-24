@@ -158,7 +158,7 @@ def _dsn_from_url(url: str) -> str:
     )
     for dsn_key, dsn_val in url_fields:
         if dsn_val:
-            parts.append(f"{dsn_key}={dsn_val}")
+            parts.append(f"{dsn_key}={_dsn_quote(str(dsn_val))}")
     # Append the remaining allowlisted query params after the core fields,
     # in a stable (sorted) order so the DSN is deterministic. libpq DSN values
     # containing whitespace or a quote must be single-quoted with backslash
@@ -221,8 +221,7 @@ def _build_dsn() -> str:
     ):
         val = db.get(key) or os.environ.get(f"PG{dsn_key.upper()}", "")
         if val:
-            # Values are validated by psycopg on connect; we just pass through.
-            parts.append(f"{dsn_key}={val}")
+            parts.append(f"{dsn_key}={_dsn_quote(str(val))}")
     return " ".join(parts)
 
 

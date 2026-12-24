@@ -344,10 +344,10 @@ window.addEventListener('turbo:load', function(_event) {
 function reinitLiveViewForTurboNav() {
     if (globalThis.djustDebug) console.log('[LiveView:TurboNav] Reinitializing LiveView...');
 
-    // Reset scoped delegation so new page's scoped listeners get registered
-    if (typeof _scopedDelegationInstalled !== 'undefined') {
-        _scopedDelegationInstalled = false;
-    }
+    // Forget the old page's dj-window-* / dj-document-* elements; re-binding
+    // below registers the new page's. The listeners themselves stay: window
+    // and document survive the swap, so installing them again would send every
+    // event once more per navigation.
     if (typeof _scopedRegistry !== 'undefined') {
         _scopedRegistry.clear();
     }
@@ -486,6 +486,7 @@ function applyEmbeddedUpdate(data, transport) {
 async function handleEmbeddedResponse(data, transport) {
     // Capture ownership before morphing: the response may remove its trigger.
     const tracked = data.ref != null && _pendingEventOwners.get(data.ref) === transport;
+    if (tracked && !data.async_pending) _releaseControls();
     const applied = applyEmbeddedUpdate(data, transport);
     // A legitimate reply may arrive after its owner was removed. Settle its
     // own request rather than leaking the promise, but reject malformed frames.
@@ -567,6 +568,24 @@ function _unlockLockedElements() {
     });
 }
 
+/**
+ * End what a sent event did to its control: put a dj-disable-with label back
+ * and release dj-lock. Every answer does this, an error, a rate limit, a lost
+ * connection and an embedded view's answer included, or the control stays
+ * disabled for good.
+ */
+function _releaseControls() {
+    document.querySelectorAll('[data-djust-original-text]').forEach(el => {
+        el.textContent = el.getAttribute('data-djust-original-text');
+        el.removeAttribute('data-djust-original-text');
+        // Only what the submit itself disabled: a button that was
+        // already disabled stays so.
+        if (!el.hasAttribute('data-djust-was-disabled')) el.disabled = false;
+        el.removeAttribute('data-djust-was-disabled');
+    });
+    _unlockLockedElements();
+}
+
 async function handleServerResponse(data, eventName, triggerElement, transport = null) {
     try {
         // Handle cache storage (from @cache decorator)
@@ -634,21 +653,10 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
         // dj-disable-with: put the pre-submit text back BEFORE the response's
         // patches, so they apply to the server's baseline and have the last
         // word on text and `disabled` (restoring after them overwrote a label
-        // the same response had just rendered, #3963).
-        if (!data.async_pending) {
-            document.querySelectorAll('[data-djust-original-text]').forEach(el => {
-                el.textContent = el.getAttribute('data-djust-original-text');
-                el.removeAttribute('data-djust-original-text');
-                // Only what the submit itself disabled: a button that was
-                // already disabled stays so.
-                if (!el.hasAttribute('data-djust-was-disabled')) el.disabled = false;
-                el.removeAttribute('data-djust-was-disabled');
-            });
-            // dj-lock: unlock BEFORE the patches too, so a control the response
-            // renders `disabled` (or a class it renders) stays as rendered;
-            // unlocking after them re-enabled it (#3975).
-            _unlockLockedElements();
-        }
+        // the same response had just rendered, #3963). dj-lock: unlock BEFORE
+        // the patches too, so a control the response renders `disabled` (or a
+        // class it renders) stays as rendered (#3975).
+        if (!data.async_pending) _releaseControls();
 
         // Clear optimistic state BEFORE applying changes
         clearOptimisticState(eventName);
@@ -1774,8 +1782,12 @@ class LiveViewWebSocket {
         this._intentionalDisconnect = true;
         // Clear reconnect attempts so we don't auto-reconnect
         this.reconnectAttempts = this.maxReconnectAttempts;
+        // ...nor by a backoff timer already armed: this instance is discarded,
+        // and its socket would mount the new page's view a second time.
+        clearTimeout(this._reconnectTimer);
 
         this._finishPageMount(false);
+        window.djust.uploads?.connectionLost?.(this, true);
         // Close WebSocket if open. For CONNECTING state, just null the
         // reference — calling close() on a CONNECTING socket triggers a
         // noisy "closed before established" error in the console (#732).
@@ -1949,6 +1961,7 @@ class LiveViewWebSocket {
             // outcome (#4322): lost with the connection, unless we closed it.
             cancelEventRequests(this, null, {status: this._intentionalDisconnect ? 'cancelled' : 'disconnected'});
             takeServerUpdates(this);
+            window.djust.uploads?.connectionLost?.(this, this._intentionalDisconnect);
 
             // Remove loading indicators from DOM
             clearOptimisticPending();
@@ -2030,7 +2043,7 @@ class LiveViewWebSocket {
 
                 // #3186: a derived URL is re-derived, so a failed provisional
                 // root attempt does not become the URL every retry reuses.
-                setTimeout(() => this.connect(derivedUrl ? null : url), jitteredDelay);
+                this._reconnectTimer = setTimeout(() => this.connect(derivedUrl ? null : url), jitteredDelay);
             } else {
                 console.warn('[LiveView] Max reconnection attempts reached.');
                 this.enabled = false;
@@ -2174,6 +2187,8 @@ class LiveViewWebSocket {
                 // The server refuses a frame over this size; 0 = no limit.
                 this.maxMessageSize = typeof data.max_message_size === 'number'
                     ? data.max_message_size : 0;
+                // What the server accepts of binary upload frames (15-uploads.js).
+                this.uploadLimits = { rate: data.upload_rate, burst: data.upload_burst };
                 if (globalThis.djustDebug) console.log('[LiveView] Session ID:', this.sessionId);
                 this.autoMount();
                 // The views hydrated beside the page view lived on the socket
@@ -2421,6 +2436,8 @@ class LiveViewWebSocket {
                         }
                     }
                 }
+                // The lazy views inside the page view that waited for this.
+                if (!inSlot && data.view === this.primaryViewPath) window.djust.lazyHydration?.pageMounted();
                 break;
             }
 
@@ -2557,7 +2574,10 @@ class LiveViewWebSocket {
                 // A failed page mount (e.g. "View not found") leaves no view to
                 // run a held action: release it to the HTTP fallback, as before
                 // the hold existed (#4425).
-                if (!inSlot) this._finishPageMount(true);
+                if (!inSlot && this.pendingPageMount) {
+                    this._finishPageMount(true);
+                    window.djust.lazyHydration?.pageMounted();
+                }
                 // codeql[js/log-injection] -- data.error and data.traceback are server-provided error messages, not user input
                 console.error('[LiveView] Server error:', data.error);
                 if (data.traceback) {
@@ -2692,11 +2712,15 @@ class LiveViewWebSocket {
                     // The dropped event's own request (#4309): settle it, end
                     // its loading state, and apply what it held back.
                     await settleRateLimitedEvent(this, data);
-                } else if (this.lastEventName) {
-                    // Stop loading state if applicable
-                    globalLoadingManager.stopLoading(this.lastEventName, this.lastTriggerElement);
-                    this.lastEventName = null;
-                    this.lastTriggerElement = null;
+                } else {
+                    // No answer will come for the dropped event.
+                    _releaseControls();
+                    if (this.lastEventName) {
+                        // Stop loading state if applicable
+                        globalLoadingManager.stopLoading(this.lastEventName, this.lastTriggerElement);
+                        this.lastEventName = null;
+                        this.lastTriggerElement = null;
+                    }
                 }
                 this._showRateLimitWarning();
                 break;
@@ -3223,6 +3247,15 @@ window.addEventListener('pageshow', (event) => {
     setTimeout(stopSuppressing, BFCACHE_QUIET_MS);
 
     if (!liveViewWS || typeof liveViewWS.connect !== 'function') return;
+    // An SSE stream needs its view and the page's URL, and its `connect()` does
+    // not refuse a duplicate: close the one the cache froze, then open another.
+    // At once, before the browser reports the frozen one as failed.
+    if (liveViewWS.transportName === 'sse') {
+        if (!liveViewWS.enabled || !liveViewWS.primaryViewPath) return;
+        liveViewWS.disconnect({status: 'disconnected'});
+        liveViewWS.connect(liveViewWS.primaryViewPath, djustQueryParams(window.location.search));
+        return;
+    }
     // `readyState` cannot be trusted here: a socket the browser has already
     // closed to make the page eligible still reads OPEN until the close is
     // dispatched a moment later. Treating that as a healthy connection was
@@ -3600,9 +3633,7 @@ class LiveViewSSE {
                 // navigation cleared them.
                 this.remountSlots();
                 // The lazy views that were waiting for the page view to mount (#3252).
-                if (window.djust.lazyHydration && window.djust.lazyHydration.pendingMounts.length) {
-                    window.djust.lazyHydration.processPendingMounts();
-                }
+                window.djust.lazyHydration?.pageMounted();
                 // Trigger form recovery and dj-auto-recover after reconnect mount
                 if (window.djust._isReconnect) {
                     if (typeof window.djust._processFormRecovery === 'function') {
@@ -4059,6 +4090,9 @@ function completeAsyncBatch(transport, token, status = 'ok') {
     if (!batch || batch.transport !== transport) return;
     _pendingAsyncBatches.delete(token);
     if (batch.eventName) globalLoadingManager.stopLoading(batch.eventName, batch.trigger);
+    // Work that failed sends no render to release them. An event or a batch
+    // still running releases them when it ends.
+    if (!_pendingEventRefs.size && !_pendingAsyncBatches.size) _releaseControls();
     window.djust._localBindings?.settle(token, status);
 }
 
@@ -4122,6 +4156,9 @@ function cancelEventRequests(transport, ref = null, why = null) {
             if (batch.transport === transport) completeAsyncBatch(transport, token, why?.status || 'cancelled');
         }
     }
+    // No render answers these requests (an `ok` one was rendered already, and
+    // its controls may still wait for background work).
+    if (why?.status !== 'ok') _releaseControls();
 }
 
 // State management for decorators
@@ -6327,16 +6364,18 @@ function _lockElement(element) {
 }
 
 /**
- * Check if element has dj-lock and is already locked. If locked, return true
- * to signal the caller to skip the event. If not locked but has dj-lock, lock it.
+ * The dj-lock and dj-confirm gates, in the order that keeps both honest: a
+ * locked element is skipped without asking, and an element is locked only once
+ * the user has confirmed (Cancel sends no event, so no answer would unlock it).
  * @param {HTMLElement} element
- * @returns {boolean} true if event should be skipped (already locked)
+ * @returns {boolean} true if the event should go on
  */
-function _checkAndLock(element) {
-    if (!element.hasAttribute('dj-lock')) return false;
-    if (element.hasAttribute('data-djust-locked')) return true; // Already locked, skip
-    _lockElement(element);
-    return false;
+function _confirmAndLock(element) {
+    const lock = element.hasAttribute('dj-lock');
+    if (lock && element.hasAttribute('data-djust-locked')) return false;
+    if (!checkDjConfirm(element)) return false;
+    if (lock) _lockElement(element);
+    return true;
 }
 
 /**
@@ -6556,13 +6595,8 @@ async function _handleDjClick(element, e) {
         if (strictParams === false) return;
     }
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before executing commands/events
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // An edit made before this click reaches the server before it: a
     // debounced dj-input still pending would otherwise arrive after the
@@ -6763,13 +6797,8 @@ async function _handleDjSubmit(element, e) {
         _submitParams(element, e.submitter), []);
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Closes #1278 — send pending debounced edits BEFORE dispatching submit.
     // Without this, a user who types a field then immediately clicks submit
@@ -6824,13 +6853,8 @@ async function _handleDjChange(element, e) {
     const strictParams = _strictFormBinding(element.getAttribute('dj-change'), e.target, changeValue);
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Read and parse attribute at fire time
     const changeHandler = element.getAttribute('dj-change');
@@ -6864,13 +6888,8 @@ async function _handleDjInput(element, e) {
     const strictParams = _strictFormBinding(element.getAttribute('dj-input'), e.target, _fieldValue(e.target));
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Read and parse attribute at fire time
     const inputHandler = element.getAttribute('dj-input');
@@ -6891,13 +6910,8 @@ async function _handleDjBlur(element, e) {
     const strictParams = _strictFormBinding(element.getAttribute('dj-blur'), e.target, _fieldValue(e.target));
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Read and parse attribute at fire time
     const blurHandler = element.getAttribute('dj-blur');
@@ -6917,13 +6931,8 @@ async function _handleDjFocus(element, e) {
     const strictParams = _strictFormBinding(element.getAttribute('dj-focus'), e.target, _fieldValue(e.target));
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Read and parse attribute at fire time
     const focusHandler = element.getAttribute('dj-focus');
@@ -6950,13 +6959,8 @@ async function _handleDjPaste(element, e) {
         if (strictPaste === false) return;
     }
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     // Read and parse attribute at fire time
     const pasteHandler = element.getAttribute('dj-paste');
@@ -7089,13 +7093,8 @@ async function _handleDjKeyboard(element, e, eventType, attrName) {
     const strictParams = _strictBinding(element, handlerName, keyGenerated, []);
     if (strictParams === false) return;
 
-    // dj-lock: skip if already locked
-    if (_checkAndLock(element)) return;
-
-    // dj-confirm: show confirmation dialog before sending event
-    if (!checkDjConfirm(element)) {
-        return; // User cancelled
-    }
+    // dj-lock / dj-confirm: skip if already locked or if the user cancels
+    if (!_confirmAndLock(element)) return;
 
     const params = strictParams;
 
@@ -9154,8 +9153,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
     // incorrectly dispatch the event even though the user can't see it
     // (the outer hides the whole subtree).
     //
-    // Selector discipline is the same as 12-vdom-patch.js so the patch
-    // gate and the event gate stay in lock-step. We also stamp the
+    // We also stamp the
     // resolved ``_activity`` name (nearest wrapper) on the outbound
     // payload so the server can route / defer per-activity on the rare
     // race where the client gate is stale (mid-morph hide).
@@ -9872,6 +9870,10 @@ function _focusInsertedAutofocus(scope, prior) {
     }
 }
 
+function _focusNamesakes(scope, name) {
+    return scope.querySelectorAll(`[name="${CSS.escape(name)}"]`);
+}
+
 function saveFocusState(rootEl = null) {
     const active = document.activeElement;
     if (!active || active === document.body || active === document.documentElement) {
@@ -9890,7 +9892,9 @@ function saveFocusState(rootEl = null) {
         return null;
     }
 
-    const state = { tag: active.tagName };
+    // The element itself: a patch rarely replaces it, and then nothing has to be
+    // looked up. The key below finds its replacement.
+    const state = { tag: active.tagName, el: active };
 
     // Build a matching key: prefer id, then name, then dj-id, then positional index
     if (active.id) {
@@ -9899,6 +9903,11 @@ function saveFocusState(rootEl = null) {
     } else if (active.name) {
         state.findBy = 'name';
         state.key = active.name;
+        // Rows of a formset and radios of a group share a name.
+        const namesakes = Array.from(_focusNamesakes(rootEl || document, active.name));
+        state.djId = active.getAttribute('dj-id');
+        state.index = namesakes.indexOf(active);
+        state.count = namesakes.length;
     } else if (active.getAttribute && active.getAttribute('dj-id')) {
         state.findBy = 'dj-id';
         state.key = active.getAttribute('dj-id');
@@ -9939,12 +9948,20 @@ function restoreFocusState(state, rootEl = null) {
 
     const scope = rootEl || document;
     let el = null;
-    if (state.findBy === 'id') {
+    if (state.el && state.el.isConnected) {
+        el = state.el;
+    } else if (state.findBy === 'id') {
         el = (rootEl && rootEl.querySelector)
             ? rootEl.querySelector('#' + CSS.escape(state.key))
             : document.getElementById(state.key);
     } else if (state.findBy === 'name') {
-        el = scope.querySelector(`[name="${CSS.escape(state.key)}"]`);
+        const namesakes = Array.from(_focusNamesakes(scope, state.key));
+        el = (state.djId && namesakes.find(field => field.getAttribute('dj-id') === state.djId)) || null;
+        // By position only while there are as many as before: otherwise the
+        // field was removed, or the position names another one.
+        if (!el && (state.count === undefined || state.count === namesakes.length)) {
+            el = namesakes[state.index || 0] || null;
+        }
     } else if (state.findBy === 'dj-id') {
         el = scope.querySelector(`[dj-id="${CSS.escape(state.key)}"]`);
     } else {
@@ -12544,21 +12561,10 @@ function applySinglePatch(patch, rootEl = null) {
     // parent view's dj-id namespace.
     const node = (patch.type === 'SetText' && _textNodeByParent(patch, rootEl))
         || getNodeByPath(patch.path, patch.d, rootEl);
-    // v0.7.0 — {% dj_activity %} gate. If the target node lives inside
-    // a HIDDEN activity wrapper that is NOT eager, we intentionally
-    // skip the subtree patch so local DOM state (form values, scroll
-    // offsets, transient JS state) is preserved across show/hide
-    // cycles. The server is the canonical source of visibility, so the
-    // next render after the activity is shown will re-sync state.
-    if (node && node.nodeType === 1 && node.closest) {
-        const hiddenActivity = node.closest('[data-djust-activity][hidden]:not([data-djust-eager="true"])');
-        if (hiddenActivity) {
-            if (globalThis.djustDebug) {
-                console.log('[LiveView:activity] skipping patch inside hidden activity:', hiddenActivity.getAttribute('data-djust-activity'), patch.type);
-            }
-            return true;
-        }
-    }
+    // A hidden {% dj_activity %} panel is patched like any other element: the
+    // patch may be the one that shows it, and the server does not send again
+    // what was skipped. Only what the render changed is touched, so typed
+    // values and scroll offsets stay.
     if (!node) {
         // Sanitize for logging (patches come from trusted server, but log defensively)
         const safePath = Array.isArray(patch.path) ? patch.path.map(Number).join('/') : 'invalid';
@@ -13371,10 +13377,14 @@ const lazyHydrationManager = {
     // Queue of elements waiting for WebSocket connection
     pendingMounts: [],
 
+    // Elements inside the page view waiting for its mount
+    awaitingPage: [],
+
     // Initialize lazy hydration
     init() {
         // Clear pending mounts on reinit (e.g., TurboNav navigation)
         this.pendingMounts = [];
+        this.awaitingPage = [];
         this.hydratedElements.clear();
         this.containers.clear();
         this.known = new WeakSet();
@@ -13539,6 +13549,13 @@ const lazyHydrationManager = {
             liveViewWS.connect();
         }
 
+        // Inside the page view, wait for the page's own mount: its HTML holds the
+        // placeholder and would replace the content of a view mounted before it.
+        if (liveViewWS.pendingPageMount && findPageViewContainer()?.contains(element)) {
+            this.awaitingPage.push({ element, viewPath });
+            return;
+        }
+
         // Wait for WebSocket connection then mount
         if (isWSConnected()) {
             this.mountElement(element, viewPath);
@@ -13555,6 +13572,13 @@ const lazyHydrationManager = {
                 };
             }
         }
+    },
+
+    // The page view is mounted, or it will not be: mount what waited for it.
+    pageMounted() {
+        this.pendingMounts.push(...this.awaitingPage.filter(({ element }) => element.isConnected));
+        this.awaitingPage = [];
+        if (this.pendingMounts.length) this.processPendingMounts();
     },
 
     // Process all queued mounts when WebSocket connects
@@ -14509,6 +14533,12 @@ window.djust._chunkReady = function (name) {
 // (CHUNK_SPECS) to a read through this object, so a reassigned binding
 // (liveViewWS) is read live. Only the core bundle exposes it: the build calls
 // this from the core bundle's last line.
+//
+// That line is outside the double-load guard's block (00-namespace.js) while
+// this function is inside it, so the build must reach it through window.djust.
+// Called by name, it works unminified, but terser inlines the function at the
+// call, outside the block, where none of these bindings exist: every read of
+// the scope then threw a ReferenceError in client-core.min.js only.
 function _djustExposeChunkScope() {
     window.djust._chunkScope = Object.freeze({
         get liveViewWS() { return liveViewWS; },
@@ -14520,6 +14550,7 @@ function _djustExposeChunkScope() {
     });
 }
 
+window.djust._exposeChunkScope = _djustExposeChunkScope;
 window.djust.loadClientChunk = loadClientChunk;
 window.djust._neededClientChunks = _djustNeededChunks;
 window.djust._loadWidgetAsset = _djustLoadWidgetAsset;
@@ -14817,11 +14848,11 @@ if (document.readyState === 'loading') {
     // single browser session without requiring full-file hashing on
     // upload start).
     //
-    // On WS reconnect the client sends `upload_resume` with the saved
-    // ref; server replies with bytes_received + chunks_received and
-    // the client seeks past them. If IndexedDB is unavailable
-    // (private mode, old browser) we fall back to in-memory only —
-    // resume works within the same tab load but not across reloads.
+    // The page resumes with uploadFile(file, slot, {resumeRef}): the client
+    // sends `upload_resume` with the saved ref; server replies with
+    // bytes_received + chunks_received and the client seeks past them. A lost
+    // connection ends the running upload (see connectionLost) and keeps its
+    // record. Without IndexedDB (private mode, old browser) no record is kept.
 
     const RESUMABLE_DB_NAME = 'djust_uploads';
     const RESUMABLE_STORE_NAME = 'pending';
@@ -15015,6 +15046,29 @@ if (document.readyState === 'loading') {
         return bytes;
     }
 
+    // Per socket: the frames the server's upload rate limit still allows.
+    // Past the limit the server stops the upload, so a fast link must wait. Half
+    // of the burst and 90% of the rate leave room for frames that arrive bunched.
+    const frameBudgets = new WeakMap();
+
+    /** Take one upload frame from the socket's budget; else the ms until there is one. */
+    function frameDelay(ws, socket) {
+        const limits = ws.uploadLimits || {};
+        const rate = (typeof limits.rate === 'number' ? limits.rate : 200) * 0.9;
+        const burst = Math.max(1, (typeof limits.burst === 'number' ? limits.burst : 400) / 2);
+        // A server that refills nothing: waiting would not help.
+        if (!(rate > 0)) return 0;
+        const now = performance.now();
+        const budget = frameBudgets.get(socket) || { frames: burst, at: now };
+        budget.frames = Math.min(burst, budget.frames + (now - budget.at) / 1000 * rate);
+        budget.at = now;
+        frameBudgets.set(socket, budget);
+        // Capped: a very low rate would pass setTimeout's limit and fire at once.
+        if (budget.frames < 1) return Math.min(1000, Math.ceil((1 - budget.frames) / rate * 1000));
+        budget.frames -= 1;
+        return 0;
+    }
+
     /**
      * Upload a single file via chunked binary WebSocket frames.
      *
@@ -15037,6 +15091,12 @@ if (document.readyState === 'loading') {
         const chunkSize = (config && config.chunk_size) || DEFAULT_CHUNK_SIZE;
         const isResumable = !!(opts.resumable || (config && config.resumable));
         const slotFields = slotFrameFields(opts.targetId || null);
+        // An upload belongs to the connection it was registered on.
+        const socket = ws && ws.ws;
+        const requireSocket = () => {
+            if (!socket || ws.ws !== socket || socket.readyState !== WebSocket.OPEN) throw new Error(NOT_SENT);
+        };
+        requireSocket();
 
         let refBytes;
         let ref;
@@ -15056,6 +15116,7 @@ if (document.readyState === 'loading') {
         // Resumable path: try to resume first.
         if (opts.resumeRef) {
             const resumePayload = await sendResumeAndWait(ws, ref, slotFields);
+            requireSocket();
             if (resumePayload && resumePayload.status === 'resumed') {
                 startOffset = Number(resumePayload.bytes_received || 0);
                 if (startOffset > file.size) startOffset = file.size;
@@ -15101,7 +15162,7 @@ if (document.readyState === 'loading') {
 
         return new Promise((resolve, reject) => {
             activeUploads.set(ref, {
-                file, config, uploadName, refBytes, resolve, reject,
+                ws, file, config, uploadName, refBytes, resolve, reject,
                 chunkIndex: startChunkIndex, sent: startOffset,
                 resumable: isResumable, fileHint,
             });
@@ -15115,19 +15176,24 @@ if (document.readyState === 'loading') {
 
                 function sendNextChunk() {
                     // Settled meanwhile (cancelled, failed, timed out on the
-                    // server, #4118): send nothing more.
+                    // server, #4118, or the connection was lost): send nothing more.
                     if (!activeUploads.has(ref)) return;
+                    const delay = frameDelay(ws, socket);
+                    if (delay > 0) {
+                        setTimeout(sendNextChunk, delay);
+                        return;
+                    }
                     if (offset >= buffer.byteLength) {
                         // All chunks sent — send complete frame
                         const completeFrame = buildFrame(FRAME_COMPLETE, refBytes);
-                        ws.ws.send(completeFrame);
+                        socket.send(completeFrame);
                         return;
                     }
 
                     const end = Math.min(offset + chunkSize, buffer.byteLength);
                     const chunk = buffer.slice(offset, end);
                     const frame = buildFrame(FRAME_CHUNK, refBytes, chunk, chunkIndex);
-                    ws.ws.send(frame);
+                    socket.send(frame);
 
                     const upload = activeUploads.get(ref);
                     if (upload) {
@@ -15139,7 +15205,7 @@ if (document.readyState === 'loading') {
                     chunkIndex++;
 
                     // Small delay to avoid overwhelming the WebSocket
-                    if (ws.ws.bufferedAmount > chunkSize * 4) {
+                    if (socket.bufferedAmount > chunkSize * 4) {
                         setTimeout(sendNextChunk, 10);
                     } else {
                         sendNextChunk();
@@ -15461,6 +15527,70 @@ if (document.readyState === 'loading') {
             .forEach(item => item.remove());
     }
 
+    const NOT_SENT = 'Not sent: there is no connection.';
+    // How long the files left of a selection wait for a lost connection.
+    const RECONNECT_WAIT_MS = 30000;
+
+    /** Tell the page that `file` was not uploaded. */
+    function reportUploadError(file, error, detail) {
+        window.dispatchEvent(new CustomEvent('djust:upload:error', {
+            detail: { file: file.name, error, ...detail }
+        }));
+    }
+
+    /**
+     * The socket of `ws` is gone, and what the server had of its uploads with
+     * it: end each one, so its caller is told and the next file can go. A page
+     * that is being left (`leaving`) cancels them instead.
+     */
+    function connectionLost(ws, leaving) {
+        for (const [ref, upload] of Array.from(activeUploads)) {
+            if (upload.ws !== ws) continue;
+            // The resume record outlives the connection.
+            upload.fileHint = null;
+            const error = leaving ? 'Upload cancelled' : 'The connection was lost during the upload.';
+            handleUploadProgress({ ref, progress: 0, status: leaving ? 'cancelled' : 'error', error });
+            if (!leaving) reportUploadError(upload.file, error, { uploadName: upload.uploadName, ref });
+        }
+    }
+
+    /** Resolves to whether `ws` can carry an upload, waiting while it reconnects. */
+    async function uploadsReady(ws) {
+        const deadline = Date.now() + RECONNECT_WAIT_MS;
+        while (liveViewWS === ws && ws && ws.enabled && ws.transportName !== 'sse') {
+            if (isWSConnected() && ws.viewMounted) return true;
+            if (Date.now() >= deadline) break;
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return false;
+    }
+
+    /** Upload the files picked, dropped or pasted on `element`, one after another. */
+    async function uploadFiles(files, uploadName, config, element) {
+        const ws = liveViewWS;
+        for (const file of files) {
+            // Validate client-side
+            if (config && file.size > config.max_file_size) {
+                console.warn('[Upload] File too large: %s (%d > %d)', String(file.name), file.size, config.max_file_size);
+                reportUploadError(file, 'File too large');
+                continue;
+            }
+            if (!(await uploadsReady(ws))) {
+                // The page was left: nobody is waiting for these files.
+                if (!element.isConnected) return;
+                console.error('[Upload] WebSocket not connected');
+                reportUploadError(file, NOT_SENT, { uploadName });
+                continue;
+            }
+            try {
+                const result = await uploadFile(ws, uploadName, file, config, { targetId: slotIdFor(element) });
+                if (globalThis.djustDebug) console.log('[Upload] Complete: %s %o', String(file.name), result);
+            } catch (err) {
+                console.error('[Upload] Failed: %s %o', String(file.name), err);
+            }
+        }
+    }
+
     /**
      * Handle upload progress message from server.
      */
@@ -15586,30 +15716,7 @@ if (document.readyState === 'loading') {
 
         // Auto-upload if configured (default)
         if (!config || config.auto_upload !== false) {
-            if (!isWSConnected()) {
-                console.error('[Upload] WebSocket not connected');
-                return;
-            }
-
-            for (const file of files) {
-                // Validate client-side
-                if (config) {
-                    if (file.size > config.max_file_size) {
-                        console.warn('[Upload] File too large: %s (%d > %d)', String(file.name), file.size, config.max_file_size);
-                        window.dispatchEvent(new CustomEvent('djust:upload:error', {
-                            detail: { file: file.name, error: 'File too large' }
-                        }));
-                        continue;
-                    }
-                }
-
-                try {
-                    const result = await uploadFile(liveViewWS, uploadName, file, config, { targetId: slotIdFor(input) });
-                    if (globalThis.djustDebug) console.log('[Upload] Complete: %s %o', String(file.name), result);
-                } catch (err) {
-                    console.error('[Upload] Failed: %s %o', String(file.name), err);
-                }
-            }
+            await uploadFiles(files, uploadName, config, input);
         }
     }
 
@@ -15706,24 +15813,7 @@ if (document.readyState === 'loading') {
                 clearProgressUI(uploadName);
                 await showPreviews(uploadName, files);
 
-                if (!isWSConnected()) {
-                    console.error('[Upload] WebSocket not connected');
-                    return;
-                }
-
-                for (const file of files) {
-                    if (config && file.size > config.max_file_size) {
-                        window.dispatchEvent(new CustomEvent('djust:upload:error', {
-                            detail: { file: file.name, error: 'File too large' }
-                        }));
-                        continue;
-                    }
-                    try {
-                        await uploadFile(liveViewWS, uploadName, file, config, { targetId: slotIdFor(zone) });
-                    } catch (err) {
-                        console.error('[Upload] Drop upload failed: %s %o', String(file.name), err);
-                    }
-                }
+                await uploadFiles(files, uploadName, config, zone);
             });
             zone._djDropHandlers = handlers;
         });
@@ -15756,24 +15846,7 @@ if (document.readyState === 'loading') {
         clearProgressUI(uploadName);
         await showPreviews(uploadName, files);
 
-        if (!isWSConnected()) {
-            console.error('[Upload] WebSocket not connected');
-            return;
-        }
-
-        for (const file of files) {
-            if (config && file.size > config.max_file_size) {
-                window.dispatchEvent(new CustomEvent('djust:upload:error', {
-                    detail: { file: file.name, error: 'File too large' }
-                }));
-                continue;
-            }
-            try {
-                await uploadFile(liveViewWS, uploadName, file, config, { targetId: slotIdFor(element) });
-            } catch (err) {
-                console.error('[Upload] Paste upload failed: %s %o', String(file.name), err);
-            }
-        }
+        await uploadFiles(files, uploadName, config, element);
     }
 
     // An upload_progress decided inside a turn (the view's cancel_upload(),
@@ -15788,6 +15861,7 @@ if (document.readyState === 'loading') {
     window.djust.uploads = {
         setConfigs: setUploadConfigs,
         handleProgress: handleUploadProgress,
+        connectionLost: connectionLost,
         bindHandlers: bindUploadHandlers,
         cancelUpload: (ref) => cancelUpload(liveViewWS, ref),
         activeUploads: activeUploads,
@@ -24238,9 +24312,9 @@ globalThis.djust.djTransitionGroup = {
 // visibility; this module observes the DOM for ``[data-djust-activity]``
 // wrappers, tracks their current ``hidden`` state, and dispatches a
 // bubbling ``djust:activity-shown`` CustomEvent when an activity flips
-// from hidden → visible. Consumers (user code, the event-dispatch gate in
-// 11-event-handler.js, and the VDOM-patch gate in 12-vdom-patch.js) read
-// this state via ``window.djust.activityVisible(name)``.
+// from hidden → visible. User code reads this state via
+// ``window.djust.activityVisible(name)``; the event-dispatch gate in
+// 11-event-handler.js reads the DOM itself.
 //
 // No autocomplete-style polling loop: one MutationObserver filtered to
 // the ``hidden`` attribute on activity roots keeps overhead low. A
@@ -24382,9 +24456,8 @@ globalThis.djust.djTransitionGroup = {
     });
 
     // Expose to the namespace. The top-level ``activityVisible`` helper
-    // is what user code, the event-handler gate, and the VDOM-patch gate
-    // all call; ``_activity`` carries the implementation-detail handles
-    // for tests.
+    // is what user code calls; ``_activity`` carries the
+    // implementation-detail handles for tests.
     window.djust = window.djust || {};
     window.djust._activity = {
         _activities: _activities,
@@ -24642,8 +24715,8 @@ globalThis.djust.djTransitionGroup = {
         '[tabindex]:not([tabindex="-1"])',
     ].join(',');
 
-    // Stack of currently-open modal dialogs (top = most recently opened).
-    // Each entry: { el: <dialog element>, returnFocus: <element|null> }.
+    // Stack of the dialogs in the page (top = most recently added). A closed one
+    // that is only hidden is on it too: _topDialog() skips it. Each entry: { el: <dialog element>, returnFocus: <element|null> }.
     const _dialogStack = [];
 
     // The last element focused outside any dialog. A native <dialog> may
@@ -24703,11 +24776,30 @@ globalThis.djust.djTransitionGroup = {
         return false;
     }
 
-    // The currently top-most open dialog, or null.
-    function _topDialog() {
-        return _dialogStack.length
-            ? _dialogStack[_dialogStack.length - 1].el
-            : null;
+    // Whether `el` is displayed. Many dialogs stay in the page while closed: a
+    // theme modal under a `hidden` backdrop, a popover with `visibility: hidden`.
+    function _isShown(el) {
+        if (typeof el.checkVisibility === 'function') {
+            return el.checkVisibility({ visibilityProperty: true });
+        }
+        const view = el.ownerDocument.defaultView;
+        if (view.getComputedStyle(el).visibility === 'hidden') return false;
+        for (let node = el; node; node = node.parentElement) {
+            if (view.getComputedStyle(node).display === 'none') return false;
+        }
+        return true;
+    }
+
+    // The dialog that gets a key pressed on `target`: the top-most open one, or
+    // null. A non-modal dialog (a popover) gets only keys pressed inside it.
+    function _topDialog(target) {
+        for (let i = _dialogStack.length - 1; i >= 0; i--) {
+            const el = _at(_dialogStack, i).el;
+            const modal = el.getAttribute('aria-modal') === 'true' ||
+                el.classList.contains('dj-modal') || _isNativeModal(el);
+            if ((modal || el.contains(target)) && _isShown(el)) return el;
+        }
+        return null;
     }
 
     // Wrap-around index arithmetic. Covers index 0, mid, len-1 and the
@@ -24977,8 +25069,8 @@ globalThis.djust.djTransitionGroup = {
         // 1. Modal / dialog — most specific. Focus trap + Esc-to-close.
         const dialog = target.closest('[role="dialog"], .dj-modal');
         if (dialog && _isDialog(dialog)) {
-            // With nested dialogs the trap always acts on the TOP dialog.
-            const top = _topDialog() || dialog;
+            // With nested dialogs the trap always acts on the TOP open dialog.
+            const top = _topDialog(target) || dialog;
             // A dropdown nested INSIDE this dialog still needs arrow roving
             // and Esc-to-close (#1533). `closest` matches a dropdown that is
             // a descendant of the dialog; `dialog.contains` makes the intent

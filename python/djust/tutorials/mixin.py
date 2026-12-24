@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import TYPE_CHECKING, Any, Awaitable, Dict, List, Optional
 
 from djust._exposure import ProviderContract
@@ -305,9 +306,13 @@ class TutorialMixin:
         """Cancel any running tour and start fresh from step 0."""
         if self.tutorial_running:
             self.cancel_tutorial()
-            # Give the loop a tick to notice the cancel
-            await asyncio.sleep(0.01)
-        await self.start_tutorial()
+            # The old run ends on its own task. Start after it, or start_tutorial()
+            # sees a tour that is still running and does nothing.
+            deadline = time.monotonic() + 2
+            while self.tutorial_running and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
+        # Not awaited: ``@background`` schedules the tour and returns.
+        self.start_tutorial()  # type: ignore[unused-coroutine]
 
     # ------------------------------------------------------------------
     # Internals

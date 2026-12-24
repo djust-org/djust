@@ -15,6 +15,7 @@ from django.core.checks import CheckMessage, register
 
 import djust.checks as _root
 from djust.checks.utils import (
+    _installed_app_names,
     DjustError,
     DjustInfo,
     DjustWarning,
@@ -1984,7 +1985,7 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
         )
 
     # C003 -- daphne ordering in INSTALLED_APPS
-    installed = list(getattr(settings, "INSTALLED_APPS", []))
+    installed = _installed_app_names()
     has_daphne = "daphne" in installed
     has_staticfiles = "django.contrib.staticfiles" in installed
     if has_daphne and has_staticfiles:
@@ -2018,7 +2019,7 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
             )
 
     # C004 -- djust not in INSTALLED_APPS
-    if "djust" not in installed:
+    if "djust" not in _installed_app_names():
         errors.append(
             DjustError(
                 "'djust' is not in INSTALLED_APPS.",

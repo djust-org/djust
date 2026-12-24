@@ -14,7 +14,9 @@ depends on the allocator, the machine and what else ran in the process:
   ``size_of``, the same on every machine.
 
 An instance's attributes are sized as an ordinary dict of as many entries
-(:func:`_plain_copy`), so a number does not depend on what ran before it.
+(:func:`_plain_copy`), and the fingerprints' object serials start past the ints
+CPython shares (``_per_turn_harness.ws_settings``), so a number does not depend on
+what ran before it.
 
 Both are lower bounds on what the allocators hold (block rounding, free lists)
 and neither is a clock or a resident-set reading, so a test can assert on the

@@ -73,6 +73,11 @@ EXCLUDE_DIR_NAMES = frozenset(
     }
 )
 
+# The EXCLUDE_DIR_NAMES entries that are also ordinary names for an app package or
+# a committed asset directory (``app/logs/``, ``app/static/dist/``). Files the user
+# committed to git under one of these are deployed.
+COMMITTABLE_DIR_NAMES = frozenset({"dist", "build", "logs", "media"})
+
 # Excluded if a directory's basename ENDS WITH one of these (e.g. the
 # package-metadata dir ``mypkg.egg-info/``, whose name varies by package).
 # Declared as a tuple so ``str.endswith`` accepts it directly.
@@ -419,6 +424,17 @@ def _ensure_logged_in(server: str, *, interactive: bool = True) -> dict:
         if not interactive:
             raise
         click.echo("Not logged in to djustlive — let's fix that.")
+        return _login_browser(server)
+
+    # The tokens belong to the server that issued them: another one never sees them.
+    issued_by = creds.get("server_url")
+    if issued_by and issued_by.rstrip("/") != server.rstrip("/"):
+        if not interactive:
+            raise click.ClickException(
+                f"The saved login is for {issued_by}, not {server}. "
+                f"Run `djust deploy --server {server} login` first."
+            )
+        click.echo(f"The saved login is for {issued_by}; logging in to {server}.")
         return _login_browser(server)
 
     # Validate against /me/. A 401 means the token's no good anymore.
@@ -1265,6 +1281,44 @@ def _is_excluded_relpath(relative: str) -> bool:
     return _is_excluded_filename(base)
 
 
+def _is_excluded_committed_path(relative: str) -> bool:
+    """:func:`_is_excluded_relpath` for a file committed to git: a
+    COMMITTABLE_DIR_NAMES directory does not exclude it. Every other rule,
+    credentials and databases included, still does."""
+    *dir_parts, base = relative.split("/")
+    return _is_excluded_relpath(
+        "/".join([d for d in dir_parts if d not in COMMITTABLE_DIR_NAMES] + [base])
+    )
+
+
+def _git_committed_files(source_dir: Path) -> set[str]:
+    """The files in ``source_dir``'s git index, as POSIX relative paths."""
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "--cached", "-z"],
+            cwd=str(source_dir),
+            capture_output=True,
+            check=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {
+        chunk.decode("utf-8", "surrogateescape") for chunk in result.stdout.split(b"\0") if chunk
+    }
+
+
+def _report_left_out(directories: set[str], unreadable: list[str]) -> None:
+    """Tell the user what the tarball lacks, so a missing module is no surprise."""
+    if directories:
+        click.echo(
+            "Not deployed (build output or data directories): " + ", ".join(sorted(directories)),
+            err=True,
+        )
+    for problem in unreadable:
+        click.echo(f"Warning: not deployed, could not be read: {problem}", err=True)
+
+
 def _git_tracked_files(source_dir: Path) -> Optional[list]:
     """Return the working-tree files of ``source_dir`` minus gitignored paths,
     as POSIX relative paths, or ``None`` if ``source_dir`` is not a usable git
@@ -1315,19 +1369,32 @@ def _create_tarball(source_dir: Path, output_path: Path) -> None:
     path-segment / basename anchored (NOT substring-matched), so credential /
     live-database files such as ``.env.production`` and ``db.sqlite3-wal`` are
     dropped even if the user forgot to gitignore them, while lookalikes such as
-    ``venvironment.py`` and ``.environment`` are kept (#1505).
+    ``venvironment.py`` and ``.environment`` are kept (#1505). A file committed to
+    git is kept under a COMMITTABLE_DIR_NAMES directory; where such a directory is
+    left out, the command says so.
 
     Args:
         source_dir: Directory to tar
         output_path: Where to write the tarball
     """
     git_files = _git_tracked_files(source_dir)
+    committed = _git_committed_files(source_dir) if git_files is not None else set()
+    left_out: set[str] = set()
+    unreadable: list[str] = []
 
     with tarfile.open(output_path, "w:gz") as tar:
         if git_files is not None:
             for relative in git_files:
                 # Security net: EXCLUDE_* still applies to git-listed paths.
-                if _is_excluded_relpath(relative):
+                if relative in committed:
+                    if _is_excluded_committed_path(relative):
+                        continue
+                elif _is_excluded_relpath(relative):
+                    segments = relative.split("/")[:-1]
+                    for depth, name in enumerate(segments, 1):
+                        if name in COMMITTABLE_DIR_NAMES:
+                            left_out.add("/".join(segments[:depth]) + "/")
+                            break
                     continue
                 file_path = source_dir / relative
                 # Skip gitlinks (submodules), broken symlinks, and anything
@@ -1338,11 +1405,18 @@ def _create_tarball(source_dir: Path, output_path: Path) -> None:
                     tar.add(file_path, arcname=relative)
                 except Exception as e:
                     logger.debug("Failed to add %s to tarball: %s", file_path, e)
+                    unreadable.append(relative)
+            _report_left_out(left_out, unreadable)
             return
 
         for root, dirs, files in os.walk(source_dir):
             # Prune excluded directories in-place so os.walk does not descend
             # into them. Matched by exact basename or basename suffix.
+            left_out.update(
+                (Path(root) / d).relative_to(source_dir).as_posix() + "/"
+                for d in dirs
+                if d in COMMITTABLE_DIR_NAMES
+            )
             dirs[:] = [d for d in dirs if not _is_excluded_dirname(d)]
 
             for file in files:
@@ -1356,6 +1430,8 @@ def _create_tarball(source_dir: Path, output_path: Path) -> None:
                     tar.add(file_path, arcname=str(relative))
                 except Exception as e:
                     logger.debug("Failed to add %s to tarball: %s", file_path, e)
+                    unreadable.append(relative.as_posix())
+    _report_left_out(left_out, unreadable)
 
 
 def _tarball_size_warning(tarball_path: Path, threshold: Optional[int] = None) -> Optional[str]:
@@ -1790,13 +1866,17 @@ def deploy_dir(
                     if done:
                         if container_url:
                             click.echo(f"Application available at: {container_url}")
+                        if data.get("status") in ("failed", "cancelled"):
+                            raise click.ClickException(f"Deployment {data['status']}.")
                         return
             except requests.RequestException:
                 # Transient network error during status poll; the loop's
                 # next iteration will retry. Logged at debug to avoid noise.
                 logger.debug("status poll failed; retrying", exc_info=True)
 
-        click.echo("Deployment timed out waiting for completion.")
+        raise click.ClickException(
+            "Timed out waiting for the deployment to finish. It may still complete."
+        )
 
     finally:
         if tarball_path.exists():

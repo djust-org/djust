@@ -244,6 +244,53 @@ describe('keyboard-nav — focus trap', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Closed dialogs that stay in the page
+// ---------------------------------------------------------------------------
+
+describe('keyboard-nav — closed dialogs in the DOM', () => {
+    const modal = (id, open) =>
+        `<div class="modal-backdrop" ${open ? '' : 'hidden'}><div role="dialog" aria-modal="true" id="${id}">` +
+        `<button id="${id}-first">a</button><button id="${id}-close" data-dj-close dj-click="close_${id}">x</button></div></div>`;
+    const popover = (attrs = '') =>
+        `<div class="popover" role="dialog" ${attrs}>Only text</div>`;
+    const withPopover = attrs =>
+        `<div class="dj-modal" role="dialog" aria-modal="true"><button id="a">a</button>${popover(attrs)}` +
+        '<button id="m-close" class="dj-modal__close" dj-click="close_m">x</button></div>';
+
+    it('Escape closes the open modal, not a hidden one later in the page', () => {
+        const dom = createDom(modal('one', true) + modal('two', false));
+        installHandleEventSpy(dom);
+        const first = dom.window.document.getElementById('one-first');
+        first.focus();
+        press(dom, first, 'Escape');
+        expect(dom.window._handleEventCalls.map(c => c.name)).toEqual(['close_one']);
+    });
+
+    it('Tab wraps inside the open modal when a hidden one is later in the page', () => {
+        const dom = createDom(modal('one', true) + modal('two', false));
+        const { document } = dom.window;
+        document.getElementById('one-close').focus();
+        press(dom, document.getElementById('one-close'), 'Tab');
+        expect(document.activeElement.id).toBe('one-first');
+    });
+
+    it.each([
+        ['closed', 'style="visibility: hidden"'],
+        ['open, but without the focus', ''],
+    ])('a popover inside a modal does not take its keys (%s)', (_state, attrs) => {
+        const dom = createDom(withPopover(attrs));
+        installHandleEventSpy(dom);
+        const { document } = dom.window;
+        const a = document.getElementById('a');
+        a.focus();
+        expect(press(dom, a, 'Tab').defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(a);
+        press(dom, a, 'Escape');
+        expect(dom.window._handleEventCalls.map(c => c.name)).toEqual(['close_m']);
+    });
+});
+
+// ---------------------------------------------------------------------------
 // Esc-to-close
 // ---------------------------------------------------------------------------
 

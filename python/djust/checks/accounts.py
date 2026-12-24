@@ -15,7 +15,7 @@ from typing import Any, Callable
 from django.conf import settings
 from django.core.checks import CheckMessage, Error, Info, Warning, register
 
-from .utils import _is_check_suppressed
+from .utils import _installed_app_names, _is_check_suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +107,8 @@ def _a101(spec: Any) -> list[CheckMessage]:
         import allauth  # noqa: F401
     except ImportError:
         problems.append('django-allauth is not installed (pip install "djust[auth-allauth]")')
-    missing = [a for a in _ALLAUTH_APPS if a not in settings.INSTALLED_APPS]
+    installed = _installed_app_names()
+    missing = [a for a in _ALLAUTH_APPS if a not in installed]
     if missing:
         problems.append(f"INSTALLED_APPS is missing {', '.join(missing)}")
     if _ALLAUTH_MIDDLEWARE not in getattr(settings, "MIDDLEWARE", []):
@@ -255,7 +256,7 @@ def _a105(spec: Any) -> list[CheckMessage]:
 
 
 def _a106(spec: Any) -> list[CheckMessage]:
-    apps = list(settings.INSTALLED_APPS)
+    apps = _installed_app_names()
     problems = []
     if "djust.auth" not in apps:
         problems.append('"djust.auth" is not in INSTALLED_APPS')

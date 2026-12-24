@@ -64,7 +64,9 @@ never ``p.name``.
 """
 
 import contextlib
+import hashlib
 import logging
+import re
 import threading
 import time
 import uuid
@@ -92,6 +94,7 @@ _PENDING_CLOCK_ENSURES: "set[asyncio.Task[Any]]" = set()
 PRESENCE_KEY_PREFIX = "djust_presence"
 HEARTBEAT_KEY_PREFIX = "djust_heartbeat"
 PRESENCE_GROUP_PREFIX = "djust_presence"
+_PLAIN_GROUP_KEY = re.compile(r"[A-Za-z0-9_.-]{1,80}")
 
 # Timeouts
 HEARTBEAT_INTERVAL = 30  # seconds
@@ -175,8 +178,16 @@ class PresenceManager:
 
     @staticmethod
     def presence_group_name(presence_key: str) -> str:
-        """Get the channels group name for a presence key."""
-        return f"{PRESENCE_GROUP_PREFIX}_{presence_key.replace(':', '_').replace('{', '').replace('}', '')}"
+        """The channel-layer group of a presence key. Two keys never share one.
+
+        A group name allows only ASCII letters, digits, ``-``, ``_`` and ``.``, and
+        fewer than 100 characters. Any other key (``room:7``, an e-mail address, a
+        title) is hashed, under a prefix no plain key can produce.
+        """
+        if _PLAIN_GROUP_KEY.fullmatch(presence_key):
+            return f"{PRESENCE_GROUP_PREFIX}_{presence_key}"
+        digest = hashlib.sha256(presence_key.encode("utf-8", "surrogatepass")).hexdigest()[:40]
+        return f"{PRESENCE_GROUP_PREFIX}.{digest}"
 
     @classmethod
     def per_connection(cls) -> bool:
@@ -285,16 +296,23 @@ class PresenceManager:
     @classmethod
     def update_heartbeat(
         cls, presence_key: str, user_id: str, connection_id: Optional[str] = None
-    ) -> None:
+    ) -> Optional[bool]:
         """Update the heartbeat timestamp for a user's connection (#3254).
 
         Without ``connection_id`` every connection of the user is refreshed.
+        Returns False when the backend no longer has the connection, and None when
+        it doesn't say.
         """
         backend = cls._backend()
         if connection_id is None:
             backend.heartbeat(presence_key, user_id)
-        else:
-            backend.heartbeat_connection(presence_key, user_id, connection_id)
+            return None
+        return backend.heartbeat_connection(presence_key, user_id, connection_id)
+
+    @classmethod
+    def timeout(cls) -> float:
+        """Seconds without a heartbeat after which the backend drops a connection."""
+        return float(getattr(cls._backend(), "_timeout", PRESENCE_TIMEOUT))
 
 
 #: ``PresenceMixin``'s render-only context under explicit exposure (ADR-038
@@ -384,6 +402,8 @@ class PresenceMixin:
         # Which of the user's connections this view is (#3254). One per
         # tracking view, minted by ``track_presence``.
         self._presence_connection_id: Optional[str] = None
+        # When the backend last heard from this connection (monotonic clock).
+        self._presence_last_beat = 0.0
         self._presence_pending_join: Optional[Callable[[], None]] = None
 
     def _new_presence_connection_id(self) -> str:
@@ -397,6 +417,16 @@ class PresenceMixin:
         """
         transport = getattr(self, "_websocket_session_id", None) or "view"
         return f"{transport}:{uuid.uuid4().hex[:12]}"
+
+    def _tracked_presence_key(self) -> str:
+        """The key this view joined, or its current key when it tracks nothing.
+
+        A templated key (``room:{room_id}``) changes with the attribute, but the
+        view stays in the room it joined until ``untrack_presence()``.
+        """
+        if self._presence_tracked and self._presence_scope_key is not None:
+            return self._presence_scope_key
+        return self.get_presence_key()
 
     def _refresh_online_count(self) -> None:
         """Recompute ``self.online_count`` from the backend.
@@ -631,6 +661,7 @@ class PresenceMixin:
 
         # Join presence as one connection of the user (#3254).
         connection_id = self._new_presence_connection_id()
+        self._presence_last_beat = time.monotonic()
         presence_data, first_connection = PresenceManager.join_connection(
             presence_key, user_id, connection_id, meta
         )
@@ -770,7 +801,7 @@ class PresenceMixin:
         if pending_join is not None:
             pending_join()
 
-        presence_key = self.get_presence_key()
+        presence_key = self._tracked_presence_key()
         user_id = self._presence_user_id
         connection_id = self._presence_connection_id
 
@@ -809,6 +840,8 @@ class PresenceMixin:
             self.room_clock is not None
             and scope is not None
             and getattr(self, "online_count", None) == 0
+            # The count is of the current key, which may not be the one just left.
+            and not PresenceManager.list_presences(presence_key)
         ):
             self.room_clock._presence_empty(scope)
         self._broadcast_presence_change()
@@ -848,7 +881,13 @@ class PresenceMixin:
         return PresenceManager.presence_count(presence_key)
 
     def update_presence_heartbeat(self) -> None:
-        """Update the heartbeat for this view's presence connection (#3254)."""
+        """Update the heartbeat for this view's presence connection (#3254).
+
+        A connection that was silent for longer than the timeout (a sleeping laptop,
+        a throttled background tab) has been dropped from the room. It joins again
+        here, since its page is still open. One that is missing sooner was removed
+        on purpose, through :class:`PresenceManager`, and stays out.
+        """
         if (
             not self._presence_tracked
             or not self._presence_user_id
@@ -856,10 +895,35 @@ class PresenceMixin:
         ):
             return
 
-        presence_key = self.get_presence_key()
-        PresenceManager.update_heartbeat(
+        presence_key = self._tracked_presence_key()
+        now = time.monotonic()
+        silent_for = now - self._presence_last_beat
+        self._presence_last_beat = now
+        known = PresenceManager.update_heartbeat(
             presence_key, self._presence_user_id, self._presence_connection_id
         )
+        if known is False and silent_for > PresenceManager.timeout():
+            self._rejoin_presence(presence_key)
+
+    def _rejoin_presence(self, presence_key: str) -> None:
+        """Put this view's expired connection back in the room it tracks."""
+        user_id, connection_id = self._presence_user_id, self._presence_connection_id
+        if not user_id or not connection_id:
+            return
+        presence_data, first_connection = PresenceManager.join_connection(
+            presence_key, user_id, connection_id, self._presence_meta or {}
+        )
+        if first_connection:
+            try:
+                self.handle_presence_join(presence_data)
+            except Exception as e:
+                from ._exposure_diagnostics import log_failure_for
+
+                log_failure_for(
+                    logger, (self,), e, "Error in handle_presence_join: %s", e, traceback=True
+                )
+        self._refresh_online_count()
+        self._broadcast_presence_change()
 
     def handle_presence_join(self, presence: Dict[str, Any]) -> None:
         """
@@ -1049,7 +1113,7 @@ class LiveCursorMixin(PresenceMixin):
         if not self._presence_tracked or not self._presence_user_id:
             return
 
-        presence_key = self.get_presence_key()
+        presence_key = self._tracked_presence_key()
         meta = self._presence_meta or {}
 
         CursorTracker.update_cursor(presence_key, self._presence_user_id, x, y, meta)
