@@ -14,7 +14,7 @@ HARNESS = """
 const fs = require('fs');
 const vm = require('vm');
 const [script, plan] = process.argv.slice(2).map(name => fs.readFileSync(name, 'utf8'));
-const { stored, network, requests } = JSON.parse(plan);
+const { stored, network, requests, install } = JSON.parse(plan);
 const ORIGIN = 'https://site.example';
 const caches_ = new Map();
 const key = request => new URL(typeof request === 'string' ? request : request.url, ORIGIN).href;
@@ -26,7 +26,7 @@ const cache = name => {
         put: async (request, response) => { entries.set(key(request), response); },
         delete: async request => entries.delete(key(request)),
         keys: async () => [...entries.keys()].map(url => ({ url })),
-        addAll: async () => {},
+        addAll: async urls => { for (const url of urls) entries.set(key(url), await fetch(url)); },
     };
 };
 const caches = {
@@ -42,11 +42,16 @@ const caches = {
 };
 const answer = spec => new Response(spec.body, { status: 200, headers: spec.headers || {} });
 const fetched = [];
-const fetch = async request => {
+const fetch = async (request, options = {}) => {
     const path = new URL(key(request)).pathname;
     fetched.push(path);
     if (!network[path]) throw new TypeError('offline');
-    const response = answer(network[path]);
+    const { anonymous, ...spec } = network[path];
+    const visitor = anonymous && options.credentials === 'omit';
+    const response = answer(visitor ? anonymous : spec);
+    if (visitor && anonymous.redirected) {
+        Object.defineProperty(response, 'redirected', { value: true });
+    }
     Object.defineProperty(response, 'type', { value: 'basic' });
     return response;
 };
@@ -67,6 +72,11 @@ vm.runInContext(script, context);
     const names = [vm.runInContext("typeof CACHE_NAME === 'string' ? CACHE_NAME : ''", context)];
     for (const [name, path, spec] of stored) {
         await cache(name || names[0]).put(ORIGIN + path, answer(spec));
+    }
+    for (const type of install ? ['install', 'activate'] : []) {
+        const waits = [];
+        for (const listener of listeners[type] || []) listener({ waitUntil: p => waits.push(p) });
+        await Promise.all(waits);
     }
     const answers = [];
     for (const { path, mode, destination, accept, method } of requests) {
@@ -93,7 +103,7 @@ vm.runInContext(script, context);
 """
 
 
-def _run(tmp_path, script, *, stored=(), network=None, requests=()):
+def _run(tmp_path, script, *, stored=(), network=None, requests=(), install=False):
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
@@ -101,7 +111,12 @@ def _run(tmp_path, script, *, stored=(), network=None, requests=()):
         "harness.js": HARNESS,
         "sw.js": script,
         "plan.json": json.dumps(
-            {"stored": list(stored), "network": network or {}, "requests": list(requests)}
+            {
+                "stored": list(stored),
+                "network": network or {},
+                "requests": list(requests),
+                "install": install,
+            }
         ),
     }
     for name, text in files.items():
@@ -116,7 +131,7 @@ def _run(tmp_path, script, *, stored=(), network=None, requests=()):
     return json.loads(result.stdout)
 
 
-def _pwa(strategy):
+def _pwa(strategy, precache_urls=("/static/app.css",)):
     from djust.pwa.service_worker import ServiceWorkerGenerator
 
     return ServiceWorkerGenerator(
@@ -126,7 +141,7 @@ def _pwa(strategy):
             "cache_duration": 86400,
             "offline_page": "/offline/",
             "sync_endpoint": "/api/sync/",
-            "precache_urls": ["/static/app.css"],
+            "precache_urls": list(precache_urls),
             "exclude_patterns": ["/admin/"],
             "enable_background_sync": False,
             "enable_push_notifications": False,
@@ -157,6 +172,37 @@ def test_a_page_of_the_session_is_not_stored(tmp_path, strategy):
     )
     assert done["answers"][0] in ("alice", None)
     assert not {"/account/", "/api/me/"} & set(done["kept"])
+
+
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_a_page_is_precached_as_a_visitor_sees_it(tmp_path, strategy):
+    """The install fetched the listed pages with the session of whoever was logged in."""
+    done = _run(
+        tmp_path,
+        _pwa(strategy, ["/offline/", "/account/", "/missing/"]),
+        network={
+            "/offline/": {**PRIVATE, "anonymous": {**PRIVATE, "body": "You are offline"}},
+            "/account/": {**PRIVATE, "anonymous": {"body": "log in", "redirected": True}},
+        },
+        stored=[[None, "/account/", PRIVATE]],
+        requests=[{**PAGE, "path": "/gone/"}],
+        install=True,
+    )
+    assert done["kept"] == ["/offline/"]
+    assert done["answers"] == ["You are offline"]
+
+
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_a_new_worker_drops_the_pages_an_old_one_stored(tmp_path, strategy):
+    plan = {
+        "stored": [[None, "/account/", PRIVATE], [None, "/static/a.css", {"body": "css"}]],
+        "requests": [PAGE],
+    }
+    # Offline, before the clean-up and after it.
+    for install in (False, True):
+        done = _run(tmp_path, _pwa(strategy, []), install=install, **plan)
+        assert done["answers"][0] != "alice"
+    assert done["kept"] == ["/static/a.css"]
 
 
 def test_a_data_request_is_not_answered_from_the_cache(tmp_path):

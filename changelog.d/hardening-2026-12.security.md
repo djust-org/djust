@@ -4,7 +4,7 @@
   - WebSocket: a refused connection no longer frees another one's per-IP slot, frames that do not
     parse or are too large count towards the rate limit, and a `mount_batch` mounts at most
     `max_views_per_connection` views, each target once. Upload frames are refused once the session
-    has ended.
+    has ended; for a legacy-exposure view that needs `reauth_on_event`, as for its events.
   - Uploads: a slot that lists only MIME types checks the extension of a file sent without a type.
     A page view no longer leaves an empty temporary directory.
   - `DjustMainOnlyMiddleware` answers `Vary: X-Djust-Main-Only`.
@@ -13,7 +13,8 @@
   - The route map leaves out gated `live_session()` routes, and entries with a wrong prefix.
   - The component gallery is open under `DEBUG` or to staff (`DJUST_THEMING_GALLERY_PUBLIC`).
   - Service workers store no response that depends on the session, take pages from the network and
-    leave event streams alone. Run `manage.py generate_sw` again to update a generated `sw.js`.
+    leave event streams alone. `PWA_PRECACHE_URLS` are fetched without a session. Run
+    `manage.py generate_sw` again to update a generated `sw.js`.
   - Nested defaults in `temporary_assigns` and in class-level components are copied for each view.
   - `render_slot` escapes the `content` of a dict that is not a slot.
   - Presence keys that differ only in punctuation no longer share a channel group, and keys with
@@ -23,3 +24,4 @@
   - A page served over HTTP is freed also when an object of its context holds the view.
   - Redis passwords are not logged, and `djust deploy --server` does not send a login saved for
     another server.
+  - Rows of two models in one list keep their own related objects.

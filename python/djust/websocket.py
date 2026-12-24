@@ -3672,7 +3672,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 )
                 continue
             target_id = str(view_data.get("target_id", ""))
-            if target_id in targets:
+            if valid_target_id(target_id) and target_id in targets:
                 failures.append(
                     {
                         "target_id": target_id,
@@ -3797,7 +3797,15 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         if view is None:
             return False
         if getattr(getattr(self, "_runtime", None), "_explicit_mount_binding", None) is None:
-            return True  # mounted without a session to check
+            # No binding: ``reauth_on_event`` decides, as for this view's events.
+            if not djust_config.get("reauth_on_event"):
+                return True
+            async with self._render_lock:
+                if self.view_instance is not view:
+                    return False
+                if every_time:
+                    self._server_turn_reauth_at = None
+                return await self._reauth_legacy_server_turn(view, locked=True)
         last = self._upload_authorized_at
         if (
             not every_time
@@ -3884,6 +3892,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         upload_id = data.get("ref") or data.get("upload_id")
         if not upload_id or not isinstance(upload_id, str):
             await self.send_error("upload_resume requires a ref")
+            return
+        if self.view_instance is not None and not await self._authorize_upload():
             return
 
         # ADR-038 decision D-g: an explicit view does not preserve uploads in

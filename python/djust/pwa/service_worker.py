@@ -139,7 +139,7 @@ self.addEventListener('install', event => {
         caches.open(CACHE_NAME)
             .then(cache => {
                 _log('info','[SW] Caching precache URLs:', PRECACHE_URLS);
-                return cache.addAll(PRECACHE_URLS);
+                return Promise.all(PRECACHE_URLS.map(url => precache(cache, url)));
             })
             .then(() => {
                 _log('info','[SW] Installation complete');
@@ -173,6 +173,15 @@ self.addEventListener('activate', event => {
                         })
                 );
             })
+            .then(() => {
+                // What an older worker stored of a session goes too.
+                return caches.open(CACHE_NAME);
+            })
+            .then(cache => cache.keys().then(requests => Promise.all(
+                requests.map(request => cache.match(request).then(response => {
+                    if (response && !isShareable(response)) return cache.delete(request);
+                }))
+            )))
             .then(() => {
                 _log('info','[SW] Activation complete');
                 // Claim all clients immediately
@@ -321,7 +330,7 @@ self.addEventListener('fetch', event => {
                 // Network failed, try cache
                 return caches.match(request)
                     .then(cachedResponse => {
-                        if (cachedResponse) {
+                        if (cachedResponse && isShareable(cachedResponse)) {
                             _log('info','[SW] Cache fallback:', request.url);
                             return cachedResponse;
                         }
@@ -627,11 +636,33 @@ function isStaticAsset(request, url) {
 // Whether a response may be stored and shown to whoever uses this browser next.
 // A page that depends on the session says so: Django sends "Vary: Cookie".
 function isShareable(response) {
+    if (response.headers.get('sw-precached')) return true; // fetched without a session
     const control = (response.headers.get('Cache-Control') || '').toLowerCase();
     const vary = (response.headers.get('Vary') || '').toLowerCase();
     const worker = (response.headers.get('X-Djust-SW-Cache') || '').toLowerCase();
     return !/no-store|private/.test(control) && !/cookie|\\*/.test(vary) &&
         !worker.includes('no-store');
+}
+
+// Store a page of PRECACHE_URLS as a visitor without a session gets it. A page
+// that needs one (it redirects to the login) is not stored.
+async function precache(cache, url) {
+    let response = null;
+    try {
+        response = await fetch(url, { credentials: 'omit', cache: 'reload' });
+    } catch (error) {
+        _log('error','[SW] Precaching failed:', url, error);
+        return;
+    }
+    if (response.status !== 200 || response.redirected) {
+        _log('info','[SW] Not precached:', url, response.status);
+        await cache.delete(url);
+        return;
+    }
+    const headers = new Headers(response.headers);
+    headers.set('sw-cached-time', Date.now().toString());
+    headers.set('sw-precached', '1');
+    await cache.put(url, new Response(response.body, { status: 200, headers: headers }));
 }
 
 async function fetchAndCache(request) {

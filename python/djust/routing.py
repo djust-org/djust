@@ -491,8 +491,7 @@ def get_route_map_script(request: Any = None) -> str:
     The emitted map merges the routes auto-derived from the URLconf
     (:func:`build_route_map_from_urlconf` — every ``LiveView`` route) with any
     entries registered by :func:`live_session`. The two sources are an
-    idempotent union (live_session entries win on key collision; for shared
-    routes the values are equal).
+    union. The URLconf wins on key collision: it is what Django serves there.
 
     Args:
         request: An optional Django ``HttpRequest``. When set and
@@ -507,23 +506,22 @@ def get_route_map_script(request: Any = None) -> str:
     import json
 
     # Auto-derived URLconf routes (zero-wiring, #1733) merged with any
-    # live_session registrations. live_session entries are applied last so
-    # they win on key collision (values are equal for shared routes).
+    # live_session registrations, for paths the URLconf does not have.
     all_routes: Dict[str, str] = dict(build_route_map_from_urlconf())
     served = set(all_routes.values())
+    served_paths = set(all_routes)
     gating = dict(_route_gating_from_urlconf())
     route_maps = getattr(live_session, "_route_maps", {})
     session_gating = getattr(live_session, "_route_gating", {})
     for session_key, entries in route_maps.items():
         for js_path, view_path in entries:
-            if js_path not in all_routes:
-                if view_path in served:
-                    # Included under a prefix live_session() cannot know: the
-                    # URLconf entry above has the real path.
-                    continue
-                requirement = session_gating.get(session_key, {}).get(js_path)
-                if requirement is not None:
-                    gating[js_path] = requirement
+            # The URLconf already has the path, or has the view under a prefix
+            # that live_session() cannot know.
+            if js_path in served_paths or view_path in served:
+                continue
+            requirement = session_gating.get(session_key, {}).get(js_path)
+            if requirement is not None:
+                gating[js_path] = requirement
             all_routes[js_path] = view_path
 
     # Auth-filter (#1758): never emit a login/permission-gated route — or its

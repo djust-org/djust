@@ -2,6 +2,7 @@
 Utility functions for djust.
 """
 
+import copy
 import logging
 import threading
 from functools import lru_cache
@@ -86,6 +87,21 @@ def is_app_dirs_template_backend(backend: Any) -> bool:
     return issubclass(cls, DjangoTemplates) or bool(
         getattr(cls, "_is_djust_template_backend", False)
     )
+
+
+def copy_default(value: Any) -> Any:
+    """A copy of a declared default for one view, all the way down where that is possible.
+
+    A default may hold what cannot be copied (a lock, a client, an open file). Then the
+    container is copied and the value in it stays shared.
+    """
+    try:
+        return copy.deepcopy(value)
+    except Exception:  # noqa: BLE001 - any class may refuse a copy in its own way
+        logger.debug("A default of type %s is copied one level deep", type(value).__name__)
+    if isinstance(value, dict):
+        return {key: copy_default(item) for key, item in value.items()}
+    return copy.copy(value) if isinstance(value, (list, set)) else value
 
 
 def is_model_list(value: Any) -> bool:

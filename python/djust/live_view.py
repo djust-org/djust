@@ -2,7 +2,6 @@
 LiveView base class and decorator for reactive Django views
 """
 
-import copy
 import io
 import json
 import logging
@@ -28,6 +27,7 @@ from .serialization import (  # noqa: F401
     decode_state_roundtrip,
     encode_private_model_refs,
 )
+from .utils import copy_default
 from .session_utils import (  # noqa: F401
     DEFAULT_SESSION_TTL,
     cleanup_expired_sessions,
@@ -1982,7 +1982,7 @@ class LiveView(  # type: ignore[misc]  # StreamsMixin(sync) + StreamingMixin(asy
                 # Reset to default value (make a copy to avoid sharing state)
                 if isinstance(default_value, (list, dict, set)):
                     # All the way down: the declaration is shared by every session.
-                    setattr(self, assign_name, copy.deepcopy(default_value))
+                    setattr(self, assign_name, copy_default(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 
@@ -2002,7 +2002,7 @@ class LiveView(  # type: ignore[misc]  # StreamsMixin(sync) + StreamingMixin(asy
             if not hasattr(self, assign_name):
                 if isinstance(default_value, (list, dict, set)):
                     # All the way down: the declaration is shared by every session.
-                    setattr(self, assign_name, copy.deepcopy(default_value))
+                    setattr(self, assign_name, copy_default(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 

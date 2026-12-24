@@ -7,6 +7,7 @@ Each test names the wrong behaviour it saw before.
 import gc
 import re
 import struct
+import threading
 import uuid
 import weakref
 from types import ModuleType, SimpleNamespace
@@ -174,7 +175,7 @@ async def test_a_batch_mounts_no_more_views_than_a_connection_holds():
         _max_slots = staticmethod(lambda: 3)
 
         async def _mount_one(self, data, *args, **kwargs):
-            mounted.append(data["target_id"])
+            mounted.append(data.get("target_id"))
             return True, {}, None, None, None
 
     entries = [{"view": "a.B", "target_id": "t%d" % i} for i in range(6)]
@@ -186,6 +187,12 @@ async def test_a_batch_mounts_no_more_views_than_a_connection_holds():
     errors = [(f["target_id"], f["error"]) for f in failures]
     assert ("t0", "mount_batch names this target twice") in errors
     assert [t for t, e in errors if e == "Too many views on this connection"] == ["t3", "t4", "t5"]
+
+    # Entries without an id name no target twice: each gets one of its own.
+    mounted.clear()
+    failures.clear()
+    await run(_Consumer(), [{"view": "a.B"}, {"view": "a.C"}], None, [], failures, [], [])
+    assert mounted == [None, None] and not failures
 
 
 # -- uploads -----------------------------------------------------------------
@@ -213,6 +220,10 @@ class UploadPage(UploadMixin, LiveView):
 
     def mount(self, request, **kwargs):
         self.allow_upload("doc", accept=".txt", max_entries=5)
+
+
+class LegacyUploadPage(UploadPage):
+    exposure_policy = "legacy"
 
 
 class SecretWidget(LiveComponent):
@@ -245,6 +256,7 @@ class Presenter:
 HTTP_VIEWS: list = []
 urlpatterns = [
     path("up/", UploadPage.as_view()),
+    path("legacy-up/", LegacyUploadPage.as_view()),
     path("page/", HttpPage.as_view()),
     path("gallery/", include("djust.components.gallery.urls")),
 ]
@@ -278,7 +290,7 @@ async def _receive(socket, *types):
             return frame
 
 
-async def _upload_page(name):
+async def _upload_page(name, view="UploadPage", url="/up/"):
     """A logged-in browser with the upload page mounted on a socket."""
     client = Client()
     await sync_to_async(client.force_login)(await sync_to_async(_user)(name))
@@ -287,7 +299,7 @@ async def _upload_page(name):
     socket, connected = await _connect(session=session, user=user)
     assert connected
     await socket.send_json_to(
-        {"type": "mount", "view": __name__ + ".UploadPage", "url": "/up/", "params": {}}
+        {"type": "mount", "view": __name__ + "." + view, "url": url, "params": {}}
     )
     frame = await _receive(socket, "mount", "error")
     assert frame["type"] == "mount", frame
@@ -319,6 +331,43 @@ async def test_an_upload_stops_when_the_session_ends(monkeypatch):
         frame = await _receive(socket, "upload_registered", "error")
         assert frame.get("code") == "permission_denied", frame
         await socket.disconnect()
+
+        socket, session = await _upload_page("uploader3")
+        await sync_to_async(session.delete)()
+        await socket.send_json_to({"type": "upload_resume", "ref": str(uuid.uuid4())})
+        frame = await _receive(socket, "upload_resumed", "error")
+        assert frame.get("code") == "permission_denied", frame
+        await socket.disconnect()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("step", ["register", "chunk", "resume"])
+async def test_a_legacy_upload_follows_reauth_on_event(step):
+    """With ``reauth_on_event`` a logout stopped a legacy view's events, not its uploads."""
+    from djust.config import config
+
+    before = {key: config.get(key) for key in ("reauth_on_event", "reauth_server_turn_interval")}
+    config.set("reauth_on_event", True)
+    config.set("reauth_server_turn_interval", 0)
+    try:
+        with override_settings(**SITE):
+            socket, session = await _upload_page("old" + step, "LegacyUploadPage", "/legacy-up/")
+            ref = str(uuid.uuid4())
+            await socket.send_json_to(_register(ref))
+            await _receive(socket, "upload_registered")
+            await sync_to_async(session.delete)()
+            if step == "register":
+                await socket.send_json_to(_register(str(uuid.uuid4())))
+            elif step == "chunk":
+                await socket.send_to(bytes_data=_chunk(ref, 0))
+            else:
+                await socket.send_json_to({"type": "upload_resume", "ref": ref})
+            answers = ("upload_registered", "upload_progress", "upload_resumed", "navigate")
+            assert (await _receive(socket, *answers))["type"] == "navigate"
+            await socket.disconnect()
+    finally:
+        for key, value in before.items():
+            config.set(key, value)
 
 
 # -- responses, caches and logs ----------------------------------------------
@@ -358,6 +407,16 @@ def test_temporary_assigns_are_not_shared_between_sessions():
     first._reset_temporary_assigns()
     first.feed["items"].append("private")
     assert Feed.temporary_assigns == {"feed": {"items": []}}
+
+
+def test_a_default_that_cannot_be_copied_is_shared():
+    """A lock or a client in a declared default must not stop the view."""
+    from djust.utils import copy_default
+
+    declared = {"lock": threading.Lock(), "items": []}
+    copied = copy_default(declared)
+    assert copied["lock"] is declared["lock"]
+    assert copied["items"] == [] and copied["items"] is not declared["items"]
 
 
 @pytest.mark.django_db
@@ -505,6 +564,37 @@ def test_a_declared_component_default_is_copied_for_each_view():
 
 
 @pytest.mark.django_db
+def test_rows_of_two_models_keep_their_own_relations():
+    """Rows with equal ids in one list got each other's related objects."""
+    from django.contrib.admin.models import ADDITION, LogEntry
+    from django.contrib.auth.models import Permission
+    from django.contrib.contenttypes.models import ContentType
+
+    permission = Permission.objects.select_related(None).order_by("pk").first()
+    other = ContentType.objects.exclude(pk=permission.content_type_id).first()
+    LogEntry.objects.create(
+        pk=permission.pk,
+        user=_user("logged"),
+        content_type=other,
+        object_id="1",
+        object_repr="x",
+        action_flag=ADDITION,
+    )
+
+    class Feed(LiveView):
+        template = "<div dj-root>{% for r in rows %}[{{ r.content_type.model }}]{% endfor %}</div>"
+
+        def mount(self, request, **kwargs):
+            self.rows = [Permission.objects.get(pk=permission.pk), LogEntry.objects.get()]
+
+    request = RequestFactory().get("/")
+    SessionMiddleware(lambda r: None).process_request(request)
+    request.user = AnonymousUser()
+    html = Feed.as_view()(request).content.decode()
+    assert "[%s][%s]" % (permission.content_type.model, other.model) in html
+
+
+@pytest.mark.django_db
 def test_the_admin_logs_out_on_a_post_only():
     """An image or link on another site logged the administrator out."""
     from django.contrib.auth.models import Group
@@ -547,3 +637,25 @@ def test_a_gated_live_session_route_is_not_sent_to_a_visitor(monkeypatch):
             routing.live_session._route_maps.pop("/app", None)
             routing.live_session._route_gating.pop("/app", None)
             routing._reset_route_map_cache()
+
+
+def test_the_route_map_takes_the_view_the_urlconf_serves():
+    """A live_session() entry with the same path replaced it, and escaped its gate."""
+    from djust import routing
+
+    routing.live_session("", [path("same/", HttpPage.as_view(), name="s")])
+    urls = _urlconf([path("same/", LoginOnly.as_view())])
+    try:
+        for user, shown in (
+            (AnonymousUser(), False),
+            (SimpleNamespace(is_authenticated=True), True),
+        ):
+            with override_settings(ROOT_URLCONF=urls):
+                routing._reset_route_map_cache()
+                script = routing.get_route_map_script(SimpleNamespace(user=user)) or ""
+            assert "HttpPage" not in script
+            assert ("LoginOnly" in script) is shown
+    finally:
+        routing.live_session._route_maps.pop("", None)
+        routing.live_session._route_gating.pop("", None)
+        routing._reset_route_map_cache()
