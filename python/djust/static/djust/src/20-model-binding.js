@@ -25,7 +25,21 @@
 //
 // ============================================================================
 
+// timer key -> {timer, field, value, el}
 const _modelDebounceTimers = new Map();
+
+/** Send every debounced dj-model edit still waiting, in the order it was made. */
+function flushModelUpdates() {
+    const waiting = Array.from(_modelDebounceTimers.values());
+    cancelModelUpdates();
+    waiting.forEach(({ field, value, el }) => _sendModelUpdate(field, value, el));
+}
+
+/** Drop them: the view they belong to is gone. */
+function cancelModelUpdates() {
+    _modelDebounceTimers.forEach(({ timer }) => clearTimeout(timer));
+    _modelDebounceTimers.clear();
+}
 
 /**
  * Parse dj-model attribute value and modifiers.
@@ -114,7 +128,8 @@ function _sendModelUpdate(field, value, el) {
     // Fast path: send directly via WebSocket (synchronous)
     const inst = window.djust.liveViewInstance;
     // The element addresses the event to the view it lives in (#3252).
-    if (inst && inst.sendEvent && inst.sendEvent('update_model', { field, value }, null, slotIdFor(el))) {
+    // While the page is being left only the HTTP path in handleEvent gets through.
+    if (!teardownEventTransport && inst && inst.sendEvent && inst.sendEvent('update_model', { field, value }, null, slotIdFor(el))) {
         return;
     }
     // Fallback: handleEvent (includes HTTP fallback, loading states)
@@ -183,13 +198,12 @@ function _bindModel(el) {
             // views binding the same field name must not drop each other's
             // pending update (#3355).
             const timerKey = `model:${slotIdFor(el) || ''}:${field}`;
-            if (_modelDebounceTimers.has(timerKey)) {
-                clearTimeout(_modelDebounceTimers.get(timerKey));
-            }
-            _modelDebounceTimers.set(timerKey, setTimeout(() => {
-                _sendModelUpdate(field, value, el);
+            clearTimeout(_modelDebounceTimers.get(timerKey)?.timer);
+            const timer = setTimeout(() => {
                 _modelDebounceTimers.delete(timerKey);
-            }, debounce));
+                _sendModelUpdate(field, value, el);
+            }, debounce);
+            _modelDebounceTimers.set(timerKey, { timer, field, value, el });
         } else {
             _sendModelUpdate(field, value, el);
         }

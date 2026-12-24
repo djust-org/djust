@@ -178,10 +178,10 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
             return;
         }
 
-        // Auto-scroll target into view
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        // Scroll at once, not smoothly: the bubble is placed from the target's
+        // position in the next frame, long before a smooth scroll would end.
+        target.scrollIntoView({ behavior: 'instant', block: 'center' });
 
-        // Wait a tick for scroll to settle before positioning
         requestAnimationFrame(function() {
             const rect = target.getBoundingClientRect();
             const bubbleRect = bubble.getBoundingClientRect();

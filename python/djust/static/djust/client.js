@@ -1870,6 +1870,12 @@ class LiveViewWebSocket {
         if (findPageViewContainer()?.getAttribute('dj-view')) this._beginPageMount();
 
         this.ws.onopen = (_event) => {
+            // Discarded by a navigation while it was still connecting: the page
+            // has another socket now, or none.
+            if (this.ws !== socket) {
+                socket.close();
+                return;
+            }
             if (globalThis.djustDebug) console.log('[LiveView] WebSocket connected');
             if (rootFallback && !this._wsRootAdopted) {
                 // #3186: the host root answered where the prefixed path did not,
@@ -1911,6 +1917,8 @@ class LiveViewWebSocket {
                 document.dispatchEvent(new CustomEvent('djust:ws-reconnected'));
             }
             this.stats.connectedAt = Date.now();
+            // Lazy views that asked for a connection, on whichever attempt opened.
+            window.djust.lazyHydration?.connected();
         };
 
         this.ws.onclose = (event) => {
@@ -2224,6 +2232,7 @@ class LiveViewWebSocket {
 
                 // Finish page loading bar on mount
                 if (window.djust.pageLoading) window.djust.pageLoading.finish();
+                if (data.view === this.primaryViewPath) window.djust.navigation?.scrollToPendingHash();
 
                 // Initialize VDOM version from mount response (critical for patch generation)
                 if (data.version !== undefined) {
@@ -3634,6 +3643,7 @@ class LiveViewSSE {
                 this.remountSlots();
                 // The lazy views that were waiting for the page view to mount (#3252).
                 window.djust.lazyHydration?.pageMounted();
+                window.djust.navigation?.scrollToPendingHash();
                 // Trigger form recovery and dj-auto-recover after reconnect mount
                 if (window.djust._isReconnect) {
                     if (typeof window.djust._processFormRecovery === 'function') {
@@ -4392,6 +4402,7 @@ let teardownEventTransport = null;
 
 function cancelPendingRateLimits() {
     pendingElementRateLimits.forEach(wrapper => wrapper.cancel());
+    cancelModelUpdates();
     const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
     debounceTimers.forEach(state => clearTimeout(state.timerId));
     throttleState.forEach(state => clearTimeout(state.timeoutId));
@@ -4403,20 +4414,31 @@ function cancelPendingRateLimits() {
 
 function flushPendingRateLimits() {
     const previous = teardownEventTransport;
-    teardownEventTransport = { url: window.location.href, collecting: true, pending: new Map() };
+    teardownEventTransport = { url: window.location.href, collecting: true, pending: [] };
     try {
         // The handler gate may hold an older edit while its element wrapper
         // holds the newest one. Collect the older layer first, then replace
-        // it by event name instead of issuing racing HTTP requests for both.
+        // it (same event, same source) instead of issuing racing HTTP
+        // requests for both.
         flushHandlerRateLimit();
         Array.from(pendingElementRateLimits).forEach(wrapper => wrapper.flush());
+        flushModelUpdates();
         teardownEventTransport.collecting = false;
-        teardownEventTransport.pending.forEach((params, eventName) => {
+        teardownEventTransport.pending.forEach(([eventName, params]) => {
             window.djust.handleEvent(eventName, params, true);
         });
     } finally {
         teardownEventTransport = previous;
     }
+}
+
+/** Keep one event per source for the teardown send; a newer one replaces it. */
+function collectTeardownEvent(eventName, params) {
+    const pending = teardownEventTransport.pending;
+    const at = pending.findIndex(([name, held]) => name === eventName
+        && held?._targetElement === params?._targetElement && held?.field === params?.field);
+    if (at !== -1) pending.splice(at, 1);
+    pending.push([eventName, params]);
 }
 window.addEventListener('pagehide', flushPendingRateLimits);
 
@@ -4643,12 +4665,27 @@ function _handlerThrottleGate(eventName, params, dispatch, cfg) {
 function applyHandlerRateLimit(eventName, params, dispatch) {
     const cfg = _configFor(eventName);
     if (!cfg) return false;
+    if (cfg.debounce) _sendOtherSource(eventName, params, dispatch);
     // The last payload wins: the one it replaces is never sent, so its
     // optimistic local writes are undone.
     const replaced = _heldParams(eventName);
     const stop = _applyRateGate(eventName, params, dispatch, cfg);
     if (replaced && !isRateLimitPending(eventName, replaced)) window.djust._localBindings?.drop(replaced);
     return stop;
+}
+
+/**
+ * A debounce collapses a burst from ONE control. When another control calls the
+ * same handler (the next row's field, another field of an autosave form), the
+ * waiting call is a different edit: send it now rather than replace it.
+ */
+function _sendOtherSource(eventName, params, dispatch) {
+    const state = debounceTimers.get(eventName);
+    const held = state?.pendingData?._targetElement;
+    if (!held || !params?._targetElement || held === params._targetElement) return;
+    clearTimeout(state.timerId);
+    debounceTimers.delete(eventName);
+    dispatch(eventName, state.pendingData, true);
 }
 
 function _heldParams(eventName) {
@@ -6658,6 +6695,33 @@ async function _handleDjClick(element, e) {
     await handleEvent(parsed.name, params);
 }
 
+const _copyClassTimers = new WeakMap();
+const _copyFeedback = new WeakMap();
+
+/**
+ * Show `text` in place of a dj-copy element's content for a moment. The child
+ * nodes themselves are kept and put back, so an icon survives, and a second
+ * copy while the text shows only restarts the clock.
+ */
+function _showCopyFeedback(element, text) {
+    const showing = _copyFeedback.get(element);
+    if (showing) clearTimeout(showing.timer);
+    const intact = showing && element.childNodes.length === 1
+        && element.firstChild === showing.node && showing.node.data === showing.text;
+    const nodes = intact ? showing.nodes : Array.from(element.childNodes);
+    const node = document.createTextNode(text);
+    element.replaceChildren(node);
+    const state = { nodes, node, text };
+    state.timer = setTimeout(function() {
+        _copyFeedback.delete(element);
+        // An update that rewrote the content meanwhile is newer than ours.
+        if (element.childNodes.length === 1 && element.firstChild === node && node.data === text) {
+            element.replaceChildren(...nodes);
+        }
+    }, 1500);
+    _copyFeedback.set(element, state);
+}
+
 /**
  * Handle dj-copy — client-side clipboard copy (no server round-trip).
  * @param {HTMLElement} element - Element with dj-copy attribute
@@ -6686,13 +6750,12 @@ function _handleDjCopy(element, e) {
         // CSS class feedback: add class and remove after 2s
         const cssClass = element.getAttribute('dj-copy-class') || 'dj-copied';
         element.classList.add(cssClass);
-        setTimeout(function() { element.classList.remove(cssClass); }, 2000);
+        clearTimeout(_copyClassTimers.get(element));
+        _copyClassTimers.set(element, setTimeout(function() { element.classList.remove(cssClass); }, 2000));
 
         // Text feedback: custom or default "Copied!"
         const feedbackText = element.getAttribute('dj-copy-feedback') || 'Copied!';
-        const original = element.textContent;
-        element.textContent = feedbackText;
-        setTimeout(function() { element.textContent = original; }, 1500);
+        _showCopyFeedback(element, feedbackText);
 
         // Optional server event for analytics. It carries no owner context,
         // so the server runs it on the page's view: a strict handler there
@@ -6750,11 +6813,18 @@ function _changeValue(field) {
 const _SUBMITTER_NAME = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 const _SUBMITTER_RESERVED = ['event', 'params', 'component_id', 'view_id', 'csrfmiddlewaretoken', ...UNSAFE_KEYS];
 
+/** What `_submitParams` gives a lone checkbox that is not ticked. */
+const UNTICKED_BOX = Symbol('unticked');
+
 /**
  * The fields of a dj-submit form as event params (#3959, #3958): a repeated
  * name is a list in document order, a checkbox group and a <select multiple>
  * are lists even when one or no value is selected (an absent name would leave
- * the server's earlier list in place), everything else stays scalar. With
+ * the server's earlier list in place), everything else stays scalar. A lone
+ * checkbox that is not ticked is UNTICKED_BOX, which the binder turns into an
+ * empty string for a ** catch-all only (`submit_form`, the wizard: an absent
+ * name would leave the saved value ticked); a handler that names the field
+ * gets its own default. With
  * `submitter`, the pressed button's own name=value is a field too, as on a
  * native post.
  */
@@ -6764,14 +6834,14 @@ function _submitParams(form, submitter) {
         && _SUBMITTER_NAME.test(submitter.name) && !_SUBMITTER_RESERVED.includes(submitter.name)) {
         data.append(submitter.name, submitter.value);
     }
-    const boxes = new Set();
+    const boxes = new Map();
     const multi = new Set();
     for (const field of form.elements) {
         if (!field.name) continue;
         if (field.type === 'select-multiple') multi.add(field.name);
         else if (field.type === 'checkbox') {
             if (boxes.has(field.name)) multi.add(field.name);
-            boxes.add(field.name);
+            boxes.set(field.name, field);
         }
     }
     const entries = Array.from(new Set(data.keys()), name => {
@@ -6779,6 +6849,9 @@ function _submitParams(form, submitter) {
         return [name, all.length > 1 || multi.has(name) ? all : all[0]];
     });
     for (const name of multi) if (!data.has(name)) entries.push([name, []]);
+    for (const [name, box] of boxes) {
+        if (!multi.has(name) && !data.has(name) && !box.matches(':disabled')) entries.push([name, UNTICKED_BOX]);
+    }
     return Object.fromEntries(entries);
 }
 
@@ -7144,6 +7217,9 @@ function installDelegatedListeners(root) {
         }
         const clickEl = e.target.closest('[dj-click]');
         if (clickEl) {
+            // Before the wrapper: a debounced or dropped click must not follow
+            // the link or submit the form either.
+            e.preventDefault();
             // Rate-limit per element using WeakMap
             const rawHandler = function(ev) { return _handleDjClick(clickEl, ev); };
             const wrapped = _getOrCreateRateLimitedHandler(_clickRateLimitState, clickEl, 'click', rawHandler);
@@ -7991,6 +8067,7 @@ function _flushPendingEdits(debounceOnly = false) {
     Array.from(pendingElementRateLimits).forEach((wrapper) => {
         if (wrapper._djustDebounced && _editRateLimitWrappers.has(wrapper)) wrapper.flush();
     });
+    flushModelUpdates();
     flushHandlerRateLimit(debounceOnly);
 }
 
@@ -8147,6 +8224,8 @@ function reinitAfterDOMUpdate(scope, changes) {
     // guard is a JS property on the element, never a DOM attribute a morph
     // would strip, so an unchanged input is skipped on every pass.
     if (window.djust.bindModelElements) window.djust.bindModelElements(scope || document, scoped);
+    // A lazy view this update inserted; the ones in the first page are found at init.
+    if (window.djustInitialized) window.djust.lazyHydration?.registerNew(scope, scoped);
 
     // htmx wires only the HTML it loads itself: hand it what this update
     // inserted, and the elements whose hx-* attributes it changed.
@@ -8582,6 +8661,10 @@ const globalLoadingManager = {
         this.registeredElements.forEach((config, element) => {
             if (this.pendingScopes.get(config.eventName)?.has(this.scopeFor(element))) {
                 this.applyLoadingState(element, config);
+            } else if (config.modifiers.some(modifier => modifier.type === 'show')) {
+                // The server's HTML knows nothing of the inline style that
+                // hides an idle indicator, so an update can take it away.
+                this.hideIdle(element, config);
             }
         });
         if (globalThis.djustDebug) {
@@ -8698,12 +8781,17 @@ const globalLoadingManager = {
         });
     },
 
+    hideIdle(element, config) {
+        const idle = config.originalState.display || 'none';
+        if (element.style.display !== idle) element.style.display = idle;
+    },
+
     removeLoadingState(element, config) {
         config.modifiers.forEach(modifier => {
             if (modifier.type === 'disable') {
                 element.disabled = config.originalState.disabled || false;
             } else if (modifier.type === 'show') {
-                element.style.display = config.originalState.display || 'none';
+                this.hideIdle(element, config);
             } else if (modifier.type === 'hide') {
                 element.style.display = config.originalState.display || '';
             } else if (modifier.type === 'class') {
@@ -9021,7 +9109,11 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
         const sent = Object.create(null);
         for (const key of Object.keys(generated)) {
             // eslint-disable-next-line security/detect-object-injection
-            if (named.has(key) || open) sent[key] = generated[key];
+            const value = generated[key];
+            // eslint-disable-next-line security/detect-object-injection
+            if (value === UNTICKED_BOX) { if (open && !named.has(key)) sent[key] = ''; }
+            // eslint-disable-next-line security/detect-object-injection
+            else if (named.has(key) || open) sent[key] = value;
         }
         // #4285: keys the framework stamped (a component's identity `name`) are
         // sent only when the handler declares them, like generated values.
@@ -9083,7 +9175,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
     // Snapshot before any await: teardown's scope ends after synchronous dispatch.
     const teardown = teardownEventTransport;
     if (teardown && teardown.collecting) {
-        teardown.pending.set(eventName, params);
+        collectTeardownEvent(eventName, params);
         return;
     }
     if (globalThis.djustDebug) {
@@ -11544,16 +11636,14 @@ function _extractDjIfMarkerId(text) {
  * Reuses `isDjIfComment` to ignore non-dj-if comments.
  *
  * Inside `_applyPatchBatch` the per-batch map answers instead of a scan
- * (#3014). A miss there is final for InsertSubtree's "already present?"
- * probe, the common case (a fresh id); `scanOnMiss` makes Move/Remove, which
- * expect the marker, confirm a miss with the full scan.
+ * (#3014); Move/Remove expect the marker, so a miss is confirmed with the
+ * full scan.
  *
  * @param {string} targetId — the id substring to match (e.g. `"if-abc-0"`).
  * @param {Node} [root=document.body] — scoping root for the search.
- * @param {boolean} [scanOnMiss=false] — confirm a map miss with a scan.
  * @returns {Comment|null}
  */
-function _findDjIfOpenMarker(targetId, root, scanOnMiss = false) {
+function _findDjIfOpenMarker(targetId, root) {
     const scopeRoot = root || document.body;
     if (!scopeRoot) return null;
     const index = _djIfMarkerIndex;
@@ -11561,7 +11651,6 @@ function _findDjIfOpenMarker(targetId, root, scanOnMiss = false) {
         const hit = index.byId.get(targetId);
         // A marker a RemoveSubtree detached earlier in the batch is absent.
         if (hit && hit.isConnected && scopeRoot.contains(hit)) return hit;
-        if (!scanOnMiss) return null;
     }
     const walker = document.createTreeWalker(scopeRoot, NodeFilter.SHOW_COMMENT, null);
     let n = walker.nextNode();
@@ -11702,7 +11791,7 @@ function applyRemoveSubtree(patch, rootEl = null) {
         console.warn('[LiveView] RemoveSubtree patch missing id, skipping');
         return false;
     }
-    const open = _findDjIfOpenMarker(targetId, rootEl, true);
+    const open = _findDjIfOpenMarker(targetId, rootEl);
     if (!open) {
         // Idempotent no-op: the marker is already gone (likely removed by a
         // prior patch in the same batch, or an earlier patch cycle that
@@ -11900,6 +11989,19 @@ function _parseRootFrameHtml(html, root) {
 }
 
 /**
+ * True when `parent` itself holds the open marker `id`. Its children only: the
+ * same id can still sit in another element that a later patch of this batch
+ * replaces, and taking that one for this block would lose the content.
+ */
+function _holdsDjIfMarker(parent, id) {
+    // A fresh id, the common case, is not in the batch's map (#3014).
+    if (!id || (_djIfMarkerIndex && !_djIfMarkerIndex.byId.has(String(id)))) return false;
+    return Array.from(parent.childNodes).some((n) => n.nodeType === Node.COMMENT_NODE
+        && isDjIfComment(n.textContent || '')
+        && _extractDjIfMarkerId(n.textContent.trim()) === String(id));
+}
+
+/**
  * Apply an `InsertSubtree` patch: parse the server-emitted HTML
  * fragment (which carries its own `<!--dj-if id="..."-->...
  * <!--/dj-if-->` marker pair + content) and insert at `parent` /
@@ -11918,19 +12020,6 @@ function applyInsertSubtree(patch, rootEl = null) {
         console.warn('[LiveView] InsertSubtree patch missing html, skipping');
         return false;
     }
-    // Idempotent no-op: the marker with this id is already in the DOM.
-    // Inserting again would duplicate content. Skip. (Counterpart to the
-    // idempotency check in applyRemoveSubtree; see #1370 rc8.)
-    const existingId = String(patch.id || '');
-    if (existingId && _findDjIfOpenMarker(existingId, rootEl)) {
-        if (globalThis.djustDebug) {
-            console.log(
-                '[LiveView] InsertSubtree: marker already present id=%s (idempotent no-op)',
-                sanitizeIdForLog(existingId)
-            );
-        }
-        return true;
-    }
     // Resolve the parent node via the same path/d resolution other
     // child-ops use.
     const parent = getNodeByPath(patch.path, patch.d, rootEl);
@@ -11945,6 +12034,18 @@ function applyInsertSubtree(patch, rootEl = null) {
             console.log('[LiveView] InsertSubtree: parent is non-element (nodeType=%d), skipping', parent.nodeType);
         }
         return false;
+    }
+    // Idempotent no-op: the parent already holds the marker with this id.
+    // Inserting again would duplicate content. Skip. (Counterpart to the
+    // idempotency check in applyRemoveSubtree; see #1370 rc8.)
+    if (_holdsDjIfMarker(parent, patch.id)) {
+        if (globalThis.djustDebug) {
+            console.log(
+                '[LiveView] InsertSubtree: marker already present id=%s (idempotent no-op)',
+                sanitizeIdForLog(patch.id)
+            );
+        }
+        return true;
     }
     const fragment = _parseSubtreeHtml(patch.html, parent);
     // #2058: scan BEFORE insertion — a DocumentFragment's children move out
@@ -12014,7 +12115,7 @@ function applyMoveSubtree(patch, rootEl = null) {
         console.warn('[LiveView] MoveSubtree patch missing id, skipping');
         return false;
     }
-    const open = _findDjIfOpenMarker(targetId, rootEl, true);
+    const open = _findDjIfOpenMarker(targetId, rootEl);
     if (!open) {
         // Marker absent — nothing to move. Idempotent no-op (a prior patch in
         // the batch may have torn it down); returning false would trigger the
@@ -12284,7 +12385,7 @@ function _removeChildNode(parent, child) {
 
 /** The nodes of a dj-if span, open marker through close marker, or null. */
 function _djIfSpanNodes(id, rootEl) {
-    const open = _findDjIfOpenMarker(String(id || ''), rootEl, true);
+    const open = _findDjIfOpenMarker(String(id || ''), rootEl);
     if (!open) return null;
     const close = _findDjIfCloseMarker(open);
     if (!close) return null;
@@ -12361,7 +12462,7 @@ function _placeChildren(parent, ops, movedChildOf, rootEl, tally) {
             _registerDjIfMarkers(created);
             nodes = [created];
         } else if (op.type === 'InsertSubtree') {
-            if (op.id && _findDjIfOpenMarker(String(op.id), rootEl)) {
+            if (_holdsDjIfMarker(parent, op.id)) {
                 tally(true, op); // idempotent: already present
                 continue;
             }
@@ -13562,16 +13663,23 @@ const lazyHydrationManager = {
         } else {
             // Queue mount for when WebSocket connects (handles multiple lazy elements)
             this.pendingMounts.push({ element, viewPath });
-
-            // Set up connection callback if not already done
-            if (this.pendingMounts.length === 1 && liveViewWS.ws) {
-                const originalOnOpen = liveViewWS.ws.onopen;
-                liveViewWS.ws.onopen = (event) => {
-                    if (originalOnOpen) originalOnOpen.call(liveViewWS.ws, event);
-                    this.processPendingMounts();
-                };
-            }
         }
+    },
+
+    // A socket opened: mount what was queued for it. Called for every
+    // connection, so a view queued while the first attempt failed is not lost.
+    connected() {
+        this.pendingMounts = this.pendingMounts.filter(({ element }) => element.isConnected);
+        if (this.pendingMounts.length) this.processPendingMounts();
+    },
+
+    // Register the lazy views an update inserted into the page.
+    registerNew(scope, changes) {
+        const selector = '[dj-view][dj-lazy]:not(html):not(head)';
+        const found = changes ? _scanSet(selector, changes) : (scope || document).querySelectorAll(selector);
+        found.forEach((element) => {
+            if (!this.known.has(element)) this.register(element);
+        });
     },
 
     // The page view is mounted, or it will not be: mount what waited for it.
@@ -16433,6 +16541,35 @@ window.djust.getActiveStreams = getActiveStreams;
         window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
     });
 
+    /** Set a query parameter; a list becomes a repeated key, as Django reads it. */
+    function _setParam(searchParams, key, value) {
+        const values = (Array.isArray(value) ? value : [value])
+            .filter((item) => item !== null && item !== undefined && item !== '');
+        if (!values.length) return;
+        searchParams.delete(key);
+        values.forEach((item) => searchParams.append(key, String(item)));
+    }
+
+    let _pendingHash = '';
+
+    /** Scroll to `hash`'s element. False when the page has none. */
+    function _scrollToHash(hash) {
+        let id = hash.slice(1);
+        try {
+            id = decodeURIComponent(id);
+        } catch (_e) { /* not percent-encoded: use it as written */ }
+        const target = id && document.getElementById(id);
+        if (target) target.scrollIntoView({ behavior: 'instant' });
+        return !!target;
+    }
+
+    /** The new view is in the page: scroll to the anchor its URL named. */
+    function scrollToPendingHash() {
+        const hash = _pendingHash;
+        _pendingHash = '';
+        if (hash && hash === window.location.hash) _scrollToHash(hash);
+    }
+
     /**
      * Handle navigation commands from the server.
      *
@@ -16469,9 +16606,7 @@ window.djust.getActiveStreams = getActiveStreams;
             // Clear existing params and set new ones
             newUrl.search = '';
             for (const [key, value] of Object.entries(data.params || {})) {
-                if (value !== null && value !== undefined && value !== '') {
-                    newUrl.searchParams.set(key, String(value));
-                }
+                _setParam(newUrl.searchParams, key, value);
             }
         }
 
@@ -16523,9 +16658,7 @@ window.djust.getActiveStreams = getActiveStreams;
 
         if (data.params) {
             for (const [key, value] of Object.entries(data.params)) {
-                if (value !== null && value !== undefined && value !== '') {
-                    newUrl.searchParams.set(key, String(value));
-                }
+                _setParam(newUrl.searchParams, key, value);
             }
         }
 
@@ -16648,21 +16781,10 @@ window.djust.getActiveStreams = getActiveStreams;
         // rather than waiting for the WS mount round-trip. (#1756)
         updateAriaCurrent();
 
-        // Scroll to top on navigation (or to anchor if present)
-        const hash = newUrl.hash;
-        if (hash) {
-            try {
-                const target = document.querySelector(hash);
-                if (target) {
-                    target.scrollIntoView({ behavior: 'instant' });
-                }
-            } catch (_e) {
-                // Malformed hash (e.g. "#foo[bar]") — fall through to scroll top
-                window.scrollTo({ top: 0, behavior: 'instant' });
-            }
-        } else {
-            window.scrollTo({ top: 0, behavior: 'instant' });
-        }
+        // Scroll to top on navigation. An anchor is in the page being mounted,
+        // so it waits for that (scrollToPendingHash).
+        _pendingHash = newUrl.hash;
+        window.scrollTo({ top: 0, behavior: 'instant' });
 
         if (globalThis.djustDebug) console.log(`[LiveView] live_redirect: ${method} → ${newUrl.toString()}`);
 
@@ -16807,16 +16929,16 @@ window.djust.getActiveStreams = getActiveStreams;
             window.location.reload();
             return;
         }
-        // These two returns leave `_renderedPathname` on the previous value,
-        // which is deliberate and safe: nothing was re-rendered, so the
-        // tracker still names what is on screen. It is also self-correcting —
-        // a stale tracker can only make a later popstate look like a path
-        // change, and the worst that costs is a remount that was not needed.
-        // The reverse (a missed remount, the old view left under a new URL)
-        // cannot happen, because every cross-path entry djust pushes also
-        // carries `redirect: true` and that flag is OR'd in below.
-        if (!liveViewWS || !liveViewWS.viewMounted) return;
-        if (!isNavigationConnected()) return;
+        // Nothing mounted to answer (HTTP-only mode, or a dropped connection):
+        // load the page the address bar now names, or the old one would stay
+        // under it. A change of the anchor alone needs neither.
+        if (!liveViewWS || !liveViewWS.viewMounted || !isNavigationConnected()) {
+            if (window.location.pathname + window.location.search !== _renderedCacheKey) {
+                window.location.reload();
+            }
+            return;
+        }
+        _pendingHash = '';
 
         const url = new URL(window.location.href);
         const params = djustQueryParams(url.search);
@@ -16930,9 +17052,11 @@ window.djust.getActiveStreams = getActiveStreams;
 
         // Build new URL by merging params into current URL
         const newUrl = new URL(window.location.href);
-        for (const [k, v] of url.searchParams) {
-            newUrl.searchParams.set(k, v);
-        }
+        const patchKeys = new Set(url.searchParams.keys());
+        patchKeys.forEach((k) => {
+            newUrl.searchParams.delete(k);
+            url.searchParams.getAll(k).forEach((v) => newUrl.searchParams.append(k, v));
+        });
         if (patchValue.startsWith('/')) {
             newUrl.pathname = url.pathname;
         }
@@ -17164,7 +17288,7 @@ window.djust.getActiveStreams = getActiveStreams;
         // Only intercept paths the (auth-filtered) route map knows are LiveView
         // routes. Unknown paths (admin, plain Django views, routes the user
         // can't access) fall through to a normal navigation the server gates.
-        if (!resolveViewPath(url.pathname)) return;
+        if (!resolveLiveViewPath(url.pathname)) return;
         if (!isNavigationConnected()) return; // no transport → normal nav
 
         e.preventDefault();
@@ -17186,16 +17310,17 @@ window.djust.getActiveStreams = getActiveStreams;
                 }
                 return;
             }
-            window.history.pushState({ djust: true }, '', url.pathname + url.search);
+            window.history.pushState({ djust: true }, '', url.pathname + url.search + url.hash);
             _setRenderedPathname(url.pathname, url.search);
             liveViewWS.sendMessage({
                 type: 'url_change',
                 params: djustQueryParams(url.search),
                 uri: url.pathname + url.search,
             });
+            if (url.hash) _scrollToHash(url.hash);
         } else {
             // Cross-view → live_redirect over the existing WebSocket.
-            handleLiveRedirect({ path: url.pathname + url.search, replace: false });
+            handleLiveRedirect({ path: url.pathname + url.search + url.hash, replace: false });
         }
     }
 
@@ -17273,6 +17398,7 @@ window.djust.getActiveStreams = getActiveStreams;
     // Expose to djust namespace
     window.djust.navigation = {
         handleNavigation: handleNavigation,
+        scrollToPendingHash: scrollToPendingHash,
         bindDirectives: bindNavigationDirectives,
         resolveViewPath: resolveViewPath,
         updateAriaCurrent: updateAriaCurrent,
@@ -17914,7 +18040,21 @@ Object.defineProperty(window.djust, '_activeHooks', {
 //
 // ============================================================================
 
+// timer key -> {timer, field, value, el}
 const _modelDebounceTimers = new Map();
+
+/** Send every debounced dj-model edit still waiting, in the order it was made. */
+function flushModelUpdates() {
+    const waiting = Array.from(_modelDebounceTimers.values());
+    cancelModelUpdates();
+    waiting.forEach(({ field, value, el }) => _sendModelUpdate(field, value, el));
+}
+
+/** Drop them: the view they belong to is gone. */
+function cancelModelUpdates() {
+    _modelDebounceTimers.forEach(({ timer }) => clearTimeout(timer));
+    _modelDebounceTimers.clear();
+}
 
 /**
  * Parse dj-model attribute value and modifiers.
@@ -18003,7 +18143,8 @@ function _sendModelUpdate(field, value, el) {
     // Fast path: send directly via WebSocket (synchronous)
     const inst = window.djust.liveViewInstance;
     // The element addresses the event to the view it lives in (#3252).
-    if (inst && inst.sendEvent && inst.sendEvent('update_model', { field, value }, null, slotIdFor(el))) {
+    // While the page is being left only the HTTP path in handleEvent gets through.
+    if (!teardownEventTransport && inst && inst.sendEvent && inst.sendEvent('update_model', { field, value }, null, slotIdFor(el))) {
         return;
     }
     // Fallback: handleEvent (includes HTTP fallback, loading states)
@@ -18072,13 +18213,12 @@ function _bindModel(el) {
             // views binding the same field name must not drop each other's
             // pending update (#3355).
             const timerKey = `model:${slotIdFor(el) || ''}:${field}`;
-            if (_modelDebounceTimers.has(timerKey)) {
-                clearTimeout(_modelDebounceTimers.get(timerKey));
-            }
-            _modelDebounceTimers.set(timerKey, setTimeout(() => {
-                _sendModelUpdate(field, value, el);
+            clearTimeout(_modelDebounceTimers.get(timerKey)?.timer);
+            const timer = setTimeout(() => {
                 _modelDebounceTimers.delete(timerKey);
-            }, debounce));
+                _sendModelUpdate(field, value, el);
+            }, debounce);
+            _modelDebounceTimers.set(timerKey, { timer, field, value, el });
         } else {
             _sendModelUpdate(field, value, el);
         }
@@ -19402,10 +19542,10 @@ window.djust.bindModelElements = bindModelElements;
             return;
         }
 
-        // Auto-scroll target into view
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        // Scroll at once, not smoothly: the bubble is placed from the target's
+        // position in the next frame, long before a smooth scroll would end.
+        target.scrollIntoView({ behavior: 'instant', block: 'center' });
 
-        // Wait a tick for scroll to settle before positioning
         requestAnimationFrame(function() {
             const rect = target.getBoundingClientRect();
             const bubbleRect = bubble.getBoundingClientRect();
@@ -19839,23 +19979,35 @@ window.djust.bindModelElements = bindModelElements;
             return;
         }
 
-        // Recycle by clearing the shell and re-attaching the slice nodes.
-        // We reuse the real element references from `items` so frameworks /
-        // tests can rely on identity across scrolls.
-        shell.textContent = '';
-        const frag = document.createDocumentFragment();
         for (let i = start; i < end; i++) {
             // eslint-disable-next-line security/detect-object-injection
             const node = items[i];
             node.style.height = itemHeight + 'px';
             node.style.boxSizing = 'border-box';
-            frag.appendChild(node);
         }
-        shell.appendChild(frag);
+        attachSlice(shell, items.slice(start, end));
         shell.style.transform = 'translateY(' + (start * itemHeight) + 'px)';
 
         state.visibleStart = start;
         state.visibleEnd = end;
+    }
+
+    /**
+     * Make `rows` the shell's children, moving only what differs. The real
+     * nodes from the pool are used, and a row that stays in the window is
+     * never taken out of the document: that would drop its focus, the text
+     * being composed in it, and restart its iframe or video.
+     */
+    function attachSlice(shell, rows) {
+        const wanted = new Set(rows);
+        Array.from(shell.childNodes).forEach(node => {
+            if (!wanted.has(node)) shell.removeChild(node);
+        });
+        let at = shell.firstChild;
+        rows.forEach(node => {
+            if (node === at) at = at.nextSibling;
+            else shell.insertBefore(node, at);
+        });
     }
 
     function renderVariable(state) {
@@ -19892,8 +20044,7 @@ window.djust.bindModelElements = bindModelElements;
         const start = Math.max(0, firstVisible - overscan);
 
         // Attach slice nodes, register with the per-item observer.
-        shell.textContent = '';
-        const frag = document.createDocumentFragment();
+        attachSlice(shell, items.slice(start, end));
         // Disconnect + re-observe only items currently on-screen. Using a
         // single WeakMap (nodeToIndex) lets us update index bindings cheaply
         // when the slice shifts.
@@ -19910,7 +20061,6 @@ window.djust.bindModelElements = bindModelElements;
             // DO NOT set a fixed height — variable mode lets content size
             // itself, and ResizeObserver reports back.
             state.nodeToIndex.set(node, i);
-            frag.appendChild(node);
             if (state.itemObserver) {
                 try {
                     state.itemObserver.observe(node);
@@ -19937,7 +20087,6 @@ window.djust.bindModelElements = bindModelElements;
                 }
             }
         }
-        shell.appendChild(frag);
         // eslint-disable-next-line security/detect-object-injection
         shell.style.transform = 'translateY(' + offsets[start] + 'px)';
 
@@ -20100,6 +20249,8 @@ window.djust.bindModelElements = bindModelElements;
         // changed) falls into the `!state` → setup() branch below and is
         // re-virtualized fresh against the NEW content.
         reapStaleVirtualLists(scope);
+        // Do not keep the lists of replaced pages alive.
+        TRACKED.forEach(container => { if (!container.isConnected) TRACKED.delete(container); });
         const containers = scope.querySelectorAll
             ? scope.querySelectorAll('[dj-virtual]')
             : [];
@@ -20113,6 +20264,8 @@ window.djust.bindModelElements = bindModelElements;
                 // re-run setup against the fresh children instead of no-oping.
                 detachState(container, state);
                 setup(container);
+            } else {
+                TRACKED.add(container);
             }
         });
     }
@@ -20692,7 +20845,8 @@ window.djust.bindModelElements = bindModelElements;
             observer.observe(first);
             state.observedTop = first;
         }
-        if (state.bottomEvent && last && last !== state.observedBottom && last !== first) {
+        // A lone row is the bottom sentinel too, unless it already is the top one.
+        if (state.bottomEvent && last && last !== state.observedBottom && last !== state.observedTop) {
             observer.observe(last);
             state.observedBottom = last;
         }
@@ -20700,6 +20854,8 @@ window.djust.bindModelElements = bindModelElements;
 
     function initInfiniteScroll(root) {
         const scope = root || document;
+        // Do not keep the lists of replaced pages alive.
+        TRACKED.forEach(container => { if (!container.isConnected) TRACKED.delete(container); });
         const containers = scope.querySelectorAll
             ? scope.querySelectorAll('[dj-viewport-top], [dj-viewport-bottom]')
             : [];
@@ -20707,6 +20863,7 @@ window.djust.bindModelElements = bindModelElements;
             if (!STATE.has(container)) {
                 setup(container);
             } else {
+                TRACKED.add(container);
                 // Re-scan sentinels: children may have changed after VDOM morph.
                 observeSentinels(STATE.get(container));
             }
@@ -21259,9 +21416,15 @@ window.djust.bindModelElements = bindModelElements;
         return typeof value === 'number' && value > 0 ? value : undefined;
     }
 
+    // Whether replies are listened for. Without the listener a lookup can only
+    // time out, holding every Back navigation up for that long.
+    let _vdomReplies = false;
+    let _stateReplies = false;
+
     function initVdomCache() {
         if (!_swAvailable()) return;
         if (!navigator.serviceWorker) return;
+        _vdomReplies = true;
         navigator.serviceWorker.addEventListener('message', function (event) {
             const data = event.data;
             if (!data || data.type !== 'VDOM_CACHE_REPLY') return;
@@ -21285,6 +21448,7 @@ window.djust.bindModelElements = bindModelElements;
     function initStateSnapshot() {
         if (!_swAvailable()) return;
         if (!navigator.serviceWorker) return;
+        _stateReplies = true;
         navigator.serviceWorker.addEventListener('message', function (event) {
             const data = event.data;
             if (!data || data.type !== 'STATE_SNAPSHOT_REPLY') return;
@@ -21319,7 +21483,7 @@ window.djust.bindModelElements = bindModelElements;
 
     function lookupVdom(url) {
         return new Promise(function (resolve) {
-            const ctrl = _swController();
+            const ctrl = _vdomReplies && _swController();
             if (!ctrl) {
                 resolve({ hit: false, stale: false, html: null });
                 return;
@@ -21372,7 +21536,7 @@ window.djust.bindModelElements = bindModelElements;
 
     function lookupState(url) {
         return new Promise(function (resolve) {
-            const ctrl = _swController();
+            const ctrl = _stateReplies && _swController();
             if (!ctrl) {
                 resolve({ hit: false, view_slug: null, state_json: null });
                 return;
@@ -22281,7 +22445,7 @@ function _installDjStickyScrollFor(el) {
             _scrollToBottom(el);
         }
     });
-    observer.observe(el, { childList: true, subtree: true });
+    observer.observe(el, { childList: true, characterData: true, subtree: true });
 
     _djStickyObservers.set(el, { observer: observer, onScroll: onScroll });
 }

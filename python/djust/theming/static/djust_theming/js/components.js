@@ -73,6 +73,7 @@
 
     // ESC key to close topmost modal (delegated at document level)
     function handleModalEsc(e) {
+        if (liveViewOwnsPage()) return;
         if (e.key === 'Escape') {
             var modals = document.querySelectorAll('[data-theme-modal]');
             for (var i = modals.length - 1; i >= 0; i--) {
@@ -162,6 +163,7 @@
 
     // Click outside to close dropdowns
     function handleDropdownClickOutside(e) {
+        if (liveViewOwnsPage()) return;
         if (!e.target.closest('[data-theme-dropdown]')) {
             closeAllDropdowns();
         }
@@ -333,6 +335,10 @@
     // Initialization
     // =========================================================================
 
+    function liveViewOwnsPage() {
+        return !!document.querySelector('[dj-view]');
+    }
+
     function initAll(root) {
         // Not subject to the stand-down below: the nav is server-rendered on
         // every page and only ever moves on the client, which is exactly the
@@ -353,7 +359,7 @@
         // never has one. The theming gallery and the theme editor are plain
         // pages, so they keep this fallback; the catalogue's pages are
         // LiveViews, so they do not.
-        if (document.querySelector('[dj-view]')) return;
+        if (liveViewOwnsPage()) return;
 
         initModals(root);
         initDropdowns(root);

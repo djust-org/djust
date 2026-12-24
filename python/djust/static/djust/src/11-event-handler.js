@@ -298,7 +298,11 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
         const sent = Object.create(null);
         for (const key of Object.keys(generated)) {
             // eslint-disable-next-line security/detect-object-injection
-            if (named.has(key) || open) sent[key] = generated[key];
+            const value = generated[key];
+            // eslint-disable-next-line security/detect-object-injection
+            if (value === UNTICKED_BOX) { if (open && !named.has(key)) sent[key] = ''; }
+            // eslint-disable-next-line security/detect-object-injection
+            else if (named.has(key) || open) sent[key] = value;
         }
         // #4285: keys the framework stamped (a component's identity `name`) are
         // sent only when the handler declares them, like generated values.
@@ -360,7 +364,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
     // Snapshot before any await: teardown's scope ends after synchronous dispatch.
     const teardown = teardownEventTransport;
     if (teardown && teardown.collecting) {
-        teardown.pending.set(eventName, params);
+        collectTeardownEvent(eventName, params);
         return;
     }
     if (globalThis.djustDebug) {

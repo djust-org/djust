@@ -37,6 +37,7 @@ let teardownEventTransport = null;
 
 function cancelPendingRateLimits() {
     pendingElementRateLimits.forEach(wrapper => wrapper.cancel());
+    cancelModelUpdates();
     const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
     debounceTimers.forEach(state => clearTimeout(state.timerId));
     throttleState.forEach(state => clearTimeout(state.timeoutId));
@@ -48,20 +49,31 @@ function cancelPendingRateLimits() {
 
 function flushPendingRateLimits() {
     const previous = teardownEventTransport;
-    teardownEventTransport = { url: window.location.href, collecting: true, pending: new Map() };
+    teardownEventTransport = { url: window.location.href, collecting: true, pending: [] };
     try {
         // The handler gate may hold an older edit while its element wrapper
         // holds the newest one. Collect the older layer first, then replace
-        // it by event name instead of issuing racing HTTP requests for both.
+        // it (same event, same source) instead of issuing racing HTTP
+        // requests for both.
         flushHandlerRateLimit();
         Array.from(pendingElementRateLimits).forEach(wrapper => wrapper.flush());
+        flushModelUpdates();
         teardownEventTransport.collecting = false;
-        teardownEventTransport.pending.forEach((params, eventName) => {
+        teardownEventTransport.pending.forEach(([eventName, params]) => {
             window.djust.handleEvent(eventName, params, true);
         });
     } finally {
         teardownEventTransport = previous;
     }
+}
+
+/** Keep one event per source for the teardown send; a newer one replaces it. */
+function collectTeardownEvent(eventName, params) {
+    const pending = teardownEventTransport.pending;
+    const at = pending.findIndex(([name, held]) => name === eventName
+        && held?._targetElement === params?._targetElement && held?.field === params?.field);
+    if (at !== -1) pending.splice(at, 1);
+    pending.push([eventName, params]);
 }
 window.addEventListener('pagehide', flushPendingRateLimits);
 
@@ -288,12 +300,27 @@ function _handlerThrottleGate(eventName, params, dispatch, cfg) {
 function applyHandlerRateLimit(eventName, params, dispatch) {
     const cfg = _configFor(eventName);
     if (!cfg) return false;
+    if (cfg.debounce) _sendOtherSource(eventName, params, dispatch);
     // The last payload wins: the one it replaces is never sent, so its
     // optimistic local writes are undone.
     const replaced = _heldParams(eventName);
     const stop = _applyRateGate(eventName, params, dispatch, cfg);
     if (replaced && !isRateLimitPending(eventName, replaced)) window.djust._localBindings?.drop(replaced);
     return stop;
+}
+
+/**
+ * A debounce collapses a burst from ONE control. When another control calls the
+ * same handler (the next row's field, another field of an autosave form), the
+ * waiting call is a different edit: send it now rather than replace it.
+ */
+function _sendOtherSource(eventName, params, dispatch) {
+    const state = debounceTimers.get(eventName);
+    const held = state?.pendingData?._targetElement;
+    if (!held || !params?._targetElement || held === params._targetElement) return;
+    clearTimeout(state.timerId);
+    debounceTimers.delete(eventName);
+    dispatch(eventName, state.pendingData, true);
 }
 
 function _heldParams(eventName) {

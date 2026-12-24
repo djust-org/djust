@@ -133,7 +133,10 @@ describe('dj-if marker map per patch batch (#3014)', () => {
         expect(texts(ul)).toEqual(['item 0', 'dup']);
     });
 
-    it('markers inside an InsertChild node count for a later InsertSubtree probe', () => {
+    // The probe asks whether the TARGET element holds the block, as the server's
+    // own patch model does. A marker elsewhere can sit in an element the batch
+    // is about to replace, and skipping the insert for it lost the content.
+    it('a marker inside another element does not stop an InsertSubtree', () => {
         const ul = list(0);
         const result = _applyPatchBatch([
             {
@@ -152,7 +155,7 @@ describe('dj-if marker map per patch batch (#3014)', () => {
             },
         ], null);
         expect(result.failed).toBe(0);
-        expect(texts(ul)).toEqual(['inner']);
+        expect(texts(ul)).toEqual(['inner', 'dup']);
     });
 
     it('a MoveSubtree for a marker nobody has is still an idempotent success', () => {

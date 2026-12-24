@@ -317,23 +317,35 @@
             return;
         }
 
-        // Recycle by clearing the shell and re-attaching the slice nodes.
-        // We reuse the real element references from `items` so frameworks /
-        // tests can rely on identity across scrolls.
-        shell.textContent = '';
-        const frag = document.createDocumentFragment();
         for (let i = start; i < end; i++) {
             // eslint-disable-next-line security/detect-object-injection
             const node = items[i];
             node.style.height = itemHeight + 'px';
             node.style.boxSizing = 'border-box';
-            frag.appendChild(node);
         }
-        shell.appendChild(frag);
+        attachSlice(shell, items.slice(start, end));
         shell.style.transform = 'translateY(' + (start * itemHeight) + 'px)';
 
         state.visibleStart = start;
         state.visibleEnd = end;
+    }
+
+    /**
+     * Make `rows` the shell's children, moving only what differs. The real
+     * nodes from the pool are used, and a row that stays in the window is
+     * never taken out of the document: that would drop its focus, the text
+     * being composed in it, and restart its iframe or video.
+     */
+    function attachSlice(shell, rows) {
+        const wanted = new Set(rows);
+        Array.from(shell.childNodes).forEach(node => {
+            if (!wanted.has(node)) shell.removeChild(node);
+        });
+        let at = shell.firstChild;
+        rows.forEach(node => {
+            if (node === at) at = at.nextSibling;
+            else shell.insertBefore(node, at);
+        });
     }
 
     function renderVariable(state) {
@@ -370,8 +382,7 @@
         const start = Math.max(0, firstVisible - overscan);
 
         // Attach slice nodes, register with the per-item observer.
-        shell.textContent = '';
-        const frag = document.createDocumentFragment();
+        attachSlice(shell, items.slice(start, end));
         // Disconnect + re-observe only items currently on-screen. Using a
         // single WeakMap (nodeToIndex) lets us update index bindings cheaply
         // when the slice shifts.
@@ -388,7 +399,6 @@
             // DO NOT set a fixed height — variable mode lets content size
             // itself, and ResizeObserver reports back.
             state.nodeToIndex.set(node, i);
-            frag.appendChild(node);
             if (state.itemObserver) {
                 try {
                     state.itemObserver.observe(node);
@@ -415,7 +425,6 @@
                 }
             }
         }
-        shell.appendChild(frag);
         // eslint-disable-next-line security/detect-object-injection
         shell.style.transform = 'translateY(' + offsets[start] + 'px)';
 
@@ -578,6 +587,8 @@
         // changed) falls into the `!state` → setup() branch below and is
         // re-virtualized fresh against the NEW content.
         reapStaleVirtualLists(scope);
+        // Do not keep the lists of replaced pages alive.
+        TRACKED.forEach(container => { if (!container.isConnected) TRACKED.delete(container); });
         const containers = scope.querySelectorAll
             ? scope.querySelectorAll('[dj-virtual]')
             : [];
@@ -591,6 +602,8 @@
                 // re-run setup against the fresh children instead of no-oping.
                 detachState(container, state);
                 setup(container);
+            } else {
+                TRACKED.add(container);
             }
         });
     }

@@ -923,6 +923,33 @@ async function _handleDjClick(element, e) {
     await handleEvent(parsed.name, params);
 }
 
+const _copyClassTimers = new WeakMap();
+const _copyFeedback = new WeakMap();
+
+/**
+ * Show `text` in place of a dj-copy element's content for a moment. The child
+ * nodes themselves are kept and put back, so an icon survives, and a second
+ * copy while the text shows only restarts the clock.
+ */
+function _showCopyFeedback(element, text) {
+    const showing = _copyFeedback.get(element);
+    if (showing) clearTimeout(showing.timer);
+    const intact = showing && element.childNodes.length === 1
+        && element.firstChild === showing.node && showing.node.data === showing.text;
+    const nodes = intact ? showing.nodes : Array.from(element.childNodes);
+    const node = document.createTextNode(text);
+    element.replaceChildren(node);
+    const state = { nodes, node, text };
+    state.timer = setTimeout(function() {
+        _copyFeedback.delete(element);
+        // An update that rewrote the content meanwhile is newer than ours.
+        if (element.childNodes.length === 1 && element.firstChild === node && node.data === text) {
+            element.replaceChildren(...nodes);
+        }
+    }, 1500);
+    _copyFeedback.set(element, state);
+}
+
 /**
  * Handle dj-copy — client-side clipboard copy (no server round-trip).
  * @param {HTMLElement} element - Element with dj-copy attribute
@@ -951,13 +978,12 @@ function _handleDjCopy(element, e) {
         // CSS class feedback: add class and remove after 2s
         const cssClass = element.getAttribute('dj-copy-class') || 'dj-copied';
         element.classList.add(cssClass);
-        setTimeout(function() { element.classList.remove(cssClass); }, 2000);
+        clearTimeout(_copyClassTimers.get(element));
+        _copyClassTimers.set(element, setTimeout(function() { element.classList.remove(cssClass); }, 2000));
 
         // Text feedback: custom or default "Copied!"
         const feedbackText = element.getAttribute('dj-copy-feedback') || 'Copied!';
-        const original = element.textContent;
-        element.textContent = feedbackText;
-        setTimeout(function() { element.textContent = original; }, 1500);
+        _showCopyFeedback(element, feedbackText);
 
         // Optional server event for analytics. It carries no owner context,
         // so the server runs it on the page's view: a strict handler there
@@ -1015,11 +1041,18 @@ function _changeValue(field) {
 const _SUBMITTER_NAME = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 const _SUBMITTER_RESERVED = ['event', 'params', 'component_id', 'view_id', 'csrfmiddlewaretoken', ...UNSAFE_KEYS];
 
+/** What `_submitParams` gives a lone checkbox that is not ticked. */
+const UNTICKED_BOX = Symbol('unticked');
+
 /**
  * The fields of a dj-submit form as event params (#3959, #3958): a repeated
  * name is a list in document order, a checkbox group and a <select multiple>
  * are lists even when one or no value is selected (an absent name would leave
- * the server's earlier list in place), everything else stays scalar. With
+ * the server's earlier list in place), everything else stays scalar. A lone
+ * checkbox that is not ticked is UNTICKED_BOX, which the binder turns into an
+ * empty string for a ** catch-all only (`submit_form`, the wizard: an absent
+ * name would leave the saved value ticked); a handler that names the field
+ * gets its own default. With
  * `submitter`, the pressed button's own name=value is a field too, as on a
  * native post.
  */
@@ -1029,14 +1062,14 @@ function _submitParams(form, submitter) {
         && _SUBMITTER_NAME.test(submitter.name) && !_SUBMITTER_RESERVED.includes(submitter.name)) {
         data.append(submitter.name, submitter.value);
     }
-    const boxes = new Set();
+    const boxes = new Map();
     const multi = new Set();
     for (const field of form.elements) {
         if (!field.name) continue;
         if (field.type === 'select-multiple') multi.add(field.name);
         else if (field.type === 'checkbox') {
             if (boxes.has(field.name)) multi.add(field.name);
-            boxes.add(field.name);
+            boxes.set(field.name, field);
         }
     }
     const entries = Array.from(new Set(data.keys()), name => {
@@ -1044,6 +1077,9 @@ function _submitParams(form, submitter) {
         return [name, all.length > 1 || multi.has(name) ? all : all[0]];
     });
     for (const name of multi) if (!data.has(name)) entries.push([name, []]);
+    for (const [name, box] of boxes) {
+        if (!multi.has(name) && !data.has(name) && !box.matches(':disabled')) entries.push([name, UNTICKED_BOX]);
+    }
     return Object.fromEntries(entries);
 }
 
@@ -1409,6 +1445,9 @@ function installDelegatedListeners(root) {
         }
         const clickEl = e.target.closest('[dj-click]');
         if (clickEl) {
+            // Before the wrapper: a debounced or dropped click must not follow
+            // the link or submit the form either.
+            e.preventDefault();
             // Rate-limit per element using WeakMap
             const rawHandler = function(ev) { return _handleDjClick(clickEl, ev); };
             const wrapped = _getOrCreateRateLimitedHandler(_clickRateLimitState, clickEl, 'click', rawHandler);
@@ -2256,6 +2295,7 @@ function _flushPendingEdits(debounceOnly = false) {
     Array.from(pendingElementRateLimits).forEach((wrapper) => {
         if (wrapper._djustDebounced && _editRateLimitWrappers.has(wrapper)) wrapper.flush();
     });
+    flushModelUpdates();
     flushHandlerRateLimit(debounceOnly);
 }
 
@@ -2412,6 +2452,8 @@ function reinitAfterDOMUpdate(scope, changes) {
     // guard is a JS property on the element, never a DOM attribute a morph
     // would strip, so an unchanged input is skipped on every pass.
     if (window.djust.bindModelElements) window.djust.bindModelElements(scope || document, scoped);
+    // A lazy view this update inserted; the ones in the first page are found at init.
+    if (window.djustInitialized) window.djust.lazyHydration?.registerNew(scope, scoped);
 
     // htmx wires only the HTML it loads itself: hand it what this update
     // inserted, and the elements whose hx-* attributes it changed.

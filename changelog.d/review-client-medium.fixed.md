@@ -1,0 +1,18 @@
+- **Twenty browser-client bugs found in a full code review**
+  - A socket still connecting when the page navigates away no longer marks the next page connected; it is closed when it opens.
+  - A debounced `dj-click` on a link or submit button no longer follows the link or submits the form.
+  - `dj-copy` puts the element's own content back (icons included), also when it is clicked twice, and keeps what the server rendered meanwhile.
+  - A lazy view asked for while the first connection failed mounts on the next one, and one inserted by an update is registered.
+  - Auto-navigated links keep their `#anchor` and scroll to it; links to pages that are not LiveViews are left to the browser.
+  - `dj-patch`, `live_patch` and `live_redirect` keep every value of a repeated query key.
+  - Back loads the page again when no connection can answer it, instead of leaving the old one under the new address.
+  - Without the service-worker cache options, Back no longer waits up to a second for answers that cannot come.
+  - A `dj-loading.show` indicator stays hidden after an update that dropped its inline style.
+  - A debounced `dj-model` edit is sent before the click or submit that follows it and when the page is left.
+  - A handler with `@debounce` that is shared by several controls no longer drops the first control's edit when the next one calls it.
+  - `dj-virtual` rows that stay in view keep their focus while scrolling, and lists that left the page are released.
+  - `dj-viewport-bottom` works for a list with one row.
+  - The tour bubble is placed where its target ends up, and `dj-sticky-scroll` follows text that grows in place.
+  - Data-table arrow keys leave a field being edited alone, and the theme's modal and dropdown scripts stand down on LiveView pages.
+  - `{% if %}` content no longer vanishes when an element without a `dj-key` is inserted before the one that holds it.
+  - Unticking a lone checkbox in a form that only submits is saved. A `dj-submit` handler with a `**` parameter (`submit_form` and the wizard included) now receives the unticked box as `""`, where the name used to be missing; test the value, not `"name" in form_data`. A handler that names the field still gets its own default.

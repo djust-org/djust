@@ -551,6 +551,12 @@ class LiveViewWebSocket {
         if (findPageViewContainer()?.getAttribute('dj-view')) this._beginPageMount();
 
         this.ws.onopen = (_event) => {
+            // Discarded by a navigation while it was still connecting: the page
+            // has another socket now, or none.
+            if (this.ws !== socket) {
+                socket.close();
+                return;
+            }
             if (globalThis.djustDebug) console.log('[LiveView] WebSocket connected');
             if (rootFallback && !this._wsRootAdopted) {
                 // #3186: the host root answered where the prefixed path did not,
@@ -592,6 +598,8 @@ class LiveViewWebSocket {
                 document.dispatchEvent(new CustomEvent('djust:ws-reconnected'));
             }
             this.stats.connectedAt = Date.now();
+            // Lazy views that asked for a connection, on whichever attempt opened.
+            window.djust.lazyHydration?.connected();
         };
 
         this.ws.onclose = (event) => {
@@ -905,6 +913,7 @@ class LiveViewWebSocket {
 
                 // Finish page loading bar on mount
                 if (window.djust.pageLoading) window.djust.pageLoading.finish();
+                if (data.view === this.primaryViewPath) window.djust.navigation?.scrollToPendingHash();
 
                 // Initialize VDOM version from mount response (critical for patch generation)
                 if (data.version !== undefined) {
