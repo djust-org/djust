@@ -167,7 +167,7 @@ class AdminFormMixin(FormMixin):
                     try:
                         add(queryset.filter(**{f"{key}__in": missing}))
                     except (TypeError, ValueError, OverflowError, forms.ValidationError):
-                        logger.debug("Not a value of %s", field_name, exc_info=True)
+                        logger.debug("Not a value of %s", field_name)
                 return [{"value": value, "label": label} for value, label in options.items()]
         except Exception:
             logger.debug("Failed to get field options for %s", field_name, exc_info=True)
