@@ -14,7 +14,9 @@ depends on the allocator, the machine and what else ran in the process:
   ``size_of``, the same on every machine.
 
 An instance's attributes are sized as an ordinary dict of as many entries
-(:func:`_plain_copy`), so a number does not depend on what ran before it.
+(:func:`_plain_copy`), and the fingerprints' object serials start past the ints
+CPython shares (:func:`_pass_the_shared_ints`), so a number does not depend on
+what ran before it.
 
 Both are lower bounds on what the allocators hold (block rounding, free lists)
 and neither is a clock or a resident-set reading, so a test can assert on the
@@ -325,6 +327,20 @@ async def mount_recorded(view_class: type, session_key: str, recorded: Recorded)
     return comm, frame
 
 
+def _pass_the_shared_ints() -> None:
+    """Move the object serials of the fingerprints past CPython's cached ints.
+
+    An int up to 256 is one object for the whole process, so a fingerprint that
+    holds such a serial costs nothing when the state holds the same number and
+    28 bytes when it does not. The serials count up as tests run, so without
+    this the size of the baseline followed the test order.
+    """
+    from djust import change_detection
+
+    while next(change_detection._serials) <= 256:
+        pass
+
+
 async def measure(
     view_class: type,
     events: Iterable[Tuple[str, Optional[Dict[str, Any]]]] = (),
@@ -337,6 +353,7 @@ async def measure(
     """
     from . import _per_turn_harness as harness
 
+    _pass_the_shared_ints()
     recorded = Recorded()
     key = await harness.new_session_key_async()
     with harness.ws_settings(module or view_class.__module__):
