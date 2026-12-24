@@ -65,7 +65,7 @@ class Gauge(Component):
             if self.show_value
             else ""
         )
-        e_label = html.escape(self.label)
+        e_label = html.escape(str(self.label))
         label_html = f'<div class="gauge-label">{e_label}</div>' if self.label else ""
         return (
             # The box's size is a class (`gauge--sm` / `--md` / `--lg`), not an

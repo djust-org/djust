@@ -132,7 +132,7 @@ class Alert(Component):
         if self.icon:
             parts.append(f'<span class="dj-alert-icon">{conditional_escape(self.icon)}</span>')
 
-        parts.append(f'<span class="dj-alert-message">{html.escape(self.message)}</span>')
+        parts.append(f'<span class="dj-alert-message">{html.escape(str(self.message))}</span>')
 
         if self.dismissible:
             dismiss_attrs = ['class="dj-alert-dismiss"', 'aria-label="Dismiss"']

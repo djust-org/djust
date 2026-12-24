@@ -94,8 +94,8 @@ class CurrencyInput(Component):
     def _render_custom(self) -> str:
         e_name = html_mod.escape(self.name)
         e_currency = html_mod.escape(self.currency)
-        e_symbol = html_mod.escape(self.symbol)
-        e_value = html_mod.escape(self.value)
+        e_symbol = html_mod.escape(str(self.symbol))
+        e_value = html_mod.escape(str(self.value))
 
         cls = "dj-currency-input"
         if self.error:
@@ -115,11 +115,11 @@ class CurrencyInput(Component):
             req = ' <span class="form-required">*</span>' if self.required else ""
             label_html = (
                 f'<label class="form-label" for="{e_name}">'
-                f"{html_mod.escape(self.label)}{req}</label>"
+                f"{html_mod.escape(str(self.label))}{req}</label>"
             )
 
         error_html = (
-            f'<span class="form-error-message" role="alert">{html_mod.escape(self.error)}</span>'
+            f'<span class="form-error-message" role="alert">{html_mod.escape(str(self.error))}</span>'
             if self.error
             else ""
         )
@@ -130,7 +130,7 @@ class CurrencyInput(Component):
             f'<div class="dj-currency-input__control">'
             f'<span class="dj-currency-input__symbol">{e_symbol}</span>'
             f'<input type="number" name="{e_name}" id="{e_name}" '
-            f'value="{e_value}" placeholder="{html_mod.escape(self.placeholder)}" '
+            f'value="{e_value}" placeholder="{html_mod.escape(str(self.placeholder))}" '
             f'step="{html_mod.escape(str(self.step))}"{min_attr}{max_attr} '
             f'data-currency="{e_currency}" '
             f"{event_attr}"

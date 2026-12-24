@@ -100,7 +100,7 @@ class StatusIndicator(Component):
         label_html = ""
         if self.label:
             label_html = (
-                f'<span class="dj-status-indicator__label">{html.escape(self.label)}</span>'
+                f'<span class="dj-status-indicator__label">{html.escape(str(self.label))}</span>'
             )
 
         role = ' role="status"' if self.live else ""

@@ -82,7 +82,7 @@ class Spinner(Component):
         class_str = " ".join(classes)
 
         sr_label = ""
-        e_label = html.escape(self.label) if self.label else ""
+        e_label = html.escape(str(self.label)) if self.label else ""
         if self.label:
             # `sr-only`, not `dj-sr-only`. The utility is defined once, without
             # the `dj-` prefix, in `djust_components/components.css` — and every

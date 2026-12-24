@@ -76,8 +76,8 @@ class CookieConsent(Component):
             classes.append(html.escape(self.custom_class))
         class_str = " ".join(classes)
 
-        e_msg = html.escape(self.message)
-        e_accept_label = html.escape(self.accept_label)
+        e_msg = html.escape(str(self.message))
+        e_accept_label = html.escape(str(self.accept_label))
 
         privacy_html = ""
         if self.privacy_url:
@@ -90,7 +90,7 @@ class CookieConsent(Component):
         ]
 
         if self.show_reject and self.reject_event:
-            e_reject_label = html.escape(self.reject_label)
+            e_reject_label = html.escape(str(self.reject_label))
             buttons.append(
                 f'<button class="dj-cookie-consent__reject" '
                 f"{self.event_attrs(self.reject_event)}>{e_reject_label}</button>"

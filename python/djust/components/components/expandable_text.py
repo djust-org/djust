@@ -86,9 +86,9 @@ class ExpandableText(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
 
-        e_text = html.escape(self.text)
-        e_more = html.escape(self.more_label)
-        e_less = html.escape(self.less_label)
+        e_text = html.escape(str(self.text))
+        e_more = html.escape(str(self.more_label))
+        e_less = html.escape(str(self.less_label))
         max_lines = int(self.max_lines)
 
         if self.expanded:

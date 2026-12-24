@@ -43,8 +43,8 @@ class CopyButton(Component):
 
     def _render_custom(self) -> str:
         """Render the copybutton HTML."""
-        e_text = html.escape(self.text)
-        e_label = html.escape(self.label)
+        e_text = html.escape(str(self.text))
+        e_label = html.escape(str(self.label))
         e_variant = html.escape(self.variant)
         e_size = html.escape(self.size)
         cls = f"btn btn-{e_variant} btn-{e_size} copy-btn"

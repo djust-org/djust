@@ -112,5 +112,6 @@ def test_rust_tag_handler_theme_css_link_ignores_unregistered_pack_cookie():
 def test_theme_css_view_etag_uses_resolved_pack():
     from djust.theming.views import _css_etag
 
-    assert _css_etag(_request(djust_theme_pack=ODD_PACK)).endswith("-None")
-    assert _css_etag(_request(djust_theme_pack="djust")).endswith("-djust")
+    no_pack = _css_etag(_request())
+    assert _css_etag(_request(djust_theme_pack=ODD_PACK)) == no_pack
+    assert _css_etag(_request(djust_theme_pack="djust")) != no_pack

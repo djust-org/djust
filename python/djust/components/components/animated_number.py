@@ -90,7 +90,7 @@ class AnimatedNumber(Component):
         else:
             formatted = f"{int(val):,}"
         if self.separator != ",":
-            formatted = formatted.replace(",", self.separator)
+            formatted = formatted.replace(",", str(self.separator))
         return formatted
 
     def _render_custom(self) -> str:
@@ -115,7 +115,7 @@ class AnimatedNumber(Component):
             decimals = 0
 
         formatted = html.escape(self._format_number(val))
-        e_sep = html.escape(self.separator)
+        e_sep = html.escape(str(self.separator))
 
         prefix_html = ""
         if e_prefix:

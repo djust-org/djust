@@ -88,7 +88,7 @@ class PromptEditor(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
 
-        e_placeholder = html.escape(self.placeholder)
+        e_placeholder = html.escape(str(self.placeholder))
         template = self.template or ""
         e_template = html.escape(template)
 

@@ -15,14 +15,14 @@ so that ``%`` formatting does not consume them.
 VIEWS_PY_TEMPLATE = """\
 \"\"\"LiveView for %(app_name)s %(model_name)s CRUD.\"\"\"
 
-%(q_import)s\
+%(q_import)s%(form_import)s\
 from djust import LiveView
 from djust.decorators import event_handler
 
 from .models import %(model_name)s
 
 
-class %(view_class)s(LiveView):
+%(form_class)sclass %(view_class)s(LiveView):
     template_name = "%(app_name)s/%(model_slug)s_list.html"
 
     # Explicit exposure: the template gets only what get_context_data()
@@ -33,6 +33,7 @@ class %(view_class)s(LiveView):
     def mount(self, request, **kwargs):
         self.search_query = ""
         self.selected = None
+        self.form_errors = []
         self._compute()
 
     def _compute(self):
@@ -70,13 +71,13 @@ class %(view_class)s(LiveView):
         self._compute()
 
     @event_handler()
-    def create(self, %(create_params)s**kwargs):
+    def create(self, **form_data):
         \"\"\"Create a new %(model_name)s.\"\"\"
 %(create_body)s\
         self._compute()
 
     @event_handler()
-    def update(self, item_id: int = 0, %(update_params)s**kwargs):
+    def update(self, item_id: int = 0, **form_data):
         \"\"\"Update an existing %(model_name)s.\"\"\"
 %(update_body)s\
         self._compute()
@@ -89,6 +90,7 @@ class %(view_class)s(LiveView):
             "selected": self.selected,
             "search_query": self.search_query,
             "item_count": self.item_count,
+            "form_errors": self.form_errors,
         }
 """
 
@@ -99,20 +101,21 @@ class %(view_class)s(LiveView):
 VIEWS_PY_API_TEMPLATE = """\
 \"\"\"LiveView JSON API for %(app_name)s %(model_name)s.\"\"\"
 
-%(q_import)s\
+%(q_import)s%(form_import)s\
 from djust import LiveView
 from djust.decorators import event_handler
 
 from .models import %(model_name)s
 
 
-class %(view_class)s(LiveView):
+%(form_class)sclass %(view_class)s(LiveView):
     \"\"\"JSON API for %(model_name)s CRUD.\"\"\"
 
     exposure_policy = "explicit"
 
     def mount(self, request, **kwargs):
         self.search_query = ""
+        self.form_errors = []
         self._compute()
 
     def _compute(self):
@@ -130,7 +133,7 @@ class %(view_class)s(LiveView):
         self._compute()
 
     @event_handler()
-    def create(self, %(create_params)s**kwargs):
+    def create(self, **form_data):
         \"\"\"Create a new %(model_name)s.\"\"\"
 %(create_body)s\
         self._compute()
@@ -147,6 +150,7 @@ class %(view_class)s(LiveView):
             "items": self.items,
             "search_query": self.search_query,
             "item_count": self.item_count,
+            "form_errors": self.form_errors,
         }
 """
 
@@ -198,6 +202,10 @@ LIST_TEMPLATE = """\
                placeholder="Search %(model_display_plural_lower)s..."
                class="w-full px-4 py-2 rounded-lg bg-surface-800 border border-white/10 text-gray-200 placeholder-gray-500 focus:outline-none focus:border-indigo-500">
     </div>
+
+    {%% for error in form_errors %%}
+    <p class="text-red-400 text-sm mb-2" role="alert">{{ error }}</p>
+    {%% endfor %%}
 
     <!-- Create form -->
     <form dj-submit="create" class="glass rounded-lg p-4 mb-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -396,7 +404,7 @@ FORM_INPUT_MAP = {
     "fk": (
         "        <div>\n"
         '            <label class="block text-sm text-gray-400 mb-1">%(label)s</label>\n'
-        '            <input type="number" name="%(name)s_id" placeholder="%(label)s ID"\n'
+        '            <input type="number" name="%(name)s" placeholder="%(label)s ID"\n'
         '                   class="w-full px-3 py-2 rounded-lg bg-surface-800 border'
         " border-white/10 text-gray-200 placeholder-gray-500"
         ' focus:outline-none focus:border-indigo-500">\n'
@@ -521,7 +529,7 @@ SHOW_FIELD_MAP = {
     "fk": (
         "                <div>\n"
         '                    <label class="block text-sm text-gray-400 mb-1">%(label)s</label>\n'
-        '                    <input type="number" name="%(name)s_id"'
+        '                    <input type="number" name="%(name)s"'
         ' value="{{ selected.%(name)s_id }}"\n'
         '                           class="w-full px-3 py-2 rounded-lg bg-surface-800'
         " border border-white/10 text-gray-200"

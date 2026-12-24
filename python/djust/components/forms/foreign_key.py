@@ -152,9 +152,9 @@ class ForeignKeySelect(LiveComponent):
         }
 
     @event_handler()
-    def search(self, query: str) -> None:
+    def search(self, value: str = "") -> None:
         """Handle search input (called from template)."""
-        self.search_query = query
+        self.search_query = value
         self.trigger_update()
 
     @event_handler()
@@ -222,7 +222,7 @@ class ForeignKeySelect(LiveComponent):
             f'class="{" ".join(select_classes)}"',
             f'id="{attr_text(select_id)}"',
             f'name="{attr_text(self.name)}"',
-            f'dj-change="select(value)" data-component-id="{attr_text(self.component_id)}"',
+            f'dj-change="select" data-component-id="{attr_text(self.component_id)}"',
         ]
         if self.required:
             attrs.append("required")
@@ -232,7 +232,7 @@ class ForeignKeySelect(LiveComponent):
         # Searchable wrapper
         if self.searchable:
             html += '<div class="position-relative">'
-            html += f'<input type="text" class="form-control mb-1" placeholder="Search..." value="{attr_text(self.search_query)}" dj-input="search(value)" data-component-id="{attr_text(self.component_id)}">'
+            html += f'<input type="text" class="form-control mb-1" placeholder="Search..." value="{attr_text(self.search_query)}" dj-input="search" data-component-id="{attr_text(self.component_id)}">'
 
         html += f"<select {' '.join(attrs)}>"
 
@@ -308,7 +308,7 @@ class ForeignKeySelect(LiveComponent):
             f'class="{" ".join(select_classes)}"',
             f'id="{attr_text(select_id)}"',
             f'name="{attr_text(self.name)}"',
-            f'dj-change="select(value)" data-component-id="{attr_text(self.component_id)}"',
+            f'dj-change="select" data-component-id="{attr_text(self.component_id)}"',
         ]
         if self.required:
             attrs.append("required")
@@ -318,7 +318,7 @@ class ForeignKeySelect(LiveComponent):
         # Searchable input
         if self.searchable:
             html += '<div class="relative">'
-            html += f'<input type="text" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm mb-1" placeholder="Search..." value="{attr_text(self.search_query)}" dj-input="search(value)" data-component-id="{attr_text(self.component_id)}">'
+            html += f'<input type="text" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm mb-1" placeholder="Search..." value="{attr_text(self.search_query)}" dj-input="search" data-component-id="{attr_text(self.component_id)}">'
 
         html += f"<select {' '.join(attrs)}>"
 
@@ -447,21 +447,41 @@ class ManyToManySelect(LiveComponent):
 
         return options
 
+    @staticmethod
+    def _as_key(value: Any) -> Any:
+        """An int for consistency with model PKs, else *value* itself (a UUID, a string PK)."""
+        try:
+            return int(value)
+        except (ValueError, TypeError):
+            return value
+
     @event_handler()
     def toggle(self, value: Any) -> None:
         """Toggle selection of a value."""
-        # Try to convert to int for consistency with model PKs.
-        # If conversion fails, use the original value (e.g., UUID, string PK).
-        try:
-            value = int(value)
-        except (ValueError, TypeError):
-            pass  # Keep original value if not convertible to int
+        value = self._as_key(value)
+        self._set_values(
+            [v for v in self.values if v != value]
+            if value in self.values
+            else self.values + [value]
+        )
 
-        if value in self.values:
-            self.values = [v for v in self.values if v != value]
-        else:
-            self.values = self.values + [value]
+    @event_handler()
+    def set_checked(self, value: Any, key: Any) -> None:
+        """A checkbox changed: *value* is its new state, *key* the option's value."""
+        rest = [v for v in self.values if str(v) != str(key)]
+        self._set_values([*rest, self._as_key(key)] if value else rest)
 
+    @event_handler()
+    def select(self, value: Any) -> None:
+        """The multi-select changed: *value* lists the options now selected in it."""
+        chosen = value if isinstance(value, (list, tuple)) else [value] if value else []
+        # A selected value the list does not show (a search, ``max_options``) stays.
+        drawn = {str(opt["value"]) for opt in self.get_options()}
+        rest = [v for v in self.values if str(v) not in drawn]
+        self._set_values(rest + [self._as_key(v) for v in chosen])
+
+    def _set_values(self, values: List[Any]) -> None:
+        self.values = values
         if self.on_change:
             self.on_change(self.values)
 
@@ -485,9 +505,9 @@ class ManyToManySelect(LiveComponent):
         }
 
     @event_handler()
-    def search(self, query: str) -> None:
+    def search(self, value: str = "") -> None:
         """Handle search input."""
-        self.search_query = query
+        self.search_query = value
         self.trigger_update()
 
     @event_handler()
@@ -538,7 +558,7 @@ class ManyToManySelect(LiveComponent):
 
         # Search input
         if self.searchable:
-            html += f'<input type="text" class="form-control form-control-sm mb-2" placeholder="Search..." value="{attr_text(self.search_query)}" dj-input="search(value)" data-component-id="{attr_text(self.component_id)}">'
+            html += f'<input type="text" class="form-control form-control-sm mb-2" placeholder="Search..." value="{attr_text(self.search_query)}" dj-input="search" data-component-id="{attr_text(self.component_id)}">'
 
         # Applied by the client, not a `style=` a strict CSP refuses (#3979).
         html += f'<div class="border rounded p-2"{style_attrs(max_height="200px", overflow_y="auto", css="max-height: {}; overflow-y: {};")}>'
@@ -549,7 +569,7 @@ class ManyToManySelect(LiveComponent):
             html += f"""
             <div class="form-check">
                 <input type="checkbox" class="form-check-input" id="{attr_text(self.name)}_{attr_text(opt["value"])}"
-                       {checked} {disabled} dj-click="toggle({attr_text(opt["value"])})" data-component-id="{attr_text(self.component_id)}">
+                       {checked} {disabled} dj-change="set_checked" dj-value-key="{attr_text(opt["value"])}" data-component-id="{attr_text(self.component_id)}">
                 <label class="form-check-label" for="{attr_text(self.name)}_{attr_text(opt["value"])}">{conditional_escape(opt["label"])}</label>
             </div>
             """
@@ -583,7 +603,7 @@ class ManyToManySelect(LiveComponent):
             html += f'<label class="block text-sm font-medium text-gray-700 mb-1">{conditional_escape(self.label)}{required_mark}</label>'
 
         if self.searchable:
-            html += f'<input type="text" class="block w-full rounded-md border-gray-300 shadow-sm text-sm mb-2" placeholder="Search..." value="{attr_text(self.search_query)}" dj-input="search(value)" data-component-id="{attr_text(self.component_id)}">'
+            html += f'<input type="text" class="block w-full rounded-md border-gray-300 shadow-sm text-sm mb-2" placeholder="Search..." value="{attr_text(self.search_query)}" dj-input="search" data-component-id="{attr_text(self.component_id)}">'
 
         html += '<div class="border border-gray-300 rounded-md p-2 max-h-48 overflow-y-auto">'
 
@@ -593,7 +613,7 @@ class ManyToManySelect(LiveComponent):
             html += f"""
             <div class="flex items-center mb-1">
                 <input type="checkbox" class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                       id="{attr_text(self.name)}_{attr_text(opt["value"])}" {checked} {disabled} dj-click="toggle({attr_text(opt["value"])})" data-component-id="{attr_text(self.component_id)}">
+                       id="{attr_text(self.name)}_{attr_text(opt["value"])}" {checked} {disabled} dj-change="set_checked" dj-value-key="{attr_text(opt["value"])}" data-component-id="{attr_text(self.component_id)}">
                 <label class="ml-2 text-sm text-gray-700" for="{attr_text(self.name)}_{attr_text(opt["value"])}">{conditional_escape(opt["label"])}</label>
             </div>
             """
@@ -633,11 +653,11 @@ class ManyToManySelect(LiveComponent):
 
         disabled = "disabled" if self.disabled else ""
 
-        html += f'<select class="{" ".join(select_classes)}" id="{attr_text(select_id)}" name="{attr_text(self.name)}" multiple size="5" {disabled}>'
+        html += f'<select class="{" ".join(select_classes)}" id="{attr_text(select_id)}" name="{attr_text(self.name)}" multiple size="5" dj-change="select" data-component-id="{attr_text(self.component_id)}" {disabled}>'
 
         for opt in options:
             selected = "selected" if opt["selected"] else ""
-            html += f'<option value="{attr_text(opt["value"])}" {selected} dj-click="toggle({attr_text(opt["value"])})" data-component-id="{attr_text(self.component_id)}">{conditional_escape(opt["label"])}</option>'
+            html += f'<option value="{attr_text(opt["value"])}" {selected}>{conditional_escape(opt["label"])}</option>'
 
         html += "</select>"
 
@@ -674,11 +694,11 @@ class ManyToManySelect(LiveComponent):
 
         disabled = "disabled" if self.disabled else ""
 
-        html += f'<select class="{" ".join(select_classes)}" id="{attr_text(select_id)}" name="{attr_text(self.name)}" multiple size="5" {disabled}>'
+        html += f'<select class="{" ".join(select_classes)}" id="{attr_text(select_id)}" name="{attr_text(self.name)}" multiple size="5" dj-change="select" data-component-id="{attr_text(self.component_id)}" {disabled}>'
 
         for opt in options:
             selected = "selected" if opt["selected"] else ""
-            html += f'<option value="{attr_text(opt["value"])}" {selected} dj-click="toggle({attr_text(opt["value"])})" data-component-id="{attr_text(self.component_id)}">{conditional_escape(opt["label"])}</option>'
+            html += f'<option value="{attr_text(opt["value"])}" {selected}>{conditional_escape(opt["label"])}</option>'
 
         html += "</select>"
 

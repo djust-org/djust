@@ -43,9 +43,9 @@ class PageHeader(Component):
         cls = "dj-page-header"
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
-        e_title = html.escape(self.title)
-        e_subtitle = html.escape(self.subtitle)
-        e_description = html.escape(self.description)
+        e_title = html.escape(str(self.title))
+        e_subtitle = html.escape(str(self.subtitle))
+        e_description = html.escape(str(self.description))
         title_html = f'<h1 class="dj-page-header__title">{e_title}</h1>' if self.title else ""
         subtitle_html = (
             f'<p class="dj-page-header__subtitle">{e_subtitle}</p>' if self.subtitle else ""

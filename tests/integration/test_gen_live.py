@@ -21,6 +21,7 @@ from unittest import TestCase
 
 from djust.scaffolding.gen_live import (
     build_create_body,
+    build_form_class,
     build_update_body,
     generate_liveview,
     get_search_filter,
@@ -197,33 +198,34 @@ class TestGetSearchFilter(TestCase):
         self.assertIn("Q(slug__icontains=self.search_query)", result)
 
 
+class TestBuildFormClass(TestCase):
+    """The handlers save through a model form over the declared fields.
+
+    What such a form does with empty, cleared and wrong input is run for real in
+    ``python/tests/test_review_scaffold_forms.py``.
+    """
+
+    def test_names_the_model_and_every_field(self):
+        fields = [
+            {"name": "title", "type": "string"},
+            {"name": "active", "type": "boolean"},
+            {"name": "author", "type": "fk", "related_model": "User"},
+        ]
+        result = build_form_class(fields, "Post")
+        self.assertIn("PostForm = modelform_factory(", result)
+        self.assertIn('_FIELDS = ["title", "active", "author"]', result)
+
+    def test_no_fields_needs_no_form(self):
+        self.assertEqual(build_form_class([], "Post"), "")
+
+
 class TestBuildCreateBody(TestCase):
     """Test build_create_body() produces correct model creation code."""
 
     def test_creates_with_model_name(self):
-        fields = [
-            {"name": "title", "type": "string"},
-            {"name": "body", "type": "text"},
-        ]
-        result = build_create_body(fields, "Post")
-        self.assertIn("Post.objects.create(", result)
-        self.assertNotIn("None.objects.create(", result)
-
-    def test_fk_field_uses_id_suffix(self):
-        fields = [
-            {"name": "title", "type": "string"},
-            {"name": "author", "type": "fk", "related_model": "User"},
-        ]
-        result = build_create_body(fields, "Post")
-        self.assertIn("author_id=", result)
-
-    def test_boolean_field_uses_bool_conversion(self):
-        fields = [
-            {"name": "title", "type": "string"},
-            {"name": "active", "type": "boolean"},
-        ]
-        result = build_create_body(fields, "Post")
-        self.assertIn("active=", result)
+        result = build_create_body([{"name": "title", "type": "string"}], "Post")
+        self.assertIn("form = PostForm(form_data)", result)
+        self.assertIn("form.save()", result)
 
     def test_no_fields_creates_bare(self):
         result = build_create_body([], "Post")
@@ -234,18 +236,9 @@ class TestBuildUpdateBody(TestCase):
     """Test build_update_body() produces correct model update code."""
 
     def test_updates_with_model_name(self):
-        fields = [
-            {"name": "title", "type": "string"},
-        ]
-        result = build_update_body(fields, "Post")
-        self.assertIn("Post.objects.get(pk=item_id)", result)
-
-    def test_fk_field_uses_id_suffix(self):
-        fields = [
-            {"name": "author", "type": "fk", "related_model": "User"},
-        ]
-        result = build_update_body(fields, "Post")
-        self.assertIn("author_id", result)
+        result = build_update_body([{"name": "title", "type": "string"}], "Post")
+        self.assertIn("Post.objects.filter(pk=item_id).first()", result)
+        self.assertIn("form = PostForm(form_data, instance=obj)", result)
 
 
 class TestGenerateLiveview(TestCase):
@@ -539,8 +532,8 @@ class TestGeneratedTemplateValidity(TestCase):
         )
         views_path = os.path.join(self.app_dir, "views.py")
         content = Path(views_path).read_text()
-        self.assertIn("Post.objects.create(", content)
-        self.assertNotIn("None.objects.create(", content)
+        self.assertIn("form = PostForm(form_data)", content)
+        self.assertNotIn("None", content.split("def create(")[1].split("def update(")[0])
 
 
 class TestGenLiveEndToEnd(TestCase):

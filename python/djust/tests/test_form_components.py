@@ -226,7 +226,7 @@ class TestForeignKeySelect:
             html = component.render()
 
             assert 'placeholder="Search..."' in html
-            assert 'dj-input="search(value)"' in html
+            assert 'dj-input="search"' in html
 
 
 class TestManyToManySelect:

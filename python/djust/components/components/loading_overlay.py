@@ -45,7 +45,7 @@ class LoadingOverlay(Component):
             cls += f" {html.escape(self.custom_class)}"
         overlay_html = ""
         if self.active:
-            e_text = html.escape(self.text)
+            e_text = html.escape(str(self.text))
             text_html = (
                 f'<span class="dj-loading-overlay__text">{e_text}</span>' if self.text else ""
             )

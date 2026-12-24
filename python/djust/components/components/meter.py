@@ -68,7 +68,7 @@ class Meter(Component):
 
         label_html = ""
         if self.label:
-            label_html = f'<div class="dj-meter__label">{html.escape(self.label)}</div>'
+            label_html = f'<div class="dj-meter__label">{html.escape(str(self.label))}</div>'
 
         # Render bar segments
         bar_parts = []

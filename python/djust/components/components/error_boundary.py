@@ -70,7 +70,7 @@ class ErrorBoundary(Component):
         class_str = " ".join(classes)
 
         if self.error:
-            e_fallback = html.escape(self.fallback)
+            e_fallback = html.escape(str(self.fallback))
             retry_html = ""
             if self.retry_event:
                 retry_html = (
@@ -84,4 +84,4 @@ class ErrorBoundary(Component):
                 f"{retry_html}</div></div>"
             )
 
-        return f'<div class="{class_str}">{html.escape(self.content)}</div>'
+        return f'<div class="{class_str}">{html.escape(str(self.content))}</div>'

@@ -169,7 +169,7 @@ class Terminal(Component):
 
         title_html = ""
         if self.title:
-            e_title = html.escape(self.title)
+            e_title = html.escape(str(self.title))
             title_html = (
                 f'<div class="dj-terminal__titlebar">'
                 f'<span class="dj-terminal__title">{e_title}</span>'

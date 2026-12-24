@@ -46,7 +46,7 @@ class Popover(Component):
         e_trigger = html.escape(self.trigger)
         e_placement = html.escape(self.placement)
         title_html = (
-            f'<div class="popover-title">{html.escape(self.title)}</div>' if self.title else ""
+            f'<div class="popover-title">{html.escape(str(self.title))}</div>' if self.title else ""
         )
         return (
             f'<div class="{cls}">'

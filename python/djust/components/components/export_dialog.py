@@ -80,7 +80,7 @@ class ExportDialog(Component):
             classes.append(html.escape(self.custom_class))
         class_str = " ".join(classes)
 
-        e_title = html.escape(self.title)
+        e_title = html.escape(str(self.title))
         ea_submit = self.event_attrs(self.event)
         ea_close = self.event_attrs(self.close_event)
 

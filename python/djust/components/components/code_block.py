@@ -69,7 +69,7 @@ class CodeBlock(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
         filename_html = (
-            f'<span class="code-block-filename">{html.escape(self.filename)}</span>'
+            f'<span class="code-block-filename">{html.escape(str(self.filename))}</span>'
             if self.filename
             else ""
         )

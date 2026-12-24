@@ -63,8 +63,8 @@ class BottomSheet(Component):
         class_str = " ".join(classes)
 
         close_attrs = self.event_attrs(self.close_event)
-        e_title = html.escape(self.title)
-        e_content = html.escape(self.content) if self.content else ""
+        e_title = html.escape(str(self.title))
+        e_content = html.escape(str(self.content)) if self.content else ""
 
         title_html = ""
         if self.title:

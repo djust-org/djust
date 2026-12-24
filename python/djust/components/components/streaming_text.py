@@ -84,5 +84,5 @@ class StreamingText(Component):
             attrs.append('data-markdown="true"')
 
         attrs_str = " ".join(attrs)
-        e_text = html.escape(self.text)
+        e_text = html.escape(str(self.text))
         return f'<div {attrs_str}><div class="dj-streaming-text__content">{e_text}</div></div>'

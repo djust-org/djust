@@ -161,7 +161,7 @@
 
             const sortedRecs = [...recommendations].sort((a, b) => {
                 const priorityOrder = { high: 0, medium: 1, low: 2 };
-                return (priorityOrder[a.priority] || 2) - (priorityOrder[b.priority] || 2);
+                return (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2);
             });
 
             let html = '<div class="recommendations-list">';

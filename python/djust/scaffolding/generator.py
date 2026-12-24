@@ -5,6 +5,7 @@ Generates a complete, runnable djust project directory from templates,
 with optional feature flags for auth, database models, presence, and streaming.
 """
 
+import html
 import json
 import logging
 import os
@@ -16,6 +17,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from . import gen_live
 from . import templates as T
 
 logger = logging.getLogger(__name__)
@@ -544,7 +546,7 @@ def _create_schema_files(
         )
 
         # Build view mount, compute, handlers
-        mount_body = '        self.search_query = ""\n'
+        mount_body = '        self.search_query = ""\n        self.form_errors = []\n'
         compute_body = "        qs = %s.objects.all()\n" % model_name
         compute_body += "        if self.search_query:\n"
         if search_fields:
@@ -561,6 +563,7 @@ def _create_schema_files(
 
         context_body = '            "items": self.items,\n'
         context_body += '            "search_query": self.search_query,\n'
+        context_body += '            "form_errors": self.form_errors,\n'
 
         # Handlers: search, create, delete
         handler_methods = "    @event_handler()\n"
@@ -569,35 +572,13 @@ def _create_schema_files(
         handler_methods += "        self.search_query = value\n"
         handler_methods += "        self._compute()\n\n"
 
-        # Create handler. A model may have no text-like fields at all (e.g. a
-        # numeric counter), in which case the signature must not grow an empty
-        # slot — `def create(self, , **kwargs):` is a SyntaxError (#2876).
-        create_params = ", ".join(
-            "%s: str = ''" % f["name"]
-            for f in fields
-            if f.get("type", "string").lower() in ("string", "text", "email", "url")
-        )
+        # Create handler: a model form over every field of the schema, so a
+        # required date or number has an input and an empty one is an error on
+        # the page, not in the database.
         handler_methods += "    @event_handler()\n"
-        if create_params:
-            handler_methods += "    def create(self, %s, **kwargs):\n" % create_params
-        else:
-            handler_methods += "    def create(self, **kwargs):\n"
+        handler_methods += "    def create(self, **form_data):\n"
         handler_methods += '        """Create a new %s."""\n' % model_display_singular.lower()
-        # Build create kwargs
-        create_fields = [
-            f
-            for f in fields
-            if f.get("type", "string").lower() in ("string", "text", "email", "url")
-        ]
-        if create_fields:
-            first_field = create_fields[0]["name"]
-            handler_methods += "        if %s and %s.strip():\n" % (first_field, first_field)
-            handler_methods += "            %s.objects.create(\n" % model_name
-            for cf in create_fields:
-                handler_methods += "                %s=%s.strip(),\n" % (cf["name"], cf["name"])
-            handler_methods += "            )\n"
-        else:
-            handler_methods += "        %s.objects.create()\n" % model_name
+        handler_methods += gen_live.build_create_body(fields, model_name)
         handler_methods += "        self._compute()\n\n"
 
         # Delete handler
@@ -608,7 +589,8 @@ def _create_schema_files(
         handler_methods += "        self._compute()\n\n"
 
         view_classes_code.append(
-            T.SCHEMA_VIEW_CLASS
+            gen_live.build_form_class(fields, model_name)
+            + T.SCHEMA_VIEW_CLASS
             % {
                 "view_class": view_cls_name,
                 "app_name": app_name,
@@ -625,25 +607,7 @@ def _create_schema_files(
         # Tailwind utility classes here had no stylesheet behind them (#2875).
         form_fields_html = ""
         for f in fields:
-            ftype = f.get("type", "string").lower()
-            if ftype in ("string", "text", "email", "url"):
-                input_type = "email" if ftype == "email" else "url" if ftype == "url" else "text"
-                # Classes of the app's stylesheet (app.css), not inline styles a strict
-                # Content-Security-Policy refuses (#4139).
-                form_fields_html += '        <div class="app-form-field">\n'
-                form_fields_html += (
-                    '            <label class="muted app-label" for="id_%s">%s</label>\n'
-                    % (
-                        f["name"],
-                        f["name"].replace("_", " ").title(),
-                    )
-                )
-                form_fields_html += '            <input type="%s" name="%s" id="id_%s"\n' % (
-                    input_type,
-                    f["name"],
-                    f["name"],
-                )
-                form_fields_html += '                   class="app-input-full">\n'
+            form_fields_html += _schema_form_field(f)
 
         list_item_fields = ""
         for f in fields[:4]:  # Show first 4 fields
@@ -720,6 +684,46 @@ def _create_schema_files(
     _write(pkg_dir / "urls.py", urls_content)
 
     # Update LIVEVIEW_ALLOWED_MODULES (already handled by settings template)
+
+
+#: The ``<input>`` attributes of each schema field type; any other type is text.
+_SCHEMA_INPUTS = {
+    "email": 'type="email"',
+    "url": 'type="url"',
+    "integer": 'type="number" step="1"',
+    "float": 'type="number" step="any"',
+    "decimal": 'type="number" step="any"',
+    "boolean": 'type="checkbox"',
+    "date": 'type="date"',
+    "datetime": 'type="datetime-local"',
+    # The primary key of the related row.
+    "foreignkey": 'type="number" step="1" min="1"',
+}
+
+
+def _schema_form_field(field: Dict[str, Any]) -> str:
+    """The label and input of one schema field in the create form."""
+    name = field["name"]
+    ftype = field.get("type", "string").lower()
+    default = field.get("default")
+    extra = ' class="app-input-full"'
+    if ftype == "boolean":
+        extra = " checked" if default else ""
+    elif default is not None and ftype in ("integer", "float"):
+        extra += ' value="%s"' % html.escape(str(default))
+    # Classes of the app's stylesheet (app.css), not inline styles a strict
+    # Content-Security-Policy refuses (#4139).
+    return (
+        '        <div class="app-form-field">\n'
+        '            <label class="muted app-label" for="id_%(name)s">%(label)s</label>\n'
+        '            <input %(input)s name="%(name)s" id="id_%(name)s"%(extra)s>\n'
+        "        </div>\n"
+    ) % {
+        "name": name,
+        "label": name.replace("_", " ").title(),
+        "input": _SCHEMA_INPUTS.get(ftype, 'type="text"'),
+        "extra": extra,
+    }
 
 
 def _schema_field_to_django(field_name: str, field_type: str, field_def: Dict[str, Any]) -> str:

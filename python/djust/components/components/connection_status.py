@@ -60,8 +60,8 @@ class ConnectionStatus(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
 
-        e_reconnecting = html.escape(self.reconnecting_text)
-        e_connected = html.escape(self.connected_text)
+        e_reconnecting = html.escape(str(self.reconnecting_text))
+        e_connected = html.escape(str(self.connected_text))
 
         return (
             f'<div class="{cls}" '

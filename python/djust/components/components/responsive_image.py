@@ -84,7 +84,7 @@ class ResponsiveImage(Component):
         class_str = " ".join(classes)
 
         e_src = data_url_attr(self.src, image=True)
-        e_alt = html.escape(self.alt)
+        e_alt = html.escape(str(self.alt))
 
         style = ""
         aspect_ratio = safe_css_ratio(self.aspect_ratio, "") if self.aspect_ratio else ""

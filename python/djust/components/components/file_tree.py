@@ -211,7 +211,7 @@ class FileTree(Component):
         class_str = " ".join(classes)
 
         e_event = html.escape(self.event)
-        e_selected = html.escape(self.selected)
+        e_selected = html.escape(str(self.selected))
 
         nodes_html = []
         for node in self.nodes:

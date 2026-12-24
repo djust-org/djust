@@ -69,11 +69,11 @@ class PageAlert(Component):
             classes.append(html.escape(self.custom_class))
         class_str = " ".join(classes)
 
-        e_msg = html.escape(self.message)
+        e_msg = html.escape(str(self.message))
 
         icon_html = ""
         if self.icon:
-            icon_html = f'<span class="dj-page-alert__icon">{html.escape(self.icon)}</span>'
+            icon_html = f'<span class="dj-page-alert__icon">{html.escape(str(self.icon))}</span>'
 
         dismiss_html = ""
         if self.dismissible:

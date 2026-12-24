@@ -124,14 +124,14 @@ class GanttChart(Component):
         parts = [
             f'<svg class="dj-gantt__svg" viewBox="0 0 {w} {h}" '
             f'width="{w}" height="{h}" xmlns="http://www.w3.org/2000/svg" '
-            f'role="img" aria-label="{html.escape(self.title or "Gantt chart")}">'
+            f'role="img" aria-label="{html.escape(str(self.title or "Gantt chart"))}">'
         ]
 
         if self.title:
             parts.append(
                 f'<text class="dj-gantt__title" x="{w / 2}" y="16" '
                 f'text-anchor="middle" font-size="13" font-weight="600">'
-                f"{html.escape(self.title)}</text>"
+                f"{html.escape(str(self.title))}</text>"
             )
 
         for u in range(total_units):
@@ -171,7 +171,7 @@ class GanttChart(Component):
                 f'<rect class="dj-gantt__bar" x="{bar_x:.1f}" y="{bar_y:.1f}" '
                 f'width="{bar_w:.1f}" height="{bar_h:.1f}" rx="3" '
                 f'fill="{e_color}" opacity="0.25">'
-                f"<title>{e_name}: {html.escape(self.unit_label)} {start:.0f}-{start + dur:.0f}</title></rect>"
+                f"<title>{e_name}: {html.escape(str(self.unit_label))} {start:.0f}-{start + dur:.0f}</title></rect>"
             )
 
             if progress > 0:

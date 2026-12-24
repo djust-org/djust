@@ -56,8 +56,8 @@ class CopyableText(Component):
             classes.append(html.escape(self.custom_class))
         class_str = " ".join(classes)
 
-        e_text = html.escape(self.text)
-        e_label = html.escape(self.copied_label)
+        e_text = html.escape(str(self.text))
+        e_label = html.escape(str(self.copied_label))
 
         return (
             f'<span class="{class_str}" '

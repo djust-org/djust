@@ -329,7 +329,7 @@ class AdminTailwindAdapter(TailwindAdapter):
             if not field.required:
                 html += '<option value="">---------</option>'
 
-            for choice_value, choice_label in field.choices:
+            for choice_value, choice_label in self._field_choices(field):
                 selected = "selected" if str(value) == str(choice_value) else ""
                 opt_val = escape(str(choice_value))
                 opt_label = escape(str(choice_label))

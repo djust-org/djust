@@ -73,7 +73,7 @@ class DropdownMenu(Component):
             classes.append(html.escape(self.custom_class))
         class_str = " ".join(classes)
 
-        e_label = html.escape(self.label)
+        e_label = html.escape(str(self.label))
 
         trigger = (
             f'<button type="button" class="dj-dropdown-menu__trigger" '

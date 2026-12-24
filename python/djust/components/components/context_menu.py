@@ -35,7 +35,7 @@ class ContextMenu(Component):
         cls = "ctx-wrapper"
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
-        e_label = html.escape(self.label)
+        e_label = html.escape(str(self.label))
         return (
             f'<div class="{cls}">'
             f'<div class="ctx-trigger">{e_label}</div>'

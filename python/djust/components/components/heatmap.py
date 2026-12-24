@@ -111,14 +111,14 @@ class Heatmap(Component):
         parts = [
             f'<svg class="dj-heatmap__svg" viewBox="0 0 {w} {h}" '
             f'width="{w}" height="{h}" xmlns="http://www.w3.org/2000/svg" '
-            f'role="img" aria-label="{html.escape(self.title or "Heatmap")}">'
+            f'role="img" aria-label="{html.escape(str(self.title or "Heatmap"))}">'
         ]
 
         if self.title:
             parts.append(
                 f'<text class="dj-heatmap__title" x="{w / 2}" y="16" '
                 f'text-anchor="middle" font-size="13" font-weight="600">'
-                f"{html.escape(self.title)}</text>"
+                f"{html.escape(str(self.title))}</text>"
             )
 
         # X labels

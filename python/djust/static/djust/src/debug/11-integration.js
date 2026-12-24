@@ -198,6 +198,7 @@
             if (debugInfo.patches && debugInfo.patches.length > 0) {
                 this.patchHistory.unshift({
                     patches: debugInfo.patches,
+                    count: debugInfo.patches.length,
                     timestamp: Date.now(),
                     performance: debugInfo.performance || null,
                 });

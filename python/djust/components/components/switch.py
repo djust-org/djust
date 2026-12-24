@@ -132,7 +132,7 @@ class Switch(Component):
         ]
 
         if self.label:
-            parts.append(f'<span class="dj-switch-label">{html.escape(self.label)}</span>')
+            parts.append(f'<span class="dj-switch-label">{html.escape(str(self.label))}</span>')
 
         content = "".join(parts)
         return f'<label class="{class_str}">{content}</label>'

@@ -56,82 +56,66 @@
 
   // ── Column Reorder ─────────────────────────────────────────────
 
+  /** Send `value` through the hidden button of `wrapper` that carries the event. */
+  function sendEvent(wrapper, triggerClass, value) {
+    const trigger = wrapper.querySelector("." + triggerClass);
+    if (!trigger) return;
+    trigger.setAttribute("dj-value-value", value);
+    trigger.click();
+  }
+
+  // The server draws the new order (as it does the visible columns below): cells
+  // moved here would be put back, one by one, by the next update of their row.
+  // The listeners are on the wrapper because an update may add header cells.
   function initReorder(wrapper) {
     if (wrapper._dtReorder) return;
     wrapper._dtReorder = true;
 
-    const table = wrapper.querySelector("table.data-table");
-    if (!table) return;
+    let dragged = null;
+    const headerOf = function (e) {
+      const th = e.target.closest ? e.target.closest("th[draggable='true']") : null;
+      return th && wrapper.contains(th) ? th : null;
+    };
 
-    const headerRow = table.querySelector("thead tr");
-    if (!headerRow) return;
+    wrapper.addEventListener("dragstart", function (e) {
+      dragged = headerOf(e);
+      if (!dragged) return;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", dragged.getAttribute("data-col-key") || "");
+      dragged.style.opacity = "0.5";
+    });
 
-    const draggableHeaders = headerRow.querySelectorAll("th[draggable='true']");
-    if (!draggableHeaders.length) return;
+    wrapper.addEventListener("dragover", function (e) {
+      const th = headerOf(e);
+      if (!dragged || !th) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      th.classList.add("drag-over");
+    });
 
-    let dragSrc = null;
+    wrapper.addEventListener("dragleave", function (e) {
+      const th = headerOf(e);
+      if (th) th.classList.remove("drag-over");
+    });
 
-    draggableHeaders.forEach(function (th) {
-      th.addEventListener("dragstart", function (e) {
-        dragSrc = th;
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", th.cellIndex);
-        th.style.opacity = "0.5";
-      });
+    wrapper.addEventListener("drop", function (e) {
+      const th = headerOf(e);
+      if (!dragged || !th) return;
+      e.preventDefault();
+      if (dragged === th) return;
+      const headers = Array.from(wrapper.querySelectorAll("th[draggable='true'][data-col-key]"));
+      const to = headers.indexOf(th);
+      headers.splice(headers.indexOf(dragged), 1);
+      headers.splice(to, 0, dragged);
+      const order = headers.map(function (h) { return h.getAttribute("data-col-key"); });
+      sendEvent(wrapper, "data-table-reorder-trigger", order.join(","));
+    });
 
-      th.addEventListener("dragover", function (e) {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
-        th.classList.add("drag-over");
-      });
-
-      th.addEventListener("dragleave", function () {
+    wrapper.addEventListener("dragend", function () {
+      if (dragged) dragged.style.opacity = "";
+      dragged = null;
+      wrapper.querySelectorAll("th.drag-over").forEach(function (th) {
         th.classList.remove("drag-over");
-      });
-
-      th.addEventListener("drop", function (e) {
-        e.preventDefault();
-        th.classList.remove("drag-over");
-        if (dragSrc === th) return;
-
-        var fromIdx = dragSrc.cellIndex;
-        var toIdx = th.cellIndex;
-
-        // Reorder all rows
-        var allRows = table.querySelectorAll("tr");
-        allRows.forEach(function (row) {
-          var cells = Array.from(row.children);
-          if (fromIdx < cells.length && toIdx < cells.length) {
-            var moved = cells[fromIdx];
-            if (fromIdx < toIdx) {
-              row.insertBefore(moved, cells[toIdx].nextSibling);
-            } else {
-              row.insertBefore(moved, cells[toIdx]);
-            }
-          }
-        });
-
-        // Fire reorder event if the wrapper has an event name
-        var reorderEvent = wrapper.getAttribute("data-reorder-event");
-        if (reorderEvent) {
-          var newOrder = Array.from(headerRow.querySelectorAll("th[data-col-key]"))
-            .map(function (h) { return h.getAttribute("data-col-key"); })
-            .filter(Boolean)
-            .join(",");
-          // Use djust pushEvent if available via dj-click simulation
-          var hiddenBtn = wrapper.querySelector(".data-table-reorder-trigger");
-          if (hiddenBtn) {
-            hiddenBtn.setAttribute("dj-value-value", newOrder);
-            hiddenBtn.click();
-          }
-        }
-      });
-
-      th.addEventListener("dragend", function () {
-        th.style.opacity = "";
-        draggableHeaders.forEach(function (h) {
-          h.classList.remove("drag-over");
-        });
       });
     });
   }
@@ -159,50 +143,11 @@
       e.stopPropagation();
     });
 
-    var checkboxes = menu.querySelectorAll("input[type='checkbox']");
-    checkboxes.forEach(function (cb) {
-      cb.addEventListener("change", function () {
-        var colKey = cb.getAttribute("data-col-key");
-        var table = wrapper.querySelector("table.data-table");
-        if (!table || !colKey) return;
-
-        // Find column index
-        var headers = table.querySelectorAll("thead tr:first-child th");
-        var colIdx = -1;
-        headers.forEach(function (th, idx) {
-          if (th.getAttribute("data-col-key") === colKey) colIdx = idx;
-        });
-        if (colIdx === -1) return;
-
-        var display = cb.checked ? "" : "none";
-        // Toggle header
-        headers[colIdx].style.display = display;
-        // Toggle filter row if present
-        var filterRow = table.querySelector("thead tr:nth-child(2)");
-        if (filterRow && filterRow.children[colIdx]) {
-          filterRow.children[colIdx].style.display = display;
-        }
-        // Toggle body cells
-        table.querySelectorAll("tbody tr").forEach(function (row) {
-          if (row.children[colIdx]) {
-            row.children[colIdx].style.display = display;
-          }
-        });
-
-        // Fire visibility event
-        var visEvent = wrapper.getAttribute("data-visibility-event");
-        if (visEvent) {
-          var visible = [];
-          checkboxes.forEach(function (c) {
-            if (c.checked) visible.push(c.getAttribute("data-col-key"));
-          });
-          var trigger = wrapper.querySelector(".data-table-visibility-trigger");
-          if (trigger) {
-            trigger.setAttribute("dj-value-value", visible.join(","));
-            trigger.click();
-          }
-        }
-      });
+    menu.addEventListener("change", function () {
+      const visible = Array.from(menu.querySelectorAll("input[type='checkbox']"))
+        .filter(function (box) { return box.checked; })
+        .map(function (box) { return box.getAttribute("data-col-key"); });
+      sendEvent(wrapper, "data-table-visibility-trigger", visible.join(","));
     });
   }
 

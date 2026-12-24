@@ -45,7 +45,7 @@ class CommandPalette(Component):
     def _render_custom(self) -> str:
         """Render the commandpalette HTML."""
         close_attrs = self.event_attrs(self.close_event)
-        e_placeholder = html.escape(self.placeholder)
+        e_placeholder = html.escape(str(self.placeholder))
         open_attr = ' data-open="true"' if self.is_open else ""
         cls = "palette"
         if self.custom_class:

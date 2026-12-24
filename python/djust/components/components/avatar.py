@@ -59,13 +59,13 @@ class Avatar(Component):
             cls += f" {html.escape(self.custom_class)}"
         if self.src:
             e_src = data_url_attr(self.src, image=True)
-            e_alt = html.escape(self.alt)
+            e_alt = html.escape(str(self.alt))
             inner = f'<img class="dj-avatar-img" src="{e_src}" alt="{e_alt}">'
         else:
             initials = self.initials or (self.alt[:2].upper() if self.alt else "")
             inner = f'<span class="dj-avatar-initials">{html.escape(initials)}</span>'
         status_html = ""
         if self.status:
-            e_status = html.escape(self.status)
+            e_status = html.escape(str(self.status))
             status_html = f'<span class="dj-avatar-status dj-avatar-status-{e_status}"></span>'
         return f'<div class="{cls}">{inner}{status_html}</div>'

@@ -47,10 +47,14 @@ class Callout(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
         icon_html = (
-            f'<span class="dj-callout__icon">{html.escape(self.icon)}</span>' if self.icon else ""
+            f'<span class="dj-callout__icon">{html.escape(str(self.icon))}</span>'
+            if self.icon
+            else ""
         )
         title_html = (
-            f'<div class="dj-callout__title">{html.escape(self.title)}</div>' if self.title else ""
+            f'<div class="dj-callout__title">{html.escape(str(self.title))}</div>'
+            if self.title
+            else ""
         )
         return (
             f'<div class="{cls}">'

@@ -65,7 +65,7 @@ class InfiniteScroll(Component):
         class_str = " ".join(classes)
 
         e_event = html.escape(self.load_event)
-        e_threshold = html.escape(self.threshold)
+        e_threshold = html.escape(str(self.threshold))
 
         inner = ""
         if self.loading:

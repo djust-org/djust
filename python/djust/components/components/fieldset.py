@@ -41,7 +41,7 @@ class Fieldset(Component):
             cls += f" {html.escape(self.custom_class)}"
         disabled_attr = " disabled" if self.disabled else ""
         legend_html = (
-            f'<legend class="fieldset-legend">{html.escape(self.legend)}</legend>'
+            f'<legend class="fieldset-legend">{html.escape(str(self.legend))}</legend>'
             if self.legend
             else ""
         )

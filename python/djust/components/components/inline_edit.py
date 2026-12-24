@@ -46,7 +46,7 @@ class InlineEdit(Component):
         cls = "dj-inline-edit"
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
-        e_value = html.escape(self.value)
+        e_value = html.escape(str(self.value))
         e_name = html.escape(self.name)
         if self.editing:
             return (

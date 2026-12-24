@@ -76,7 +76,7 @@ class FormArray(Component):
         class_str = " ".join(classes)
 
         e_name = html.escape(self.name)
-        e_add_label = html.escape(self.add_label)
+        e_add_label = html.escape(str(self.add_label))
 
         row_count = len(self.rows)
         can_add = row_count < self.max_rows

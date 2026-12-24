@@ -73,7 +73,7 @@ class SourceCitation(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
 
-        e_title = html.escape(self.title)
+        e_title = html.escape(str(self.title))
         e_url = html.escape(self.url) if self.url else ""
         idx = int(self.index) if isinstance(self.index, (int, float)) else 1
 

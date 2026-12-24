@@ -99,7 +99,7 @@ class MentionsInput(Component):
     def _render_custom(self) -> str:
         e_name = html.escape(self.name)
         e_event = html.escape(self.event)
-        e_placeholder = html.escape(self.placeholder)
+        e_placeholder = html.escape(str(self.placeholder))
         e_class = html.escape(self.custom_class) if self.custom_class else ""
         disabled_attr = " disabled" if self.disabled else ""
 

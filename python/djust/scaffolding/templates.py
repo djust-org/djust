@@ -1261,6 +1261,8 @@ STREAMING_TEMPLATE_EXTRA = """\
 SCHEMA_VIEWS_PY = """\
 \"\"\"LiveViews for %(app_name)s — generated from schema.\"\"\"
 
+from django.forms import modelform_factory
+
 from djust import LiveView
 from djust.decorators import event_handler
 %(schema_model_imports)s
@@ -1338,6 +1340,10 @@ SCHEMA_LIST_HTML = """\
                placeholder="Search %(model_display_lower)s..."
                aria-label="Search %(model_display_lower)s">
     </div>
+
+    {%% for error in form_errors %%}
+    <p class="app-danger" role="alert">{{ error }}</p>
+    {%% endfor %%}
 
     <!-- Add form -->
     <form dj-submit="create" class="card app-create-form">

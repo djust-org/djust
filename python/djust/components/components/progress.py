@@ -123,13 +123,13 @@ class Progress(Component):
         parts = []
 
         if self.label:
-            parts.append(f'<div class="dj-progress-label">{html.escape(self.label)}</div>')
+            parts.append(f'<div class="dj-progress-label">{html.escape(str(self.label))}</div>')
 
         bar_parts = []
         # The width is a class (``dj-progress-w-0`` .. ``-100``), not ``style="width:N%"``,
         # which a ``style-src`` without ``'unsafe-inline'`` refuses (#3969). The bar is drawn to
         # the whole percent; ``aria-valuenow`` keeps the exact value.
-        name_attr = f' aria-label="{html.escape(self.label)}"' if self.label else ""
+        name_attr = f' aria-label="{html.escape(str(self.label))}"' if self.label else ""
         bar_parts.append(
             f'<div class="dj-progress-bar dj-progress-w-{round(pct)}" role="progressbar" '
             f'aria-valuenow="{self.value}" aria-valuemin="0" aria-valuemax="{self.max}"'

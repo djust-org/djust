@@ -63,9 +63,9 @@ class MultiSelect(Component):
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
         e_name = html.escape(self.name)
-        e_label = html.escape(self.label)
+        e_label = html.escape(str(self.label))
         event = self.event or self.name
-        e_placeholder = html.escape(self.placeholder)
+        e_placeholder = html.escape(str(self.placeholder))
         label_html = f'<label class="form-label">{e_label}</label>' if self.label else ""
         cb_parts = []
         for opt in options:

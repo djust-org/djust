@@ -49,7 +49,7 @@ class Modal(Component):
         cls = f"dj-modal {size_cls}"
         if self.custom_class:
             cls += f" {html.escape(self.custom_class)}"
-        e_title = html.escape(self.title)
+        e_title = html.escape(str(self.title))
         close_attrs = self.event_attrs(self.close_event)
         return (
             f'<div class="dj-modal-backdrop" {close_attrs}>'
