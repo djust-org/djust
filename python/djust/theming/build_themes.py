@@ -207,7 +207,7 @@ class BuildTimeGenerator:
 
         # Add base styles and utilities once at the end
         base_css = generate_design_system_css(
-            design_system_name="minimal",
+            design_system_name="minimalist",
             color_preset_name="default",
             include_base_styles=True,
             include_utilities=True,

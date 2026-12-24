@@ -351,7 +351,7 @@ if __name__ == "__main__":
     for theme_name in test_themes:
         if theme_name in hc_presets:
             try:
-                report = validate_accessibility("minimal", theme_name)
+                report = validate_accessibility("minimalist", theme_name)
                 _logger.info(
                     "  %s: %.1f%% (issues: %d)",
                     theme_name,

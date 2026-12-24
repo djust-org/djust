@@ -147,7 +147,7 @@ module.exports = {{
             return
 
         # Build command
-        cmd = [tailwind_cmd, "-i", input_css, "-o", output_css]
+        cmd = [*tailwind_cmd, "-i", input_css, "-o", output_css]
         if watch:
             cmd.append("--watch")
         if minify:
@@ -184,8 +184,8 @@ module.exports = {{
         except subprocess.CalledProcessError as e:
             raise CommandError(f"Tailwind CSS build failed: {e}")
 
-    def _get_tailwind_command(self) -> Optional[str]:
-        """Find tailwindcss CLI command."""
+    def _get_tailwind_command(self) -> Optional[list[str]]:
+        """The argument list that runs the tailwindcss CLI, or None if there is none."""
         # Check npx
         try:
             subprocess.run(
@@ -193,13 +193,13 @@ module.exports = {{
                 check=True,
                 capture_output=True,
             )
-            return "npx tailwindcss"
+            return ["npx", "tailwindcss"]
         except (subprocess.CalledProcessError, FileNotFoundError):
             pass
 
         # Check node_modules
         if os.path.exists("node_modules/.bin/tailwindcss"):
-            return "./node_modules/.bin/tailwindcss"
+            return ["./node_modules/.bin/tailwindcss"]
 
         # Check for standalone binary
         standalone_names = [
@@ -211,7 +211,7 @@ module.exports = {{
         ]
         for name in standalone_names:
             if os.path.exists(name):
-                return f"./{name}"
+                return [f"./{name}"]
 
         # Check global install
         try:
@@ -220,7 +220,7 @@ module.exports = {{
                 check=True,
                 capture_output=True,
             )
-            return "tailwindcss"
+            return ["tailwindcss"]
         except (subprocess.CalledProcessError, FileNotFoundError):
             pass
 

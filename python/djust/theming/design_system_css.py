@@ -26,7 +26,7 @@ class DesignSystemCSSGenerator:
 
     def __init__(
         self,
-        design_system_name: str = "minimal",
+        design_system_name: str = "minimalist",
         color_preset_name: str = "default",
         include_base_styles: bool = True,
         include_utilities: bool = True,
@@ -367,7 +367,7 @@ h6 { font-size: 1rem; }"""
 
 @lru_cache(maxsize=256)
 def generate_design_system_css(
-    design_system_name: str = "minimal",
+    design_system_name: str = "minimalist",
     color_preset_name: str = "default",
     include_base_styles: bool = True,
     include_utilities: bool = True,

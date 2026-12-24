@@ -69,6 +69,10 @@ djust-deploy deploy-dir [<project-slug>] [--dir DIR] [--yes] [--no-create]
 - `--yes` / `-y`: auto-accept all prompts (CI and scripted use).
 - `--no-create`: fail if the project doesn't already exist, instead of offering to create it.
 
+The command exits with status 1 when the deployment failed, was cancelled, or did not finish within five minutes.
+
+In a git project the CLI uploads everything git doesn't ignore. Directories named `dist`, `build`, `logs` or `media` are uploaded only with the files you committed in them, and the CLI lists each one it leaves out. Credentials, databases, virtualenvs and `node_modules` are never uploaded.
+
 ### `deploy`
 
 Trigger a git-based production deployment for a project:

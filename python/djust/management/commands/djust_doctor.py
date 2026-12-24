@@ -352,7 +352,7 @@ def check_template_dirs() -> "_CheckResult":
                 )
                 ok_dirs.append("%s (%d templates)" % (d, count))
             else:
-                issues.append(d)
+                issues.append(str(d))
 
     if issues:
         return _CheckResult(
