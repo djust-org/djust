@@ -79,10 +79,22 @@ class TestLoopRenderCacheDefaults:
         assert lv.loop_render_cache_enabled() is False
 
 
+#: Items a browser parses by where they stand: ``<rect/>`` closes itself in an ``<svg>`` only
+#: (``<text>`` ended up INSIDE the cached ``<rect>``, where it is not drawn), and a ``<div>``
+#: closes an open ``<p>``.
+IN_CONTEXT_SRC = [
+    '<svg>{% for x in xs %}<rect id="{{ x.id }}"/><text>{{ x.name }}</text>{% endfor %}</svg>',
+    '<svg>{% for x in xs %}<g><rect id="{{ x.id }}"/><text>{{ x.name }}</text></g>{% endfor %}</svg>',
+    '<svg><g>{% for x in xs %}<image href="{{ x.id }}"/><text>{{ x.name }}</text>{% endfor %}</g></svg>',
+    "<math>{% for x in xs %}<mrow><mspace/><mi>{{ x.name }}</mi></mrow>{% endfor %}</math>",
+    "<div><p>{% for x in xs %}<div>{{ x.name }}</div>{% endfor %}</p></div>",
+]
+
+
 class TestOutputIdentity:
     """Cache-ENABLED output must be byte-identical to cache-DISABLED."""
 
-    @pytest.mark.parametrize("src", [PLAIN_SRC, IF_SRC, CYCLE_SRC])
+    @pytest.mark.parametrize("src", [PLAIN_SRC, IF_SRC, CYCLE_SRC, *IN_CONTEXT_SRC])
     def test_enabled_identical_to_disabled(self, src):
         on = _render_sequence(src, enabled=True)
         off = _render_sequence(src, enabled=False)
@@ -275,6 +287,16 @@ class TestParseCountProbe1970:
     """The acceptance criterion: a reorder of N unchanged item-only-body keyed
     items skips parse for the unchanged items (~0 item re-parses); a
     content-change of K items re-parses ~K."""
+
+    def test_an_svg_item_is_not_offered_to_the_parse_cache(self):
+        """Its cached parse is refused at the splice, so it would only cost a second parse."""
+        lv = RustLiveView(IN_CONTEXT_SRC[0])
+        lv.set_loop_render_cache_enabled(True)
+        for state in (INITIAL, REORDERED):
+            lv.update_state({"xs": state})
+            lv.set_changed_keys(["xs"])
+            lv.render_with_diff()
+        assert lv.loop_parse_cache_hits() == 0
 
     def _run(self, states):
         lv = RustLiveView(KEYED_SRC)
