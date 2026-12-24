@@ -2180,10 +2180,10 @@ class LibraryRawBlockTagHandler:
             with (
                 self._recording_dj_model(),
                 include_guard_scope(),
-                floor_scope(ctx),
                 ctx.render_context.push_state(ctx.template, isolated_context=False),
             ):
-                output = self._compile(list(args), body).render(ctx)
+                with floor_scope(ctx):
+                    output = self._compile(list(args), body).render(ctx)
             after = ctx.dicts[-1]
             bindings = {
                 key: value

@@ -879,7 +879,12 @@ def theme_pagination(
     slots, remaining_attrs = _extract_slots(attrs)
 
     def page_url(page: int) -> Any:
-        return _neutralise_url("url_pattern", url_pattern.replace("{}", str(page)))
+        try:
+            url = url_pattern.format(page)
+        except (AttributeError, KeyError, IndexError, ValueError):
+            # Other braces in the URL (a JSON filter): only ``{}`` is the page.
+            url = url_pattern.replace("{}", str(page))
+        return _neutralise_url("url_pattern", url)
 
     # Build page range (show up to 5 pages around current)
     window = 2

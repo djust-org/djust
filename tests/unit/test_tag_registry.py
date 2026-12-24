@@ -39,6 +39,7 @@ built-in to its correct registry AND strips it from the other one.
 """
 
 import pytest
+from urllib.parse import unquote
 from unittest.mock import patch
 
 from djust.template_tags import AsVarName
@@ -549,7 +550,7 @@ class TestPwaTagHandlers:
 
         handler = PwaManifestHandler()
         result = handler.render(['name="Test App"'], {})
-        assert "Test App" in result
+        assert "Test App" in unquote(result)
 
     def test_sw_register_handler_renders_script(self):
         """{% djust_sw_register %} renders service worker script."""
