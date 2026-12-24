@@ -907,7 +907,8 @@ class LogoutView(_AdminRegistryMixin, LiveView):
     def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         """Log out. Only a POST does: a link or image on another site sends a GET."""
         logout(request)
-        return HttpResponseRedirect(request.path)
+        admin_name = self._admin_site.name if self._admin_site else "djust_admin"
+        return HttpResponseRedirect(reverse(f"{admin_name}:logout"))
 
     def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
         return {

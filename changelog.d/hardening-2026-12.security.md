@@ -16,7 +16,8 @@
     leave event streams alone. `PWA_PRECACHE_URLS` are fetched without a session. Run
     `manage.py generate_sw` again to update a generated `sw.js`.
   - Nested defaults in `temporary_assigns` and in class-level components are copied for each view.
-  - `render_slot` escapes the `content` of a dict that is not a slot.
+  - `render_slot` escapes the `content` of a dict that is not a slot. Markup of a dict you build
+    yourself needs `mark_safe`.
   - Presence keys that differ only in punctuation no longer share a channel group, and keys with
     spaces or `@` can be broadcast to.
   - A template that includes itself without end raises `RecursionError` instead of crashing the
