@@ -93,7 +93,7 @@ pub enum DjangoRustError {
     VariableDoesNotExist(String),
 
     /// Partial recursion exhaustion, representable even without Python initialized.
-    #[error("maximum recursion depth exceeded while rendering template partial")]
+    #[error("maximum recursion depth exceeded while rendering a template")]
     TemplateRecursion,
 
     #[error("Context error: {0}")]
@@ -160,7 +160,7 @@ impl From<DjangoRustError> for PyErr {
             }
 
             DjangoRustError::TemplateRecursion => PyRecursionError::new_err(
-                "maximum recursion depth exceeded while rendering template partial",
+                "maximum recursion depth exceeded while rendering a template",
             ),
             DjangoRustError::VariableDoesNotExist(message) => Python::attach(|py| {
                 // Keep the native engine usable even when Django is unavailable;

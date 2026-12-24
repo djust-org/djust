@@ -214,7 +214,7 @@ class DjustAdminSite:
         for plugin_name, plugin in self._plugins.items():
             for page in plugin.get_pages():
                 page_view_id = f"{self.name}_plugin_{page.url_name}"
-                register_admin_view(page_view_id, admin_site=self)
+                register_admin_view(page_view_id, admin_site=self, permission=page.permission)
 
                 # Wrap the plugin page view with admin chrome
                 view_class = page.view_class

@@ -32,8 +32,10 @@ jobs:
 
       - name: Check for security hot spots
         id: hotspots
+        env:
+          # Not interpolated into the script: a file name can hold shell syntax.
+          CHANGED_FILES: ${{ steps.changed.outputs.files }}
         run: |
-          CHANGED_FILES="${{ steps.changed.outputs.files }}"
           HOTSPOT_FILES=""
           HOTSPOT_CATEGORIES=""
 

@@ -217,7 +217,7 @@ self.addEventListener('fetch', event => {
 
     // Skip excluded patterns
     const url = new URL(request.url);
-    if (shouldExcludeFromCache(url.pathname)) {
+    if (shouldExcludeFromCache(url.pathname) || isLiveRequest(request, url)) {
         return;
     }
 
@@ -232,10 +232,15 @@ self.addEventListener('fetch', event => {
         return;
     }
 
+    // Data requests (JSON, fragments) are not assets: the network answers them.
+    if (!isStaticAsset(request, url)) {
+        return;
+    }
+
     event.respondWith(
         caches.match(request)
             .then(cachedResponse => {
-                if (cachedResponse) {
+                if (cachedResponse && isShareable(cachedResponse)) {
                     // Check if cached response is still fresh
                     const cachedTime = parseInt(cachedResponse.headers.get('sw-cached-time') || '0');
                     const now = Date.now();
@@ -280,7 +285,7 @@ self.addEventListener('fetch', event => {
 
     // Skip excluded patterns
     const url = new URL(request.url);
-    if (shouldExcludeFromCache(url.pathname)) {
+    if (shouldExcludeFromCache(url.pathname) || isLiveRequest(request, url)) {
         return;
     }
 
@@ -290,7 +295,7 @@ self.addEventListener('fetch', event => {
                 _log('info','[SW] Network success:', request.url);
 
                 // Cache successful responses
-                if (response && response.status === 200) {
+                if (response && response.status === 200 && isShareable(response)) {
                     const responseToCache = response.clone();
                     caches.open(CACHE_NAME)
                         .then(cache => {
@@ -348,7 +353,7 @@ self.addEventListener('fetch', event => {
 
     // Skip excluded patterns
     const url = new URL(request.url);
-    if (shouldExcludeFromCache(url.pathname)) {
+    if (shouldExcludeFromCache(url.pathname) || isLiveRequest(request, url)) {
         return;
     }
 
@@ -360,7 +365,7 @@ self.addEventListener('fetch', event => {
                         // Start network request regardless of cache hit
                         const fetchPromise = fetch(request)
                             .then(networkResponse => {
-                                if (networkResponse && networkResponse.status === 200) {
+                                if (networkResponse && networkResponse.status === 200 && isShareable(networkResponse)) {
                                     const responseToCache = networkResponse.clone();
 
                                     // Add cache timestamp
@@ -383,7 +388,7 @@ self.addEventListener('fetch', event => {
                             });
 
                         // Return cached version immediately if available
-                        if (cachedResponse) {
+                        if (cachedResponse && isShareable(cachedResponse)) {
                             _log('info','[SW] Serving from cache (revalidating):', request.url);
                             return cachedResponse;
                         }
@@ -606,11 +611,34 @@ function shouldExcludeFromCache(pathname) {
     return EXCLUDE_PATTERNS.some(pattern => pathname.startsWith(pattern));
 }
 
+// Endpoints of djust itself (event streams, API) and every event stream.
+function isLiveRequest(request, url) {
+    return url.pathname.startsWith('/djust/') ||
+        (request.headers.get('Accept') || '').includes('text/event-stream');
+}
+
+// A file of the site, the same for every visitor.
+function isStaticAsset(request, url) {
+    return ['script', 'style', 'image', 'font', 'audio', 'video', 'manifest', 'worker']
+        .includes(request.destination) ||
+        PRECACHE_URLS.some(entry => new URL(entry, self.location.href).href === url.href);
+}
+
+// Whether a response may be stored and shown to whoever uses this browser next.
+// A page that depends on the session says so: Django sends "Vary: Cookie".
+function isShareable(response) {
+    const control = (response.headers.get('Cache-Control') || '').toLowerCase();
+    const vary = (response.headers.get('Vary') || '').toLowerCase();
+    const worker = (response.headers.get('X-Djust-SW-Cache') || '').toLowerCase();
+    return !/no-store|private/.test(control) && !/cookie|\\*/.test(vary) &&
+        !worker.includes('no-store');
+}
+
 async function fetchAndCache(request) {
     try {
         const response = await fetch(request);
 
-        if (response && response.status === 200) {
+        if (response && response.status === 200 && isShareable(response)) {
             const responseToCache = response.clone();
             const cache = await caches.open(CACHE_NAME);
 
@@ -624,7 +652,10 @@ async function fetchAndCache(request) {
                 headers: headers
             });
 
-            await cache.put(request, responseWithTimestamp);
+            // Not awaited: the page gets the response before its body has ended.
+            cache.put(request, responseWithTimestamp).catch(error => {
+                _log('error','[SW] Caching failed:', error);
+            });
         }
 
         return response;

@@ -187,7 +187,9 @@ class _Page(HTMLParser):
         elif tag == "form":
             self.forms.append(attrs)
         elif tag == "button":
-            self.buttons.append(attrs)
+            # Of the change form; the page's header has a form of its own (log out).
+            if self.forms and "dj-submit" in self.forms[-1]:
+                self.buttons.append(attrs)
         elif tag == "input" and attrs.get("name"):
             self.controls.append({"tag": "input", "attrs": attrs})
         elif tag == "select" and attrs.get("name"):

@@ -1078,6 +1078,22 @@ impl RustLiveViewBackend {
         }
     }
 
+    /// The cycle collector's view of the sidecar. A view owns this object and the
+    /// sidecar can hold the view again (a component's parent, a bound method in
+    /// the context): without these two a page rendered over HTTP is never freed.
+    fn __traverse__(&self, visit: pyo3::PyVisit<'_>) -> Result<(), pyo3::PyTraverseError> {
+        if let Some(values) = &self.raw_py_values {
+            for value in values.values() {
+                visit.call(value)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn __clear__(&mut self) {
+        self.raw_py_values = None;
+    }
+
     /// Whether a render-time handle overlay is attached (#3936). The sync skips sending an
     /// empty overlay to a view that has none (train/2.0-ah review N3: the flag-off cost).
     fn has_render_handles(&self) -> bool {

@@ -122,6 +122,7 @@ if DjustModelAdmin is not None:
                         url_path="auth/accounts",
                         url_name="auth_social_accounts",
                         view_class=SocialAccountsView,
+                        permission="socialaccount.view_socialaccount",
                         label="Social Accounts",
                         icon="🔗",
                         nav_section="Authentication",

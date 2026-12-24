@@ -942,6 +942,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         # ``PRESENCE_AUTH_INTERVAL_S`` (``_authorize_presence_turn``). Keyed by
         # the view, so a view mounted later never inherits the window.
         self._presence_authorized_at: Optional[Tuple[Any, float]] = None
+        # The same window for upload chunks (``_authorize_upload``).
+        self._upload_authorized_at: Optional[Tuple[Any, float]] = None
         # Set once Channels dispatches ``websocket.disconnect`` to us. The
         # ``__call__`` backstop (#3000) runs ``disconnect()`` itself only when
         # the dispatch loop died before that happened.
@@ -2378,16 +2380,18 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         self.session_id = str(uuid.uuid4())
 
         # Per-IP connection limit and cooldown check
-        self._client_ip = self._get_client_ip()
+        client_ip = self._get_client_ip()
         rl_cfg = djust_config.get("rate_limit", {})
         if not isinstance(rl_cfg, dict):
             rl_cfg = {}
-        if self._client_ip:
+        if client_ip:
             max_per_ip = rl_cfg.get("max_connections_per_ip", 10)
-            if not ip_tracker.connect(self._client_ip, max_per_ip):
-                self._log_per_ip_refusal(self._client_ip, max_per_ip)
+            if not ip_tracker.connect(client_ip, max_per_ip):
+                self._log_per_ip_refusal(client_ip, max_per_ip)
                 await self.close(code=4429)
                 return
+        # Set once the slot is held: disconnect() gives back the slot of this address.
+        self._client_ip = client_ip
 
         # Add to hot reload broadcast group
         await self.channel_layer.group_add("djust_hotreload", self.channel_name)
@@ -2556,6 +2560,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             else:
                 raw_size = 0
             if max_msg_size and raw_size > max_msg_size:
+                if await self._message_over_limit("unknown", {}):
+                    return
                 logger.warning("Message too large (%d bytes, max %d)", raw_size, max_msg_size)
                 await self.send_error(
                     # The "Message too large (N bytes)" prefix is parsed by
@@ -2604,37 +2610,28 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                     return
 
             # Decode message
-            if bytes_data:
-                data = msgpack.unpackb(bytes_data, raw=False)
-            else:
-                # text_data is Optional[str] per the Channels signature; in the
-                # no-binary branch a real frame always carries text. Behavior is
-                # preserved verbatim (a None here raises TypeError, caught by the
-                # surrounding handler, exactly as before this annotation).
-                data = json.loads(text_data)  # type: ignore[arg-type]
+            try:
+                if bytes_data:
+                    data = msgpack.unpackb(bytes_data, raw=False)
+                else:
+                    # text_data is Optional[str] per the Channels signature; in the
+                    # no-binary branch a real frame always carries text. A None here
+                    # raises TypeError, caught by the surrounding handler.
+                    data = json.loads(text_data)  # type: ignore[arg-type]
+            except Exception:
+                # A frame that does not decode costs a message like any other.
+                if await self._message_over_limit("unknown", {}):
+                    return
+                raise
+            if not isinstance(data, dict):
+                if not await self._message_over_limit("unknown", {}):
+                    await self.send_error("Invalid message format")
+                return
 
             msg_type = data.get("type")
 
             # Global rate limit check — applies to ALL message types (#107)
-            if not self._rate_limiter.check(msg_type or "unknown"):
-                if self._rate_limiter.should_disconnect():
-                    logger.warning("Rate limit exceeded, disconnecting client")
-                    client_ip = getattr(self, "_client_ip", None)
-                    if client_ip:
-                        _rl = djust_config.get("rate_limit", {})
-                        cooldown = _rl.get("reconnect_cooldown", 5) if isinstance(_rl, dict) else 5
-                        ip_tracker.add_cooldown(client_ip, cooldown)
-                    await self.close(code=4429)
-                    return
-                refusal: Dict[str, Any] = {
-                    "type": "rate_limit_exceeded",
-                    "message": "Too many messages, some events are being dropped",
-                }
-                if msg_type == "event":
-                    # The dropped event's ref settles its pending request on
-                    # the client (#4309); without it the request never ends.
-                    refusal.update(_echoed_ref(data))
-                await self.send_json(refusal)
+            if await self._message_over_limit(msg_type or "unknown", data):
                 return
 
             # ---- Frame routing (#1852) -------------------------------------
@@ -3319,6 +3316,34 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         if self._slot_map().get(slot.target_id) is slot:
             await self._release_slot(slot, reason="view_unmounted")
 
+    async def _message_over_limit(self, msg_type: Any, data: Dict[str, Any]) -> bool:
+        """Charge one message to the connection's rate limit.
+
+        Returns True when the message must be dropped; the client has then been
+        told, or the socket closed after repeated abuse.
+        """
+        if self._rate_limiter.check(msg_type):
+            return False
+        if self._rate_limiter.should_disconnect():
+            logger.warning("Rate limit exceeded, disconnecting client")
+            client_ip = getattr(self, "_client_ip", None)
+            if client_ip:
+                _rl = djust_config.get("rate_limit", {})
+                cooldown = _rl.get("reconnect_cooldown", 5) if isinstance(_rl, dict) else 5
+                ip_tracker.add_cooldown(client_ip, cooldown)
+            await self.close(code=4429)
+            return True
+        refusal: Dict[str, Any] = {
+            "type": "rate_limit_exceeded",
+            "message": "Too many messages, some events are being dropped",
+        }
+        if msg_type == "event":
+            # The dropped event's ref settles its pending request on
+            # the client (#4309); without it the request never ends.
+            refusal.update(_echoed_ref(data))
+        await self.send_json(refusal)
+        return True
+
     async def handle_mount_batch(self, data: Dict[str, Any]) -> None:
         """Mount multiple views in one frame and reply with one batch frame.
 
@@ -3389,8 +3414,29 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         all_push_events: list,
         refused: Optional[list] = None,
     ) -> None:
-        """Mount each ``mount_batch`` entry in order, sorting the outcomes."""
-        for view_data in views_list:
+        """Mount each ``mount_batch`` entry in order, sorting the outcomes.
+
+        A batch is one message, so it may ask for as many views as the
+        connection may host, each target once. The other entries fail.
+        """
+        targets: set = set()
+        for position, view_data in enumerate(views_list):
+            if position >= self._max_slots():
+                logger.warning(
+                    "mount_batch: %d entries, only the first %d are mounted",
+                    len(views_list),
+                    position,
+                )
+                failures.extend(
+                    {
+                        "target_id": entry.get("target_id", ""),
+                        "view": entry.get("view", ""),
+                        "error": "Too many views on this connection",
+                    }
+                    for entry in views_list[position:]
+                    if isinstance(entry, dict)
+                )
+                break
             if not isinstance(view_data, dict):
                 failures.append(
                     {
@@ -3400,6 +3446,17 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                     }
                 )
                 continue
+            target_id = str(view_data.get("target_id", ""))
+            if target_id in targets:
+                failures.append(
+                    {
+                        "target_id": target_id,
+                        "view": view_data.get("view", ""),
+                        "error": "mount_batch names this target twice",
+                    }
+                )
+                continue
+            targets.add(target_id)
             # Propagate shared client_timezone if not per-view.
             if client_timezone and "client_timezone" not in view_data:
                 view_data = dict(view_data)
@@ -3472,6 +3529,38 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         binding = getattr(runtime, "_explicit_mount_binding", None)
         return upload_owner(binding) if binding is not None else None
 
+    async def _authorize_upload(self, every_time: bool = True) -> bool:
+        """An upload frame needs the authority of an event: a session that ended
+        (logout, revoked access) uploads nothing more.
+
+        Chunks come by the hundred, so ``every_time=False`` checks them at most
+        once per ``PRESENCE_AUTH_INTERVAL_S``, as :meth:`_authorize_presence_turn`
+        does, and under the render lock for the same reason: a refusal releases
+        the view.
+        """
+        view = self.view_instance
+        if view is None:
+            return False
+        if getattr(getattr(self, "_runtime", None), "_explicit_mount_binding", None) is None:
+            return True  # mounted without a session to check
+        last = self._upload_authorized_at
+        if (
+            not every_time
+            and last is not None
+            and last[0]() is view
+            and 0 <= _presence_clock() - last[1] < PRESENCE_AUTH_INTERVAL_S
+        ):
+            return True
+        async with self._render_lock:
+            if self.view_instance is not view:
+                return False
+            try:
+                allowed = await self._authorize_explicit_consumer_turn(view)
+            finally:
+                self._end_explicit_turn(view)
+        self._upload_authorized_at = (weakref.ref(view), _presence_clock()) if allowed else None
+        return allowed
+
     async def _handle_upload_register(self, data: Dict[str, Any]) -> None:
         """Handle upload_register message: client announces a file to upload."""
         if not self.view_instance:
@@ -3489,6 +3578,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         # post()): what only post() runs applies to it as to every event.
         if await _post_only_rules_deny(self.view_instance):
             await self.send_error("Permission denied", code="permission_denied")
+            return
+        if not await self._authorize_upload():
             return
 
         mgr = self.view_instance._upload_manager
@@ -3738,6 +3829,10 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             return
 
         ref = frame["ref"]
+        if frame["type"] != "cancel" and not await self._authorize_upload(
+            every_time=frame["type"] == "complete"
+        ):
+            return
         # Every frame is checked against the upload's owner (#4175).
         owner = self._upload_owner()
 

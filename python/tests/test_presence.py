@@ -147,10 +147,10 @@ class TestPresenceManager:
 
     def test_presence_group_name(self):
         """Test presence group name generation"""
-        assert PresenceManager.presence_group_name("document:123") == "djust_presence_document_123"
-        assert (
-            PresenceManager.presence_group_name("chat:{room_id}") == "djust_presence_chat_room_id"
-        )
+        assert PresenceManager.presence_group_name("document_123") == "djust_presence_document_123"
+        # A key a group name can't hold is hashed, so it shares a group with no other key.
+        hashed = PresenceManager.presence_group_name("document:123")
+        assert hashed.startswith("djust_presence.") and len(hashed) < 100
 
     def test_join_and_list(self):
         """Test that join creates a presence record retrievable via list"""

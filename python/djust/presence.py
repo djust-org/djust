@@ -64,7 +64,9 @@ never ``p.name``.
 """
 
 import contextlib
+import hashlib
 import logging
+import re
 import threading
 import time
 import uuid
@@ -92,6 +94,7 @@ _PENDING_CLOCK_ENSURES: "set[asyncio.Task[Any]]" = set()
 PRESENCE_KEY_PREFIX = "djust_presence"
 HEARTBEAT_KEY_PREFIX = "djust_heartbeat"
 PRESENCE_GROUP_PREFIX = "djust_presence"
+_PLAIN_GROUP_KEY = re.compile(r"[A-Za-z0-9_.-]{1,80}")
 
 # Timeouts
 HEARTBEAT_INTERVAL = 30  # seconds
@@ -175,8 +178,16 @@ class PresenceManager:
 
     @staticmethod
     def presence_group_name(presence_key: str) -> str:
-        """Get the channels group name for a presence key."""
-        return f"{PRESENCE_GROUP_PREFIX}_{presence_key.replace(':', '_').replace('{', '').replace('}', '')}"
+        """The channel-layer group of a presence key. Two keys never share one.
+
+        A group name allows only ASCII letters, digits, ``-``, ``_`` and ``.``, and
+        fewer than 100 characters. Any other key (``room:7``, an e-mail address, a
+        title) is hashed, under a prefix no plain key can produce.
+        """
+        if _PLAIN_GROUP_KEY.fullmatch(presence_key):
+            return f"{PRESENCE_GROUP_PREFIX}_{presence_key}"
+        digest = hashlib.sha256(presence_key.encode("utf-8", "surrogatepass")).hexdigest()[:40]
+        return f"{PRESENCE_GROUP_PREFIX}.{digest}"
 
     @classmethod
     def per_connection(cls) -> bool:

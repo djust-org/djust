@@ -5,6 +5,7 @@ Provides Component (stateless) and LiveComponent (stateful) base classes for cre
 reusable, reactive components with automatic performance optimization.
 """
 
+import copy
 import html as _html
 import json as _json
 import logging
@@ -1230,8 +1231,8 @@ class LiveComponent(TemplateMutatorGuard, ContextProviderMixin):
         if isinstance(slot, BoundComponent):
             return slot
         if slot is None:
-            # First access — create State with defaults
-            state = state_cls(**self._descriptor_defaults)
+            # First access: its own copy, the declaration is shared by every view.
+            state = state_cls(**copy.deepcopy(self._descriptor_defaults))
         elif isinstance(slot, dict):
             # Rehydrate from plain dict after djust deserialization
             state = state_cls.from_dict(slot)

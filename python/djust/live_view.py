@@ -2,6 +2,7 @@
 LiveView base class and decorator for reactive Django views
 """
 
+import copy
 import logging
 import weakref
 from functools import wraps
@@ -717,6 +718,9 @@ class LiveView(
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        # Set by a subclass before it called this: its own state, although the
+        # ``_framework_attrs`` snapshot below holds the names too.
+        self._djust_set_before_init: frozenset = frozenset(self.__dict__)
         self._validate_exposure_configuration()
         self._rust_view: Optional[RustLiveView] = None
         self._rust_view_explicit: bool = False
@@ -1155,12 +1159,9 @@ class LiveView(
         for assign_name, default_value in self.temporary_assigns.items():
             if hasattr(self, assign_name):
                 # Reset to default value (make a copy to avoid sharing state)
-                if isinstance(default_value, list):
-                    setattr(self, assign_name, list(default_value))
-                elif isinstance(default_value, dict):
-                    setattr(self, assign_name, dict(default_value))
-                elif isinstance(default_value, set):
-                    setattr(self, assign_name, set(default_value))
+                if isinstance(default_value, (list, dict, set)):
+                    # All the way down: the declaration is shared by every session.
+                    setattr(self, assign_name, copy.deepcopy(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 
@@ -1178,12 +1179,9 @@ class LiveView(
 
         for assign_name, default_value in self.temporary_assigns.items():
             if not hasattr(self, assign_name):
-                if isinstance(default_value, list):
-                    setattr(self, assign_name, list(default_value))
-                elif isinstance(default_value, dict):
-                    setattr(self, assign_name, dict(default_value))
-                elif isinstance(default_value, set):
-                    setattr(self, assign_name, set(default_value))
+                if isinstance(default_value, (list, dict, set)):
+                    # All the way down: the declaration is shared by every session.
+                    setattr(self, assign_name, copy.deepcopy(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 

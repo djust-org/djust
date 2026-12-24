@@ -17,6 +17,7 @@ from django.utils.html import escape
 from djust._include_guard import include_guard_scope
 from djust._log_utils import sanitize_for_log
 
+from .access import gallery_access
 from .registry import get_gallery_data
 
 logger = logging.getLogger(__name__)
@@ -814,6 +815,7 @@ def _assemble_page(
 # ── Views ──
 
 
+@gallery_access
 def gallery_index_view(request: HttpRequest) -> HttpResponse:
     """Render the gallery landing page with category cards."""
     mode, theme_css, ds_options, preset_options = _resolve_theme(request)
@@ -845,6 +847,7 @@ def gallery_index_view(request: HttpRequest) -> HttpResponse:
     return HttpResponse(html)
 
 
+@gallery_access
 def gallery_category_view(request: HttpRequest, category_slug: str) -> HttpResponse:
     """Render a single category's components."""
     from .examples import CATEGORIES, CATEGORY_ORDER
@@ -894,6 +897,7 @@ def gallery_category_view(request: HttpRequest, category_slug: str) -> HttpRespo
     return HttpResponse(html)
 
 
+@gallery_access
 def gallery_view(request: HttpRequest) -> HttpResponse:
     """Render all components on a single page (legacy monolithic view).
 

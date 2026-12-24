@@ -421,6 +421,17 @@ def _ensure_logged_in(server: str, *, interactive: bool = True) -> dict:
         click.echo("Not logged in to djustlive — let's fix that.")
         return _login_browser(server)
 
+    # The tokens belong to the server that issued them: another one never sees them.
+    issued_by = creds.get("server_url")
+    if issued_by and issued_by.rstrip("/") != server.rstrip("/"):
+        if not interactive:
+            raise click.ClickException(
+                f"The saved login is for {issued_by}, not {server}. "
+                f"Run `djust deploy --server {server} login` first."
+            )
+        click.echo(f"The saved login is for {issued_by}; logging in to {server}.")
+        return _login_browser(server)
+
     # Validate against /me/. A 401 means the token's no good anymore.
     try:
         resp = requests.get(
