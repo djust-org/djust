@@ -423,7 +423,8 @@ class BaseAdapter(FrameworkAdapter):
             attrs["type"] = field_type
             # Only an absent value is an empty input: ``0`` is a stored value, and a blank
             # input would save it as NULL.
-            attrs["value"] = "" if value is None else str(value)
+            blank = value is None or value is False or (hasattr(value, "__len__") and not value)
+            attrs["value"] = "" if blank else str(value)
             # Merge widget.attrs (placeholder, pattern, min, max, etc.) —
             # existing keys (type, value, name, id, class, dj-change) take
             # precedence over widget defaults.

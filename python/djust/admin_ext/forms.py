@@ -166,7 +166,7 @@ class AdminFormMixin(FormMixin):
                 if missing:
                     try:
                         add(queryset.filter(**{f"{key}__in": missing}))
-                    except (TypeError, ValueError, forms.ValidationError):
+                    except (TypeError, ValueError, OverflowError, forms.ValidationError):
                         logger.debug("Not a value of %s", field_name, exc_info=True)
                 return [{"value": value, "label": label} for value, label in options.items()]
         except Exception:

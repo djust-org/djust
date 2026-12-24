@@ -14,6 +14,8 @@ import uuid
 from typing import Any, Tuple
 from urllib.parse import urlsplit
 
+from unittest.mock import patch
+
 import pytest
 from asgiref.sync import sync_to_async
 from django import forms
@@ -555,6 +557,20 @@ async def test_a_stored_value_the_field_no_longer_accepts_is_not_dropped(django_
     assert await read() == ("seed", row.keeper_id)
     await _save_on(admin, url, {"name": "renamed", "keeper": str(ok.pk)}, "save_and_continue")
     assert await read() == ("renamed", ok.pk)
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("stored_urls")
+def test_a_key_no_column_can_hold_does_not_empty_the_options():
+    from djust.admin_ext.forms import AdminFormMixin
+
+    ok = Keeper.objects.create(name="ok1")
+    page = AdminFormMixin.__new__(AdminFormMixin)
+    page._model, page.object = Limited, Limited.objects.create(name="seed", keeper=ok)
+    page._form_instance, page.form_data = None, {"keeper": "9" * 400}
+    form = forms.modelform_factory(Limited, fields=["keeper"])()
+    with patch.object(AdminFormMixin, "form_instance", form, create=True):
+        assert page.get_field_options("keeper") == [{"value": str(ok.pk), "label": "ok1"}]
 
 
 @pytest.mark.django_db(transaction=True)
