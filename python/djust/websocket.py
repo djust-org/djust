@@ -2466,7 +2466,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             ip_tracker.disconnect(client_ip)
 
         # Remove from hot reload broadcast group
-        await self.channel_layer.group_discard("djust_hotreload", self.channel_name)
+        await self._discard_group("djust_hotreload")
 
         # Every view on the socket is torn down: the page view, then each view
         # mounted beside it (#3252). ``consumers`` holds the page view's
@@ -4842,6 +4842,14 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         self._deferred_presence_untrack = []
         return pending
 
+    async def _discard_group(self, group: str) -> None:
+        """Leave one group while the socket closes. A channel-layer error is logged:
+        the rest of the teardown, the views' ``disconnected()`` included, must run."""
+        try:
+            await self.channel_layer.group_discard(group, self.channel_name)
+        except Exception:  # noqa: BLE001 - leaving is best effort
+            logger.warning("Error leaving channel group %s", group)
+
     async def _leave_view_groups(self, consumer: Any) -> None:
         """Leave every channel-layer group one view of the socket joined (disconnect).
 
@@ -4851,7 +4859,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         """
         # Leave per-view channel group
         if consumer._view_group:
-            await self.channel_layer.group_discard(consumer._view_group, self.channel_name)
+            await self._discard_group(consumer._view_group)
 
         # Leave every presence group the mounts joined (#3202)
         from .presence import leave_presence_groups

@@ -191,8 +191,8 @@ class PresenceBackend(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def heartbeat(self, presence_key: str, user_id: str) -> None:
-        """Update heartbeat for a user."""
+    def heartbeat(self, presence_key: str, user_id: str) -> Optional[bool]:
+        """Update heartbeat for a user. May return False when there was none to update."""
         raise NotImplementedError
 
     @abstractmethod
@@ -237,9 +237,16 @@ class PresenceBackend(ABC):
         """
         return self.leave(presence_key, user_id)
 
-    def heartbeat_connection(self, presence_key: str, user_id: str, connection_id: str) -> None:
-        """Refresh one connection of ``user_id``. The default calls ``heartbeat``."""
+    def heartbeat_connection(
+        self, presence_key: str, user_id: str, connection_id: str
+    ) -> Optional[bool]:
+        """Refresh one connection of ``user_id``. The default calls ``heartbeat``.
+
+        Returns False when the connection is not in the group (it expired), so its
+        view can join again, and None when the backend can't tell.
+        """
         self.heartbeat(presence_key, user_id)
+        return None
 
 
 class PerConnectionPresenceBackend(PresenceBackend):
@@ -279,11 +286,13 @@ class PerConnectionPresenceBackend(PresenceBackend):
             return PresenceBackend.leave_connection(self, presence_key, user_id, connection_id)
         return self.leave(presence_key, user_id, connection_id=connection_id)  # type: ignore[call-arg]
 
-    def heartbeat_connection(self, presence_key: str, user_id: str, connection_id: str) -> None:
+    def heartbeat_connection(
+        self, presence_key: str, user_id: str, connection_id: str
+    ) -> Optional[bool]:
         if uses_per_connection(self):
-            self.heartbeat(presence_key, user_id, connection_id=connection_id)  # type: ignore[call-arg]
-        else:
-            PresenceBackend.heartbeat_connection(self, presence_key, user_id, connection_id)
+            # An override of ``heartbeat`` may still return nothing: None, not known.
+            return self.heartbeat(presence_key, user_id, connection_id=connection_id)  # type: ignore[call-arg]
+        return PresenceBackend.heartbeat_connection(self, presence_key, user_id, connection_id)
 
 
 def note_first(first: bool) -> bool:

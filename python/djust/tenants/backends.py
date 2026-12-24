@@ -201,9 +201,9 @@ class TenantAwareRedisBackend(TenantAwareBackendMixin, PerConnectionPresenceBack
 
     def heartbeat(
         self, presence_key: str, user_id: str, connection_id: Optional[str] = None
-    ) -> None:
+    ) -> bool:
         """Update heartbeat timestamp (one connection, or every connection of the user)."""
-        heartbeat_connection_records(
+        return heartbeat_connection_records(
             self._client,
             self._zset_key(presence_key),
             self._meta_key(presence_key),
@@ -403,7 +403,7 @@ class TenantAwareMemoryBackend(TenantAwareBackendMixin, PerConnectionPresenceBac
     @_tenant_memory_locked
     def heartbeat(
         self, presence_key: str, user_id: str, connection_id: Optional[str] = None
-    ) -> None:
+    ) -> bool:
         """Update heartbeat (one connection, or every connection of the user)."""
         if connection_id is None:
             members = [
@@ -418,6 +418,7 @@ class TenantAwareMemoryBackend(TenantAwareBackendMixin, PerConnectionPresenceBac
             # must not leave an entry behind that nothing reclaims.
             if member in live:
                 self._heartbeats.setdefault(self._tenant_id, {})[f"{presence_key}:{member}"] = now
+        return any(member in live for member in members)
 
     @_tenant_memory_locked
     def cleanup_stale(self, presence_key: str) -> int:

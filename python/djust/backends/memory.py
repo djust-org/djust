@@ -124,8 +124,9 @@ class InMemoryPresenceBackend(PerConnectionPresenceBackend):
 
     def heartbeat(
         self, presence_key: str, user_id: str, connection_id: Optional[str] = None
-    ) -> None:
+    ) -> bool:
         now = time.time()
+        known = False
         with self._lock:
             if connection_id is None:
                 members = [
@@ -136,6 +137,8 @@ class InMemoryPresenceBackend(PerConnectionPresenceBackend):
             for member in members:
                 if (presence_key, member) in self._heartbeats:
                     self._heartbeats[(presence_key, member)] = now
+                    known = True
+        return known
 
     def cleanup_stale(self, presence_key: str) -> int:
         with self._lock:

@@ -248,8 +248,10 @@ def heartbeat_connection_records(
     *,
     now: float,
     ttl: float,
-) -> None:
+) -> bool:
     """Refresh one connection of ``user_id``, or all of theirs when ``connection_id`` is None.
+
+    Returns whether any was there to refresh.
 
     Only an existing connection is refreshed (``ZADD XX``): a heartbeat that
     arrives after the connection expired does not bring back a member with no
@@ -260,13 +262,17 @@ def heartbeat_connection_records(
     else:
         members = [connection_member(user_id, connection_id)]
     if not members:
-        return
+        return False
     pipe = client.pipeline()
     for member in members:
         pipe.zadd(zset_key, {member: now}, xx=True)
+    # ``ZADD XX`` answers 0 for an update and for a missing member alike.
+    for member in members:
+        pipe.zscore(zset_key, member)
     pipe.expire(zset_key, ttl)
     pipe.expire(meta_key, ttl)
-    pipe.execute()
+    results = pipe.execute()
+    return any(score is not None for score in results[len(members) : 2 * len(members)])
 
 
 def cleanup_stale_records(client: Any, zset_key: str, meta_key: str, cutoff: float) -> int:
@@ -405,8 +411,8 @@ class RedisPresenceBackend(PerConnectionPresenceBackend):
 
     def heartbeat(
         self, presence_key: str, user_id: str, connection_id: Optional[str] = None
-    ) -> None:
-        heartbeat_connection_records(
+    ) -> bool:
+        return heartbeat_connection_records(
             self._client,
             self._zset_key(presence_key),
             self._meta_key(presence_key),
