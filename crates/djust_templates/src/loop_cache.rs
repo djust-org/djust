@@ -142,6 +142,18 @@ pub struct LoopRenderCache {
     nonce: u64,
     /// The index-keyed per-item store (#4325), with its own switch.
     item_store: LoopItemStore,
+    /// The template the entries were rendered from. Its loop bodies are the
+    /// keys, by address, so it must stay alive as long as they do: freed, its
+    /// memory may hold the body of another loop.
+    template: Option<TemplateRef>,
+}
+
+struct TemplateRef(std::sync::Arc<crate::Template>);
+
+impl std::fmt::Debug for TemplateRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TemplateRef")
+    }
 }
 
 /// One loop item recorded in the per-render parse manifest (#1970).
@@ -170,6 +182,19 @@ impl LoopRenderCache {
         // The index-keyed item store (#4325) is on unless switched off.
         cache.item_store.enabled = true;
         cache
+    }
+
+    /// Name the template about to be rendered. Another parse than the last one
+    /// (also of the same source) starts with an empty cache.
+    pub fn bind_template(&mut self, template: &std::sync::Arc<crate::Template>) {
+        let same = self
+            .template
+            .as_ref()
+            .is_some_and(|held| std::sync::Arc::ptr_eq(&held.0, template));
+        if !same {
+            self.clear();
+            self.template = Some(TemplateRef(template.clone()));
+        }
     }
 
     /// The index-keyed per-item store (#4325).
@@ -208,6 +233,7 @@ impl LoopRenderCache {
     /// (`update_template`) — the cached fragments AND the body-pointer-keyed
     /// verdicts both reference the OLD AST and must not survive.
     pub fn clear(&mut self) {
+        self.template = None;
         self.item_store.clear();
         self.fragments.clear();
         self.seen_this_render.clear();

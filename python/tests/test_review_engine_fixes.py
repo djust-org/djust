@@ -236,6 +236,8 @@ def test_a_loop_is_not_served_unescaped_to_an_escaping_include(tmp_path):
     [
         ("[{{ block.super }}]", "[H1]"),
         ("[{{ block.super|lower }}]", "[h1]"),
+        ("[{{ block.super|safe }}]", "[H1]"),
+        ("[{{ block.super|safe|lower }}]", "[h1]"),
         ("{% if a %}{{ block.super }}{% endif %}!", "H1!"),
     ],
 )
@@ -254,6 +256,51 @@ def test_block_super_in_a_flattened_page_is_the_parent_body(tmp_path, leaf, expe
     html = RustLiveView("<div dj-root>" + source + "</div>")
     html.update_state({"a": 1})
     assert expected in html.render()
+
+
+@pytest.mark.parametrize("chain", ["add:x", "default:x", "lower|add:x", "cut:'z'|add:x"])
+@pytest.mark.parametrize("parent", ["H", "{% if no %}H{% endif %}"])
+def test_a_filter_that_block_super_needs_escaped_is_not_flattened(tmp_path, chain, parent):
+    from djust._rust import resolve_template_inheritance
+
+    (tmp_path / "base.html").write_text("<p>{% block head %}" + parent + "{% endblock %}</p>")
+    (tmp_path / "leaf.html").write_text(
+        '{% extends "base.html" %}{% block head %}[{{ block.super|' + chain + " }}]{% endblock %}"
+    )
+    # ``{% filter %}`` prints its result as it is, so such a chain is not written as one.
+    source = resolve_template_inheritance("leaf.html", [str(tmp_path)])
+    assert "{% filter" not in source
+    assert "{{ block.super |" in source
+
+
+def test_a_loop_cache_does_not_outlive_its_template():
+    """The cache names a loop by its address. A full template cache freed the
+    template, and another loop at the same address got the first one's rows."""
+    from djust._rust import render_template
+
+    bodies = ["<p>{{ x }}</p>", "<p>{{ x|safe }}</p>"]
+    source = "".join(
+        "<ul>{%% for x in a%d %%}%s{%% endfor %%}</ul>" % (i, bodies[i % 2]) for i in range(12)
+    )
+    state = {"a%d" % i: ["<b>1</b>"] for i in range(12)}
+    view = RustLiveView("<div dj-root>" + source + "</div>")
+    view.set_loop_render_cache_enabled(True)
+    view.update_state(state)
+    view.render_with_diff()
+    assert view.loop_render_cache_misses() == 12
+    view.update_state(state)
+    view.set_changed_keys(list(state))
+    view.render_with_diff()
+    assert view.loop_render_cache_hits() == 12
+    # More sources than the template cache keeps: the view's own is dropped.
+    for i in range(2100):
+        render_template("{{ y }}%d" % i, {})
+    view.update_state(state)
+    view.set_changed_keys(list(state))
+    html = view.render_with_diff()[0]
+    assert html.count("&lt;b&gt;") == 6
+    # The new parse starts over instead of trusting the old addresses.
+    assert view.loop_render_cache_misses() == 12
 
 
 def test_whitespace_in_an_attribute_value_is_kept():

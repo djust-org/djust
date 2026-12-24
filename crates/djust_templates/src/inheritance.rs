@@ -1209,11 +1209,24 @@ struct FlattenPartials {
 }
 
 /// The source of `{{ block.super }}` (with `filters`) in the scope being
-/// emitted, or `None` when the block has no parent content.
+/// emitted, or `None` when the block has no parent content or the filters
+/// cannot be written as a `{% filter %}` block.
+///
+/// `{% filter %}` never escapes its output, `{{ block.super|… }}` escapes it
+/// as soon as one filter does not keep the body safe (`upper`, `add:name`). So
+/// only a chain that keeps it safe is rewritten. `safe` adds nothing to a
+/// parent body, and `{% filter %}` refuses it.
 fn flatten_block_super(
     filters: &[(String, Option<String>)],
     state: &mut FlattenPartials,
 ) -> Option<String> {
+    let filters: Vec<_> = filters.iter().filter(|(name, _)| name != "safe").collect();
+    if !filters
+        .iter()
+        .all(|(name, _)| crate::renderer::keeps_safe_input_safe(name))
+    {
+        return None;
+    }
     let parent = state.supers.last().filter(|nodes| !nodes.is_empty())?;
     let parent = parent.clone();
     let outer = state.supers.pop();

@@ -1906,6 +1906,7 @@ impl RustLiveViewBackend {
             // the guard's `&mut` is independent of the other self-field borrows,
             // prune + restore for persistence). Inert when disabled.
             let mut loop_cache = std::mem::take(&mut self.loop_render_cache);
+            loop_cache.bind_template(&template_arc);
             loop_cache.begin_render();
             let recording = self.begin_dj_model_recording();
             // Taken for the reason `render_with_diff` gives.
@@ -2959,6 +2960,7 @@ impl RustLiveViewBackend {
             // effectively inert (the For-node path checks `is_enabled` and skips),
             // so this is byte-identical to the pre-#1967 path.
             let mut loop_cache = std::mem::take(&mut self.loop_render_cache);
+            loop_cache.bind_template(&template_arc);
             loop_cache.begin_render();
             let recording = supplied.is_none().then(|| self.begin_dj_model_recording());
             let render_result: Result<(String, Vec<usize>), _> = if let Some(shared) = supplied {

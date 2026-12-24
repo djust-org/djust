@@ -373,6 +373,24 @@ const IS_SAFE_FILTERS: [&str; 36] = [
     "wordwrap",
 ];
 
+/// Does the built-in filter `name` return safe output for safe input, whatever
+/// its argument? `escape` is left out: `{% filter %}` refuses it.
+pub(crate) fn keeps_safe_input_safe(name: &str) -> bool {
+    // These return something other than a string built from the input.
+    const NOT_A_STRING: [&str; 6] = [
+        "escapeseq",
+        "join",
+        "last",
+        "random",
+        "safeseq",
+        "unordered_list",
+    ];
+    name != "escape"
+        && IS_SAFE_FILTERS.contains(&name)
+        && !NOT_A_STRING.contains(&name)
+        && !crate::filter_registry::is_registered_custom_filter(name)
+}
+
 /// Is the value a filter just produced exempt from auto-escaping?
 ///
 /// **LAST filter wins.** Call this once per filter, assigning (never OR-ing)
