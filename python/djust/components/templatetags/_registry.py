@@ -6,10 +6,12 @@ All templatetag sub-modules import ``register``, ``_resolve``, and
 ``template.Library`` instance.
 """
 
+import re
 import uuid  # noqa: F401 — re-exported for sub-modules
 from typing import Any, Dict, List, Union
 
 from django import template
+from django.template.base import FilterExpression
 from django.utils.html import conditional_escape  # noqa: F401
 from django.utils.safestring import mark_safe  # noqa: F401
 
@@ -40,17 +42,32 @@ def _resolve(value: Any, context: Dict[str, Any]) -> Any:
             return value.resolve(context)
         except template.VariableDoesNotExist:
             return ""
+    if isinstance(value, FilterExpression):
+        return value.resolve(context)
     return value
 
 
-def _parse_kv_args(bits: List[str], parser: Any) -> Dict[str, Union[str, template.Variable]]:
-    """Parse key=value arguments from template tag tokens."""
-    kwargs: Dict[str, Union[str, template.Variable]] = {}
+#: A whole operand that is one quoted string, so ``"a"|default:"b"`` is not one.
+_QUOTED = re.compile(r"""\A(?:"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*')\Z""", re.S)
+
+
+def _parse_kv_args(
+    bits: List[str], parser: Any
+) -> Dict[str, Union[str, template.Variable, FilterExpression]]:
+    """Parse key=value arguments from template tag tokens.
+
+    A value is a quoted string, a variable, or either with filters
+    (``title=name|upper``), which Django compiles, so an unknown filter is a
+    ``TemplateSyntaxError``.
+    """
+    kwargs: Dict[str, Union[str, template.Variable, FilterExpression]] = {}
     for bit in bits:
         if "=" in bit:
             key, val = bit.split("=", 1)
+            if "|" in val and not _QUOTED.match(val):
+                kwargs[key] = parser.compile_filter(val)
             # Strip quotes for literal strings
-            if (val.startswith('"') and val.endswith('"')) or (
+            elif (val.startswith('"') and val.endswith('"')) or (
                 val.startswith("'") and val.endswith("'")
             ):
                 kwargs[key] = val[1:-1]

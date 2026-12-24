@@ -879,7 +879,7 @@ def theme_pagination(
     slots, remaining_attrs = _extract_slots(attrs)
 
     def page_url(page: int) -> Any:
-        return _neutralise_url("url_pattern", url_pattern.format(page))
+        return _neutralise_url("url_pattern", url_pattern.replace("{}", str(page)))
 
     # Build page range (show up to 5 pages around current)
     window = 2
@@ -1051,6 +1051,9 @@ def theme_textarea(
         "placeholder": placeholder,
         "rows": rows,
         "attrs": remaining_attrs,
+        "extra_attrs": _passthrough_attrs(
+            remaining_attrs, skip=("class", "id", "value", "required", "disabled", "readonly")
+        ),
         "css_prefix": _css_prefix(),
         **slots,
     }
@@ -1081,7 +1084,11 @@ def theme_checkbox(
         "name": name,
         "label": label,
         "description": description,
+        "field_id": remaining_attrs.get("id") or name,
         "attrs": remaining_attrs,
+        "extra_attrs": _passthrough_attrs(
+            remaining_attrs, skip=("class", "id", "value", "checked", "required", "disabled")
+        ),
         "css_prefix": _css_prefix(),
         **slots,
     }
@@ -1117,8 +1124,13 @@ def theme_radio(
         "name": name,
         "label": label,
         "options": options or [],
-        "selected": selected,
+        # Compared as text, as ``theme_select`` does: a stored 2 selects the option "2".
+        "selected": "" if selected is None else str(selected),
         "attrs": remaining_attrs,
+        # On every input of the group.
+        "extra_attrs": _passthrough_attrs(
+            remaining_attrs, skip=("class", "id", "required", "disabled")
+        ),
         "css_prefix": _css_prefix(),
         **slots,
     }
@@ -1271,8 +1283,8 @@ def theme_progress(
 
     is_indeterminate = value is None
     percentage: float = 0
-    if not is_indeterminate and max > 0:
-        percentage = min(100, (int(value) / int(max)) * 100)
+    if not is_indeterminate and float(max) > 0:
+        percentage = min(100, (float(value) / float(max)) * 100)
 
     ctx = {
         "value": value,

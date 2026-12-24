@@ -18,6 +18,7 @@ so "the active pack" is only meaningful relative to a request. A module-level
 from __future__ import annotations
 
 import logging
+import zlib
 from typing import Any
 
 from ._registry_accessor import get_registry
@@ -103,7 +104,7 @@ def get_theme_css_url(request: Any) -> str:
         url = "/djust/theme/theme.css"
 
     key = f"{state.pack or state.theme}-{state.preset}-{state.resolved_mode}"
-    return f"{url}?v={abs(hash(key)) & 0xFFFFFFFF:08x}"
+    return f"{url}?v={zlib.crc32(key.encode('utf-8')):08x}"
 
 
 __all__ = [

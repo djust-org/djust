@@ -57,6 +57,19 @@ _event_error_ref: contextvars.ContextVar[Optional[int]] = contextvars.ContextVar
 )
 
 
+def _exception_text(exception: BaseException) -> str:
+    """``str(exception)``, or a note when that itself fails.
+
+    An exception's text can run code: Django's ``ProtectedError`` writes the ``repr`` of model
+    rows, which may query the database, and that is refused on the event loop. The failure must
+    not take the place of the error being reported.
+    """
+    try:
+        return str(exception)
+    except Exception:  # noqa: BLE001 - whatever the text raised, the caller reports the original
+        return "<the error text is not available>"
+
+
 def _echo_event_ref(frame: Dict[str, Any]) -> Dict[str, Any]:
     """Stamp the running event's ref on ``frame`` (#4322).
 
@@ -153,7 +166,7 @@ def safe_error_message(
         'An error occurred. Please try again.'
     """
     if debug_mode:
-        return f"{type(exception).__name__}: {str(exception)}"
+        return f"{type(exception).__name__}: {_exception_text(exception)}"
     else:
         return GENERIC_ERROR_MESSAGES.get(error_type, GENERIC_ERROR_MESSAGES["default"])
 
@@ -232,7 +245,7 @@ def create_safe_error_response(
         else:
             prefix = ""
 
-        response["error"] = f"{prefix}{type(exception).__name__}: {str(exception)}"
+        response["error"] = f"{prefix}{type(exception).__name__}: {_exception_text(exception)}"
 
         # Include traceback for debugging
         if include_traceback:
@@ -343,7 +356,7 @@ def handle_exception(
                 if event_name:
                     protected_parts.append(f"event={sanitize_for_log(event_name)}")
                 try:
-                    safe_text = sanitize_for_log(str(exception))
+                    safe_text = sanitize_for_log(_exception_text(exception))
                 except Exception:  # noqa: BLE001 — a raising __str__ must not break the error path
                     safe_text = "<unprintable exception>"
                 # Through ``log_failure``, which reads the same opt-in: no raw
@@ -411,7 +424,7 @@ def handle_exception(
     # regardless of DEBUG mode. Client responses stay generic in production.
     # sanitize_for_log() is applied to user-controlled values to break CodeQL taint chains;
     # DjustLogSanitizerFilter (installed in AppConfig.ready()) provides an additional layer.
-    safe_exc = sanitize_for_log(str(exception))
+    safe_exc = sanitize_for_log(_exception_text(exception))
     if debug_mode:
         if extra:
             from .log_sanitizer import sanitize_dict_for_log

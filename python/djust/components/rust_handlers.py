@@ -504,7 +504,7 @@ class AccordionHandler:
                 pos = match.end()
                 continue
             item_id, title, own_open, own_event, _length = payload
-            is_open = bool(own_open) or (item_id or f"item-{index}") == active
+            is_open = bool(own_open) or _names_item(active, item_id or f"item-{index}")
             new_before, new_after = _accordion_item_parts(
                 accordion_id, index, item_id, title, is_open, own_event or event, cid_attr
             )
@@ -537,6 +537,14 @@ class AccordionItemHandler:
         before, after = _accordion_item_standalone(_json.loads(text))
         key = text.encode("utf-8").hex()
         return _safe(f"<!--djust-accordion-item:{key}-->{before}{content}{after}")
+
+
+def _names_item(active: object, item_id: object) -> bool:
+    """Whether ``active`` (one id, or a list of them) names ``item_id``. Compared as text: a
+    click sends the id back as text, whatever type it was."""
+    if isinstance(active, (list, tuple, set, frozenset)):
+        return any(str(one) == str(item_id) for one in active)
+    return str(active) == str(item_id)
 
 
 _CLASS_TOKEN = _re_filters.compile(r"[A-Za-z0-9_-]+")
@@ -2486,7 +2494,9 @@ def _nav_key_matches(key: str, active: object) -> bool:
         item_id, href = _json.loads(bytes.fromhex(key).decode("utf-8"))
     except (ValueError, TypeError):
         return False
-    return bool(active) and (bool(item_id and item_id == active) or bool(href and href == active))
+    return bool(active) and (
+        bool(item_id and str(item_id) == str(active)) or bool(href and href == active)
+    )
 
 
 class NavItemHandler:

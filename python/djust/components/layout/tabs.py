@@ -157,7 +157,7 @@ class TabsComponent(LiveComponent):
             badge = tab.get("badge", "")
             disabled = tab.get("disabled", False)
 
-            active_class = " active" if tab_id == self.active else ""
+            active_class = " active" if str(tab_id) == str(self.active) else ""
             disabled_class = " disabled" if disabled else ""
 
             badge_html = (
@@ -179,7 +179,7 @@ class TabsComponent(LiveComponent):
         for tab in self.tabs:
             tab_id = tab["id"]
             content = tab.get("content", "")
-            active_class = " show active" if tab_id == self.active else ""
+            active_class = " show active" if str(tab_id) == str(self.active) else ""
 
             html += f'<div class="tab-pane fade{active_class}" id="tab-{attr_text(tab_id)}">{conditional_escape(content)}</div>'
 
@@ -205,7 +205,7 @@ class TabsComponent(LiveComponent):
             badge = tab.get("badge", "")
             disabled = tab.get("disabled", False)
 
-            if tab_id == self.active:
+            if str(tab_id) == str(self.active):
                 if self.variant == "pills":
                     classes = "bg-blue-100 text-blue-700"
                 else:
@@ -244,7 +244,7 @@ class TabsComponent(LiveComponent):
         for tab in self.tabs:
             tab_id = tab["id"]
             content = tab.get("content", "")
-            display = "" if tab_id == self.active else " hidden"
+            display = "" if str(tab_id) == str(self.active) else " hidden"
 
             html += f'<div id="tab-{attr_text(tab_id)}" class="tab-pane{display}">{conditional_escape(content)}</div>'
 
@@ -264,7 +264,7 @@ class TabsComponent(LiveComponent):
             badge = tab.get("badge", "")
             disabled = tab.get("disabled", False)
 
-            active_class = " active" if tab_id == self.active else ""
+            active_class = " active" if str(tab_id) == str(self.active) else ""
             disabled_class = " disabled" if disabled else ""
 
             badge_html = f' <span class="badge">{conditional_escape(badge)}</span>' if badge else ""
@@ -280,7 +280,7 @@ class TabsComponent(LiveComponent):
             tab_id = tab["id"]
             content = tab.get("content", "")
             # An inactive pane is `hidden`, not an inline style a strict CSP refuses (#4139).
-            display = "" if tab_id == self.active else " hidden"
+            display = "" if str(tab_id) == str(self.active) else " hidden"
 
             html += f'<div class="tab-pane" id="tab-{attr_text(tab_id)}"{display}>{conditional_escape(content)}</div>'
 

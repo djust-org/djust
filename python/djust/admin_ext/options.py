@@ -8,7 +8,7 @@ import logging
 from typing import Any, Dict, List, Optional, Type
 
 from django.contrib.auth import get_permission_codename
-from django.core.exceptions import ValidationError
+from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.db import models
 from django.forms import BaseModelForm, modelform_factory
 from django.http import HttpRequest
@@ -280,6 +280,51 @@ class DjustModelAdmin:
 
     delete_selected.short_description = "Delete selected items"  # type: ignore[attr-defined]
 
+    def _display_attribute(self, field_name: str) -> Any:
+        """This admin class's own attribute for a ``list_display`` name, or None.
+
+        A model field that only shares its name with something every ``DjustModelAdmin`` has
+        (``model``, ``get_form`` ...) is the field, not that attribute.
+        """
+        if hasattr(DjustModelAdmin, field_name) or field_name in ("model", "admin_site", "opts"):
+            try:
+                self.opts.get_field(field_name)
+                return None
+            except FieldDoesNotExist:
+                pass
+        return getattr(self, field_name, None)
+
+    def get_sort_fields(self, request: HttpRequest) -> Dict[str, Any]:
+        """The ``list_display`` columns the list can be sorted on, each with what to order by.
+
+        A model field orders by itself, as does an annotation of :meth:`get_queryset`. A
+        computed column (a method of this class or of the model) orders by the
+        ``admin_order_field`` that ``@display(ordering=...)`` sets, and is not sortable without.
+        """
+        fields: Dict[str, Any] = {}
+        annotations: Any = None
+        for name in self.get_list_display(request) or ():
+            if not isinstance(name, str) or not name or name == "__str__":
+                continue
+            method = self._display_attribute(name)
+            if method is None:
+                method = getattr(self.model, name, None)
+                method = getattr(method, "fget", method)
+            order_field = getattr(method, "admin_order_field", None)
+            if order_field:
+                fields[name] = order_field
+                continue
+            try:
+                field = self.opts.get_field(name.split("__")[0])
+                if field.concrete and not field.many_to_many:
+                    fields[name] = name
+            except FieldDoesNotExist:
+                if annotations is None:
+                    annotations = self.get_queryset(request).query.annotations
+                if name in annotations:
+                    fields[name] = name
+        return fields
+
     # Field value rendering
     def get_field_value(self, obj: models.Model, field_name: str) -> Any:
         """Get the display value for a field."""
@@ -287,10 +332,12 @@ class DjustModelAdmin:
             return str(obj)
 
         # Check for custom method
-        if hasattr(self, field_name):
-            method = getattr(self, field_name)
-            if callable(method):
-                return method(obj)
+        method = self._display_attribute(field_name)
+        if callable(method):
+            value = method(obj)
+            if getattr(method, "boolean", False) and isinstance(value, bool):
+                return "Yes" if value else "No"
+            return value
 
         # Check for model attribute
         if hasattr(obj, field_name):
@@ -322,10 +369,9 @@ class DjustModelAdmin:
             return str(self.opts.verbose_name.title())
 
         # Check for custom method with short_description
-        if hasattr(self, field_name):
-            method = getattr(self, field_name)
-            if hasattr(method, "short_description"):
-                return str(method.short_description)
+        method = self._display_attribute(field_name)
+        if hasattr(method, "short_description"):
+            return str(method.short_description)
 
         # Try to get from model field
         try:

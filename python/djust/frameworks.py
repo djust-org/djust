@@ -50,6 +50,13 @@ class _FieldIds(NamedTuple):
     invalid: bool
 
 
+def _wants_label(options: Dict[str, Any]) -> bool:
+    """Whether to draw the label: ``render_label`` for one field, ``render_labels`` as the form
+    tags name it, else the ``render_labels`` setting."""
+    default = options.get("render_labels", config.get("render_labels", True))
+    return bool(options.get("render_label", default))
+
+
 class FrameworkAdapter(ABC):
     """
     Abstract base class for CSS framework adapters.
@@ -175,7 +182,7 @@ class BaseAdapter(FrameworkAdapter):
         wrapper_class = kwargs.get("wrapper_class", self.css_class("wrapper"))
         html = f'<div class="{escape(wrapper_class)}">' if wrapper_class else "<div>"
 
-        render_label = kwargs.get("render_label", config.get("render_labels", True))
+        render_label = _wants_label(kwargs)
 
         # Widget. A checkbox carries its own label, and a choice group names
         # itself with a <legend>, so neither gets the label above the control.
@@ -546,7 +553,7 @@ class BaseAdapter(FrameworkAdapter):
             return "<!-- ERROR: Radio field must have choices -->"
 
         radio = field_type == "radio"
-        render_label = kwargs.get("render_label", config.get("render_labels", True))
+        render_label = _wants_label(kwargs)
         kind = "radio" if radio else "checkbox"
         ids: Optional[_FieldIds] = kwargs.get("_dj_ids")
         group_id = ids.control if ids else f"id_{field_name}"

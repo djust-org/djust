@@ -431,7 +431,7 @@ AUDITED: dict[tuple[str, str], Audit] = {
     (PWA, "djust_pwa_manifest"): S(
         1,
         "the href is a `data:application/manifest+json,` URI of json.dumps of the manifest dict the developer's PWA settings build (a manifest link is fetched as JSON, never run); format_html escapes it",
-        (PWA, 'data_uri = f"data:application/manifest+json,{manifest_json}"'),
+        (PWA, 'data_uri = f"data:application/manifest+json,{quote(manifest_json)}"'),
         (PWA, "manifest_json = json.dumps(manifest)"),
     ),
     # --- three handlers that rewrite the rendered block body at an offset only their own code

@@ -21,6 +21,7 @@ import json
 import logging
 import re
 from typing import Any
+from urllib.parse import quote
 
 from django import template
 from django.conf import settings
@@ -171,7 +172,7 @@ def djust_pwa_manifest(
 
     # Generate data URI
     manifest_json = json.dumps(manifest)
-    data_uri = f"data:application/manifest+json,{manifest_json}"
+    data_uri = f"data:application/manifest+json,{quote(manifest_json)}"
 
     # Also add theme-color meta tag - escape the theme color for HTML attribute safety
     theme_meta = format_html(

@@ -40,6 +40,7 @@ from djust.components.utils import (
     attr_text,
     calendar_month,
     component_id_attr as _cid,
+    iso_day,
     event_is_off as _off,
     srcset_attr,
 )
@@ -59,7 +60,11 @@ from django.utils.safestring import mark_safe
 # Shared register instance — sub-modules import from _registry and register
 # their tags on the same Library.  We re-export it here so that
 # {% load djust_components %} picks up all tags.
-from djust.components.templatetags._registry import register  # noqa: F401
+from djust.components.templatetags._registry import (  # noqa: F401
+    _parse_kv_args,
+    _resolve,
+    register,
+)
 
 # Import sub-modules so their @register decorators execute at load time.
 # Done via importlib so static analyzers don't flag them as "unused imports" —
@@ -93,16 +98,6 @@ __all__ = ("_get_field_type", "_infer_columns", "_queryset_to_rows", "register")
 # ---------------------------------------------------------------------------
 
 
-def _resolve(value: Any, context: Any) -> Any:
-    """Resolve a template variable or return the literal value."""
-    if isinstance(value, template.Variable):
-        try:
-            return value.resolve(context)
-        except template.VariableDoesNotExist:
-            return ""
-    return value
-
-
 def _item_attr(item: Any, name: str, default: Any = "") -> Any:
     """``getattr(item, name, default)`` that reads DATA: a callable attribute is not a value.
 
@@ -115,26 +110,6 @@ def _item_attr(item: Any, name: str, default: Any = "") -> Any:
     """
     value = getattr(item, name, default)
     return default if callable(value) else value
-
-
-def _parse_kv_args(bits: Any, parser: Any) -> Any:
-    """Parse key=value arguments from template tag tokens."""
-    kwargs = {}
-    for bit in bits:
-        if "=" in bit:
-            key, val = bit.split("=", 1)
-            # Strip quotes for literal strings
-            if (val.startswith('"') and val.endswith('"')) or (
-                val.startswith("'") and val.endswith("'")
-            ):
-                kwargs[key] = val[1:-1]
-            else:
-                kwargs[key] = template.Variable(val)
-        else:
-            raise template.TemplateSyntaxError(
-                f"Unexpected argument '{bit}'. Use key=value format."
-            )
-    return kwargs
 
 
 # ---------------------------------------------------------------------------
@@ -333,7 +308,36 @@ class TabNode(template.Node):
         self.nodelist = nodelist
 
     def render(self, context: Any) -> SafeString:
-        return self.nodelist.render(context)
+        found = context.get(_TABS_FOUND)
+        if not isinstance(found, _FoundTabs):
+            return self.nodelist.render(context)
+        # Drawn later, if it is the active tab, with the variables it has here: a
+        # ``{% for %}`` reuses its scope for the next tab.
+        values = {
+            name: dict(value) if name == "forloop" and isinstance(value, dict) else value
+            for name, value in context.flatten().items()
+        }
+        found.append(self.collected(context, values))
+        return mark_safe("")
+
+    def collected(self, context: Any, values: dict[str, Any]) -> tuple[Any, Any, Any, Any, Any]:
+        """The tab as ``{% tabs %}`` lists it: id, label, icon, body and the body's variables."""
+        return (
+            _resolve(self.tab_id, context),
+            _resolve(self.label, context),
+            _resolve(self.icon, context) if self.icon else "",
+            self.nodelist,
+            values,
+        )
+
+
+#: Context name under which ``{% tabs %}`` collects its ``{% tab %}`` children.
+_TABS_FOUND = "_djust_tabs_found"
+
+
+class _FoundTabs(list):
+    """The tabs one ``{% tabs %}`` collects. Its own type, so no other value under the name is
+    taken for it."""
 
 
 class TabsNode(template.Node):
@@ -353,10 +357,21 @@ class TabsNode(template.Node):
         label = kw.get("label", "")
         labelledby = kw.get("labelledby", "")
 
-        # Collect tab nodes
-        tabs = [n for n in self.nodelist if isinstance(n, TabNode)]
-        if not active and tabs:
-            active = _resolve(tabs[0].tab_id, context)
+        # Collect the tabs, also those inside an ``{% if %}`` or ``{% for %}``. Nothing else in
+        # the body is drawn.
+        tabs = _FoundTabs()
+        for node in self.nodelist:
+            if isinstance(node, TabNode):
+                tabs.append(node.collected(context, {}))
+            elif not isinstance(node, TabsNode) and node.get_nodes_by_type(TabNode):
+                with context.push({_TABS_FOUND: tabs}):
+                    node.render(context)
+        # Compared as text: a click sends the id back as text, whatever type it was.
+        tab_ids = [str(tab[0]) for tab in tabs]
+        active = "" if active is None else active
+        if not active and str(active) not in tab_ids and tab_ids:
+            active = tab_ids[0]
+        active = str(active)
 
         component_id = kw.get("component_id", "")
         cid_attr = f' data-component-id="{escape(component_id)}"' if component_id else ""
@@ -366,7 +381,6 @@ class TabsNode(template.Node):
         # from the existing `id` kwarg + the tab id → VDOM dj-id stable.
         e_tabs_id = escape(tabs_id)
 
-        tab_ids = [_resolve(tab.tab_id, context) for tab in tabs]
         # WAI-ARIA tabs: one Tab stop, the selected tab (roving tabindex; the
         # arrow keys move between tabs in 51-keyboard-nav.js). When `active`
         # names no tab, the first tab is the stop, so the list stays reachable.
@@ -374,9 +388,8 @@ class TabsNode(template.Node):
 
         # Build tab nav
         nav_items = []
-        for index, (tab, tid) in enumerate(zip(tabs, tab_ids)):
-            label_text = _resolve(tab.label, context)
-            icon = _resolve(tab.icon, context) if tab.icon else ""
+        for index, (_id, label_text, icon, _body, _values) in enumerate(tabs):
+            tid = tab_ids[index]
             is_active = tid == active
             active_cls = "dj-tab--active" if is_active else ""
             icon_html = (
@@ -410,15 +423,18 @@ class TabsNode(template.Node):
 
         # Build active pane
         pane = ""
-        for tab, tid in zip(tabs, tab_ids):
+        for (_id, _label, _icon, body, values), tid in zip(tabs, tab_ids):
             if tid == active:
                 e_tid = escape(tid)
                 tab_el_id = f"{e_tabs_id}-tab-{e_tid}"
                 panel_el_id = f"{e_tabs_id}-panel-{e_tid}"
+                # The enclosing ``{% tabs %}`` may be collecting too; this body is not its.
+                with context.push({**values, _TABS_FOUND: None}):
+                    content = body.render(context)
                 pane = (
                     f'<div class="dj-tabs__pane" role="tabpanel" '
                     f'id="{panel_el_id}" aria-labelledby="{tab_el_id}">'
-                    f"{tab.render(context)}</div>"
+                    f"{content}</div>"
                 )
                 break
 
@@ -3419,6 +3435,9 @@ def date_picker(
 
     if isinstance(is_range, str):
         is_range = is_range.lower() not in ("false", "0", "")
+
+    # The days are compared as ``YYYY-MM-DD``, so a date object is written that way.
+    selected, range_start, range_end = map(iso_day, (selected, range_start, range_end))
 
     today = datetime.date.today()
     # Each defaulted on its own, as ``DatePicker`` steps from them (#4134).
@@ -8680,7 +8699,7 @@ class WizardNode(template.Node):
         # Find active index
         active_idx = 0
         for i, step in enumerate(steps):
-            if isinstance(step, dict) and step.get("id") == active:
+            if isinstance(step, dict) and str(step.get("id")) == str(active):
                 active_idx = i
                 break
 

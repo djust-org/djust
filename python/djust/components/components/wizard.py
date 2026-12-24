@@ -67,7 +67,7 @@ class Wizard(Component):
         # Find active index
         active_idx = 0
         for i, step in enumerate(self.steps):
-            if step.get("id") == self.active:
+            if str(step.get("id")) == str(self.active):
                 active_idx = i
                 break
 

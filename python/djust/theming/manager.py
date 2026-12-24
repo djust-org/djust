@@ -230,7 +230,11 @@ def generate_deferred_css_for_state(state: "ThemeState", css_prefix: str = "") -
             from .pack_css_generator import ThemePackCSSGenerator
 
             pack_gen = ThemePackCSSGenerator(pack_name=state.pack)
-            return pack_gen.theme_generator.generate_deferred_css()
+            return (
+                pack_gen.theme_generator.generate_deferred_css()
+                + "\n"
+                + pack_gen.generate_pack_additions()
+            )
         except ValueError:
             pass
 
@@ -556,7 +560,10 @@ class ThemeManager:
 
         # Toggle based on resolved mode
         new_mode = "light" if state.resolved_mode == "dark" else "dark"
-        self.set_mode(new_mode)
+        if not self.set_mode(new_mode):
+            # ``enable_dark_mode`` is off: there is no dark mode to switch to.
+            new_mode = "light"
+            self.set_mode(new_mode)
         return new_mode
 
     def get_preset(self) -> ThemePreset:

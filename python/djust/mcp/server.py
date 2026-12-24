@@ -14,6 +14,7 @@ Two modes:
 import json
 import logging
 import os
+import re
 import sys
 from typing import TYPE_CHECKING, Any, Dict, Optional, cast
 
@@ -1431,6 +1432,8 @@ def create_server() -> "FastMCP":
             imports.append("from djust.forms import FormMixin")
         if "presence" in feature_set:
             imports.append("from djust.presence import PresenceMixin")
+        if "streaming" in feature_set:
+            imports.append("from django.utils.html import escape")
 
         # Build class bases
         bases = []
@@ -1524,8 +1527,9 @@ def create_server() -> "FastMCP":
         if "streaming" in feature_set:
             lines.append("")
             lines.append("    @event_handler()")
-            lines.append("    def stream_update(self, content: str = ''):")
-            lines.append("        self.stream_to('output', content)")
+            lines.append("    async def stream_update(self, content: str = ''):")
+            # ``html`` is sent as markup, so the text is escaped.
+            lines.append("        await self.stream_to('output', html=escape(content))")
 
         # get_context_data
         lines.append("")
@@ -1576,7 +1580,7 @@ def create_server() -> "FastMCP":
 
         # Mount with props
         if prop_list:
-            lines.append("    def mount(self, request, **kwargs):")
+            lines.append("    def mount(self, **kwargs):")
             for prop in prop_list:
                 lines.append("        self.%s = kwargs.get('%s')" % (prop, prop))
             lines.append("")
@@ -1603,7 +1607,8 @@ def create_server() -> "FastMCP":
 
         # Add decorators
         if decorators:
-            for dec in decorators.split(","):
+            # Commas between decorators, not those inside a decorator's own arguments.
+            for dec in re.split(r",(?![^(]*\))", decorators):
                 dec = dec.strip()
                 if dec:
                     lines.append("    @%s" % dec)

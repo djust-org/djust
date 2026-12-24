@@ -26,6 +26,11 @@ def mcp_server():
 
 def _call_tool(mcp_server, tool_name, **kwargs):
     """Invoke a tool function registered on the MCP server and return parsed JSON."""
+    return json.loads(_call_tool_raw(mcp_server, tool_name, **kwargs))
+
+
+def _call_tool_raw(mcp_server, tool_name, **kwargs):
+    """Invoke a tool function registered on the MCP server and return its text."""
     # FastMCP stores tools by name; access internal registry
     tool_fn = None
     for tool in mcp_server._tool_manager._tools.values():
@@ -34,8 +39,7 @@ def _call_tool(mcp_server, tool_name, **kwargs):
             break
     if tool_fn is None:
         raise ValueError("Tool %r not found on MCP server" % tool_name)
-    raw = tool_fn(**kwargs)
-    return json.loads(raw)
+    return tool_fn(**kwargs)
 
 
 # ============================================================================
@@ -375,3 +379,33 @@ def test_guidance_says_what_submit_actually_sends():
         assert "dj-submit also send" not in text, name
         assert "dj-change and dj-submit also send" not in text, name
         assert "raises TypeError" not in text, name
+
+
+class TestGeneratedCodeRuns:
+    """The scaffolding tools return code that compiles and does what it says."""
+
+    def _run(self, source):
+        namespace = {}
+        exec(compile(source, "<generated>", "exec"), namespace)  # noqa: S102 - our own output
+        return namespace
+
+    def test_a_component_mounts_with_its_props(self, mcp_server):
+        source = _call_tool_raw(mcp_server, "scaffold_component", name="UserCard", props="user")
+        assert self._run(source)["UserCard"](user="ann").user == "ann"
+
+    def test_decorators_with_several_arguments(self, mcp_server):
+        source = _call_tool_raw(
+            mcp_server,
+            "add_event_handler",
+            handler_name="go",
+            decorators="rate_limit(rate=5, burst=3), debounce(wait=0.3)",
+        )
+        assert "@rate_limit(rate=5, burst=3)\n" in source
+        assert "@debounce(wait=0.3)\n" in source
+
+    def test_the_streaming_handler_is_a_coroutine(self, mcp_server):
+        import inspect
+
+        source = _call_tool_raw(mcp_server, "scaffold_view", name="LogView", features="streaming")
+        assert "html=escape(content)" in source
+        assert inspect.iscoroutinefunction(self._run(source)["LogView"].stream_update)

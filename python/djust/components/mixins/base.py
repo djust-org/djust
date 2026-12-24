@@ -109,7 +109,11 @@ class TypedState(dict):
         object.__setattr__(self, "_cached_html", None)
         object.__setattr__(self, "_render_hash", None)
         # Set defaults from annotations, then override with kwargs
-        for name in type(self).__annotations__:
+        fields: Dict[str, None] = {}
+        for klass in reversed(type(self).__mro__):
+            if issubclass(klass, TypedState):
+                fields.update(dict.fromkeys(klass.__annotations__))
+        for name in fields:
             if name.startswith("_"):
                 continue
             default = getattr(type(self), name, None)

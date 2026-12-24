@@ -5,6 +5,7 @@ Centralises functions and constants that were previously duplicated across
 templatetags, rust_handlers, mixins, and component classes.
 """
 
+import datetime
 import logging
 import math
 import re
@@ -12,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
+from django.utils import timezone
 from django.utils.functional import Promise
 from django.utils.html import conditional_escape, escape
 from django.utils.safestring import SafeData
@@ -71,6 +73,18 @@ CURRENCY_SYMBOLS: dict[str, str] = {
 # ---------------------------------------------------------------------------
 # Cell formatting
 # ---------------------------------------------------------------------------
+
+
+def iso_day(value: Any) -> Any:
+    """A ``date`` or ``datetime`` as ``YYYY-MM-DD`` (an aware one in the current time zone);
+    any other value unchanged."""
+    if isinstance(value, datetime.datetime):
+        return (timezone.localtime(value) if timezone.is_aware(value) else value).strftime(
+            "%Y-%m-%d"
+        )
+    if isinstance(value, datetime.date):
+        return value.strftime("%Y-%m-%d")
+    return value
 
 
 def format_cell(value: Any, col: Any) -> str:

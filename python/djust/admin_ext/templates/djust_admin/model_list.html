@@ -64,6 +64,9 @@
                     </div>
                 </div>
 
+                {% if action_error %}
+                <p role="alert" class="px-4 py-3 text-sm text-red-700">{{ action_error }}</p>
+                {% endif %}
                 <!-- Table -->
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-gray-200">
@@ -111,7 +114,7 @@
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <input type="checkbox"
                                            {% if row.selected %}checked{% endif %}
-                                           dj-click="toggle_select({{ row.pk|force_escape }})"
+                                           dj-click="toggle_select('{{ row.pk|djust_handler_arg }}')"
                                            class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded">
                                 </td>
                                 {% for value in row.values %}
