@@ -113,7 +113,6 @@ Value::List(s.chars().map(|c| Value::String(c.to_string())).collect()),
 loop_dict.insert("parentloop".into(), parentloop);
 loop_dict.insert("length".into(), Value::Integer(len_values));
 let parent_if_loop_path = ctx.dj_if_loop_path().to_string();
-let env = format!(
 let site = format!(
 .flatten()
 .flatten();
@@ -205,6 +204,7 @@ Ok((html).into())
 Ok((String::new()).into())
 Ok((html).into())
 Ok((html).into())
+format!(
 .replace(&format!("\\{quote}"), &quote.to_string())
 .replace(&format!("\\{quote}"), &quote.to_string())
 Some(format!("{sign}{body}"))

@@ -161,6 +161,8 @@ type PreparedAuthenticatedPageOutput = (
 type CachedTemplate = (Arc<Template>, u64, bool, Vec<LazyDependency>);
 mod retained;
 static TEMPLATE_CACHE: Lazy<DashMap<(u64, String), CachedTemplate>> = Lazy::new(DashMap::new);
+/// More templates than a project has files; cleared when full.
+const TEMPLATE_CACHE_MAX: usize = 2048;
 
 /// `RustLiveView.dj_model_fields(cache=True)` results, keyed by the exact
 /// template source and template directories (N-39). Bounded: cleared when full.
@@ -1906,6 +1908,9 @@ impl RustLiveViewBackend {
             let mut loop_cache = std::mem::take(&mut self.loop_render_cache);
             loop_cache.begin_render();
             let recording = self.begin_dj_model_recording();
+            // Taken for the reason `render_with_diff` gives.
+            let old_node_cache = std::mem::take(&mut self.node_html_cache);
+            let old_child_cache = std::mem::take(&mut self.node_child_cache);
             let html_result: Result<String, _> = {
                 let _loop_guard = LoopCacheGuard::install(&mut loop_cache);
                 if self.potential_authenticated_partial_root && self.template_origin.is_some() {
@@ -1917,7 +1922,7 @@ impl RustLiveViewBackend {
                         &loader,
                         self.template_origin.as_deref(),
                     )
-                } else if !self.node_html_cache.is_empty()
+                } else if !old_node_cache.is_empty()
                     && self.changed_keys.is_some()
                     && !template_arc.uses_extends()
                 {
@@ -1927,8 +1932,8 @@ impl RustLiveViewBackend {
                             &context,
                             &loader,
                             &changed,
-                            &self.node_html_cache,
-                            &self.node_child_cache,
+                            &old_node_cache,
+                            &old_child_cache,
                         )
                         .map(|rendered| {
                             self.node_html_cache = rendered.fragments;
@@ -2938,7 +2943,13 @@ impl RustLiveViewBackend {
             }
 
             // Track old fragments for text-fast-path comparison
-            let old_node_cache = self.node_html_cache.clone();
+            //
+            // Taken, not copied: a render that fails (or panics) must leave
+            // no fragments behind. The next event names only its own changed
+            // keys, so a fragment kept from before the failure would show the
+            // failed event's variables at their old value for good.
+            let old_node_cache = std::mem::take(&mut self.node_html_cache);
+            let old_child_cache = std::mem::take(&mut self.node_child_cache);
 
             // Install the persistent per-item loop render cache (#1967) for the
             // duration of this render. We `mem::take` it out of `self` to a local
@@ -2972,7 +2983,7 @@ impl RustLiveViewBackend {
                             self.template_origin.as_deref(),
                         )
                         .map(|html| (html, vec![]))
-                } else if !self.node_html_cache.is_empty() && self.changed_keys.is_some() {
+                } else if !old_node_cache.is_empty() && self.changed_keys.is_some() {
                     // Partial render: only re-render nodes whose deps changed
                     let changed = self.changed_keys.take().unwrap_or_default();
                     template_arc
@@ -2980,8 +2991,8 @@ impl RustLiveViewBackend {
                             &context,
                             &loader,
                             &changed,
-                            &self.node_html_cache,
-                            &self.node_child_cache,
+                            &old_node_cache,
+                            &old_child_cache,
                         )
                         .map(|rendered| {
                             self.node_html_cache = rendered.fragments;
@@ -4422,6 +4433,9 @@ fn resolved_lazy_syntax(nodes: &[djust_templates::parser::Node]) -> bool {
         return *entry;
     }
     let found = !djust_vdom::lazy_provenance::lazy_elements(&key.1, &key.2).is_empty();
+    if RESOLVED_LAZY_SYNTAX.len() >= TEMPLATE_CACHE_MAX {
+        RESOLVED_LAZY_SYNTAX.clear();
+    }
     RESOLVED_LAZY_SYNTAX.insert(key, found);
     found
 }
@@ -4967,6 +4981,11 @@ fn cached_template(template_source: &str) -> PyResult<Arc<Template>> {
     let local = !djust_vdom::lazy_provenance::lazy_elements(template_source, &spans).is_empty();
     let mut refs = Vec::new();
     lazy_dependencies(template.authored_nodes(), &mut refs);
+    // Sources built per call (e-mail templates, templates stored in rows) would
+    // otherwise keep every parse for the life of the process.
+    if TEMPLATE_CACHE.len() >= TEMPLATE_CACHE_MAX {
+        TEMPLATE_CACHE.clear();
+    }
     TEMPLATE_CACHE.insert(key, (template.clone(), generation, local, refs));
     Ok(template)
 }
@@ -7076,10 +7095,17 @@ fn queryset_value_to_json(value: &Bound<'_, PyAny>) -> PyResult<serde_json::Valu
 /// verbatim. Under an `svg`/`math` ancestor those same tag names are foreign
 /// elements whose text IS decoded (and `foreignObject` switches back), so the
 /// fast path does not guess there: `None`, full parse. `None` too when the
-/// text can't be decoded exactly (see [`decode_text_entities`]).
+/// text can't be decoded exactly (see [`decode_text_entities`]), and inside a
+/// `dj-update="ignore"` element, whose content the page owns: the full diff
+/// keeps the old one there.
 fn text_node_value(vdom: &VNode, path: &[usize], raw: &str) -> Option<String> {
     let (_, parent_path) = path.split_last()?;
     let parent = get_vdom_node(vdom, parent_path)?;
+    let ignored = |node: &VNode| node.attrs.get("dj-update").is_some_and(|v| v == "ignore");
+    if (0..=parent_path.len()).any(|n| get_vdom_node(vdom, &parent_path[..n]).is_some_and(ignored))
+    {
+        return None;
+    }
     // The one raw-text list, shared with the VDOM serializer (#3045).
     let raw_parent = djust_core::raw_text::is_raw_text_element(&parent.tag);
     if raw_parent {

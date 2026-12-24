@@ -1721,8 +1721,14 @@ fn apply_builtin_filter(
         // `{{ absent|yesno:"a,b,c" }}` is `b`, the FALSE arm — so only a real
         // `None` takes `maybe`. `default_if_none` makes the same split.
         "yesno" => {
-            let bits =
-                yesno_bits(arg, arg_type).unwrap_or_else(|| "yes,no,maybe".split(',').collect());
+            let default = crate::registry::translate_msgid("yes,no,maybe");
+            let bits = yesno_bits(arg, arg_type).unwrap_or_else(|| {
+                default
+                    .as_deref()
+                    .unwrap_or("yes,no,maybe")
+                    .split(',')
+                    .collect()
+            });
             if bits.len() < 2 {
                 // Invalid arg: the result IS the input, so its safety grant is
                 // the result's — see `builtin_produced_safe`'s `yesno` arm.
@@ -1891,13 +1897,12 @@ fn apply_builtin_filter(
             } else {
                 None
             };
-            let requested = arg
-                .filter(|s| !s.is_empty())
-                .or(default_format)
-                .unwrap_or("DATE_FORMAT");
+            let requested = arg.filter(|s| !s.is_empty()).unwrap_or("DATE_FORMAT");
+            // The active locale's format first, as Django's `get_format` does;
+            // the context's copy of the setting is for a render without Django.
             let resolved_format = crate::registry::resolve_format(requested).unwrap_or_else(|| {
                 if requested == "DATE_FORMAT" {
-                    "N j, Y"
+                    default_format.unwrap_or("N j, Y")
                 } else {
                     requested
                 }
@@ -1958,13 +1963,12 @@ fn apply_builtin_filter(
             } else {
                 None
             };
-            let requested = arg
-                .filter(|s| !s.is_empty())
-                .or(default_format)
-                .unwrap_or("TIME_FORMAT");
+            let requested = arg.filter(|s| !s.is_empty()).unwrap_or("TIME_FORMAT");
+            // The active locale's format first, as Django's `get_format` does;
+            // the context's copy of the setting is for a render without Django.
             let resolved_format = crate::registry::resolve_format(requested).unwrap_or_else(|| {
                 if requested == "TIME_FORMAT" {
-                    "P"
+                    default_format.unwrap_or("P")
                 } else {
                     requested
                 }
@@ -3485,8 +3489,21 @@ const UNIT_NAMES: [(&str, &str); 6] = [
 /// which is why the suite asserts the codepoint rather than the look.
 fn nbsp_unit(count: i64, index: usize) -> String {
     let (singular, plural) = UNIT_NAMES[index];
-    let name = if count == 1 { singular } else { plural };
-    format!("{count}\u{a0}{name}")
+    // Django's own msgids, so its catalogs answer.
+    let translated = crate::registry::translate_plural(
+        &format!("%(num)d {singular}"),
+        &format!("%(num)d {plural}"),
+        count,
+    );
+    match translated {
+        Some(text) => text
+            .replace("%(num)d", &count.to_string())
+            .replace(' ', "\u{a0}"),
+        None => {
+            let name = if count == 1 { singular } else { plural };
+            format!("{count}\u{a0}{name}")
+        }
+    }
 }
 
 fn zero_minutes() -> String {
@@ -3586,7 +3603,8 @@ fn django_timesince(d: civil::DateTime, now: civil::DateTime) -> String {
         out.push(nbsp_unit(partials[i], i));
         i += 1;
     }
-    out.join(", ")
+    let separator = crate::registry::translate_msgid(", ");
+    out.join(separator.as_deref().unwrap_or(", "))
 }
 
 /// Both wall clocks, in the frame Django would compare them in.

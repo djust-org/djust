@@ -568,8 +568,14 @@ fn float_body(value: &Value, spec: &Spec) -> Result<Number, Reject> {
     })
 }
 
+/// An `f64` has no non-zero digit past its 1074th decimal, and `format!` panics
+/// on a precision above `u16::MAX`: the rest are zeros, added by hand.
+const MAX_DIGITS: usize = 1100;
+
 fn fixed(x: f64, prec: usize, alt: bool) -> String {
-    let body = format!("{x:.prec$}");
+    let digits = prec.min(MAX_DIGITS);
+    let mut body = format!("{x:.digits$}");
+    body.extend(std::iter::repeat_n('0', prec - digits));
     // `%#.0f` keeps the point: `"%#.0f" % 1.0` is `'1.'`.
     if alt && prec == 0 {
         format!("{body}.")
@@ -583,13 +589,15 @@ fn fixed(x: f64, prec: usize, alt: bool) -> String {
 /// `4.200000e+01`). That difference is #2358's group 3, and it is why this
 /// rewrites the exponent rather than using `{:e}` directly.
 fn exponential(x: f64, prec: usize, upper: bool, alt: bool) -> String {
-    let raw = format!("{x:.prec$e}");
+    let digits = prec.min(MAX_DIGITS);
+    let raw = format!("{x:.digits$e}");
     let (mantissa, exponent) = match raw.split_once('e') {
         Some(parts) => parts,
         None => return raw,
     };
     let exp: i32 = exponent.parse().unwrap_or(0);
     let mut mantissa = mantissa.to_string();
+    mantissa.extend(std::iter::repeat_n('0', prec - digits));
     if alt && prec == 0 {
         mantissa.push('.');
     }
@@ -610,7 +618,7 @@ fn exponential(x: f64, prec: usize, upper: bool, alt: bool) -> String {
 /// `1.0e+03`, whose exponent is 3 and not 2.
 fn general(x: f64, prec: usize, upper: bool, alt: bool) -> String {
     let p = prec.max(1);
-    let probe = format!("{x:.*e}", p - 1);
+    let probe = format!("{x:.*e}", (p - 1).min(MAX_DIGITS));
     let exp: i32 = probe
         .split_once('e')
         .and_then(|(_, e)| e.parse().ok())

@@ -3181,6 +3181,8 @@ pub fn node_may_bind_names(node: &Node) -> bool {
         | Node::TemplateTag(_)
         | Node::InlineIf { .. } => false,
         Node::WidthRatio { asvar, .. } | Node::FirstOf { asvar, .. } => asvar.is_some(),
+        // Moves a cycle's position; it binds no name.
+        Node::ResetCycle { .. } => false,
         Node::Cycle { name, .. } => name.is_some(),
         Node::CustomTag { name, args } => {
             if !crate::registry::tag_handler_returns_bindings(name) {
@@ -3222,7 +3224,6 @@ pub fn node_may_bind_names(node: &Node) -> bool {
         | Node::Include { .. }
         | Node::PartialCall { .. }
         | Node::PartialDef { .. }
-        | Node::ResetCycle { .. }
         | Node::Extends(_)
         | Node::UnsupportedTag { .. }
         | Node::Language { .. }
@@ -4579,6 +4580,12 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                             })
                             .unwrap_or(false);
 
+                        let loop_env = if loop_caching_enabled {
+                            loop_environment(context)
+                        } else {
+                            String::new()
+                        };
+
                         // The index-keyed per-item store (#4325): serves an
                         // item's output from the previous render when the item
                         // at that index hashes the same and nothing else its
@@ -4611,18 +4618,7 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                                 }) {
                                     return None;
                                 }
-                                let env = format!(
-                                    "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{}",
-                                    ctx.autoescape(),
-                                    ctx.string_if_invalid(),
-                                    dj_if_markers_enabled(ctx),
-                                    ctx.auto_call(),
-                                    crate::timezone::active_timezone_name(),
-                                    djust_core::locale::number_format(),
-                                    djust_core::locale::unlocalized_number_format(),
-                                    USE_L10N_STACK.with(|stack| stack.borrow().last().copied()),
-                                    django_6_or_later(),
-                                );
+                                let env = loop_environment(ctx);
                                 let site = format!(
                                     "{iterable}\u{1f}{reversed}\u{1f}{parent_if_loop_path}\u{1f}{}\u{1f}{}",
                                     ctx.dj_if_id_namespace(),
@@ -4942,6 +4938,7 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                                 // equal-content items can't cross-render (#2067).
                                 let hash = crate::loop_cache::content_hash(
                                     (nodes.as_ptr() as usize, nodes.len()),
+                                    &loop_env,
                                     &bindings,
                                 );
 
@@ -6103,11 +6100,76 @@ fn python_type_name_for_iteration(value: &Value) -> &str {
     filters::python_type_name(value)
 }
 
+/// Everything beside its loop variables that a loop body's output depends on.
+/// Both loop caches key on it.
+fn loop_environment(ctx: &Context) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{:?}\u{1f}{}\u{1f}{:?}",
+        ctx.autoescape(),
+        ctx.string_if_invalid(),
+        dj_if_markers_enabled(ctx),
+        ctx.auto_call(),
+        crate::timezone::active_timezone_name(),
+        djust_core::locale::number_format(),
+        djust_core::locale::unlocalized_number_format(),
+        USE_L10N_STACK.with(|stack| stack.borrow().last().copied()),
+        django_6_or_later(),
+        crate::registry::active_language(),
+    )
+}
+
 fn evaluate_condition_for_if(condition: &str, context: &Context) -> Result<bool> {
     match evaluate_condition(condition, context) {
         Err(DjangoRustError::VariableDoesNotExist(_)) => Ok(false),
         other => other,
     }
+}
+
+/// Where `operators` occur in a condition outside its quoted literals, in
+/// order. At one place the operator listed first wins.
+fn find_operators<'a>(condition: &str, operators: &[&'a str]) -> Vec<(usize, &'a str)> {
+    let mut found = Vec::new();
+    let mut quote: Option<u8> = None;
+    let bytes = condition.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if let Some(open) = quote {
+            if byte == b'\\' {
+                i += 1;
+            } else if byte == open {
+                quote = None;
+            }
+        } else if byte == b'"' || byte == b'\'' {
+            quote = Some(byte);
+        } else if let Some(operator) = operators
+            .iter()
+            .find(|operator| bytes[i..].starts_with(operator.as_bytes()))
+        {
+            found.push((i, *operator));
+            // The closing space may open the next operator.
+            i += operator.trim_end().len();
+            continue;
+        }
+        i += 1;
+    }
+    found
+}
+
+/// One side of a comparison: a value, or itself a condition
+/// (`a == b == c`, `x in y == z`, `a == not b`).
+fn condition_operand(operand: &str, context: &Context) -> Result<Value> {
+    let operand = operand.trim();
+    let nested = operand.starts_with("not ")
+        || !find_operators(
+            operand,
+            &[" in ", " is ", "==", "!=", ">=", "<=", " > ", " < "],
+        )
+        .is_empty();
+    if nested {
+        return Ok(Value::Bool(evaluate_condition(operand, context)?));
+    }
+    get_value_ignoring_failures(operand, context)
 }
 
 fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
@@ -6121,18 +6183,13 @@ fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
         return Ok(false);
     }
 
-    // Handle "or" (lowest precedence - split first)
-    // Use " or " with spaces to avoid matching variable names containing "or"
-    if let Some(pos) = condition.find(" or ") {
-        let left = &condition[..pos];
-        let right = &condition[pos + 4..];
+    // Lowest precedence first. Operators inside a quoted literal are text.
+    if let Some(pos) = find_operators(condition, &[" or "]).first() {
+        let (left, right) = (&condition[..pos.0], &condition[pos.0 + 4..]);
         return Ok(evaluate_condition(left, context)? || evaluate_condition(right, context)?);
     }
-
-    // Handle "and" (higher precedence than "or")
-    if let Some(pos) = condition.find(" and ") {
-        let left = &condition[..pos];
-        let right = &condition[pos + 5..];
+    if let Some(pos) = find_operators(condition, &[" and "]).first() {
+        let (left, right) = (&condition[..pos.0], &condition[pos.0 + 5..]);
         return Ok(evaluate_condition(left, context)? && evaluate_condition(right, context)?);
     }
 
@@ -6146,219 +6203,151 @@ fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
         return Ok(!evaluate_condition(rest, context)?);
     }
 
-    // Handle comparisons
-    if condition.contains("==") {
-        let parts: Vec<&str> = condition.split("==").map(|s| s.trim()).collect();
-        if parts.len() == 2 {
-            let left = get_value_ignoring_failures(parts[0], context)?;
-            let right = get_value_ignoring_failures(parts[1], context)?;
-            return Ok(values_equal(&left, &right));
-        }
-    }
-
-    if condition.contains("!=") {
-        let parts: Vec<&str> = condition.split("!=").map(|s| s.trim()).collect();
-        if parts.len() == 2 {
-            let left = get_value_ignoring_failures(parts[0], context)?;
-            let right = get_value_ignoring_failures(parts[1], context)?;
-            return Ok(!values_equal(&left, &right));
-        }
-    }
-
-    // Handle Django identity operators "is" / "is not" (Django 4.0+).
-    // " is not " MUST be checked before " is " because the former
-    // contains the latter as a substring. Space-padded markers avoid
-    // matching variable names that merely contain "is" (e.g. "analysis").
-    if let Some(pos) = condition.find(" is not ") {
-        let left = get_value_ignoring_failures(condition[..pos].trim(), context)?;
-        let right = get_value_ignoring_failures(condition[pos + 8..].trim(), context)?;
-        return Ok(!values_identity(&left, &right));
-    }
-    if let Some(pos) = condition.find(" is ") {
-        let left = get_value_ignoring_failures(condition[..pos].trim(), context)?;
-        let right = get_value_ignoring_failures(condition[pos + 4..].trim(), context)?;
-        return Ok(values_identity(&left, &right));
-    }
-
-    // Handle >= (must be before > to avoid false match)
-    //
-    // `is_some_and`, not `unwrap_or(0) >= 0` (#2338). An incomparable pair is
-    // `None`, and Django answers False for it — Python raises `TypeError` and
-    // `{% if %}` catches it. Defaulting to 0 reads "cannot be ordered" as
-    // "equal" and answers True, which is the permissive direction: a
-    // `{% if x >= threshold %}` gate opened on operands with no ordering at
-    // all. Its mirror below must stay in step — fixing one and leaving the
-    // other is the same bug reflected (#1646).
-    if condition.contains(">=") {
-        let parts: Vec<&str> = condition.split(">=").map(|s| s.trim()).collect();
-        if parts.len() == 2 {
-            let left = get_value_ignoring_failures(parts[0], context)?;
-            let right = get_value_ignoring_failures(parts[1], context)?;
-            return Ok(try_compare(&left, &right).is_some_and(|c| c >= 0));
-        }
-    }
-
-    // Handle <= (must be before < to avoid false match)
-    if condition.contains("<=") {
-        let parts: Vec<&str> = condition.split("<=").map(|s| s.trim()).collect();
-        if parts.len() == 2 {
-            let left = get_value_ignoring_failures(parts[0], context)?;
-            let right = get_value_ignoring_failures(parts[1], context)?;
-            return Ok(try_compare(&left, &right).is_some_and(|c| c <= 0));
-        }
-    }
-
     // Handle "in" operator: {% if item in list %}
-    let membership = if condition.contains(" not in ") {
-        " not in "
-    } else {
-        " in "
-    };
-    if condition.contains(membership) {
-        let parts: Vec<&str> = condition.splitn(2, membership).map(|s| s.trim()).collect();
-        if parts.len() == 2 {
-            let needle = get_value_ignoring_failures(parts[0], context)?;
-            let haystack = get_value_ignoring_failures(parts[1], context)?;
-            let result: Result<bool> = match haystack {
-                Value::List(items) | Value::Tuple(items) | Value::NamedTuple { items, .. } => {
-                    Ok(items.iter().any(|item| values_equal(&needle, item)))
+    // Django parses these left to right, so the LAST one is the outermost:
+    // `a == b == c` is `(a == b) == c`.
+    if let Some(&(pos, membership)) = find_operators(condition, &[" not in ", " in "]).last() {
+        let needle = condition_operand(&condition[..pos], context)?;
+        let haystack = condition_operand(&condition[pos + membership.len()..], context)?;
+        let result: Result<bool> = match haystack {
+            Value::List(items) | Value::Tuple(items) | Value::NamedTuple { items, .. } => {
+                Ok(items.iter().any(|item| values_equal(&needle, item)))
+            }
+            // `'a' in d.keys()` / `1 in d.values()` / `('a', 1) in
+            // d.items()` all work in Python, by the same element
+            // comparison a list uses (#2340).
+            Value::DictView { items, .. } => {
+                Ok(items.iter().any(|item| values_equal(&needle, item)))
+            }
+            // A CARRIED collection, by the same element comparison
+            // (#2477/#2489). `{% if tag in tags %}` over a `set` is
+            // ordinary Django, and it worked here by ACCIDENT before the
+            // carrier existed: a truthy set crossed as
+            // `Value::String("{'a'}")` and fell to the `Value::String`
+            // arm, which is a SUBSTRING match — so `{% if 'a' in tags %}`
+            // was true for `{'ab'}` too, and for the characters of the
+            // repr's punctuation. The element comparison is Python's.
+            //
+            // An `Encoded` with no items (a `datetime`, a `complex(0)`,
+            // a zero-`__len__` class) falls through to `_ => false`, which
+            // is what `x in dt` does in Python: `TypeError`, and djust's
+            // `if` fails soft rather than raising.
+            //
+            // A live handle with no items — a one-shot iterator, an
+            // unbounded collection — is walked here through the handle
+            // (#2674), stopping at the FIRST match as Python's `in`
+            // does: `{% if 1 in g %}{{ g|join:"," }}` over `iter([1, 2])`
+            // is `T|2` in Django, and consuming the whole iterator to
+            // answer the membership test would make it `T|`.
+            //
+            // FAILS SOFT, like every other arm here and like Django:
+            // `smartif`'s `infix.eval` wraps the operator in a bare
+            // `except Exception: return False`, so a raising `__next__`
+            // or an iterable past the cap makes `{% if x in g %}` False
+            // rather than 500-ing the page. The first version of this arm
+            // propagated, which contradicted the comment six lines above
+            // it — the operand that used to reach `_ => false` now had a
+            // path that raised (PR #2691 review).
+            //
+            // Asked of PYTHON first when the type defines `__contains__`
+            // (#2695): `987654321 in range(10**9)` is arithmetic there
+            // and nine hundred million element comparisons here, so the
+            // walk below is the fallback for objects Python itself would
+            // walk — which is also what keeps the one-shot behaviour
+            // above exactly as described.
+            Value::Encoded(ref e) if e.items.is_none() && e.live.is_some() => {
+                match e
+                    .live_contains(&needle)
+                    .or_else(|| e.consume_live_match(|item| values_equal(&needle, item)))
+                {
+                    Some(Ok(found)) => Ok(found),
+                    // The handle's own `in` raised (a model handle has no `__contains__`):
+                    // false for `not in` as well, as in Django's smart-if.
+                    Some(Err(_)) | None => return Ok(false),
                 }
-                // `'a' in d.keys()` / `1 in d.values()` / `('a', 1) in
-                // d.items()` all work in Python, by the same element
-                // comparison a list uses (#2340).
-                Value::DictView { items, .. } => {
-                    Ok(items.iter().any(|item| values_equal(&needle, item)))
+            }
+            Value::Encoded(ref e) if e.items.is_some() => Ok(e
+                .items
+                .as_ref()
+                .is_some_and(|items| items.iter().any(|item| values_equal(&needle, item)))),
+            Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => {
+                if let Value::String(n) | Value::SafeString(n) | Value::ModelName(n) = &needle {
+                    Ok(s.contains(n.as_str()))
+                } else {
+                    return Ok(false);
                 }
-                // A CARRIED collection, by the same element comparison
-                // (#2477/#2489). `{% if tag in tags %}` over a `set` is
-                // ordinary Django, and it worked here by ACCIDENT before the
-                // carrier existed: a truthy set crossed as
-                // `Value::String("{'a'}")` and fell to the `Value::String`
-                // arm, which is a SUBSTRING match — so `{% if 'a' in tags %}`
-                // was true for `{'ab'}` too, and for the characters of the
-                // repr's punctuation. The element comparison is Python's.
+            }
+            // A serialized model is not a container: `x in model` raises in Python, and
+            // smart-if reads the raise as false for `in` AND for `not in`, so this returns
+            // rather than flowing into the negation below.
+            ref model @ Value::Object(_) if model.model_str().is_some() => return Ok(false),
+            Value::Object(map) => {
+                // Django: "x in dict" checks dict keys — BY VALUE, as
+                // Python does, not by `Display` (#2339).
                 //
-                // An `Encoded` with no items (a `datetime`, a `complex(0)`,
-                // a zero-`__len__` class) falls through to `_ => false`, which
-                // is what `x in dt` does in Python: `TypeError`, and djust's
-                // `if` fails soft rather than raising.
+                // This used to be `map.contains_key(&needle.to_string())`,
+                // so `{% if 0 in d %}` opened on a `"0"` key: a gate
+                // deciding on a coincidence of formatting. It was left
+                // that way on the premise that djust's wire format
+                // coerced every dict key to a string, making the
+                // coercion the only thing keeping `{% if pk in d %}`
+                // working against an int-keyed mapping.
                 //
-                // A live handle with no items — a one-shot iterator, an
-                // unbounded collection — is walked here through the handle
-                // (#2674), stopping at the FIRST match as Python's `in`
-                // does: `{% if 1 in g %}{{ g|join:"," }}` over `iter([1, 2])`
-                // is `T|2` in Django, and consuming the whole iterator to
-                // answer the membership test would make it `T|`.
+                // The premise was false. The render path has no JSON hop
+                // — the live Python dict reaches PyO3 directly — so an
+                // int-keyed dict was never string-keyed here; it was not
+                // a `Value::Object` at ALL, and `{% if pk in d %}`
+                // answered False on it already. Now that `ObjectKey`
+                // carries the key's type, both answers are Python's at
+                // once. See `crates/djust_core/src/object_key.rs`.
                 //
-                // FAILS SOFT, like every other arm here and like Django:
-                // `smartif`'s `infix.eval` wraps the operator in a bare
-                // `except Exception: return False`, so a raising `__next__`
-                // or an iterable past the cap makes `{% if x in g %}` False
-                // rather than 500-ing the page. The first version of this arm
-                // propagated, which contradicted the comment six lines above
-                // it — the operand that used to reach `_ => false` now had a
-                // path that raised (PR #2691 review).
-                //
-                // Asked of PYTHON first when the type defines `__contains__`
-                // (#2695): `987654321 in range(10**9)` is arithmetic there
-                // and nine hundred million element comparisons here, so the
-                // walk below is the fallback for objects Python itself would
-                // walk — which is also what keeps the one-shot behaviour
-                // above exactly as described.
-                Value::Encoded(ref e) if e.items.is_none() && e.live.is_some() => {
-                    match e
-                        .live_contains(&needle)
-                        .or_else(|| e.consume_live_match(|item| values_equal(&needle, item)))
-                    {
-                        Some(Ok(found)) => Ok(found),
-                        // The handle's own `in` raised (a model handle has no `__contains__`):
-                        // false for `not in` as well, as in Django's smart-if.
-                        Some(Err(_)) | None => return Ok(false),
-                    }
-                }
-                Value::Encoded(ref e) if e.items.is_some() => Ok(e
-                    .items
-                    .as_ref()
-                    .is_some_and(|items| items.iter().any(|item| values_equal(&needle, item)))),
-                Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => {
-                    if let Value::String(n) | Value::SafeString(n) | Value::ModelName(n) = &needle {
-                        Ok(s.contains(n.as_str()))
-                    } else {
-                        return Ok(false);
-                    }
-                }
-                // A serialized model is not a container: `x in model` raises in Python, and
-                // smart-if reads the raise as false for `in` AND for `not in`, so this returns
-                // rather than flowing into the negation below.
-                ref model @ Value::Object(_) if model.model_str().is_some() => return Ok(false),
-                Value::Object(map) => {
-                    // Django: "x in dict" checks dict keys — BY VALUE, as
-                    // Python does, not by `Display` (#2339).
-                    //
-                    // This used to be `map.contains_key(&needle.to_string())`,
-                    // so `{% if 0 in d %}` opened on a `"0"` key: a gate
-                    // deciding on a coincidence of formatting. It was left
-                    // that way on the premise that djust's wire format
-                    // coerced every dict key to a string, making the
-                    // coercion the only thing keeping `{% if pk in d %}`
-                    // working against an int-keyed mapping.
-                    //
-                    // The premise was false. The render path has no JSON hop
-                    // — the live Python dict reaches PyO3 directly — so an
-                    // int-keyed dict was never string-keyed here; it was not
-                    // a `Value::Object` at ALL, and `{% if pk in d %}`
-                    // answered False on it already. Now that `ObjectKey`
-                    // carries the key's type, both answers are Python's at
-                    // once. See `crates/djust_core/src/object_key.rs`.
-                    //
-                    // A needle Python could not hash either (a list, a dict)
-                    // yields `None` and misses, rather than matching
-                    // something by its text.
-                    let Some(key) = djust_core::ObjectKey::from_value(&needle) else {
-                        // Python raises for an unhashable needle. Django's
-                        // smart-if makes both in and not-in false on errors.
-                        return Ok(false);
-                    };
-                    // An object's key form is its text; the object keys of the map
-                    // are compared as `==` compares two values.
-                    Ok(map.contains_key(&key)
-                        || matches!(needle, Value::Encoded(_))
-                            && map.keys().any(|key| match key {
-                                djust_core::ObjectKey::Other(other) => {
-                                    values_equal(&needle, &other.value)
-                                }
-                                _ => false,
-                            }))
-                }
-                _ => return Ok(false),
-            };
-            let contains = result?;
-            return Ok(if membership == " not in " {
-                !contains
-            } else {
-                contains
-            });
-        }
+                // A needle Python could not hash either (a list, a dict)
+                // yields `None` and misses, rather than matching
+                // something by its text.
+                let Some(key) = djust_core::ObjectKey::from_value(&needle) else {
+                    // Python raises for an unhashable needle. Django's
+                    // smart-if makes both in and not-in false on errors.
+                    return Ok(false);
+                };
+                // An object's key form is its text; the object keys of the map
+                // are compared as `==` compares two values.
+                Ok(map.contains_key(&key)
+                    || matches!(needle, Value::Encoded(_))
+                        && map.keys().any(|key| match key {
+                            djust_core::ObjectKey::Other(other) => {
+                                values_equal(&needle, &other.value)
+                            }
+                            _ => false,
+                        }))
+            }
+            _ => return Ok(false),
+        };
+        let contains = result?;
+        return Ok(if membership == " not in " {
+            !contains
+        } else {
+            contains
+        });
     }
 
-    // Handle > (greater than)
-    if condition.contains(" > ") {
-        let parts: Vec<&str> = condition.split(" > ").map(|s| s.trim()).collect();
-        if parts.len() == 2 {
-            let left = get_value_ignoring_failures(parts[0], context)?;
-            let right = get_value_ignoring_failures(parts[1], context)?;
-            return Ok(try_compare(&left, &right).is_some_and(|c| c > 0));
-        }
-    }
-
-    // Handle < (less than)
-    if condition.contains(" < ") {
-        let parts: Vec<&str> = condition.split(" < ").map(|s| s.trim()).collect();
-        if parts.len() == 2 {
-            let left = get_value_ignoring_failures(parts[0], context)?;
-            let right = get_value_ignoring_failures(parts[1], context)?;
-            return Ok(try_compare(&left, &right).is_some_and(|c| c < 0));
-        }
+    // `is not` and `>=` come before the operators they contain.
+    const COMPARISONS: [&str; 8] = [" is not ", " is ", "==", "!=", ">=", "<=", " > ", " < "];
+    if let Some(&(pos, operator)) = find_operators(condition, &COMPARISONS).last() {
+        let left = condition_operand(&condition[..pos], context)?;
+        let right = condition_operand(&condition[pos + operator.len()..], context)?;
+        // `is_some_and`, not a default (#2338): a pair with no ordering is
+        // `None`, and Django answers False for it in either direction.
+        let ordered = |holds: fn(i32) -> bool| try_compare(&left, &right).is_some_and(holds);
+        return Ok(match operator {
+            "==" => values_equal(&left, &right),
+            "!=" => !values_equal(&left, &right),
+            " is " => values_identity(&left, &right),
+            " is not " => !values_identity(&left, &right),
+            ">=" => ordered(|c| c >= 0),
+            "<=" => ordered(|c| c <= 0),
+            " > " => ordered(|c| c > 0),
+            _ => ordered(|c| c < 0),
+        });
     }
 
     // A bare filter expression is a VALUE, not an operator form: nothing above

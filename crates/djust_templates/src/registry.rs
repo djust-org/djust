@@ -2590,6 +2590,37 @@ pub fn translate_msgid(msgid: &str) -> Option<String> {
     })
 }
 
+/// `ngettext(singular, plural, count)` in the active language, unformatted.
+/// `None` without an installed translator, like [`translate_msgid`].
+pub fn translate_plural(singular: &str, plural: &str, count: i64) -> Option<String> {
+    if TRANSLATOR.read().ok()?.is_none() {
+        return None;
+    }
+    Python::attach(|py| {
+        py.import("django.utils.translation")
+            .ok()?
+            .call_method1("ngettext", (singular, plural, count))
+            .ok()?
+            .extract()
+            .ok()
+    })
+}
+
+/// The active language code, for a cache of rendered text.
+pub fn active_language() -> Option<String> {
+    if TRANSLATOR.read().ok()?.is_none() {
+        return None;
+    }
+    Python::attach(|py| {
+        py.import("django.utils.translation")
+            .ok()?
+            .call_method0("get_language")
+            .ok()?
+            .extract()
+            .ok()
+    })
+}
+
 /// Resolve a Django format setting against the active language.
 pub fn resolve_format(name: &str) -> Option<String> {
     // Standalone Rust rendering needs no Python interpreter.

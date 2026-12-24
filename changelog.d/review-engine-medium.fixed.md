@@ -1,0 +1,11 @@
+- **Template-engine bugs found in a full code review**
+  - `{% if %}` no longer splits a quoted string that contains ` and `, ` or `, `==` or another operator, and chained comparisons (`a < b < c`, `a == b == c`) are evaluated left to right as Django does.
+  - After an event whose render fails, the next event also shows the values the failed one set.
+  - An update that changes only text no longer writes into a `dj-update="ignore"` element.
+  - Dict keys above 2**53 that are close together stay separate entries.
+  - A cached loop item is no longer reused under another language, time zone, number format or autoescape setting.
+  - `timesince`, `timeuntil` and `yesno` without an argument are translated, and `date` and `time` without an argument use the active locale's format in LiveViews.
+  - A variable used only as the argument of a filter on a quoted literal (`{% if "x"|add:b == "xc" %}`) updates the page when it changes, and `{% resetcycle %}` is applied in every update.
+  - `{% comment %}` ends at the first `{% endcomment %}`, and an unclosed one is an error instead of dropping the rest of the page.
+  - An escaped quote inside a `{% with %}` or `{% cycle %}` literal, and `stringformat` with a precision above 65535, no longer raise.
+  - The cache of compiled templates has an upper limit.

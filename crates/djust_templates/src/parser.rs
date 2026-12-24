@@ -1815,21 +1815,17 @@ fn parse_token_inner(
                 }
 
                 "comment" => {
-                    // {% comment %} tag - skip content until {% endcomment %}
-                    // Find and skip to endcomment tag
-                    let mut depth = 1;
-                    let mut j = *i + 1;
-                    while j < tokens.len() && depth > 0 {
-                        if let Token::Tag(tag_name, _) = &tokens[j] {
-                            if tag_name == "comment" {
-                                depth += 1;
-                            } else if tag_name == "endcomment" {
-                                depth -= 1;
-                            }
-                        }
-                        j += 1;
-                    }
-                    *i = j - 1; // Point to endcomment tag
+                    // Django's `skip_past("endcomment")`: the first one ends
+                    // it, whatever the commented-out text holds.
+                    let end = tokens[*i + 1..]
+                        .iter()
+                        .position(
+                            |token| matches!(token, Token::Tag(name, _) if name == "endcomment"),
+                        )
+                        .ok_or_else(|| {
+                            unclosed_tag_error(spans, source, *i, "comment", &["endcomment"])
+                        })?;
+                    *i += 1 + end; // Point to endcomment tag
                     Ok(Some(Node::Comment))
                 }
 
@@ -2869,7 +2865,7 @@ fn collect_nested_raw_source(
     while j < tokens.len() {
         if let (Token::Tag(name, _), Some(_)) = (&tokens[j], open_name) {
             if name == "comment" {
-                comment_depth += 1;
+                comment_depth = 1;
             } else if name == "endcomment" && comment_depth > 0 {
                 comment_depth -= 1;
             }
@@ -4341,12 +4337,7 @@ fn extract_from_nodes(
             }
             Node::FirstOf { args, asvar } => {
                 for arg in args {
-                    if !((arg.starts_with('"') && arg.ends_with('"'))
-                        || (arg.starts_with('\'') && arg.ends_with('\''))
-                        || arg.chars().all(|c| c.is_numeric() || c == '.'))
-                    {
-                        extract_from_operand(arg, variables);
-                    }
+                    extract_from_operand(arg, variables);
                 }
                 // See `Node::WidthRatio` above: the `as <var>` form mutates
                 // the context for later siblings and needs `Node::AssignTag`'s
@@ -4393,8 +4384,11 @@ fn extract_from_nodes(
                 }
                 extract_from_nodes(nodes, variables);
             }
-            // `{% resetcycle %}` reads nothing from the context.
-            Node::ResetCycle { .. } => {}
+            // `{% resetcycle %}` reads nothing from the context, but the named
+            // cycle it resets runs again in every partial render.
+            Node::ResetCycle { .. } => {
+                variables.entry("*".to_string()).or_default();
+            }
             Node::Cycle { values, name, .. } => {
                 // The `as name` form binds `name` for later siblings, the same
                 // wildcard `{% firstof … as v %}` needs (#2355).
@@ -4402,11 +4396,7 @@ fn extract_from_nodes(
                     variables.entry("*".to_string()).or_default();
                 }
                 for val in values {
-                    if !((val.starts_with('"') && val.ends_with('"'))
-                        || (val.starts_with('\'') && val.ends_with('\'')))
-                    {
-                        extract_from_operand(val, variables);
-                    }
+                    extract_from_operand(val, variables);
                 }
             }
             // Inline conditional `{{ x if cond else y }}` — same class of
@@ -5046,10 +5036,31 @@ fn is_relation_all_head(head: &str) -> bool {
 }
 
 /// The tokens [`extract_from_expression`] reads names from.
+///
+/// A quoted literal stays in one piece, with the filters after it: the argument
+/// in `"x"|add:b` is a read of `b`.
 fn condition_tokens(expr: &str) -> Vec<&str> {
-    expr.split(|c: char| c.is_whitespace() || "()[]{}=!<>&+-*/%,".contains(c))
-        .filter(|s| !s.is_empty())
-        .collect()
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    expr.split(|c: char| {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == open {
+                quote = None;
+            }
+            return false;
+        }
+        if c == '"' || c == '\'' {
+            quote = Some(c);
+            return false;
+        }
+        c.is_whitespace() || "()[]{}=!<>&+-*/%,".contains(c)
+    })
+    .filter(|s| !s.is_empty())
+    .collect()
 }
 
 /// Does a condition only TEST its operands (`and` / `or` / `not`), so that a
@@ -5174,15 +5185,9 @@ fn extract_from_expression(
     // dependency `b` was never recorded at all. Keeping the operand whole lets
     // `extract_from_operand` split it the way the RENDERER does.
     for token in condition_tokens(expr) {
-        // Check if this looks like a variable path (contains dots)
-        if token.contains('.') && !token.starts_with('"') && !token.starts_with('\'') {
-            extract_from_operand(token, variables);
-        } else if !token.starts_with('"')
-            && !token.starts_with('\'')
-            && !token.chars().all(|c| c.is_numeric() || c == '.')
-            && token.chars().any(|c| c.is_alphabetic())
-        {
-            // Simple variable name, possibly carrying a filter chain.
+        // A path or a literal, possibly carrying a filter chain. A bare
+        // literal files nothing.
+        if token.contains('.') || token.chars().any(char::is_alphabetic) {
             extract_from_operand(token, variables);
         }
     }

@@ -544,12 +544,21 @@ pub fn body_is_cacheable(nodes: &[Node], var_names: &[String]) -> bool {
 /// body before it can reach the fragment or parse cache — so no
 /// marker-dependent bytes are ever stored. If a `Node::If` body ever becomes
 /// cacheable, the switch must join this key.
-pub fn content_hash(body_identity: (usize, usize), bindings: &[(&str, &djust_core::Value)]) -> u64 {
+///
+/// `env` is the render environment the body's output also depends on
+/// (autoescape, language, time zone, number format): a partial included under
+/// two of them, or an event that changes one, must not serve the other's text.
+pub fn content_hash(
+    body_identity: (usize, usize),
+    env: &str,
+    bindings: &[(&str, &djust_core::Value)],
+) -> u64 {
     let mut hasher = DefaultHasher::new();
     // Domain separator so an empty binding list still hashes distinctly.
     // (v2: #2067 folded the For-node body identity into the key.)
     "djust_loop_item_v2".hash(&mut hasher);
     body_identity.hash(&mut hasher);
+    env.hash(&mut hasher);
     for (name, value) in bindings {
         name.hash(&mut hasher);
         hash_value(value, &mut hasher);
