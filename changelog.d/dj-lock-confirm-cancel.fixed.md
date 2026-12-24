@@ -1,0 +1,1 @@
+- **Pressing Cancel in a `dj-confirm` dialog no longer leaves a `dj-lock` control locked.** The control was locked before the question was asked, so after Cancel the button, form or field stayed dead until some unrelated server answer arrived. It is now locked only once the user has confirmed.

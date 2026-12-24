@@ -196,3 +196,20 @@ describe('#1996: dj-window-*/dj-document-* re-scan after patch', () => {
         expect(getFetchCalls(dom).length).toBe(0);
     });
 });
+
+describe('dj-window-*/dj-document-* across TurboNav navigations', () => {
+    it('one key press sends one event after several turbo:load events', async () => {
+        const dom = createTestEnv(
+            '<div dj-view="app.TestView"><p id="palette" dj-window-keydown.escape="close"></p></div>');
+        initClient(dom);
+        for (let i = 0; i < 3; i++) dom.window.dispatchEvent(new dom.window.Event('turbo:load'));
+        await new Promise(r => setTimeout(r, 30));
+
+        dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', {
+            key: 'Escape', code: 'Escape', bubbles: true
+        }));
+        await new Promise(r => setTimeout(r, 60));
+
+        expect(getFetchCalls(dom).map(c => c.eventName)).toEqual(['close']);
+    });
+});

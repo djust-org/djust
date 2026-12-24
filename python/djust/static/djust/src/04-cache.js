@@ -133,6 +133,9 @@ function completeAsyncBatch(transport, token, status = 'ok') {
     if (!batch || batch.transport !== transport) return;
     _pendingAsyncBatches.delete(token);
     if (batch.eventName) globalLoadingManager.stopLoading(batch.eventName, batch.trigger);
+    // Work that failed sends no render to release them. An event or a batch
+    // still running releases them when it ends.
+    if (!_pendingEventRefs.size && !_pendingAsyncBatches.size) _releaseControls();
     window.djust._localBindings?.settle(token, status);
 }
 
@@ -196,6 +199,9 @@ function cancelEventRequests(transport, ref = null, why = null) {
             if (batch.transport === transport) completeAsyncBatch(transport, token, why?.status || 'cancelled');
         }
     }
+    // No render answers these requests (an `ok` one was rendered already, and
+    // its controls may still wait for background work).
+    if (why?.status !== 'ok') _releaseControls();
 }
 
 // State management for decorators

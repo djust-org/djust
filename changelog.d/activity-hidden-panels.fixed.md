@@ -1,0 +1,1 @@
+- **A hidden `{% dj_activity %}` panel can be shown again.** The client skipped every update to a hidden panel, the one that shows it included, so after the first tab switch both panels stayed hidden. Updates to a hidden panel are now applied as they arrive.

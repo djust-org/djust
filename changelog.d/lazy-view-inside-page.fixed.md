@@ -1,0 +1,1 @@
+- **A `dj-lazy` view inside the page view hydrates when it is visible at page load.** It was mounted before the page view, whose own mount then put the placeholder back for good. It is now mounted right after the page view.

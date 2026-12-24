@@ -29,7 +29,7 @@ from asgiref.sync import iscoroutinefunction
 
 from ._state import StateProperty as StateProperty
 from ._state import state as state
-from .change_detection import deep_digest, fingerprints_by_content
+from .change_detection import deep_digest, fingerprints_by_content, object_leaf
 from ._template_guards import alters_data  # noqa: F401 — re-export
 
 
@@ -961,7 +961,9 @@ def computed(*deps: Any) -> Any:
                     # until the next read (#3998).
                     parts.append((name, "c", id(v), deep_digest(v)[0]))
                 else:
-                    parts.append((name, "id", id(v)))
+                    # By value for a date, Decimal or UUID; otherwise by an
+                    # identity that a later object cannot take over.
+                    parts.append((name, "o", object_leaf(v)))
             return tuple(parts)
 
         @functools.wraps(func)

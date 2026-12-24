@@ -375,6 +375,8 @@ See [Loading States & Background Work](../guides/loading-states.md) for detailed
 
 Cancel a pending or running async task by name.
 
+With no such task it does nothing. A task started afterwards under the same name runs, also in the same handler: `cancel_async("export")` then `start_async(..., name="export")` replaces a running export.
+
 **Parameters:**
 
 - `name` (`str`) — Name of the task to cancel
@@ -392,7 +394,7 @@ def cancel_export(self):
 
 #### `cancel_async_all()`
 
-Cancel every task this view has scheduled or running. Tasks that have not started are dropped; running tasks are marked cancelled, so their re-render is skipped when they finish (a synchronous callback cannot be interrupted mid-run). Unlike calling `cancel_async()` for each name, a task started later under the same name is not cancelled in advance. The default sticky-child unmount calls it.
+Cancel every task this view has scheduled or running. Tasks that have not started are dropped; running tasks are marked cancelled, so their re-render is skipped when they finish (a synchronous callback cannot be interrupted mid-run). A task started later under the same name is not affected. The default sticky-child unmount calls it.
 
 ---
 

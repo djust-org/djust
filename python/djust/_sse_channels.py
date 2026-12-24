@@ -123,7 +123,9 @@ class SSEChannelMember:
         if self.channel_layer is None or self._released or self.channel_name is not None:
             return
         self._loop = asyncio.get_running_loop()
-        self.channel_name = await self.channel_layer.new_channel(prefix="djust_sse")
+        # No prefix of our own: channels_redis has one receive lock per layer, and a
+        # receiver waiting on another prefix starves every WebSocket of this process.
+        self.channel_name = await self.channel_layer.new_channel()
         if self._released:
             # Released while the channel was being created (a networked layer
             # may yield there): start no reader, join nothing.

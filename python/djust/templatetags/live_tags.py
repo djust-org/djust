@@ -1379,8 +1379,8 @@ def djust_track_static() -> SafeString:
 #
 # The companion ``ActivityMixin`` (``python/djust/mixins/activity.py``) stores
 # the server-side visibility state. Client-side event-dispatch gating lives in
-# ``static/djust/src/11-event-handler.js`` and VDOM subtree skipping in
-# ``static/djust/src/12-vdom-patch.js``. See ``docs/website/guides/activity.md``.
+# ``static/djust/src/11-event-handler.js``; a hidden panel is patched like any
+# other element. See ``docs/website/guides/activity.md``.
 
 
 class DjActivityNode(Node):

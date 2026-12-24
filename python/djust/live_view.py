@@ -16,7 +16,12 @@ from django.views import View
 from ._class_snapshot import namespace as _class_namespace
 from ._mapping import mapping_values
 from ._context_provider import ContextProviderMixin  # noqa: F401  # re-exported for back-compat
-from .change_detection import CHANGE_DETECTION_IGNORED, deep_digest, fingerprints_by_content
+from .change_detection import (
+    CHANGE_DETECTION_IGNORED,
+    deep_digest,
+    fingerprints_by_content,
+    object_leaf,
+)
 from .serialization import (  # noqa: F401
     DjangoJSONEncoder,
     StateRoundtripJSONEncoder,
@@ -912,7 +917,7 @@ class LiveView(
             # a truncated walk is a fresh ``object()``, equal to nothing.
             digest, _truncated = deep_digest(v)
             return ("c", id(v), digest)
-        return ("id", id(v))
+        return ("o", object_leaf(v))
 
     def _capture_dirty_baseline(self) -> None:
         """Snapshot current public assigns as the dirty-tracking baseline.

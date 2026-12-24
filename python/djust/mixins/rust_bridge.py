@@ -2423,14 +2423,6 @@ class RustBridgeMixin:
             # in ``context`` only when it changed, and then it IS a changed
             # key: a template reading it renders the new value.
             _skip_keys = _FRAMEWORK_KEYS | _temp_assigns | (_request_scoped_keys - rs_fps.keys())
-            # Collect auto-generated _count keys (context.py adds {list_key}_count).
-            # Only exclude keys where the base name is a list in full_context.
-            _auto_count_keys = set()
-            for k, v in full_context.items():
-                if isinstance(v, list):
-                    _auto_count_keys.add(f"{k}_count")
-            _skip_keys |= _auto_count_keys
-
             # When _force_full_html cleared prev_refs, context == full_context,
             # so we must still call set_changed_keys or Rust won't do a
             # partial render (#783).

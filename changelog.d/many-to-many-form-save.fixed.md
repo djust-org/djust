@@ -1,0 +1,1 @@
+- **Saving an edit form no longer deselects its many-to-many choices.** After a save that stayed on the page, a `ModelForm`'s many-to-many field showed nothing selected, and saving again removed every relation from the record. `form_data` now holds the selected keys after a save, also for a `ModelMultipleChoiceField` on a plain form.
