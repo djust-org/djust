@@ -1,0 +1,1 @@
+- **`dj-window-*` and `dj-document-*` events are sent once after TurboNav navigations.** Every navigation added another set of window and document listeners, so one key press, click or scroll ran its handler several times.

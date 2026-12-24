@@ -73,6 +73,7 @@ function applyEmbeddedUpdate(data, transport) {
 async function handleEmbeddedResponse(data, transport) {
     // Capture ownership before morphing: the response may remove its trigger.
     const tracked = data.ref != null && _pendingEventOwners.get(data.ref) === transport;
+    if (tracked && !data.async_pending) _releaseControls();
     const applied = applyEmbeddedUpdate(data, transport);
     // A legitimate reply may arrive after its owner was removed. Settle its
     // own request rather than leaking the promise, but reject malformed frames.
@@ -154,6 +155,24 @@ function _unlockLockedElements() {
     });
 }
 
+/**
+ * End what a sent event did to its control: put a dj-disable-with label back
+ * and release dj-lock. Every answer does this, an error, a rate limit, a lost
+ * connection and an embedded view's answer included, or the control stays
+ * disabled for good.
+ */
+function _releaseControls() {
+    document.querySelectorAll('[data-djust-original-text]').forEach(el => {
+        el.textContent = el.getAttribute('data-djust-original-text');
+        el.removeAttribute('data-djust-original-text');
+        // Only what the submit itself disabled: a button that was
+        // already disabled stays so.
+        if (!el.hasAttribute('data-djust-was-disabled')) el.disabled = false;
+        el.removeAttribute('data-djust-was-disabled');
+    });
+    _unlockLockedElements();
+}
+
 async function handleServerResponse(data, eventName, triggerElement, transport = null) {
     try {
         // Handle cache storage (from @cache decorator)
@@ -221,21 +240,10 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
         // dj-disable-with: put the pre-submit text back BEFORE the response's
         // patches, so they apply to the server's baseline and have the last
         // word on text and `disabled` (restoring after them overwrote a label
-        // the same response had just rendered, #3963).
-        if (!data.async_pending) {
-            document.querySelectorAll('[data-djust-original-text]').forEach(el => {
-                el.textContent = el.getAttribute('data-djust-original-text');
-                el.removeAttribute('data-djust-original-text');
-                // Only what the submit itself disabled: a button that was
-                // already disabled stays so.
-                if (!el.hasAttribute('data-djust-was-disabled')) el.disabled = false;
-                el.removeAttribute('data-djust-was-disabled');
-            });
-            // dj-lock: unlock BEFORE the patches too, so a control the response
-            // renders `disabled` (or a class it renders) stays as rendered;
-            // unlocking after them re-enabled it (#3975).
-            _unlockLockedElements();
-        }
+        // the same response had just rendered, #3963). dj-lock: unlock BEFORE
+        // the patches too, so a control the response renders `disabled` (or a
+        // class it renders) stays as rendered (#3975).
+        if (!data.async_pending) _releaseControls();
 
         // Clear optimistic state BEFORE applying changes
         clearOptimisticState(eventName);

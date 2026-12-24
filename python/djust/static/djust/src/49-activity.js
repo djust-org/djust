@@ -5,9 +5,9 @@
 // visibility; this module observes the DOM for ``[data-djust-activity]``
 // wrappers, tracks their current ``hidden`` state, and dispatches a
 // bubbling ``djust:activity-shown`` CustomEvent when an activity flips
-// from hidden → visible. Consumers (user code, the event-dispatch gate in
-// 11-event-handler.js, and the VDOM-patch gate in 12-vdom-patch.js) read
-// this state via ``window.djust.activityVisible(name)``.
+// from hidden → visible. User code reads this state via
+// ``window.djust.activityVisible(name)``; the event-dispatch gate in
+// 11-event-handler.js reads the DOM itself.
 //
 // No autocomplete-style polling loop: one MutationObserver filtered to
 // the ``hidden`` attribute on activity roots keeps overhead low. A
@@ -149,9 +149,8 @@
     });
 
     // Expose to the namespace. The top-level ``activityVisible`` helper
-    // is what user code, the event-handler gate, and the VDOM-patch gate
-    // all call; ``_activity`` carries the implementation-detail handles
-    // for tests.
+    // is what user code calls; ``_activity`` carries the
+    // implementation-detail handles for tests.
     window.djust = window.djust || {};
     window.djust._activity = {
         _activities: _activities,

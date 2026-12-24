@@ -24,6 +24,7 @@ fn key_bytes(key: &ObjectKey) -> usize {
             size_of::<crate::object_key::OtherKey>()
                 + other.display.capacity()
                 + other.repr.capacity()
+                + other.value.retained_bytes()
         }
         _ => 0,
     }

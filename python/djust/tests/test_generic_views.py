@@ -14,7 +14,7 @@ import pytest
 from asgiref.sync import sync_to_async
 from django import forms
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db import connection, models
 from django.test import Client, override_settings
@@ -551,6 +551,61 @@ def test_update_edits_only_its_record(projects):
     assert (projects[0].name, projects[0].status) == ("api 2", "done")
     assert GenericProject.objects.count() == 6
     assert _navigation(client)[-1]["path"] == "/projects/"
+
+
+class GroupForm(forms.ModelForm):
+    permissions = forms.ModelMultipleChoiceField(
+        Permission.objects.filter(codename__in=["add_group", "change_group"]), required=False
+    )
+
+    class Meta:
+        model = Group
+        fields = ["name", "permissions"]
+
+
+class GroupEdit(LiveUpdateView):
+    model = Group
+    form_class = GroupForm
+
+    def form_valid(self, form):
+        if form.cleaned_data["name"] != "unsaved":
+            form.save()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", ["renamed", "unsaved"])
+def test_a_many_to_many_field_keeps_its_selection_after_a_save(name):
+    group = Group.objects.create(name="staff")
+    pks = sorted(GroupForm.base_fields["permissions"].queryset.values_list("pk", flat=True))
+    group.permissions.set(pks)
+    client = _client(GroupEdit, route_kwargs={"pk": group.pk})
+    client.send_event("submit_form", name=name, permissions=[str(pk) for pk in pks])
+    assert sorted(client.view_instance.form_data["permissions"]) == pks
+    assert client.render().count("selected") == len(pks) == 2
+    # Saved again without the field: what the page holds is still a valid selection.
+    client.send_event("submit_form", name="again")
+    group.refresh_from_db()
+    assert group.name == "again"
+    assert sorted(group.permissions.values_list("pk", flat=True)) == pks
+
+
+class PickForm(forms.Form):
+    permissions = GroupForm.base_fields["permissions"]
+
+
+class Pick(LiveFormView):
+    form_class = PickForm
+
+    def form_valid(self, form):
+        pass
+
+
+@pytest.mark.django_db
+def test_a_plain_form_holds_the_keys_of_a_multiple_model_choice():
+    pk = GroupForm.base_fields["permissions"].queryset.first().pk
+    client = _client(Pick)
+    client.send_event("submit_form", permissions=[str(pk)])
+    assert client.view_instance.form_data["permissions"] == [pk]
 
 
 def test_update_is_refused_once_the_record_leaves_the_queryset(projects):

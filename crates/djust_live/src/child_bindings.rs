@@ -43,7 +43,7 @@ fn paths(
 }
 
 /// Plans keys from this render and previously authenticated IDs through the
-/// exact position-based algorithm used by `splice_ignore_subtrees`.
+/// exact pairing used by `splice_ignore_subtrees`.
 pub fn plan(
     old: Option<&VNode>,
     new: &VNode,
@@ -68,30 +68,15 @@ pub fn plan(
     if prior.len() != previous_ids.len() {
         return Err("previous child not present in VDOM");
     }
-    let mut ignored = Vec::new();
-    fn find(old: &VNode, new: &VNode, path: &mut Vec<usize>, ignored: &mut Vec<Vec<usize>>) {
-        if old.tag != new.tag {
-            return;
-        }
-        if new.attrs.get("dj-update").map(String::as_str) == Some("ignore") {
-            ignored.push(path.clone());
-            return;
-        }
-        for i in 0..old.children.len().min(new.children.len()) {
-            path.push(i);
-            find(&old.children[i], &new.children[i], path, ignored);
-            path.pop();
-        }
-    }
-    find(old, new, &mut Vec::new(), &mut ignored);
+    let ignored = djust_vdom::diff::kept_ignores(old, new);
     let below =
         |path: &[usize], prefix: &[usize]| path.len() > prefix.len() && path.starts_with(prefix);
-    fresh.retain(|(path, _)| !ignored.iter().any(|prefix| below(path, prefix)));
+    fresh.retain(|(path, _)| !ignored.iter().any(|kept| below(path, &kept.new_path)));
     let mut preserved = Vec::new();
     for (path, key) in prior {
-        if let Some(prefix) = ignored.iter().find(|prefix| below(&path, prefix)) {
+        if let Some(kept) = ignored.iter().find(|kept| below(&path, &kept.old_path)) {
             let mut boundary = new;
-            for index in prefix {
+            for index in &kept.new_path {
                 boundary = &boundary.children[*index];
             }
             if !boundary
@@ -101,7 +86,9 @@ pub fn plan(
             {
                 return Err("unauthored ignore boundary cannot retain child ownership");
             }
-            preserved.push((path, key));
+            // The copied children sit under the boundary's place in `new`.
+            let inside = &path[kept.old_path.len()..];
+            preserved.push(([&kept.new_path, inside].concat(), key));
         }
     }
     Ok((fresh, preserved))
@@ -181,6 +168,44 @@ mod tests {
         );
         assert_eq!(
             rekey(&delivered, prior_paths).unwrap(),
+            vec![("2".into(), "2".into())]
+        );
+    }
+
+    #[test]
+    fn a_binding_follows_its_ignored_boundary_to_a_new_place() {
+        let widget =
+            |section: &str, child: &str| ignored(section, vec![node("div", child, vec![])]);
+        let old = node("main", "0", vec![widget("1", "2")]);
+        // A section comes in before the boundary, and is not ignored.
+        let new = node(
+            "main",
+            "3",
+            vec![
+                node("section", "4", vec![node("div", "5", vec![])]),
+                widget("6", "7"),
+            ],
+        );
+        let (fresh, prior) = plan(
+            Some(&old),
+            &new,
+            &HashMap::from([
+                ("5".into(), "fresh".into()),
+                ("7".into(), "discarded".into()),
+            ]),
+            &HashSet::from(["2".into()]),
+            &HashSet::from(["6".into()]),
+        )
+        .unwrap();
+        let mut delivered = new;
+        djust_vdom::splice_ignore_subtrees(&old, &mut delivered);
+        djust_vdom::sync_ids(&old, &mut delivered);
+        assert_eq!(
+            rekey(&delivered, fresh).unwrap(),
+            vec![("fresh".into(), "5".into())]
+        );
+        assert_eq!(
+            rekey(&delivered, prior).unwrap(),
             vec![("2".into(), "2".into())]
         );
     }

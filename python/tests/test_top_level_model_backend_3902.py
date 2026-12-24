@@ -417,6 +417,21 @@ class TestTheBackendNoLongerSerializesATopLevelModel:
         )
         assert seen == ["groups"] and got == "g1,g2,"
 
+    def test_a_loop_key_finds_its_entry_in_the_dict_a_filter_gets(self, world) -> None:
+        """A dict handed to a filter holds its keys as a loop over them binds them."""
+        import datetime
+
+        got = _backend(
+            "{% load rv3902 %}{% for u in totals %}{{ totals|at_key:u }},{% endfor %}"
+            "{{ totals|at_key:user }}|{% for d in days %}{{ days|at_key:d }}{% endfor %}",
+            {
+                "totals": {world["user"]: 1, world["other"]: 2},
+                "user": world["same"],
+                "days": {datetime.date(2024, 2, 3): "x"},
+            },
+        )
+        assert got == "1,2,1|x"
+
 
 # -- 3. a duck-typed file is not a model -----------------------------------------------------------
 @pytest.mark.django_db

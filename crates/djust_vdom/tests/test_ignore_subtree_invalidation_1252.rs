@@ -12,7 +12,12 @@
 //! `cache_ignore_subtree_html` (or `to_html()` itself) recomputes on the
 //! next render.
 
-use djust_vdom::{cache_ignore_subtree_html, parse_html, splice_ignore_subtrees, VNode};
+use djust_vdom::diff::sync_ids;
+use djust_vdom::patch::apply_patches;
+use djust_vdom::{
+    cache_ignore_subtree_html, diff, ensure_id_counter_at_least, max_djust_id_in, parse_html,
+    parse_html_continue, splice_ignore_subtrees, Patch, VNode,
+};
 
 /// After `splice_ignore_subtrees`, the new node's `cached_html` must be
 /// `None` (not copied from old). This is the load-bearing assertion: the
@@ -137,4 +142,211 @@ fn test_splice_clears_cached_html_via_builder() {
         new.children[0].cached_html, None,
         "REGRESSION #1252: cached_html must be None after splice"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Which element keeps its content: the SAME ignored element, found the way the
+// diff pairs elements. It was the element with the same tag at the same index.
+// ---------------------------------------------------------------------------
+
+/// The server's tree, and a client tree that only ever gets the patches.
+struct Page {
+    server: VNode,
+    client: VNode,
+}
+
+impl Page {
+    fn new(html: &str) -> Self {
+        let mut server = parse_html(html).unwrap();
+        cache_ignore_subtree_html(&mut server);
+        Page {
+            client: server.clone(),
+            server,
+        }
+    }
+
+    /// One render, in the order the server's diff path runs the steps.
+    fn render(&mut self, html: &str) -> Vec<Patch> {
+        ensure_id_counter_at_least(max_djust_id_in(&self.server).unwrap_or(0) + 1);
+        let mut new = parse_html_continue(html).unwrap();
+        splice_ignore_subtrees(&self.server, &mut new);
+        let patches = diff(&self.server, &new);
+        apply_patches(&mut self.client, &patches);
+        sync_ids(&self.server, &mut new);
+        cache_ignore_subtree_html(&mut new);
+        self.server = new;
+        assert_eq!(outline(&self.client), outline(&self.server), "{patches:?}");
+        patches
+    }
+
+    fn shows(&self, want: &str) {
+        assert_eq!(outline(&self.client), outline(&parse_html(want).unwrap()));
+    }
+}
+
+/// Tags, attributes and text, without the ids. `dj-key` is left out too: the
+/// diff never removes a `dj-*` attribute from the page.
+fn outline(node: &VNode) -> String {
+    if node.is_text() || node.is_comment() {
+        return format!("{}'{}'", node.tag, node.text.as_deref().unwrap_or(""));
+    }
+    let attrs: Vec<_> = node
+        .attrs
+        .iter()
+        .filter(|(k, _)| *k != "dj-id" && *k != "dj-key")
+        .collect();
+    let children: String = node.children.iter().map(outline).collect();
+    format!("<{} {attrs:?}>{children}</>", node.tag)
+}
+
+fn root(inner: &str) -> String {
+    format!("<div dj-root>{inner}</div>")
+}
+
+fn card(attrs: &str, text: &str) -> String {
+    format!("<div {attrs} dj-update=\"ignore\"><p>{text}</p></div>")
+}
+
+#[test]
+fn a_new_keyed_ignored_element_shows_its_own_content() {
+    let cards = |ids: &[u32]| {
+        root(
+            &ids.iter()
+                .map(|id| card(&format!("dj-key=\"{id}\""), &format!("w{id}")))
+                .collect::<String>(),
+        )
+    };
+    let mut page = Page::new(&cards(&[1, 2]));
+    page.render(&cards(&[3, 1, 2]));
+    page.shows(&cards(&[3, 1, 2]));
+    page.render(&cards(&[2]));
+    page.shows(&cards(&[2]));
+}
+
+#[test]
+fn an_element_ignored_for_the_first_time_gets_the_content_just_rendered() {
+    let page_with = |body: &str| root(&format!("<!--dj-if id=\"if-0\"-->{body}<!--/dj-if-->"));
+    let chart = page_with(&card("", "CHART"));
+    let mut page = Page::new(&page_with("<div>Loading</div>"));
+    page.render(&chart);
+    page.shows(&chart);
+    // From then on the content is the client's.
+    page.render(&page_with(&card("", "CHART 2")));
+    page.shows(&chart);
+}
+
+#[test]
+fn two_ignored_elements_with_different_ids_do_not_share_content() {
+    let tab = |id: &str, text: &str| {
+        root(&format!(
+            "<!--dj-if id=\"if-0\"-->{}<!--/dj-if-->",
+            card(&format!("id=\"{id}\""), text)
+        ))
+    };
+    let mut page = Page::new(&tab("c1", "one"));
+    page.render(&tab("c2", "two"));
+    page.shows(&tab("c2", "two"));
+    page.render(&tab("c1", "one"));
+    page.shows(&tab("c1", "one"));
+}
+
+#[test]
+fn a_neighbour_that_comes_and_goes_leaves_an_ignored_element_alone() {
+    for chart_attrs in ["id=\"chart\"", ""] {
+        let with_errors = |errors: &[&str], chart: &str| {
+            let errors: String = errors
+                .iter()
+                .map(|e| format!("<div class=\"err\">{e}</div>"))
+                .collect();
+            root(&(errors + &card(chart_attrs, chart)))
+        };
+        let mut page = Page::new(&with_errors(&[], "CHART"));
+        // What a chart library drew: only this element has it.
+        page.client.children[0].children[0].children[0].text = Some("DRAWN".into());
+        let patches = page_patches(&mut page, &with_errors(&["x", "y"], "again"));
+        assert!(
+            patches
+                .iter()
+                .all(|p| matches!(p, Patch::InsertChild { .. })),
+            "the errors are inserted and the chart is not touched: {patches:?}"
+        );
+        let patches = page_patches(&mut page, &with_errors(&[], "again"));
+        assert!(
+            patches
+                .iter()
+                .all(|p| matches!(p, Patch::RemoveChild { .. })),
+            "the errors are removed and the chart is not touched: {patches:?}"
+        );
+        page.shows(&with_errors(&[], "DRAWN"));
+    }
+}
+
+/// [`Page::render`] for a page the client changed: the server's tree does not
+/// know about that, so the two are not compared.
+fn page_patches(page: &mut Page, html: &str) -> Vec<Patch> {
+    let mut client = page.client.clone();
+    page.client = page.server.clone();
+    let patches = page.render(html);
+    apply_patches(&mut client, &patches);
+    page.client = client;
+    patches
+}
+
+#[test]
+fn an_ignored_element_keeps_its_first_content_in_random_renders() {
+    use std::collections::HashMap;
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut below = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as usize % n
+    };
+    for _ in 0..300 {
+        // The content each ignored element should show, by its id.
+        let mut shown: HashMap<usize, String> = HashMap::new();
+        let mut page: Option<Page> = None;
+        for turn in 0..5 {
+            let mut ids: Vec<usize> = (0..4).collect();
+            for i in (1..4).rev() {
+                ids.swap(i, below(i + 1));
+            }
+            let (mut html, mut want) = (String::new(), String::new());
+            let mut now = HashMap::new();
+            let present = below(5);
+            for (slot, id) in ids.iter().enumerate() {
+                if slot < present {
+                    let own = format!("c{id} turn {turn}");
+                    let kept = shown.get(id).unwrap_or(&own).clone();
+                    let attrs = [format!("id=\"c{id}\""), format!("dj-key=\"k{id}\"")];
+                    html += &card(&attrs[id % 2], &own);
+                    want += &card(&attrs[id % 2], &kept);
+                    now.insert(*id, kept);
+                }
+                // The markers are always there: the reference model numbers the
+                // nodes of an inserted block itself, unlike the browser.
+                let other = match below(4) {
+                    0 => format!("<div class=\"e\">{turn}</div>"),
+                    1 => format!("<div dj-key=\"r{id}\">{turn}</div>"),
+                    2 => format!("<!--dj-if id=\"if-{slot}\"--><div>b{turn}</div><!--/dj-if-->"),
+                    _ => String::new(),
+                };
+                let other = if other.starts_with("<!--") {
+                    other
+                } else {
+                    other + &format!("<!--dj-if id=\"if-{slot}\"--><!--/dj-if-->")
+                };
+                html += &other;
+                want += &other;
+            }
+            shown = now;
+            match &mut page {
+                Some(page) => {
+                    page.render(&root(&html));
+                    page.shows(&root(&want));
+                }
+                None => page = Some(Page::new(&root(&html))),
+            }
+        }
+    }
 }

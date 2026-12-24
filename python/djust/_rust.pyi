@@ -725,6 +725,7 @@ def serialize_queryset(
     objects: List[Any],
     field_paths: List[str],
     all_row_cap: Optional[int] = None,
+    keep_types: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Serialize Django QuerySet objects efficiently.
@@ -752,6 +753,8 @@ def serialize_queryset(
             A path ``X.all.count`` / ``X.all.exists`` / ``X.all.first`` /
             ``X.all.last`` -- ``all`` read only through QuerySet methods -- is
             shipped as ``{"count": n, ...}`` and never materializes the rows.
+        keep_types: Keep a ``Decimal`` as it is instead of as text. For rows that are only rendered (``DjustTemplateBackend``); a
+            LiveView's rows are sent to the client.
 
     Returns:
         List of dictionaries containing serialized objects

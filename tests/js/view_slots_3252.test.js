@@ -27,11 +27,11 @@ const clientCode = fs.readFileSync('./python/djust/static/djust/client.js', 'utf
  * A page with its own view (`#page`), two lazy views of one class and a third
  * of another, and a mock socket that records what the client sends.
  */
-function createPage({ extra = '', http = false } = {}) {
+function createPage({ extra = '', inside = '', http = false, visible = false } = {}) {
     const dom = new JSDOM(
         '<!DOCTYPE html><html><body>' +
         '<div id="page" dj-view="app.Page" dj-root><p id="page-text">page</p>' +
-        '<button id="page-btn" dj-click="click">page</button></div>' +
+        '<button id="page-btn" dj-click="click">page</button>' + inside + '</div>' +
         '<div id="w1" dj-view="app.Widget" dj-lazy="click"></div>' +
         '<div id="w2" dj-view="app.Widget" dj-lazy="click"></div>' +
         '<div id="w3" dj-view="app.Other" dj-lazy="click"></div>' +
@@ -45,6 +45,14 @@ function createPage({ extra = '', http = false } = {}) {
     if (http) {
         Object.defineProperty(win, 'DJUST_USE_WEBSOCKET', { get: () => false, set() {} });
         Object.defineProperty(win, 'EventSource', { get: () => undefined, set() {} });
+    }
+    if (visible) {
+        win.IntersectionObserver = class {
+            constructor(callback) { this.callback = callback; }
+            observe(target) { win.setTimeout(() => this.callback([{ isIntersecting: true, target }]), 0); }
+            unobserve() {}
+            disconnect() {}
+        };
     }
     const sockets = [];
     win.WebSocket = class MockWebSocket {
@@ -139,6 +147,55 @@ describe('hydrating a lazy view beside the page view (#3252)', () => {
             '[dj-view]:not([dj-sticky-root]):not([data-djust-embedded]):not([dj-lazy]):not([data-djust-target])');
         expect(eager.id).toBe('page');
     });
+});
+
+describe('a lazy view inside the page view that is hydrated while the page loads', () => {
+    // Everything is in the viewport, and the browser says so in a later task.
+    const createVisiblePage = options => createPage({ ...options, visible: true });
+    const inside = '<div id="in1" dj-view="app.Widget" dj-lazy><p>loading</p></div>';
+    const pageHtml = '<p id="page-text" dj-id="1">page</p><button id="page-btn" dj-click="click" dj-id="2">page</button>' +
+        '<div id="in1" dj-id="3" dj-view="app.Widget" dj-lazy=""><p dj-id="4">loading</p></div>';
+    const mountsOf = socket => sentOf(socket, 'mount').map(m => [m.view, m.target_id || null]);
+
+    it('mounts after the page view, whose mount would put the placeholder back', async () => {
+        const page = createVisiblePage({ inside });
+        const socket = await connected(page);
+        expect(mountsOf(socket)).toEqual([['app.Page', null]]);
+        await serve(socket, mountFrame('app.Page', 1, pageHtml));
+        expect(mountsOf(socket)).toEqual([['app.Page', null], ['app.Widget', 'in1']]);
+        await serve(socket, mountFrame('app.Widget', 1, '<b dj-id="1">live</b>', { target_id: 'in1' }));
+        expect(page.doc.getElementById('in1').textContent).toBe('live');
+    });
+
+    it('mounts when the page view is refused', async () => {
+        const page = createVisiblePage({ inside });
+        const socket = await connected(page);
+        await serve(socket, { type: 'error', error: 'View not found' });
+        expect(mountsOf(socket)).toEqual([['app.Page', null], ['app.Widget', 'in1']]);
+    });
+
+    it('a view beside the page view does not wait', async () => {
+        const page = createVisiblePage({ inside, extra: '<div id="out1" dj-view="app.Other" dj-lazy></div>' });
+        await tick();
+        expect(mountsOf(page.sockets[0])).toEqual([['app.Other', 'out1']]);
+    });
+
+    it('comes back on a new socket', async () => {
+        const page = createVisiblePage({ inside });
+        const socket = await connected(page);
+        await serve(socket, mountFrame('app.Page', 1, pageHtml));
+        await serve(socket, mountFrame('app.Widget', 1, '<b dj-id="1">live</b>', { target_id: 'in1' }));
+        socket.readyState = 3;
+        socket.onclose({ code: 1006 });
+        await tick(3500);
+        const next = page.sockets[1];
+        next.onmessage({ data: JSON.stringify({ type: 'connect', protocol: PROTOCOL, session_id: 's2' }) });
+        await tick();
+        await serve(next, mountFrame('app.Page', 1, pageHtml));
+        await serve(next, mountFrame('app.Widget', 1, '<b dj-id="1">live again</b>', { target_id: 'in1' }));
+        expect(mountsOf(next)).toEqual([['app.Page', null], ['app.Widget', 'in1']]);
+        expect(page.doc.getElementById('in1').textContent).toBe('live again');
+    }, 10000);
 });
 
 describe('frames addressed to a slot', () => {

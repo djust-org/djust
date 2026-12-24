@@ -196,4 +196,36 @@ describe('dj_activity client module', () => {
         if (sendSpy) expect(sendSpy).not.toHaveBeenCalled();
         if (rawSendSpy) expect(rawSendSpy).not.toHaveBeenCalled();
     });
+
+    it('7. patches show a hidden panel, hide the other and reach what is hidden', async () => {
+        const dom = createDom(
+            `<div dj-view="test.V" dj-root dj-id="0">
+                <div dj-id="1" data-djust-activity="a" data-djust-visible="true"><input dj-id="2" value="x"></div>
+                <div dj-id="3" data-djust-activity="b" data-djust-visible="false" hidden aria-hidden="true"><p dj-id="4" class="n0">B</p></div>
+            </div>`
+        );
+        const { window } = dom;
+        const shown = vi.fn();
+        window.addEventListener('djust:activity-shown', shown);
+        const byId = id => window.document.querySelector(`[dj-id="${id}"]`);
+        byId(2).value = 'typed';
+        const attr = (d, key, value) => ({ type: 'SetAttr', path: [], d: String(d), key, value });
+        const drop = (d, key) => ({ type: 'RemoveAttr', path: [], d: String(d), key });
+        // Tab b is shown; a class inside it changed while it was hidden.
+        await window.djust.applyPatches([attr(4, 'class', 'n1')]);
+        expect(byId(4).className).toBe('n1');
+        await window.djust.applyPatches([
+            attr(1, 'hidden', 'hidden'), attr(1, 'aria-hidden', 'true'),
+            drop(3, 'hidden'), drop(3, 'aria-hidden'),
+        ]);
+        expect(byId(1).hasAttribute('hidden')).toBe(true);
+        expect(byId(3).hasAttribute('hidden')).toBe(false);
+        expect(byId(3).hasAttribute('aria-hidden')).toBe(false);
+        await new Promise((r) => setTimeout(r, 10));
+        expect(shown).toHaveBeenCalledTimes(1);
+        // ... and back: what the user typed is still there.
+        await window.djust.applyPatches([drop(1, 'hidden'), drop(1, 'aria-hidden'), attr(3, 'hidden', 'hidden')]);
+        expect(byId(1).hasAttribute('hidden')).toBe(false);
+        expect(byId(2).value).toBe('typed');
+    });
 });

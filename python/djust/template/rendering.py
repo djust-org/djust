@@ -506,8 +506,11 @@ class DjustTemplate:
 
             # Serialize with Rust (5-10x faster)
             # The same row cap the LiveView path passes (#3788, #1646).
+            # These rows are only rendered, never sent to a client or stored, so a
+            # Decimal stays what it is: as text, ``{% if r.price > 5 %}``
+            # was false for every row.
             items = list(queryset)
-            result = serialize_queryset(items, paths_for_var, all_row_cap())
+            result = serialize_queryset(items, paths_for_var, all_row_cap(), keep_types=True)
 
             logger.debug(
                 "[JIT] Serialized %s objects for '%s' using Rust", len(result), variable_name
@@ -637,11 +640,18 @@ class DjustTemplate:
         # ``{% with q=user|default:user %}{{ q.groups.count }}{% endwith %}`` (a FILTERED rebinding
         # registers no loop alias, context.rs #2504) read an empty relation where Django prints it.
         # ``serialize_value(for_render=True)`` passes a Model through whole (see there).
+        from djust.mixins.context import _projection_skips_the_jit
+
         jit_serialized_keys = set()
         for key, value in list(context_dict.items()):
             if isinstance(value, QuerySet):
-                # Auto-serialize QuerySet with query optimization
-                serialized = self._jit_serialize_queryset(value, key, raw_context)
+                # Auto-serialize QuerySet with query optimization. A ``.values()`` /
+                # ``.values_list()`` row is a dict or a tuple, not a model: the serializer
+                # reads attributes, found none and shipped an empty row.
+                if _projection_skips_the_jit(value):
+                    serialized = list(value)
+                else:
+                    serialized = self._jit_serialize_queryset(value, key, raw_context)
                 context_dict[key] = serialized
                 jit_serialized_keys.add(key)
 

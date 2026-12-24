@@ -17,7 +17,7 @@ import fs from 'fs';
 
 const clientCode = fs.readFileSync('./python/djust/static/djust/client.js', 'utf-8');
 
-function createDom() {
+function createDom(setup = '') {
     const dom = new JSDOM(
         `<!DOCTYPE html><html><head></head><body>
            <div dj-view="test.views.TestView" dj-root><span>content</span></div>
@@ -41,6 +41,7 @@ function createDom() {
         };
         window.location.reload = function() {};
     `);
+    dom.window.eval(setup);
     dom.window.eval(clientCode);
     return dom;
 }
@@ -149,5 +150,36 @@ describe('Back/forward cache', () => {
         ws.ws.onerror(new dom.window.Event('error'));
 
         expect(spy).toHaveBeenCalled();
+    });
+
+    it('a restored SSE page opens a new stream for its own view and URL', async () => {
+        const dom = createDom(`
+            window._streams = [];
+            window.EventSource = class {
+                static CONNECTING = 0; static OPEN = 1; static CLOSED = 2;
+                constructor(url) { this.url = url; this.readyState = 0; window._streams.push(this); }
+                close() { this.readyState = 2; }
+            };
+            window.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+            window.history.replaceState({}, '', '/list/?page=2');
+            window.DJUST_USE_WEBSOCKET = false;
+        `);
+        const { window } = dom;
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(window._streams).toHaveLength(1);
+        window._streams[0].readyState = 1;
+        window._streams[0].onopen();
+
+        pageEvent(dom, 'pagehide', true);
+        pageEvent(dom, 'pageshow', true);
+        await new Promise(resolve => setTimeout(resolve, 20));
+
+        expect(window._streams).toHaveLength(2);
+        expect(window._streams[0].readyState).toBe(window.EventSource.CLOSED);
+        const query = new URL(window._streams[1].url, 'http://localhost').searchParams;
+        expect(query.get('view')).toBe('test.views.TestView');
+        expect(query.get('page')).toBe('2');
+        window._streams[1].onopen();
+        expect(window.djust._isReconnect).toBe(true);
     });
 });

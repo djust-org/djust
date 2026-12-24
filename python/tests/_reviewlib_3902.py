@@ -25,3 +25,9 @@ def pickled(value):
     except Exception as exc:  # noqa: BLE001
         return "ERR:" + type(exc).__module__ + "." + type(exc).__name__
     return "ok"
+
+
+@register.filter
+def at_key(mapping, key):
+    """The usual ``{{ totals|get_item:customer }}``."""
+    return mapping.get(key, "MISSING")

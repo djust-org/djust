@@ -1379,6 +1379,28 @@ class UploadManager:
                 )
             return None
 
+        # Every announced byte must be here: a file with a missing chunk is not
+        # the file. The buffered path counts what it holds, so a chunk sent
+        # twice does not stand in for one that never came.
+        uses_writer = config is not None and config.writer is not None
+        received = (
+            entry._total_received if uses_writer else sum(len(c) for c in entry._chunks.values())
+        )
+        if received < entry.client_size:
+            entry._error = (
+                f"Upload incomplete: {received} of {entry.client_size} bytes arrived; try again."
+            )
+            logger.warning(
+                "Incomplete upload refused (ref=%s, received=%d, announced=%d)",
+                ref,
+                received,
+                entry.client_size,
+            )
+            if uses_writer:
+                self._safe_abort_writer(entry, ValueError("incomplete upload"))
+            entry._chunks.clear()
+            return None
+
         if config is not None and config.writer is not None:
             if self._finalize_writer(entry):
                 self._drop_deadline(ref)

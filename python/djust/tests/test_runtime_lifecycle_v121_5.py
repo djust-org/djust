@@ -26,7 +26,7 @@ from django.test import override_settings
 from djust import LiveView
 from djust.components.descriptors.base import LiveComponent, TypedState
 from djust.decorators import event_handler, state
-from djust.mixins.async_work import AsyncWorkMixin
+from djust.mixins.async_work import AsyncWorkMixin, register_async_run
 from djust.runtime import ViewRuntime
 from djust.tests._frames import legacy_type
 
@@ -326,9 +326,9 @@ class TestCancelAsyncAll:
 
     def test_marks_running_tasks_cancelled(self):
         w = _Work()
-        w._async_running = {"export"}
+        run = register_async_run(w, "export")
         w.cancel_async_all()
-        assert "export" in w._async_cancelled
+        assert run in w._async_cancelled
 
     def test_noop_on_a_fresh_view(self):
         w = _Work()
@@ -344,10 +344,10 @@ class TestCancelAsyncAll:
 
         child = StickyChild()
         child.start_async(lambda: None, name="poll")
-        child._async_running = {"stream"}
+        run = register_async_run(child, "stream")
         child._on_sticky_unmount()
         assert child._async_tasks == {}
-        assert "stream" in child._async_cancelled
+        assert run in child._async_cancelled
 
 
 class SlowView(LiveView):
@@ -365,6 +365,13 @@ class SlowView(LiveView):
         if getattr(self, "_fail", False):
             raise RuntimeError("boom")
         self.result = "done"
+        getattr(self, "_finished", []).append("done")
+
+    @event_handler()
+    def restart(self, **kwargs: Any) -> None:
+        self.cancel_async("export")
+        self.result = "working"
+        self.start_async(self._work, name="export")
 
     @event_handler()
     def stop(self, **kwargs: Any) -> None:
@@ -392,7 +399,48 @@ class TestRuntimeHonoursCancel:
         assert not [f for f in transport.sent if f.get("source") == "async"], transport.sent
         assert len([f for f in transport.sent if f["type"] == "async_complete"]) == 1
         assert view.result == "done"  # the callback itself cannot be interrupted
-        assert "export" not in view._async_cancelled
+        assert not view._async_cancelled
+
+    @pytest.mark.asyncio
+    async def test_a_cancel_with_nothing_running_does_not_skip_the_next_task(self):
+        """Stop with nothing to stop, then start: the new task runs."""
+        view, runtime, transport = await _mounted(SlowView)
+        view._gate = asyncio.Event()
+        view._gate.set()
+        for ref, event in enumerate(("stop", "go", "stop", "go", "restart"), 1):
+            await runtime.dispatch_event(
+                {"type": "event", "event": event, "params": {}, "ref": ref}
+            )
+            for _ in range(5):
+                await asyncio.sleep(0.01)
+            assert view.result == ("stopped" if event == "stop" else "done"), event
+        assert len([f for f in transport.sent if f.get("source") == "async"]) == 3
+
+    @pytest.mark.asyncio
+    async def test_cancel_and_start_replace_the_running_task(self):
+        """``cancel_async(name)`` then ``start_async(..., name=name)`` while the
+        first run is under way drops that run's result, not the new one's."""
+        view, runtime, transport = await _mounted(SlowView)
+        first = view._gate = asyncio.Event()
+        finished = view._finished = []
+        await runtime.dispatch_event({"type": "event", "event": "go", "params": {}, "ref": 1})
+        await asyncio.sleep(0.01)
+        second = view._gate = asyncio.Event()
+        await runtime.dispatch_event({"type": "event", "event": "restart", "params": {}, "ref": 2})
+        await asyncio.sleep(0.01)
+        first.set()
+        for _ in range(5):
+            await asyncio.sleep(0.01)
+        assert finished == ["done"]
+        assert not [f for f in transport.sent if f.get("source") == "async"], transport.sent
+        # The second run is still cancellable after the first one ended.
+        assert "export" in view._async_running
+        second.set()
+        for _ in range(5):
+            await asyncio.sleep(0.01)
+        assert finished == ["done", "done"]
+        assert len([f for f in transport.sent if f.get("source") == "async"]) == 1
+        assert not view._async_running and not view._async_cancelled
 
     @pytest.mark.asyncio
     async def test_an_unconsumed_cancel_does_not_skip_the_next_task(self):
@@ -408,7 +456,7 @@ class TestRuntimeHonoursCancel:
         view._gate.set()
         for _ in range(5):
             await asyncio.sleep(0.01)
-        assert "export" not in view._async_cancelled
+        assert not view._async_cancelled
         view._fail = False
         before = len([f for f in transport.sent if f.get("source") == "async"])
         await runtime.dispatch_event({"type": "event", "event": "go", "params": {}, "ref": 2})

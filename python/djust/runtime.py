@@ -68,6 +68,8 @@ from typing import (
     runtime_checkable,
 )
 
+from urllib.parse import unquote, urlsplit
+
 from asgiref.sync import sync_to_async
 
 from . import _per_turn, _shared_render
@@ -882,17 +884,6 @@ def _lifecycle_step(view: Any, fn: Callable[..., Any]) -> Callable[..., Any]:
     from .sync_turn import sync_step
 
     return sync_step(view, "lifecycle", fn)
-
-
-def _consume_async_cancel(view: Any, task_name: str) -> bool:
-    """True (and forget the mark) when ``task_name`` was cancelled via
-    ``cancel_async`` / ``cancel_async_all``. Same consume-once semantics as
-    the WS consumer's ``_run_async_work`` checks."""
-    cancelled = getattr(view, "_async_cancelled", None)
-    if cancelled and task_name in cancelled:
-        cancelled.discard(task_name)
-        return True
-    return False
 
 
 def take_consumer_view_groups(consumer: Any) -> List[str]:
@@ -2567,6 +2558,9 @@ class SSESessionTransport:
         request = getattr(session, "_request", None)
         if request is not None:
             view_instance._websocket_query_string = request.META.get("QUERY_STRING", "")
+            # The stream built its request for the page (``page_request``);
+            # unlike the mount frame's url, its path keeps a script prefix.
+            view_instance._djust_page_path = request.path
         # The server-push view group and the class-level NOTIFY groups, joined
         # here as the WebSocket transport joins them (#3885): after the mount
         # was admitted, before mount().
@@ -3822,6 +3816,9 @@ class ViewRuntime(RuntimeTurnPort):
 
         view_instance._djust_tab = _tab_id(data.get("tab"))
         view_instance._websocket_path = page_url
+        # The path as ``request.path`` has it on the page's own GET.
+        # ``on_view_mounted`` overwrites ``_websocket_path`` with the socket's.
+        view_instance._djust_page_path = unquote(urlsplit(page_url).path)
         view_instance._websocket_query_string = ""
 
         # Optional client timezone (validate IANA string).
@@ -6449,8 +6446,6 @@ class ViewRuntime(RuntimeTurnPort):
         affected; ``unquote`` is idempotent for the ones that are not.
         """
         try:
-            from urllib.parse import unquote
-
             from django.urls import resolve
 
             match = resolve(unquote(page_url))
@@ -8421,16 +8416,17 @@ class ViewRuntime(RuntimeTurnPort):
             return
         self._dispatch_explicit_child_queues(event_name)
 
-        from .mixins.async_work import track_async_task, track_running_async_task
+        from .mixins.async_work import spawn_async_task
 
         tasks = getattr(view, "_async_tasks", None)
         if tasks:
             for task_name, (callback, args, kwargs) in list(tasks.items()):
-                future = asyncio.ensure_future(
-                    self._execute_async_task(task_name, callback, args, kwargs, event_name)
+                spawn_async_task(
+                    view,
+                    task_name,
+                    callback,
+                    self._execute_async_task(task_name, callback, args, kwargs, event_name),
                 )
-                track_async_task(view, future, callback)
-                track_running_async_task(view, task_name, future)
             view._async_tasks = {}
 
     async def _execute_async_task(
@@ -8574,14 +8570,14 @@ class ViewRuntime(RuntimeTurnPort):
         exception object.
         """
         from ._surviving_work import is_surviving
-        from .mixins.async_work import run_async_callback
+        from .mixins.async_work import consume_async_cancel, run_async_callback
 
         # cancel_async() / cancel_async_all() before the task started (#2969).
         # No settle frame on this path: an event turn's batch ends the client's
         # loading state with its ``async_complete`` token, and unbatched
         # (server-originated) work carries ``event_name=None``, so no loading
         # state was announced.
-        if _consume_async_cancel(view, task_name):
+        if consume_async_cancel(view, task_name):
             return
         # The root twin of ``_child_async._check_owner`` (#4211): a teardown
         # (disconnect, owner replacement, disposal) advances the work
@@ -8638,7 +8634,7 @@ class ViewRuntime(RuntimeTurnPort):
             logger.debug("Explicit background result discarded after teardown or owner replacement")
             return
         # Cancelled while running: skip the result handler and render (#2969).
-        if _consume_async_cancel(view, task_name):
+        if consume_async_cancel(view, task_name):
             return
 
         async with self._explicit_event_lock, self.transport.event_context(view):

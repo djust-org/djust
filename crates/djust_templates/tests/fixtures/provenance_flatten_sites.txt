@@ -619,6 +619,13 @@ let previous = HashSet::from(["2".into(), "3".into()]);
 &HashSet::from(["5".into()]),
 vec![("fresh".into(), "3".into())]
 vec![("2".into(), "2".into())]
+&HashMap::from([
+("5".into(), "fresh".into()),
+("7".into(), "discarded".into()),
+&HashSet::from(["2".into()]),
+&HashSet::from(["6".into()]),
+vec![("fresh".into(), "5".into())]
+vec![("2".into(), "2".into())]
 &HashSet::from(["1".into()]),
 new.tag = "article".into();
 &HashSet::from(["1".into()]),

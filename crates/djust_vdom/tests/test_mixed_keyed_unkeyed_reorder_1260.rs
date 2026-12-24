@@ -19,9 +19,11 @@
 //! `MoveChild` for surviving keyed children whose `old_idx != new_idx`
 //! — the LIS-skip optimisation only stays safe in fully-keyed lists.
 
-use djust_vdom::diff::diff_nodes;
+use djust_vdom::diff::{diff_nodes, sync_ids};
 use djust_vdom::patch::apply_patches;
-use djust_vdom::{Patch, VNode};
+use djust_vdom::{
+    ensure_id_counter_at_least, max_djust_id_in, parse_html, parse_html_continue, Patch, VNode,
+};
 use std::collections::HashMap;
 
 /// Structural equality check ignoring djust_id (mirrors fuzz_test.rs helper).
@@ -225,4 +227,159 @@ fn issue_1260_two_keyed_in_lis_with_unkeyed_shrink() {
         patches,
         applied,
     );
+}
+
+// ---------------------------------------------------------------------------
+// Keyed rows with `{% if %}` blocks between them: what stays in place is one
+// choice over rows AND blocks. Chosen for each kind on its own, the kept rows
+// were in order and the kept blocks were in order, but a block could end up
+// between the wrong two rows.
+// ---------------------------------------------------------------------------
+
+/// Two renders as the server handles them, plus a client tree that only ever
+/// gets the patches.
+struct Page {
+    server: VNode,
+    client: VNode,
+}
+
+impl Page {
+    fn new(html: &str) -> Self {
+        let server = parse_html(html).unwrap();
+        Page {
+            client: server.clone(),
+            server,
+        }
+    }
+
+    fn render(&mut self, html: &str) -> Vec<Patch> {
+        ensure_id_counter_at_least(max_djust_id_in(&self.server).unwrap_or(0) + 1);
+        let mut new = parse_html_continue(html).unwrap();
+        let patches = djust_vdom::diff(&self.server, &new);
+        apply_patches(&mut self.client, &patches);
+        sync_ids(&self.server, &mut new);
+        self.server = new;
+        assert!(
+            structurally_equal(&self.client, &self.server),
+            "the patched page differs from the render\nwant {html}\ngot  {}\npatches {patches:?}",
+            self.client.to_html(),
+        );
+        patches
+    }
+}
+
+/// `{% for r in rows %}{% if r is odd %}<h3>{% endif %}<p dj-key>{% endfor %}`,
+/// or with the block after the row.
+fn rows_with_headers(rows: &[u64], block_first: bool) -> String {
+    let mut html = String::from("<div dj-root>");
+    for (i, row) in rows.iter().enumerate() {
+        let header = if row % 2 == 1 {
+            format!("<h3>s{row}</h3>")
+        } else {
+            String::new()
+        };
+        let block = format!("<!--dj-if id=\"if-{i}\"-->{header}<!--/dj-if-->");
+        let item = format!("<p dj-key=\"{row}\">t{row}</p>");
+        html += &if block_first {
+            block + &item
+        } else {
+            item + &block
+        };
+    }
+    html + "</div>"
+}
+
+#[test]
+fn keyed_rows_keep_their_order_around_if_blocks() {
+    for block_first in [true, false] {
+        for (old, new) in [
+            (vec![1, 2, 3], vec![2, 3]),       // delete the first row
+            (vec![1, 2, 3], vec![1, 3]),       // delete one in the middle
+            (vec![1, 2, 3], vec![5, 1, 2, 3]), // prepend
+            (vec![1, 2, 3], vec![3, 1, 2]),    // reorder
+        ] {
+            let mut page = Page::new(&rows_with_headers(&old, block_first));
+            page.render(&rows_with_headers(&new, block_first));
+            // And back: the ids the server kept are the ones on the page.
+            page.render(&rows_with_headers(&old, block_first));
+        }
+    }
+}
+
+#[test]
+fn a_block_that_fills_before_keyed_rows_moves_nothing() {
+    let page = |banner: &str| {
+        format!(
+            "<div dj-root><!--dj-if id=\"if-0\"-->{banner}<!--/dj-if-->\
+             <p dj-key=\"1\">a</p><p dj-key=\"2\">b</p>\
+             <!--dj-if id=\"if-1\"--><i>x</i><!--/dj-if--></div>"
+        )
+    };
+    let patches = Page::new(&page("")).render(&page("<b>new</b>"));
+    assert!(
+        matches!(patches.as_slice(), [Patch::InsertChild { index: 1, .. }]),
+        "only the banner is inserted: {patches:?}"
+    );
+}
+
+#[test]
+fn random_keyed_rows_unkeyed_siblings_and_blocks_round_trip() {
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut below = |n: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) % n
+    };
+    for _ in 0..500 {
+        let mut html = || {
+            let mut keys: Vec<u64> = (0..6).collect();
+            for i in (1..6).rev() {
+                keys.swap(i, below(i as u64 + 1) as usize);
+            }
+            let mut html = String::from("<div dj-root>");
+            let present = below(7) as usize;
+            for (i, key) in keys.iter().enumerate() {
+                let text = below(3);
+                let item = match below(3) {
+                    0 => format!("<p>u{text}</p>"),
+                    1 => format!("<b dj-key=\"b{key}\">{text}</b> x{text} "),
+                    _ => format!("<div dj-key=\"{key}\">{text}</div>"),
+                };
+                let body = ["", "<i>z</i>", "<div dj-key=\"9\">k</div><i>z</i>"][below(3) as usize];
+                // The markers are always there: the reference model numbers the
+                // nodes of an inserted block itself, unlike the browser.
+                html += &format!("<!--dj-if id=\"if-{i}\"-->{body}<!--/dj-if-->");
+                if i < present {
+                    html += &item;
+                }
+            }
+            html + "</div>"
+        };
+        let mut page = Page::new(&html());
+        for _ in 0..3 {
+            page.render(&html());
+        }
+    }
+}
+
+#[test]
+fn rows_that_share_a_key_keep_separate_ids() {
+    let rows = |texts: &[&str]| {
+        let rows: String = texts
+            .iter()
+            .map(|t| format!("<p dj-key=\"a\">{t}</p>"))
+            .collect();
+        format!("<div dj-root>{rows}</div>")
+    };
+    let mut page = Page::new(&rows(&["1", "2"]));
+    page.render(&rows(&["1", "2", "3"]));
+    let ids: std::collections::HashSet<_> = page
+        .server
+        .children
+        .iter()
+        .map(|row| row.djust_id.clone())
+        .collect();
+    assert_eq!(ids.len(), 3);
+    page.render(&rows(&["1", "X", "Y"]));
 }
