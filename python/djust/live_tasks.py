@@ -603,9 +603,9 @@ class LiveTaskMixin:
         """
 
     def get_live_task_scope(self) -> str:
-        """What, besides the view and the user, a task belongs to: the page's path.
+        """What, besides the view and the user, a task belongs to: the path the page was opened at.
 
-        Return a constant to find the same tasks on every path of the view.
+        A ``live_patch`` to another path does not change it. Return a constant to find the same tasks on every path of the view.
         """
         # A live mount records the page's path on the page view, where an
         # embedded view finds it too. An event's request can have another path.
