@@ -1,1 +1,0 @@
-- **A page that says which features to learn first.** "Core, Extra and Experimental Features" sorts the guides into what almost every app uses, what solves one kind of problem, and what may still change.

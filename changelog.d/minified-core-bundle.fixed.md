@@ -1,1 +1,0 @@
-- **File uploads and dialog, dropdown and tab keyboard handling work again with the default production client.** In `client-core.min.js` the values shared with the on-demand chunks pointed at names that no longer existed, so each use threw a `ReferenceError`. The readable bundle served under `DEBUG` was not affected.

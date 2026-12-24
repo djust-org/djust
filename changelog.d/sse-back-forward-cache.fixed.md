@@ -1,1 +1,0 @@
-- **A page on the SSE transport works again after the browser Back button restores it from its page cache.** The client reopened its stream without naming the view, the server refused it and the page stayed dead.
