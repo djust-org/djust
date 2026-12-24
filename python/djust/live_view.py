@@ -2,6 +2,7 @@
 LiveView base class and decorator for reactive Django views
 """
 
+import copy
 import io
 import json
 import logging
@@ -1979,12 +1980,9 @@ class LiveView(  # type: ignore[misc]  # StreamsMixin(sync) + StreamingMixin(asy
         for assign_name, default_value in self.temporary_assigns.items():
             if hasattr(self, assign_name):
                 # Reset to default value (make a copy to avoid sharing state)
-                if isinstance(default_value, list):
-                    setattr(self, assign_name, list(default_value))
-                elif isinstance(default_value, dict):
-                    setattr(self, assign_name, dict(default_value))
-                elif isinstance(default_value, set):
-                    setattr(self, assign_name, set(default_value))
+                if isinstance(default_value, (list, dict, set)):
+                    # All the way down: the declaration is shared by every session.
+                    setattr(self, assign_name, copy.deepcopy(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 
@@ -2002,12 +2000,9 @@ class LiveView(  # type: ignore[misc]  # StreamsMixin(sync) + StreamingMixin(asy
 
         for assign_name, default_value in self.temporary_assigns.items():
             if not hasattr(self, assign_name):
-                if isinstance(default_value, list):
-                    setattr(self, assign_name, list(default_value))
-                elif isinstance(default_value, dict):
-                    setattr(self, assign_name, dict(default_value))
-                elif isinstance(default_value, set):
-                    setattr(self, assign_name, set(default_value))
+                if isinstance(default_value, (list, dict, set)):
+                    # All the way down: the declaration is shared by every session.
+                    setattr(self, assign_name, copy.deepcopy(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 

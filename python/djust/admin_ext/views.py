@@ -16,7 +16,13 @@ from django.contrib.auth.views import LoginView as DjangoLoginView
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import ForeignKey, OneToOneField, Q
-from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBase,
+    HttpResponseRedirect,
+)
 from django.urls import Resolver404, resolve, reverse
 from djust import LiveView
 from djust.decorators import StateProperty, debounce, event_handler, state
@@ -36,12 +42,14 @@ def register_admin_view(
     admin_site: Any,
     model: Optional[Any] = None,
     model_admin: Optional[Any] = None,
+    permission: Optional[str] = None,
 ) -> None:
-    """Register admin config for a view."""
+    """Register admin config for a view. ``permission``: what its page also requires."""
     _VIEW_REGISTRY[view_id] = {
         "admin_site": admin_site,
         "model": model,
         "model_admin": model_admin,
+        "permission": permission,
     }
 
 
@@ -178,6 +186,9 @@ class AdminBaseMixin(_AdminRegistryMixin):
             # No site registration: a socket mount whose URL does not route to
             # this view (#3140). Refuse it rather than crash rendering the chrome.
             raise PermissionDenied("This admin page is not routed at the requested URL.")
+        permission = self._admin_config().get("permission")
+        if permission and not user.has_perm(permission):
+            raise PermissionDenied("You do not have permission to view this admin page.")
 
     @classmethod
     def as_view(cls, **initkwargs: Any) -> Callable[..., Any]:
@@ -890,10 +901,17 @@ class LogoutView(_AdminRegistryMixin, LiveView):
 
     def mount(self, request: HttpRequest, **kwargs: Any) -> None:
         self.request = request
+        user = getattr(request, "user", None)
+        self._logged_out = not (user is not None and user.is_authenticated)
+
+    def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        """Log out. Only a POST does: a link or image on another site sends a GET."""
         logout(request)
+        return HttpResponseRedirect(request.path)
 
     def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
         return {
+            "logged_out": self._logged_out,
             "site_header": self._admin_site.site_header
             if self._admin_site
             else "djust administration",

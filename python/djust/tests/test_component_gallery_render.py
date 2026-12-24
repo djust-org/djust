@@ -125,10 +125,11 @@ def test_theming_modules_are_importable_where_the_gallery_expects_them():
 # ---------------------------------------------------------------------------
 
 
-def test_form_category_renders_without_placeholder_errors(rf):
+def test_form_category_renders_without_placeholder_errors(rf, settings):
     """Render a full category and assert no variant fell back to the error box."""
     from djust.components.gallery.views import gallery_category_view
 
+    settings.DJUST_THEMING_GALLERY_PUBLIC = True
     request = rf.get("/components/form/")
     response = gallery_category_view(request, "form")
 

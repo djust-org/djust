@@ -88,7 +88,7 @@ def test_components_gallery_theme_cookies_escaped(rf):
     assert "<img" not in preset_options
 
 
-def test_components_gallery_unknown_category_escaped_in_404(rf):
+def test_components_gallery_unknown_category_escaped_in_404(rf, settings):
     """Http404 in components gallery category view must not reflect raw user input.
 
     Mitigated in prod by the URL slug-converter regex (``[-a-zA-Z0-9_]+``) and
@@ -99,6 +99,7 @@ def test_components_gallery_unknown_category_escaped_in_404(rf):
 
     from djust.components.gallery.views import gallery_category_view
 
+    settings.DJUST_THEMING_GALLERY_PUBLIC = True
     payload = "foo<script>alert(1)</script>"
     request = rf.get(f"/gallery/{payload}/")
 
