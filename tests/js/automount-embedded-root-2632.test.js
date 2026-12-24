@@ -137,6 +137,7 @@ describe('structural pin: ONE page-container helper across src/ (#2632, #1646)',
         '09-event-binding.js': 6, // recovery capture + restore use the same page-root selector // delegated-listener root, getLiveViewRoot, form recovery, native-observation readiness
         '11-event-handler.js': 2, // ADR-036 page contract scope + binder contract resolution
         '12-vdom-patch.js': 2,  // positional-fallback root, dj-id stamping root
+        '13-lazy-hydration.js': 1, // a lazy view inside the page view waits for its mount
         '14-init.js': 1,        // _switchToSSETransport
         '18-navigation.js': 3,  // page-view check, getCurrentViewPath fallback, SW fast-path container
         '46-state-snapshot.js': 1, // snapshot view-path fallback

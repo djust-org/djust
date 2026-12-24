@@ -270,6 +270,30 @@ describe('the server\'s upload limits', () => {
         expect(Date.now() - start).toBeGreaterThan(300);
     });
 
+    it('a very low rate waits a second at a time, not past the timer limit', async () => {
+        const page = createPage();
+        const delays = [];
+        const real = page.win.setTimeout;
+        page.win.setTimeout = (fn, ms, ...rest) => { delays.push(ms || 0); return real.call(page.win, fn, ms, ...rest); };
+        await tick();
+        const socket = page.sockets[0];
+        socket.bufferedAmount = 0;
+        socket.onmessage({ data: JSON.stringify({
+            type: 'connect', protocol: PROTOCOL, session_id: 's1', upload_rate: 1e-9, upload_burst: 1,
+        }) });
+        await tick();
+        socket.onmessage({ data: JSON.stringify({
+            type: 'mount', view: 'app.Page', version: 1, html: '<p dj-id="1">page</p>', has_ids: true,
+        }) });
+        await tick();
+        page.win.djust.uploads.setConfigs({ doc: { chunk_size: 1, max_file_size: 1000 } });
+        page.win.djust.uploads.uploadFile(new page.win.File(['xxx'], 'a.txt'), 'doc', {}).catch(() => {});
+        await tick(50);
+        expect(chunksSent(socket)).toBe(1);
+        expect(Math.max(...delays)).toBeLessThan(2 ** 31);
+        expect(delays).toContain(1000);
+    });
+
     it('a server that names none is sent at the default ones', async () => {
         const { socket } = await send({}, 1000);
         await tick(50);

@@ -261,7 +261,8 @@
         budget.frames = Math.min(burst, budget.frames + (now - budget.at) / 1000 * rate);
         budget.at = now;
         frameBudgets.set(socket, budget);
-        if (budget.frames < 1) return Math.ceil((1 - budget.frames) / rate * 1000);
+        // Capped: a very low rate would pass setTimeout's limit and fire at once.
+        if (budget.frames < 1) return Math.min(1000, Math.ceil((1 - budget.frames) / rate * 1000));
         budget.frames -= 1;
         return 0;
     }
