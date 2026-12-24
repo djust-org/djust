@@ -771,7 +771,8 @@ class DataTableMixin:
         """Override this to persist row edits. Called by on_table_row_save.
 
         ``data`` maps each shown column's key to the text in its input (``""`` for an
-        emptied one, and for a value that was ``None``).
+        emptied one, and for a value that was ``None``). The keys come from the browser, so
+        take the columns you expect instead of writing every key to the row.
         """
         pass
 

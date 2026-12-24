@@ -320,14 +320,18 @@ class TabNode(template.Node):
         found.append(self.collected(context, values))
         return mark_safe("")
 
-    def collected(self, context: Any, values: dict[str, Any]) -> tuple[Any, Any, Any, Any, Any]:
-        """The tab as ``{% tabs %}`` lists it: id, label, icon, body and the body's variables."""
+    def collected(
+        self, context: Any, values: dict[str, Any]
+    ) -> tuple[Any, Any, Any, Any, Any, bool]:
+        """The tab as ``{% tabs %}`` lists it: id, label, icon, body, the body's variables, and
+        whether autoescaping is on where the tab stands."""
         return (
             _resolve(self.tab_id, context),
             _resolve(self.label, context),
             _resolve(self.icon, context) if self.icon else "",
             self.nodelist,
             values,
+            context.autoescape,
         )
 
 
@@ -388,7 +392,7 @@ class TabsNode(template.Node):
 
         # Build tab nav
         nav_items = []
-        for index, (_id, label_text, icon, _body, _values) in enumerate(tabs):
+        for index, (_id, label_text, icon, _body, _values, _escape) in enumerate(tabs):
             tid = tab_ids[index]
             is_active = tid == active
             active_cls = "dj-tab--active" if is_active else ""
@@ -423,14 +427,19 @@ class TabsNode(template.Node):
 
         # Build active pane
         pane = ""
-        for (_id, _label, _icon, body, values), tid in zip(tabs, tab_ids):
+        for (_id, _label, _icon, body, values, autoescape), tid in zip(tabs, tab_ids):
             if tid == active:
                 e_tid = escape(tid)
                 tab_el_id = f"{e_tabs_id}-tab-{e_tid}"
                 panel_el_id = f"{e_tabs_id}-panel-{e_tid}"
                 # The enclosing ``{% tabs %}`` may be collecting too; this body is not its.
+                outer_autoescape = context.autoescape
                 with context.push({**values, _TABS_FOUND: None}):
-                    content = body.render(context)
+                    context.autoescape = autoescape
+                    try:
+                        content = body.render(context)
+                    finally:
+                        context.autoescape = outer_autoescape
                 pane = (
                     f'<div class="dj-tabs__pane" role="tabpanel" '
                     f'id="{panel_el_id}" aria-labelledby="{tab_el_id}">'

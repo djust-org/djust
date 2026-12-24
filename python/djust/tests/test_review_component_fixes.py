@@ -100,6 +100,15 @@ class TestTabs:
         assert "pane b" in html
         assert html.count('aria-selected="true"') == 1
 
+    def test_a_tab_is_escaped_as_the_place_it_stands_in(self, render):
+        html = render(
+            "{% autoescape off %}{% tabs %}{% autoescape on %}"
+            '{% tab id="a" label="A" %}{{ x }}{% endtab %}{% endautoescape %}{% endtabs %}'
+            "[{{ x }}]{% endautoescape %}",
+            x="<i>",
+        )
+        assert "&lt;i&gt;" in html and "[<i>]" in html
+
     def test_the_first_tab_without_an_active_one(self, render):
         html = render(
             "{% tabs %}{% for s in sections %}{% tab id=s.id label=s.name %}pane {{ s.name }}"
