@@ -6337,16 +6337,15 @@ fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
         let right = condition_operand(&condition[pos + operator.len()..], context)?;
         // `is_some_and`, not a default (#2338): a pair with no ordering is
         // `None`, and Django answers False for it in either direction.
-        let ordered = |holds: fn(i32) -> bool| try_compare(&left, &right).is_some_and(holds);
         return Ok(match operator {
             "==" => values_equal(&left, &right),
             "!=" => !values_equal(&left, &right),
             " is " => values_identity(&left, &right),
             " is not " => !values_identity(&left, &right),
-            ">=" => ordered(|c| c >= 0),
-            "<=" => ordered(|c| c <= 0),
-            " > " => ordered(|c| c > 0),
-            _ => ordered(|c| c < 0),
+            ">=" => try_compare(&left, &right).is_some_and(|c| c >= 0),
+            "<=" => try_compare(&left, &right).is_some_and(|c| c <= 0),
+            " > " => try_compare(&left, &right).is_some_and(|c| c > 0),
+            _ => try_compare(&left, &right).is_some_and(|c| c < 0),
         });
     }
 
