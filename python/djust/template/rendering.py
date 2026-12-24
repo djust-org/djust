@@ -609,21 +609,27 @@ class DjustTemplate:
         if request is None:
             request = getattr(context, "request", None)
 
-        # Add request to context if provided
+        # What the request supplies: the request itself, the CSRF pair and the context
+        # processors. As in Django (`RequestContext` puts the view's dict above them), a later
+        # processor beats an earlier one and the view's own context beats them all: a
+        # `DetailView(model=User)` shows its `user`, not the logged-in one.
+        safe_keys: list[str] = []
         if request is not None:
-            context_dict["request"] = request
-            # Add CSRF token - force evaluation of lazy string for Rust serialization
-            # csrf_token_lazy returns a SimpleLazyObject which must be converted to string
-            context_dict["csrf_input"] = str(csrf_input_lazy(request))
-            context_dict["csrf_token"] = str(csrf_token_lazy(request))
-            # csrf_input contains raw HTML — mark it safe to skip auto-escaping
-            self._safe_keys = ["csrf_input"]
-
-        # Apply context processors
-        if request is not None:
+            supplied: dict[str, Any] = {
+                "request": request,
+                # Force evaluation of the lazy strings for Rust serialization
+                # (csrf_token_lazy returns a SimpleLazyObject).
+                "csrf_input": str(csrf_input_lazy(request)),
+                "csrf_token": str(csrf_token_lazy(request)),
+            }
+            # csrf_input contains raw HTML — mark it safe to skip auto-escaping. Only djust's
+            # own: a view's value under that name is escaped unless the view marked it safe.
+            if "csrf_input" not in context_dict:
+                safe_keys.append("csrf_input")
             for processor_path in self.backend.context_processors:
-                processor = self._get_context_processor(processor_path)
-                context_dict.update(processor(request))
+                supplied.update(self._get_context_processor(processor_path)(request))
+            supplied.update(context_dict)
+            context_dict = supplied
 
         # Retain objects for the protected lookup sidecar before JIT replaces
         # models/querysets with dictionaries. Rust applies the same sidecar
@@ -679,7 +685,6 @@ class DjustTemplate:
         # produced by Form/BoundField rendering (above) are included.
         # Use _collect_safe_keys for recursive detection of dotted paths
         # (e.g. "form.first_name") in addition to top-level keys.
-        safe_keys = list(getattr(self, "_safe_keys", None) or [])
         try:
             from djust.mixins.rust_bridge import _collect_safe_keys
 

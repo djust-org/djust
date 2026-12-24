@@ -73,10 +73,14 @@ describe('connection-status.js', () => {
         const window = await page(BAR, DIR + 'connection-status.js');
         const el = window.document.querySelector('.dj-connection-status');
         expect(el.hidden).toBe(true);
-        window.document.dispatchEvent(new window.Event('djust:disconnected'));
+        // What client.js does when the connection drops and is back.
+        const settled = () => new Promise((resolve) => window.setTimeout(resolve, 0));
+        window.document.body.classList.add('dj-disconnected');
+        await settled();
         expect(el.hidden).toBe(false);
         expect(el.classList.contains('dj-connection-status--reconnecting')).toBe(true);
-        window.document.dispatchEvent(new window.Event('djust:reconnected'));
+        window.document.body.classList.replace('dj-disconnected', 'dj-connected');
+        await settled();
         expect(el.hidden).toBe(false);
         expect(el.querySelector('.dj-connection-status__text').textContent).toBe('Back');
         await new Promise((resolve) => window.setTimeout(resolve, 2100));

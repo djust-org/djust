@@ -8,12 +8,17 @@ what a browser on the HTTP fallback would send.
 
 from __future__ import annotations
 
+import datetime
 import json
+import uuid
 from typing import Any, Tuple
 from urllib.parse import urlsplit
 
+from unittest.mock import patch
+
 import pytest
 from asgiref.sync import sync_to_async
+from django import forms
 from django.conf import settings
 from channels.testing import WebsocketCommunicator
 from django.contrib.sessions.backends.db import SessionStore
@@ -21,7 +26,9 @@ from django.db import connection, models
 from django.test import Client, RequestFactory
 from django.urls import path, resolve
 
+from djust import LiveView
 from djust.admin_ext import DjustAdminSite, DjustModelAdmin
+from djust.forms import ModelFormMixin
 
 from djust.tests._auto_recover_bridge import Browser
 from djust.tests.test_admin_change_form_4218 import (  # noqa: F401  (fixture)
@@ -354,3 +361,268 @@ async def test_each_nullable_boolean_choice_is_saved(
     url = "%s%d/change/" % (FLAGS, row.pk)
     await _real_save(transport, admin, url, {"maybe": choice}, "save_and_continue")
     assert await sync_to_async(lambda: Flagged.objects.get(pk=row.pk).maybe)() is expected
+
+
+# --------------------------------------------------------------------------- #
+# A Save stores what the page shows, so the page must show what is stored
+# --------------------------------------------------------------------------- #
+
+
+class Keeper(models.Model):
+    name = models.CharField(max_length=20)
+
+    class Meta:
+        app_label = "djust_rentals"
+
+    def __str__(self):
+        return self.name
+
+
+class Kept(models.Model):
+    name = models.CharField(max_length=20)
+    keeper = models.ForeignKey(Keeper, models.SET_NULL, null=True, blank=True)
+    helpers = models.ManyToManyField(Keeper, blank=True, related_name="+")
+    seen = models.DateTimeField(null=True, blank=True)
+    at = models.TimeField(null=True, blank=True)
+    kind = models.CharField(
+        max_length=2,
+        blank=True,
+        choices=[("Audio", [("v", "Vinyl"), ("c", "CD")]), ("x", "Other")],
+    )
+
+    class Meta:
+        app_label = "djust_rentals"
+
+
+class Limited(models.Model):
+    """Only keepers named "ok…" may be chosen."""
+
+    name = models.CharField(max_length=20)
+    keeper = models.ForeignKey(
+        Keeper, models.SET_NULL, null=True, blank=True, limit_choices_to={"name__startswith": "ok"}
+    )
+
+    class Meta:
+        app_label = "djust_rentals"
+
+
+class Defaulted(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    name = models.CharField(max_length=20)
+    active = models.BooleanField(default=True)
+    status = models.CharField(max_length=1, choices=[("d", "Draft"), ("p", "Public")], default="p")
+    note = models.TextField(default="hello", blank=True)
+    count = models.IntegerField(default=0)
+
+    class Meta:
+        app_label = "djust_rentals"
+
+
+class Stock(models.Model):
+    name = models.CharField(max_length=20)
+    left = models.IntegerField(null=True, blank=True)
+    price = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        app_label = "djust_rentals"
+
+
+STORED_SITE = DjustAdminSite(name="real_client_stored")
+for _model in (Kept, Limited, Defaulted):
+    STORED_SITE.register(_model, DjustModelAdmin)
+
+
+class StockForm(forms.ModelForm):
+    class Meta:
+        model = Stock
+        fields = ["name", "left", "price"]
+
+
+class StockEdit(ModelFormMixin[Stock], LiveView):
+    exposure_policy = "explicit"
+    login_required = False
+    model = Stock
+    form_class = StockForm
+    template = (
+        "{% load live_tags %}<html><body><div dj-root>"
+        '<form dj-submit="submit_form">{% live_form view %}<button type="submit">Save</button></form>'
+        "</div></body></html>"
+    )
+
+    def get_queryset(self):
+        return Stock.objects.all()
+
+    def has_object_permission(self, request, obj):
+        return True
+
+    def form_valid(self, form):
+        self.object = form.save()
+
+
+class ThemedStockEdit(StockEdit):
+    """The same form, each field drawn by a theming tag."""
+
+    template = (
+        "{% load theme_components %}<html><body><div dj-root>"
+        '<form dj-submit="submit_form">'
+        '{% theme_input "name" value=form_data.name %}'
+        '{% theme_input "left" type="number" value=form_data.left %}'
+        '{% theme_textarea "price" value=form_data.price %}'
+        '<button type="submit">Save</button></form>'
+        "</div></body></html>"
+    )
+
+
+urlpatterns += [
+    path("stored/", STORED_SITE.urls),
+    path("stock/<int:pk>/", StockEdit.as_view()),
+    path("themed-stock/<int:pk>/", ThemedStockEdit.as_view()),
+]
+STORED_MODELS = (Keeper, Kept, Limited, Defaulted, Stock)
+
+
+@pytest.fixture
+def stored_urls(flag_urls):
+    with connection.schema_editor() as editor:
+        for model in STORED_MODELS:
+            editor.create_model(model)
+    yield
+    with connection.schema_editor() as editor:
+        for model in reversed(STORED_MODELS):
+            editor.delete_model(model)
+
+
+def _change_url(row) -> str:
+    return "/stored/djust_rentals/%s/%s/change/" % (row._meta.model_name, row.pk)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+async def test_an_untouched_save_keeps_related_rows_past_the_first_hundred(django_user_model):
+    """The select offers 100 rows; the row's own foreign key and many-to-many members past
+    them were not options, so the browser submitted nothing for them."""
+
+    def seed():
+        Keeper.objects.bulk_create(Keeper(name="K%d" % i) for i in range(150))
+        keepers = list(Keeper.objects.order_by("pk"))
+        row = Kept.objects.create(name="seed", keeper=keepers[149])
+        row.helpers.set([keepers[3], keepers[140]])
+        return row, keepers
+
+    row, keepers = await sync_to_async(seed)()
+    admin = await _admin(django_user_model)
+    await _save_on(admin, _change_url(row), {"name": "renamed"}, "save_and_continue")
+
+    def saved():
+        fresh = Kept.objects.get(pk=row.pk)
+        return fresh.name, fresh.keeper_id, set(fresh.helpers.values_list("pk", flat=True))
+
+    assert await sync_to_async(saved)() == (
+        "renamed",
+        keepers[149].pk,
+        {keepers[3].pk, keepers[140].pk},
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+async def test_an_untouched_save_keeps_the_seconds(django_user_model):
+    seen = datetime.datetime(2024, 1, 2, 3, 4, 56, tzinfo=datetime.timezone.utc)
+    at = datetime.time(7, 8, 9)
+    row = await sync_to_async(Kept.objects.create)(name="seed", seen=seen, at=at)
+    admin = await _admin(django_user_model)
+    await _save_on(admin, _change_url(row), {"name": "renamed"}, "save_and_continue")
+    saved = await sync_to_async(Kept.objects.values_list("name", "seen", "at").get)(pk=row.pk)
+    assert saved == ("renamed", seen, at)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+async def test_a_stored_value_the_field_no_longer_accepts_is_not_dropped(django_user_model):
+    """``limit_choices_to`` decides what is offered. A stored value outside it stays selected,
+    and the Save names it instead of clearing it; the same Save succeeds with a value allowed."""
+
+    def seed():
+        Keeper.objects.create(name="other")
+        old, ok = Keeper.objects.create(name="old"), Keeper.objects.create(name="ok1")
+        return Limited.objects.create(name="seed", keeper=old), ok
+
+    row, ok = await sync_to_async(seed)()
+    admin = await _admin(django_user_model)
+    url = _change_url(row)
+    page = await sync_to_async(admin.page)(url)
+    assert ">old</option>" in page and ">ok1</option>" in page and ">other</option>" not in page
+    read = sync_to_async(lambda: Limited.objects.values_list("name", "keeper").get(pk=row.pk))
+    await _save_on(admin, url, {"name": "renamed"}, "save_and_continue")
+    assert await read() == ("seed", row.keeper_id)
+    await _save_on(admin, url, {"name": "renamed", "keeper": str(ok.pk)}, "save_and_continue")
+    assert await read() == ("renamed", ok.pk)
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("stored_urls")
+def test_a_key_no_column_can_hold_does_not_empty_the_options():
+    from djust.admin_ext.forms import AdminFormMixin
+
+    ok = Keeper.objects.create(name="ok1")
+    page = AdminFormMixin.__new__(AdminFormMixin)
+    page._model, page.object = Limited, Limited.objects.create(name="seed", keeper=ok)
+    page._form_instance, page.form_data = None, {"keeper": "9" * 400}
+    form = forms.modelform_factory(Limited, fields=["keeper"])()
+    with patch.object(AdminFormMixin, "form_instance", form, create=True):
+        assert page.get_field_options("keeper") == [{"value": str(ok.pk), "label": "ok1"}]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+@pytest.mark.parametrize("typed, kind", [({}, "v"), ({"kind": "c"}, "c"), ({"kind": ""}, "")])
+async def test_grouped_choices_are_kept_and_can_be_chosen(django_user_model, typed, kind):
+    row = await sync_to_async(Kept.objects.create)(name="seed", kind="v")
+    admin = await _admin(django_user_model)
+    page = await sync_to_async(admin.page)(_change_url(row))
+    select = page[page.index('<select name="kind"') :].split("</select>")[0]
+    assert '<optgroup label="Audio">' in select and select.count('<option value=""') == 1
+    await _save_on(admin, _change_url(row), {"name": "renamed", **typed}, "save_and_continue")
+    saved = await sync_to_async(Kept.objects.values_list("name", "kind").get)(pk=row.pk)
+    assert saved == ("renamed", kind)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+@pytest.mark.parametrize("transport", ["ws", "sse", "http"])
+async def test_an_add_page_saves_the_model_defaults(django_user_model, transport):
+    """Only the name is typed: every other field, the UUID key included, is stored with the
+    default the page showed."""
+    admin = await _admin(django_user_model)
+    PERSON[0] = admin.user
+    url = "/stored/djust_rentals/defaulted/add/"
+    await _real_save(transport, admin, url, {"name": "new"}, "save_and_add_another")
+    row = await sync_to_async(Defaulted.objects.get)()
+    assert (row.name, row.active, row.status, row.note, row.count) == ("new", True, "p", "hello", 0)
+    assert isinstance(row.pk, uuid.UUID)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+async def test_an_add_page_default_can_be_changed(django_user_model):
+    admin = await _admin(django_user_model)
+    typed = {"name": "new", "active": False, "status": "d", "note": "", "count": "4"}
+    url = "/stored/djust_rentals/defaulted/add/"
+    await _save_on(admin, url, typed, "save_and_add_another")
+    row = await sync_to_async(Defaulted.objects.get)()
+    assert (row.active, row.status, row.note, row.count) == (False, "d", "", 4)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("stored_urls")
+@pytest.mark.parametrize("page", ["stock", "themed-stock"])
+@pytest.mark.parametrize("left, price", [(0, "0.00"), (None, None)])
+async def test_a_stored_zero_survives_an_untouched_save(django_user_model, page, left, price):
+    """``{% live_form %}`` and the theming field tags drew a stored 0 as an empty input, which
+    saved NULL. A NULL still is an empty input."""
+    row = await sync_to_async(Stock.objects.create)(name="seed", left=left, price=price)
+    admin = await _admin(django_user_model)
+    await _save_on(admin, "/%s/%d/" % (page, row.pk), {"name": "renamed"}, None)
+    saved = await sync_to_async(Stock.objects.values_list("name", "left", "price").get)(pk=row.pk)
+    assert saved[:2] == ("renamed", left)
+    assert (saved[2] if saved[2] is None else "%.2f" % saved[2]) == price

@@ -2,12 +2,38 @@
  * Countdown — client-side timer behavior.
  *
  * Reads the ISO 8601 target datetime from data-target, counts down
- * days/hours/minutes/seconds, and fires a djust event (data-event)
- * when the countdown reaches zero.  Uses MutationObserver for
- * LiveView compatibility.
+ * days/hours/minutes/seconds, and sends the view its event (data-event)
+ * when the countdown reaches zero on the page. The browser event
+ * `djust:<data-event>` is also dispatched on the element, for page scripts;
+ * a countdown that was already over when it was rendered dispatches only
+ * that one, so reloading the page does not send the view's event again.
+ * Uses MutationObserver for LiveView compatibility.
  */
 (function () {
   "use strict";
+
+  // Same public entry point dj-click and dj-viewport use, so the event works
+  // over WebSocket, SSE and HTTP-only, honours strict parameter contracts and
+  // reaches the right view when several are mounted.
+  function send(el, eventName, params) {
+    var d = window.djust;
+    if (!d || typeof d.handleEvent !== "function") return;
+    var sent = params;
+    if (typeof d._strictBinding === "function") {
+      var strict = d._strictBinding(el, eventName, params, [], el);
+      if (strict === false) return;
+      if (strict) sent = strict;
+    }
+    if (sent === params) {
+      for (var node = el; node && node !== document.body; node = node.parentElement) {
+        var ds = node.dataset || {};
+        if (sent.component_id === undefined && ds.componentId) sent.component_id = ds.componentId;
+        if (sent.view_id === undefined && ds.djustEmbedded) sent.view_id = ds.djustEmbedded;
+      }
+    }
+    if (typeof d._markSlotOf === "function") d._markSlotOf(sent, el);
+    d.handleEvent(eventName, sent);
+  }
 
   function initCountdown(el) {
     if (el._djCountdownInit) return;
@@ -19,6 +45,7 @@
     var eventName = el.getAttribute("data-event") || "";
     var targetDate = new Date(target);
     var fired = false;
+    var running = targetDate.getTime() > Date.now();
 
     function pad(n) {
       return n < 10 ? "0" + n : String(n);
@@ -39,6 +66,7 @@
                 detail: { finished: true },
               })
             );
+            if (running) send(el, eventName, { finished: true });
           }
         }
         return;

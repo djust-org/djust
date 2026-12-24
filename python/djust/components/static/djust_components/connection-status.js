@@ -1,5 +1,8 @@
 /**
- * Connection Status Bar — hooks into djust client.js WebSocket lifecycle.
+ * Connection Status Bar — follows the connection state client.js keeps on <body>:
+ * the class `dj-disconnected` while the WebSocket or SSE stream is down,
+ * `dj-connected` once it is open. (The client dispatches no event when the
+ * connection drops.)
  *
  * Shows/hides a slim bar based on WebSocket connection state:
  * - Hidden when connected
@@ -13,6 +16,8 @@
   "use strict";
 
   function initConnectionStatus(el) {
+    if (el._djConnectionStatus) return;
+    el._djConnectionStatus = true;
     const reconnectingText = el.dataset.reconnectingText || "Reconnecting...";
     const connectedText = el.dataset.connectedText || "Reconnected";
     const textEl = el.querySelector(".dj-connection-status__text");
@@ -38,16 +43,25 @@
       }, 2000);
     }
 
-    // djust client.js dispatches these lifecycle events
-    document.addEventListener("djust:disconnected", showReconnecting);
-    document.addEventListener("djust:reconnected", showConnected);
+    let down = false;
 
-    // Store cleanup ref
-    el._djCleanup = function () {
-      document.removeEventListener("djust:disconnected", showReconnecting);
-      document.removeEventListener("djust:reconnected", showConnected);
-      if (hideTimeout) clearTimeout(hideTimeout);
-    };
+    function follow() {
+      const classes = document.body.classList;
+      if (!down && classes.contains("dj-disconnected")) {
+        down = true;
+        showReconnecting();
+      } else if (down && classes.contains("dj-connected")) {
+        down = false;
+        showConnected();
+      }
+    }
+
+    const observer = new MutationObserver(function () {
+      if (!el.isConnected) { observer.disconnect(); el._djConnectionStatus = false; return; }
+      follow();
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    follow();
   }
 
   function initAll() {

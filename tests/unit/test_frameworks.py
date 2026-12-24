@@ -406,6 +406,13 @@ class TestAdapterXSSEscaping:
         html = adapter.render_field(field, "test", "<script>alert(1)</script>", [])
         assert "<script>" not in html
 
+    @pytest.mark.parametrize(
+        "value, shown", [(0, "0"), (None, ""), (False, ""), ([], ""), ({}, "")]
+    )
+    def test_only_a_stored_zero_is_drawn_among_falsy_values(self, adapter, value, shown):
+        html = adapter.render_field(forms.CharField(), "test", value, [])
+        assert 'value="%s"' % shown in html
+
     def test_value_escaped_in_textarea(self, adapter):
         field = forms.CharField(widget=forms.Textarea)
         html = adapter.render_field(field, "test", "<img src=x onerror=alert(1)>", [])

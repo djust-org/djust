@@ -13,7 +13,7 @@
         id="{{ field_id|default:name|force_escape }}"
         placeholder="{{ placeholder|force_escape }}"
         class="{{ css_prefix }}input"
-        {% if attrs.value %}value="{{ attrs.value|force_escape }}"{% endif %}
+        {% if attrs.value is not None and attrs.value != "" %}value="{{ attrs.value|force_escape }}"{% endif %}
         {% if attrs.required %}required{% endif %}
         {% if attrs.disabled %}disabled{% endif %}
         {% if attrs.readonly %}readonly{% endif %}

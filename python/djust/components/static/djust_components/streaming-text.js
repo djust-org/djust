@@ -1,60 +1,39 @@
 /**
  * Streaming Text — client-side JS for incremental text rendering.
  *
- * Listens for djust server events matching the configured stream_event
- * and appends text chunks to the content area. Supports auto-scroll.
- *
- * Works with djust's pushEvent / server-sent events.
+ * Appends the text the view pushes to every {% streaming_text %} whose
+ * `stream_event` the push names, e.g. `self.push_event("stream_chunk",
+ * {"chunk": "Hello"})`; `{"replace": "..."}` sets the whole text. Supports
+ * auto-scroll. The client delivers every server push as one
+ * `djust:push_event` on `window` with `{event, payload}`; the elements are
+ * looked up when it arrives, so one a patch has just inserted needs no setup.
  */
 (function () {
   "use strict";
+  if (window._djStreamingText) return; // loaded twice: each chunk once
+  window._djStreamingText = true;
 
-  function initStreamingText(el) {
-    const streamEvent = el.dataset.streamEvent;
-    const autoScroll = el.dataset.autoScroll === "true";
+  function receive(el, detail) {
     const contentEl = el.querySelector(".dj-streaming-text__content");
-    if (!contentEl || !streamEvent) return;
-
-    // Listen for djust server-pushed events
-    document.addEventListener("djust:" + streamEvent, function (e) {
-      const detail = e.detail || {};
-      const chunk = detail.chunk || detail.text || "";
-      if (chunk) {
-        contentEl.textContent += chunk;
-      }
-      // Replace mode (full text update)
-      if (detail.replace !== undefined) {
-        contentEl.textContent = detail.replace;
-      }
-      // Auto-scroll to bottom
-      if (autoScroll) {
-        el.scrollTop = el.scrollHeight;
-      }
-    });
-  }
-
-  // Initialize on DOM ready
-  function initAll() {
-    document.querySelectorAll(".dj-streaming-text").forEach(initStreamingText);
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initAll);
-  } else {
-    initAll();
-  }
-
-  // Re-initialize after LiveView patches
-  new MutationObserver(function (mutations) {
-    for (const m of mutations) {
-      for (const node of m.addedNodes) {
-        if (node.nodeType === 1) {
-          if (node.classList && node.classList.contains("dj-streaming-text")) {
-            initStreamingText(node);
-          }
-          node.querySelectorAll && node.querySelectorAll(".dj-streaming-text").forEach(initStreamingText);
-        }
-      }
+    if (!contentEl) return;
+    const chunk = detail.chunk || detail.text || "";
+    if (chunk) {
+      contentEl.textContent += chunk;
     }
-  }).observe(document.body, { childList: true, subtree: true });
+    // Replace mode (full text update)
+    if (detail.replace !== undefined) {
+      contentEl.textContent = detail.replace;
+    }
+    // Auto-scroll to bottom
+    if (el.dataset.autoScroll === "true") {
+      el.scrollTop = el.scrollHeight;
+    }
+  }
+
+  window.addEventListener("djust:push_event", function (e) {
+    const push = e.detail || {};
+    document.querySelectorAll(".dj-streaming-text").forEach(function (el) {
+      if (push.event && el.dataset.streamEvent === push.event) receive(el, push.payload || {});
+    });
+  });
 })();

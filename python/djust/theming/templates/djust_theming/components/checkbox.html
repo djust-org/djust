@@ -7,7 +7,7 @@
         {% if attrs.checked %}checked{% endif %}
         {% if attrs.required %}required{% endif %}
         {% if attrs.disabled %}disabled{% endif %}
-        {% if attrs.value %}value="{{ attrs.value|force_escape }}"{% endif %}
+        {% if attrs.value is not None and attrs.value != "" %}value="{{ attrs.value|force_escape }}"{% endif %}
     />
     {% if slot_label %}
     {{ slot_label }}

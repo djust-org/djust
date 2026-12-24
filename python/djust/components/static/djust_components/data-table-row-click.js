@@ -12,9 +12,9 @@
  *   1. `dj-click="<event>" dj-value-value="<row_key>"` (Option B, preferred):
  *      djust's existing event binder fires the LiveView event on
  *      bubble-phase click. This module's job is purely defensive —
- *      cancel the click in the capture phase when the target is a
- *      nested control, so the LiveView event handler never fires for
- *      those clicks.
+ *      a click on a nested control reaches that control and its own
+ *      `dj-click` (the select checkbox, the expand button), and stops at
+ *      the row only when the row's `dj-click` is the one it would fire.
  *   2. `data-href="<url>"` (Option A, static URL): no `dj-click`, so
  *      this module is responsible for the navigation. On click (and on
  *      Enter / Space keydown when focused), navigate via
@@ -117,22 +117,29 @@
     if (tr._dtRowClick) return;
     tr._dtRowClick = true;
 
-    // Capture-phase click on the row: if the click originated inside a
-    // nested control, stopImmediatePropagation prevents the bubble-phase
-    // dj-click handler from firing, AND prevents this module's own
-    // click->navigate logic below.
+    function fromNestedControl(e) {
+      if (e.target === tr || !e.target.closest) return false;
+      var nested = e.target.closest(NESTED_CONTROL_SELECTOR);
+      return !!nested && tr.contains(nested);
+    }
+
+    // djust's delegated listener, above the row, fires the nearest dj-copy or
+    // dj-click. On the way up, stop a nested control's click there only when
+    // that would be the row's: the control has had the click by now, and one
+    // with its own directive (the select checkbox, the expand button) still
+    // needs it to reach the listener.
+    tr.addEventListener("click", function (e) {
+      if (fromNestedControl(e) && e.target.closest("[dj-copy], [dj-click]") === tr) {
+        e.stopPropagation();
+      }
+    });
+
+    // Capture-phase click on the row: a nested control's click is not a row
+    // click, so it does not navigate.
     tr.addEventListener(
       "click",
       function (e) {
-        if (e.target !== tr && e.target.closest) {
-          var nested = e.target.closest(NESTED_CONTROL_SELECTOR);
-          if (nested && tr.contains(nested)) {
-            // The nested control gets to handle the click natively.
-            // Suppress row-level navigation entirely.
-            e.stopImmediatePropagation();
-            return;
-          }
-        }
+        if (fromNestedControl(e)) return;
 
         // Static-URL navigation. (For dj-click rows, this is a no-op
         // because dataset.href isn't set.)

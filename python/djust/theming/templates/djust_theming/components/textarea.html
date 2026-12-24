@@ -16,7 +16,7 @@
         {% if attrs.required %}required{% endif %}
         {% if attrs.disabled %}disabled{% endif %}
         {% if attrs.readonly %}readonly{% endif %}
-    >{% if attrs.value %}{{ attrs.value }}{% endif %}</textarea>
+    >{% if attrs.value is not None and attrs.value != "" %}{{ attrs.value }}{% endif %}</textarea>
     {% endif %}
     {% if slot_help_text %}
     <div class="{{ css_prefix }}textarea-help">{{ slot_help_text }}</div>

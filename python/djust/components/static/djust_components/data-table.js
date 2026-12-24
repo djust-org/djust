@@ -2,8 +2,8 @@
  * djust-components Data Table Pro — Client-side enhancements.
  *
  * Handles column resize, column reorder, column visibility toggle,
- * and inline cell editing activation. These features run entirely
- * in the browser — no server round-trip for drag/resize operations.
+ * and inline cell editing activation. A column reorder is sent to the
+ * view, which renders the new order; resizing runs entirely in the browser.
  *
  * Auto-initializes on DOMContentLoaded and observes for dynamically
  * inserted tables (djust LiveView patches).
@@ -97,7 +97,24 @@
         var fromIdx = dragSrc.cellIndex;
         var toIdx = th.cellIndex;
 
-        // Reorder all rows
+        // The view owns the column order: send it the new one and leave the
+        // cells to its render. Its patch is a diff against the page as the
+        // server last drew it, so moving the cells here as well would apply
+        // the move twice.
+        var hiddenBtn = wrapper.querySelector(".data-table-reorder-trigger");
+        if (wrapper.getAttribute("data-reorder-event") && hiddenBtn) {
+          var headers = Array.from(headerRow.children);
+          headers.splice(toIdx, 0, headers.splice(fromIdx, 1)[0]);
+          var newOrder = headers
+            .map(function (h) { return h.getAttribute("data-col-key"); })
+            .filter(Boolean)
+            .join(",");
+          hiddenBtn.setAttribute("dj-value-value", newOrder);
+          hiddenBtn.click();
+          return;
+        }
+
+        // No event to send: reorder all rows here
         var allRows = table.querySelectorAll("tr");
         allRows.forEach(function (row) {
           var cells = Array.from(row.children);
@@ -110,21 +127,6 @@
             }
           }
         });
-
-        // Fire reorder event if the wrapper has an event name
-        var reorderEvent = wrapper.getAttribute("data-reorder-event");
-        if (reorderEvent) {
-          var newOrder = Array.from(headerRow.querySelectorAll("th[data-col-key]"))
-            .map(function (h) { return h.getAttribute("data-col-key"); })
-            .filter(Boolean)
-            .join(",");
-          // Use djust pushEvent if available via dj-click simulation
-          var hiddenBtn = wrapper.querySelector(".data-table-reorder-trigger");
-          if (hiddenBtn) {
-            hiddenBtn.setAttribute("dj-value-value", newOrder);
-            hiddenBtn.click();
-          }
-        }
       });
 
       th.addEventListener("dragend", function () {

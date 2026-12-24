@@ -23,6 +23,7 @@ import { readFileSync } from "fs";
 const ROW_CLICK_JS_PATH =
   "./python/djust/components/static/djust_components/data-table-row-click.js";
 const rowClickCode = readFileSync(ROW_CLICK_JS_PATH, "utf-8");
+const clientCode = readFileSync("./python/djust/static/djust/client.js", "utf-8");
 
 function buildDom(bodyHtml) {
   const dom = new JSDOM(
@@ -400,5 +401,54 @@ describe("data-table-row-click — URL allowlist (open-redirect defense)", () =>
     tr.click();
 
     expect(dom.window.__locationAssignSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("data-table-row-click — with the real client", () => {
+  // A row as {% data_table selectable expandable row_click_event %} renders it.
+  const TABLE = `
+    <div dj-view="app.Page"><div class="data-table-wrapper"><table class="data-table"><tbody>
+      <tr class="data-table-row-clickable" dj-click="open_row" dj-value-value="7" role="button" tabindex="0">
+        <td><button type="button" class="data-table-expand-btn" id="expand"
+                    dj-click="on_table_expand" dj-value-value="7"><i id="icon">&gt;</i></button></td>
+        <td><input type="checkbox" class="data-table-checkbox" id="select"
+                   dj-click="on_table_select" dj-value-value="7"></td>
+        <td id="cell">Alice</td>
+        <td><a id="link" href="#x">link</a> <label id="label">label</label></td>
+      </tr></tbody></table></div></div>`;
+
+  async function clicked(id) {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body>${TABLE}</body></html>`, {
+      runScripts: "dangerously",
+      url: "http://localhost/",
+    });
+    const { window } = dom;
+    window.console.error = window.console.warn = () => {};
+    window.DJUST_USE_WEBSOCKET = false;
+    const sent = [];
+    window.fetch = async (_url, opts) => {
+      sent.push([opts.headers["X-Djust-Event"], JSON.parse(opts.body).value]);
+      return { ok: true, json: async () => ({ patches: [] }) };
+    };
+    window.eval(clientCode);
+    window.eval(rowClickCode);
+    window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
+    const own = [];
+    window.document.getElementById(id).addEventListener("click", () => own.push(id));
+    window.document.getElementById(id).click();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(own).toEqual([id]); // the control always gets its click
+    return sent;
+  }
+
+  it.each([
+    ["select", [["on_table_select", "7"]]],
+    ["expand", [["on_table_expand", "7"]]],
+    ["icon", [["on_table_expand", "7"]]],
+    ["cell", [["open_row", "7"]]],
+    ["link", []],
+    ["label", []],
+  ])("a click on #%s sends %j", async (id, events) => {
+    expect(await clicked(id)).toEqual(events);
   });
 });

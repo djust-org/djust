@@ -694,7 +694,8 @@ class TestTheAdminFormViewsDeclaredFieldsAreNotTheClientsToAdd:
         view = _admin_view()
         view._declared_field_names = lambda: frozenset()
         view.submit_form(**{"f%d" % i: "v" for i in range(1200)})
-        assert view.form_data == {}
+        # Still what ``mount()`` seeded: none of the submitted values.
+        assert set(view.form_data.values()) == {None}
         assert "more fields" in view.form_errors[0]
 
 
