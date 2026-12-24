@@ -226,7 +226,7 @@ def _installed_app_names() -> list[str]:
     from django.conf import settings
 
     names = {
-        f"{type(config).__module__}.{type(config).__qualname__}": config.name
+        f"{getattr(type(config), '__module__', '')}.{type(config).__qualname__}": config.name
         for config in apps.get_app_configs()
     }
     return [names.get(entry, entry) for entry in getattr(settings, "INSTALLED_APPS", None) or []]

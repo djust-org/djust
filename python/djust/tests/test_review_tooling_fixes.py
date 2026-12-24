@@ -16,6 +16,15 @@ import pytest
 from django.core.management import call_command
 
 from djust.checks import utils as check_utils
+from tests.git_env import GIT_EXECUTION_VARS
+
+
+@pytest.fixture(autouse=True)
+def _no_inherited_git_env(monkeypatch):
+    """Under a git hook an inherited GIT_DIR would aim this module's git commands at
+    the real repository (#2608, #3179)."""
+    for var in GIT_EXECUTION_VARS:
+        monkeypatch.delenv(var, raising=False)
 
 
 # --- source scanners ---------------------------------------------------------
@@ -287,11 +296,7 @@ def test_theme_defaults_name_a_registered_design_system():
 
 
 @pytest.fixture
-def git_project(tmp_path, monkeypatch):
-    from tests.git_env import GIT_EXECUTION_VARS
-
-    for var in GIT_EXECUTION_VARS:
-        monkeypatch.delenv(var, raising=False)
+def git_project(tmp_path):
     src = tmp_path / "repo"
     _touch(src, "app/logs/__init__.py", "app/static/dist/app.js", "logs/.env", "node_modules/x.js")
     subprocess.run(["git", "init", "-q"], cwd=src, check=True)
