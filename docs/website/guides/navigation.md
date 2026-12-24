@@ -602,9 +602,6 @@ from a rendered response:
 
 - a value interpolated into an asset URL (`<script src="{{ cdn }}/app.js">`)
   counts as that text, so two pages that differ only in the value look alike;
-- `{{ block.super }}` is not expanded (template inheritance is flattened
-  without the parent block's content there), so a block that adds a script
-  after `{{ block.super }}` fingerprints as just that script;
 - a parent template that differs per tenant while the child's file does not is
   not told apart.
 
@@ -642,7 +639,7 @@ The title follows the destination in this order:
    `mount()` or later). It always wins.
 2. Otherwise the `<title>` of the view's page template, `{% block title %}`
    included, rendered with the view's values. djust leaves the title unchanged
-   when that `<title>` uses `{{ block.super }}` or reads a variable the view
+   when that `<title>` reads a variable the view
    does not hold (a context-processor value such as `site_name`); set
    `page_title` in those cases.
 

@@ -127,14 +127,12 @@ class TestNavigationTitle:
         ):
             assert navigation_title(view) == "3 items"
 
-    def test_block_super_is_left_alone(self, tmp_path):
-        """Flattened inheritance loses the parent block, so the result would be
-        a different wrong title: leave the title as it was."""
+    def test_block_super_is_the_parent_title(self, tmp_path):
         child = '{% extends "base.html" %}{% block title %}Docs | {{ block.super }}{% endblock %}'
         with override_settings(
             TEMPLATES=_templates(tmp_path, {"base.html": BASE, "c3.html": child})
         ):
-            assert navigation_title(_Named("c3.html")) is None
+            assert navigation_title(_Named("c3.html")) == "Docs | Site"
 
     def test_an_unknown_variable_is_left_alone(self, tmp_path):
         child = '{% extends "base.html" %}{% block title %}{{ site_name }}{% endblock %}'

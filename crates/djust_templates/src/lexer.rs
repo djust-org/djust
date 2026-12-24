@@ -331,11 +331,15 @@ fn split_tag_args(content: &str) -> Vec<String> {
     let mut current = String::new();
     let mut in_quote: Option<char> = None;
 
-    for ch in content.chars() {
+    let mut chars = content.chars();
+    while let Some(ch) = chars.next() {
         match in_quote {
             Some(q) => {
                 current.push(ch);
-                if ch == q {
+                // `\"` does not close the literal, as in Django's `smart_split`.
+                if ch == '\\' {
+                    current.extend(chars.next());
+                } else if ch == q {
                     in_quote = None;
                 }
             }

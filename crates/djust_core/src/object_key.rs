@@ -147,19 +147,67 @@ pub struct OtherKey {
 
 /// The canonical numeric value of a key, when it has one.
 ///
+/// Integers stay exact: ids above 2**53 that differ by one are one `f64`, and
+/// as an `f64` they overwrote each other in a dict.
+#[derive(Debug, Clone, PartialEq)]
+enum Numeric {
+    Integer(i128),
+    /// An integer beyond `i128`, by its digits.
+    BigInteger(String),
+    Real(f64),
+}
+
+impl Numeric {
+    fn from_f64(f: f64) -> Self {
+        // An integral f64 in this range converts exactly.
+        if f.fract() == 0.0 && f.abs() < 1e38 {
+            Numeric::Integer(f as i128)
+        } else {
+            Numeric::Real(f)
+        }
+    }
+
+    fn as_f64(&self) -> f64 {
+        match self {
+            Numeric::Integer(n) => *n as f64,
+            Numeric::BigInteger(digits) => digits.parse().unwrap_or(f64::NAN),
+            Numeric::Real(f) => *f,
+        }
+    }
+
+    fn total_cmp(&self, other: &Self) -> std::cmp::Ordering {
+        match (self, other) {
+            (Numeric::Integer(a), Numeric::Integer(b)) => a.cmp(b),
+            _ => self.as_f64().total_cmp(&other.as_f64()),
+        }
+    }
+}
+
 /// `None` for `Str` / `Tuple` / `Other` / `NoneKey`, which never compare
-/// numerically. Returned as an `f64` so a `Float` key participates; the
-/// integral cases go through exactly, since every `i64` this can produce
-/// came from a value small enough to have been one.
-fn numeric(key: &ObjectKey) -> Option<f64> {
+/// numerically, and for a Decimal that does not parse: it is compared
+/// structurally instead of silently collapsing to 0.0.
+fn numeric(key: &ObjectKey) -> Option<Numeric> {
     match key {
-        ObjectKey::Int(n) => Some(*n as f64),
-        ObjectKey::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-        ObjectKey::Float(f) => Some(*f),
-        // A Decimal or an oversized int only compares numerically when it
-        // parses; a value that does not is compared structurally instead of
-        // silently collapsing to 0.0.
-        ObjectKey::Decimal(d) | ObjectKey::BigInt(d) => d.parse::<f64>().ok(),
+        ObjectKey::Int(n) => Some(Numeric::Integer(i128::from(*n))),
+        ObjectKey::Bool(b) => Some(Numeric::Integer(i128::from(*b))),
+        ObjectKey::Float(f) => Some(Numeric::from_f64(*f)),
+        ObjectKey::BigInt(d) => match d.parse::<i128>() {
+            Ok(n) => Some(Numeric::Integer(n)),
+            Err(_) => d
+                .parse::<f64>()
+                .ok()
+                .map(|_| Numeric::BigInteger(d.clone())),
+        },
+        ObjectKey::Decimal(d) => {
+            let whole = match d.split_once('.') {
+                Some((whole, fraction)) if fraction.bytes().all(|b| b == b'0') => whole,
+                _ => d.as_str(),
+            };
+            match whole.parse::<i128>() {
+                Ok(n) => Some(Numeric::Integer(n)),
+                Err(_) => d.parse::<f64>().ok().map(Numeric::from_f64),
+            }
+        }
         _ => None,
     }
 }
@@ -401,14 +449,19 @@ impl Hash for ObjectKey {
         // entries.
         if let Some(n) = numeric(self) {
             state.write_u8(NUM_TAG);
-            // An integral value hashes as its integer form so `1.0` and `1`
-            // agree; a non-integral one hashes its bits.
-            if n.fract() == 0.0 && n.is_finite() && n >= i64::MIN as f64 && n <= i64::MAX as f64 {
-                state.write_u8(0);
-                (n as i64).hash(state);
-            } else {
-                state.write_u8(1);
-                n.to_bits().hash(state);
+            match n {
+                Numeric::Integer(n) => {
+                    state.write_u8(0);
+                    n.hash(state);
+                }
+                Numeric::BigInteger(digits) => {
+                    state.write_u8(1);
+                    digits.hash(state);
+                }
+                Numeric::Real(f) => {
+                    state.write_u8(2);
+                    f.to_bits().hash(state);
+                }
             }
             return;
         }
@@ -561,6 +614,27 @@ mod tests {
     }
 
     #[test]
+    fn neighbouring_ids_above_two_to_the_53_are_separate_keys() {
+        let mut m: IndexMap<ObjectKey, u8> = IndexMap::new();
+        for (value, id) in (0u8..).zip(1_234_567_890_123_456_789_i64..=1_234_567_890_123_456_791) {
+            m.insert(ObjectKey::Int(id), value);
+        }
+        assert_eq!(m.len(), 3);
+        assert_eq!(m.get(&ObjectKey::Int(1_234_567_890_123_456_792)), None);
+        assert_eq!(
+            m.get(&ObjectKey::BigInt("1234567890123456790".into())),
+            Some(&1)
+        );
+        assert_eq!(
+            m.get(&ObjectKey::Decimal("1234567890123456791.00".into())),
+            Some(&2)
+        );
+        let big = |digits: &str| ObjectKey::BigInt(digits.repeat(30));
+        assert_ne!(big("12"), big("13"));
+        assert_eq!(big("12"), big("12"));
+    }
+
+    #[test]
     fn equal_keys_hash_equal() {
         // The invariant a hand-written Hash can break silently: two keys that
         // compare equal but hash differently make the map lose entries.
@@ -583,6 +657,10 @@ mod tests {
             other("obj", 7),
             ObjectKey::Tuple(vec![ObjectKey::Int(1)]),
             ObjectKey::Float(1.5),
+            ObjectKey::Decimal("1.50".into()),
+            ObjectKey::Decimal("1E+3".into()),
+            ObjectKey::Int(1000),
+            ObjectKey::Float(-0.0),
         ];
         for a in &keys {
             for b in &keys {

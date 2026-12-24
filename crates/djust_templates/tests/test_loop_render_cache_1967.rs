@@ -491,21 +491,21 @@ fn content_hash_is_stable_and_distinguishing() {
     // key; same identity here isolates the name/value distinguishing checks).
     let body = (0xDEAD_BEEFusize, 3usize);
 
-    let ha = content_hash(body, &[("x", &a)]);
-    let ha2 = content_hash(body, &[("x", &a2)]);
-    let hb = content_hash(body, &[("x", &b)]);
+    let ha = content_hash(body, "", &[("x", &a)]);
+    let ha2 = content_hash(body, "", &[("x", &a2)]);
+    let hb = content_hash(body, "", &[("x", &b)]);
 
     assert_eq!(ha, ha2, "identical content must hash identically");
     assert_ne!(ha, hb, "different content must hash differently");
 
     // Variable name participates in the hash (no cross-loop collision).
-    let hy = content_hash(body, &[("y", &a)]);
+    let hy = content_hash(body, "", &[("y", &a)]);
     assert_ne!(ha, hy, "different var name must hash differently");
 
     // The For-node body identity participates too (#2067): the same
     // (var, value) bindings under a DIFFERENT body must not collide.
     let other_body = (0xFEED_FACEusize, 3usize);
-    let ha_other = content_hash(other_body, &[("x", &a)]);
+    let ha_other = content_hash(other_body, "", &[("x", &a)]);
     assert_ne!(
         ha, ha_other,
         "different body identity must hash differently"

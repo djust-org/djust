@@ -1200,6 +1200,51 @@ pub fn rewrite_relative_includes(source: &str, template_name: &str) -> Result<St
 #[derive(Default)]
 struct FlattenPartials {
     registries: Vec<std::sync::Arc<crate::parser::PartialRegistry>>,
+    /// The parent bodies of the `BlockSuperScope`s being emitted, innermost
+    /// last: what a `{{ block.super }}` met now stands for.
+    supers: Vec<Vec<Node>>,
+    /// Inside such a parent body. Its blocks are emitted without their
+    /// `{% block %}` tags, whose names may already be on the page.
+    in_super: bool,
+}
+
+/// The source of `{{ block.super }}` (with `filters`) in the scope being
+/// emitted, or `None` when the block has no parent content or the filters
+/// cannot be written as a `{% filter %}` block.
+///
+/// `{% filter %}` never escapes its output, `{{ block.super|… }}` escapes it
+/// as soon as one filter does not keep the body safe (`upper`, `add:name`). So
+/// only a chain that keeps it safe is rewritten. `safe` adds nothing to a
+/// parent body, and `{% filter %}` refuses it.
+fn flatten_block_super(
+    filters: &[(String, Option<String>)],
+    state: &mut FlattenPartials,
+) -> Option<String> {
+    let filters: Vec<_> = filters.iter().filter(|(name, _)| name != "safe").collect();
+    if !filters
+        .iter()
+        .all(|(name, _)| crate::renderer::keeps_safe_input_safe(name))
+    {
+        return None;
+    }
+    let parent = state.supers.last().filter(|nodes| !nodes.is_empty())?;
+    let parent = parent.clone();
+    let outer = state.supers.pop();
+    let was_in_super = std::mem::replace(&mut state.in_super, true);
+    let mut body = nodes_to_template_string_inner(&parent, state);
+    state.in_super = was_in_super;
+    state.supers.extend(outer);
+    if !filters.is_empty() {
+        let chain: Vec<String> = filters
+            .iter()
+            .map(|(name, arg)| match arg {
+                Some(arg) => format!("{name}:{arg}"),
+                None => name.clone(),
+            })
+            .collect();
+        body = format!("{{% filter {} %}}{body}{{% endfilter %}}", chain.join("|"));
+    }
+    Some(body)
 }
 
 impl FlattenPartials {
@@ -1280,6 +1325,11 @@ fn node_to_template_string(node: &Node, state: &mut FlattenPartials) -> String {
         Node::Located { nodes, .. } => nodes_to_template_string_inner(nodes, state),
         Node::Text(text) => text_to_template_string(text),
         Node::Variable(var_name, filters, _in_attr) => {
+            if var_name == "block.super" {
+                if let Some(body) = flatten_block_super(filters, state) {
+                    return body;
+                }
+            }
             let mut result = format!("{{{{ {var_name} ");
             for (filter_name, arg) in filters {
                 if let Some(arg) = arg {
@@ -1322,6 +1372,7 @@ fn node_to_template_string(node: &Node, state: &mut FlattenPartials) -> String {
             result.push_str(" }}");
             result
         }
+        Node::Block { nodes, .. } if state.in_super => nodes_to_template_string_inner(nodes, state),
         Node::Block { name, nodes } => {
             let mut result = format!("{{% block {name} %}}");
             result.push_str(&nodes_to_template_string_inner(nodes, state));
@@ -1460,12 +1511,15 @@ fn node_to_template_string(node: &Node, state: &mut FlattenPartials) -> String {
             result.push_str("{% endspaceless %}");
             result
         }
-        Node::BlockSuperScope { nodes, .. } => {
-            // Round-tripping to SOURCE cannot express the paired parent body;
-            // the scope is a merge-time construct and a reparse rebuilds it
-            // from the chain. Emitting the child body alone is what the
-            // pre-#2517 flattening emitted for the same input.
-            nodes_to_template_string_inner(nodes, state)
+        Node::BlockSuperScope { super_nodes, nodes } => {
+            // Source has no construct for the pair, so the parent body is
+            // written where the child reads it with `{{ block.super }}`. A
+            // read in an expression (`{% if block.super %}`) stays as it is
+            // and is empty.
+            state.supers.push(super_nodes.clone());
+            let result = nodes_to_template_string_inner(nodes, state);
+            state.supers.pop();
+            result
         }
         Node::IfChanged {
             vars,

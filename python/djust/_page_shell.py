@@ -32,10 +32,8 @@ What counts:
 everything inside ``dj-root`` do not count; they have their own paths
 (``page_title``, the root swap) or never load anything.
 
-Limits: the hash is of the template TEXT, so ``{{ block.super }}`` in an
-overriding block is not expanded (the Rust inheritance flattening drops the
-parent's content there), and a parent template that differs per tenant while
-the child's file does not is not told apart.
+Limits: the hash is of the template TEXT, so a parent template that differs per
+tenant while the child's file does not is not told apart.
 """
 
 from __future__ import annotations
