@@ -3447,7 +3447,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 )
                 continue
             target_id = str(view_data.get("target_id", ""))
-            if target_id in targets:
+            if valid_target_id(target_id) and target_id in targets:
                 failures.append(
                     {
                         "target_id": target_id,
@@ -3642,6 +3642,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         upload_id = data.get("ref") or data.get("upload_id")
         if not upload_id or not isinstance(upload_id, str):
             await self.send_error("upload_resume requires a ref")
+            return
+        if self.view_instance is not None and not await self._authorize_upload():
             return
         resumed_entry = None
 

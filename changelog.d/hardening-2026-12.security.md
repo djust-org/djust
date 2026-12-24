@@ -13,7 +13,8 @@
   - The route map leaves out gated `live_session()` routes, and entries with a wrong prefix.
   - The component gallery is open under `DEBUG` or to staff (`DJUST_THEMING_GALLERY_PUBLIC`).
   - Service workers store no response that depends on the session, take pages from the network and
-    leave event streams alone. Run `manage.py generate_sw` again to update a generated `sw.js`.
+    leave event streams alone. `PWA_PRECACHE_URLS` are fetched without a session. Run
+    `manage.py generate_sw` again to update a generated `sw.js`.
   - Nested defaults in `temporary_assigns` and in class-level components are copied for each view;
     a view that sets state before `super().__init__()` is no longer rendered once for several
     visitors; rows of two models in one list keep their own related objects.

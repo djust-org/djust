@@ -5,7 +5,6 @@ Provides Component (stateless) and LiveComponent (stateful) base classes for cre
 reusable, reactive components with automatic performance optimization.
 """
 
-import copy
 import html as _html
 import json as _json
 import logging
@@ -22,6 +21,7 @@ from djust._include_guard import include_guard_scope
 from djust._template_guards import TemplateMutatorGuard, alters_data
 from djust.decorators import is_event_handler
 
+from ..utils import copy_default
 from ._hybrid_attrs import harden_context, warn_unscanned_file
 from .assigns import (
     Assign,
@@ -1232,7 +1232,7 @@ class LiveComponent(TemplateMutatorGuard, ContextProviderMixin):
             return slot
         if slot is None:
             # First access: its own copy, the declaration is shared by every view.
-            state = state_cls(**copy.deepcopy(self._descriptor_defaults))
+            state = state_cls(**copy_default(self._descriptor_defaults))
         elif isinstance(slot, dict):
             # Rehydrate from plain dict after djust deserialization
             state = state_cls.from_dict(slot)
@@ -1269,11 +1269,9 @@ class LiveComponent(TemplateMutatorGuard, ContextProviderMixin):
         slot = obj.__dict__.get(key)
         if slot is not None and slot is not self:
             return slot
-        import copy
-
         bound = object.__new__(type(self))
         state = {k: v for k, v in self.__dict__.items() if k not in self._STATELESS_UNSHARED}
-        bound.__dict__.update(copy.deepcopy(state))
+        bound.__dict__.update(copy_default(state))
         bound.component_id = name
         bound._parent = None
         bound._parent_callback = None

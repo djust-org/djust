@@ -2,7 +2,6 @@
 LiveView base class and decorator for reactive Django views
 """
 
-import copy
 import logging
 import weakref
 from functools import wraps
@@ -58,6 +57,7 @@ from .mixins import (
     ActivityMixin,
 )
 from .mixins.request import UNDECLARED_STATUS_MAP
+from .utils import copy_default
 
 from ._rust import (
     RustLiveView,
@@ -1161,7 +1161,7 @@ class LiveView(
                 # Reset to default value (make a copy to avoid sharing state)
                 if isinstance(default_value, (list, dict, set)):
                     # All the way down: the declaration is shared by every session.
-                    setattr(self, assign_name, copy.deepcopy(default_value))
+                    setattr(self, assign_name, copy_default(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 
@@ -1181,7 +1181,7 @@ class LiveView(
             if not hasattr(self, assign_name):
                 if isinstance(default_value, (list, dict, set)):
                     # All the way down: the declaration is shared by every session.
-                    setattr(self, assign_name, copy.deepcopy(default_value))
+                    setattr(self, assign_name, copy_default(default_value))
                 else:
                     setattr(self, assign_name, default_value)
 

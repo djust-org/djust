@@ -7,6 +7,7 @@ Each test names the wrong behaviour it saw before.
 import gc
 import re
 import struct
+import threading
 import uuid
 import weakref
 from types import ModuleType, SimpleNamespace
@@ -175,7 +176,7 @@ async def test_a_batch_mounts_no_more_views_than_a_connection_holds():
         _max_slots = staticmethod(lambda: 3)
 
         async def _mount_one(self, data, *args, **kwargs):
-            mounted.append(data["target_id"])
+            mounted.append(data.get("target_id"))
             return True, {}, None, None, None
 
     entries = [{"view": "a.B", "target_id": "t%d" % i} for i in range(6)]
@@ -187,6 +188,12 @@ async def test_a_batch_mounts_no_more_views_than_a_connection_holds():
     errors = [(f["target_id"], f["error"]) for f in failures]
     assert ("t0", "mount_batch names this target twice") in errors
     assert [t for t, e in errors if e == "Too many views on this connection"] == ["t3", "t4", "t5"]
+
+    # Entries without an id name no target twice: each gets one of its own.
+    mounted.clear()
+    failures.clear()
+    await run(_Consumer(), [{"view": "a.B"}, {"view": "a.C"}], None, [], failures, [], [])
+    assert mounted == [None, None] and not failures
 
 
 # -- uploads -----------------------------------------------------------------
@@ -303,6 +310,15 @@ async def test_an_upload_stops_when_the_session_ends(monkeypatch):
             frame = await socket.receive(("upload_registered", "error"))
             assert frame.get("code") == "permission_denied", frame
 
+        page = await sync_to_async(open_live_page)(
+            "/up/", user=await sync_to_async(_user)("uploader3")
+        )
+        async with await page.connect() as socket:
+            await sync_to_async(page.session.delete)()
+            await socket.send({"type": "upload_resume", "ref": str(uuid.uuid4())})
+            frame = await socket.receive(("upload_resumed", "error"))
+            assert frame.get("code") == "permission_denied", frame
+
 
 # -- responses, caches and logs ----------------------------------------------
 
@@ -341,6 +357,16 @@ def test_temporary_assigns_are_not_shared_between_sessions():
     first._reset_temporary_assigns()
     first.feed["items"].append("private")
     assert Feed.temporary_assigns == {"feed": {"items": []}}
+
+
+def test_a_default_that_cannot_be_copied_is_shared():
+    """A lock or a client in a declared default must not stop the view."""
+    from djust.utils import copy_default
+
+    declared = {"lock": threading.Lock(), "items": []}
+    copied = copy_default(declared)
+    assert copied["lock"] is declared["lock"]
+    assert copied["items"] == [] and copied["items"] is not declared["items"]
 
 
 def test_a_view_that_sets_state_before_init_is_not_shared():
@@ -578,3 +604,25 @@ def test_a_gated_live_session_route_is_not_sent_to_a_visitor(monkeypatch):
             routing.live_session._route_maps.pop("/app", None)
             routing.live_session._route_gating.pop("/app", None)
             routing._reset_route_map_cache()
+
+
+def test_the_route_map_takes_the_view_the_urlconf_serves():
+    """A live_session() entry with the same path replaced it, and escaped its gate."""
+    from djust import routing
+
+    routing.live_session("", [path("same/", HttpPage.as_view(), name="s")])
+    urls = _urlconf([path("same/", LoginOnly.as_view())])
+    try:
+        for user, shown in (
+            (AnonymousUser(), False),
+            (SimpleNamespace(is_authenticated=True), True),
+        ):
+            with override_settings(ROOT_URLCONF=urls):
+                routing._reset_route_map_cache()
+                script = routing.get_route_map_script(SimpleNamespace(user=user)) or ""
+            assert "HttpPage" not in script
+            assert ("LoginOnly" in script) is shown
+    finally:
+        routing.live_session._route_maps.pop("", None)
+        routing.live_session._route_gating.pop("", None)
+        routing._reset_route_map_cache()
