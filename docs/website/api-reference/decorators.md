@@ -153,7 +153,7 @@ def on_scroll(self, position: int = 0):
 
 ## `@cache`
 
-Do not send an event again while the page still shows its answer. The browser remembers each answer by handler name and the key parameters; a repeat of the event changes nothing and costs no round trip. An entry ends after `ttl` seconds, or as soon as anything else changes the page (another event's answer, a server push): the event then goes to the server again.
+Cache handler responses client-side. The response is stored in the browser indexed by the specified key parameters.
 
 ```python
 @event_handler()
@@ -173,7 +173,7 @@ def search(self, value: str = ""):
 @event_handler()
 @cache(ttl=300, key_params=["value"])
 def search(self, value: str = ""):
-    """A repeated search for "laptop" is not sent while its results are shown."""
+    """Results for "laptop" are cached for 5 minutes."""
     self.results = Product.objects.filter(name__icontains=value)[:20]
 ```
 
@@ -408,7 +408,7 @@ Decorators compose — apply multiple to one handler:
 ```python
 @event_handler()   # registers the handler
 @debounce(0.5)     # wait for typing to stop
-@cache(ttl=60)     # skip a repeat the page already shows
+@cache(ttl=60)     # return cached result if available
 def search(self, value: str = ""):
     self.results = Product.objects.filter(name__icontains=value)
 ```

@@ -89,9 +89,7 @@ def search(self, value: str = ""):
     self.results = Product.objects.filter(name__icontains=value)[:20]
 ```
 
-While the page still shows the answer to a search for "laptop", another search for "laptop" within 5 minutes is not sent: the page already shows its result.
-
-The answer is an update to the page as it was, so it is not kept for later. As soon as anything changes the page (a search for "phone", another event, a server push), the next search for "laptop" goes to the server again. To save the database query as well, cache it on the server with Django's cache framework.
+A search for "laptop" costs one DB query; subsequent searches for "laptop" within 5 minutes are free.
 
 ## Composing Decorators
 
@@ -100,7 +98,7 @@ Decorators compose — apply multiple to one handler. Their order does not chang
 ```python
 @event_handler()
 @debounce(wait=0.5)   # wait for typing to stop
-@cache(ttl=60)        # do not repeat a search the page already shows
+@cache(ttl=60)        # reuse a cached response for a repeated value
 def search(self, value: str = ""):
     self.results = Product.objects.filter(name__icontains=value)[:20]
 ```

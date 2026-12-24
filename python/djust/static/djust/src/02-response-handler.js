@@ -175,16 +175,21 @@ function _releaseControls() {
 
 async function handleServerResponse(data, eventName, triggerElement, transport = null) {
     try {
-        // Handle cache storage (from @cache decorator): kept once the answer
-        // is in the page, below.
-        let cacheEntry = null;
+        // Handle cache storage (from @cache decorator)
         if (data.cache_request_id && pendingCacheRequests.has(data.cache_request_id)) {
             const { cacheKey, ttl, timeoutId } = pendingCacheRequests.get(data.cache_request_id);
             // Clear the cleanup timeout since we received a response
             if (timeoutId) {
                 clearTimeout(timeoutId);
             }
-            if (!data.async_pending) cacheEntry = { cacheKey, ttl };
+            const expiresAt = Date.now() + (ttl * 1000);
+            addToCache(cacheKey, {
+                patches: data.patches,
+                expiresAt
+            });
+            if (globalThis.djustDebug) {
+                djLog(`[LiveView:cache] Cached patches: ${cacheKey} (TTL: ${ttl}s)`);
+            }
             pendingCacheRequests.delete(data.cache_request_id);
         }
 
@@ -369,17 +374,6 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
         }
         // (No DOM part: an acknowledgement. Its effects are the caller's,
         // applyRenderFrame in 02c-frame-dispatch.js, after this returns.)
-
-        if (cacheEntry) {
-            addToCache(cacheEntry.cacheKey, {
-                expiresAt: Date.now() + (cacheEntry.ttl * 1000),
-                renders: _domRenders,
-                slotId: _activeSlot ? _activeSlot.id : null,
-            });
-            if (globalThis.djustDebug) {
-                djLog(`[LiveView:cache] Cached answer: ${cacheEntry.cacheKey} (TTL: ${cacheEntry.ttl}s)`);
-            }
-        }
 
         // A deferred save's catch-up (or a later committed turn) has reached
         // this owner's DOM. Do not clear saving status for rejected, malformed

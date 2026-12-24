@@ -209,11 +209,7 @@ const debounceTimers = new Map(); // Map<handlerName, {timerId, firstCallTime}>
 const throttleState = new Map();  // Map<handlerName, {lastCall, timeoutId, pendingData}>
 const optimisticUpdates = new Map(); // Map<eventName, {element, originalState}>
 const pendingEvents = new Set(); // Set<eventName> (for loading indicators)
-const resultCache = new Map(); // Map<cacheKey, {expiresAt, renders, slotId}>
-// Counts what changed the page: patches (12-vdom-patch.js) and every rescan
-// after an HTML update (09-event-binding.js). See cachedAnswerShown.
-// eslint-disable-next-line prefer-const
-let _domRenders = 0;
+const resultCache = new Map(); // Map<cacheKey, {patches, expiresAt}>
 const pendingCacheRequests = new Map(); // Map<requestId, {cacheKey, ttl, timeoutId}>
 const CACHE_MAX_SIZE = 100; // Maximum number of cached entries (LRU eviction)
 const PENDING_CACHE_TIMEOUT = 30000; // Cleanup pending cache requests after 30 seconds
@@ -224,7 +220,7 @@ const cacheConfig = new Map();
 /**
  * Add entry to cache with LRU eviction
  * @param {string} cacheKey - Cache key
- * @param {Object} value - Value to cache {expiresAt, renders, slotId}
+ * @param {Object} value - Value to cache {patches, expiresAt}
  */
 function addToCache(cacheKey, value) {
     // If key exists, delete it first to update insertion order (for LRU)
@@ -319,23 +315,20 @@ function buildCacheKey(eventName, params, keyParams = null) {
 }
 
 /**
- * Whether the page still shows this request's cached answer, so that sending
- * it again would change nothing. An answer's patches lead from one render to
- * the next: they cannot be replayed on any other, and the server would not
- * know. So an entry ends with the next change to the page, whoever made it,
- * and does not count while an event that may change it is unanswered.
+ * Check if there's a valid cached result for this request
  * @param {string} cacheKey - The cache key to check
- * @param {string|null} slotId - The view beside the page view that would run the event
- * @returns {boolean}
+ * @returns {Object|null} Cached data if valid, null otherwise
  */
-function cachedAnswerShown(cacheKey, slotId) {
+function getCachedResult(cacheKey) {
     const cached = resultCache.get(cacheKey);
-    if (!cached) return false;
-    if (cached.expiresAt <= Date.now() || cached.renders !== _domRenders) {
-        resultCache.delete(cacheKey);
-        return false;
+    if (cached && cached.expiresAt > Date.now()) {
+        return cached;
     }
-    return cached.slotId === slotId && _pendingEventRefs.size === 0;
+    // Clean up expired entry
+    if (cached) {
+        resultCache.delete(cacheKey);
+    }
+    return null;
 }
 
 /**

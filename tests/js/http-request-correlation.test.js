@@ -92,7 +92,7 @@ it.each([false, true])('HTTP completion releases only its own loading request (f
     }
 });
 
-it('a repeated @cache event during a request is sent after it and keeps the control loading', async () => {
+it('a cache hit cannot clear a concurrent HTTP request on the same control', async () => {
     const dom = new JSDOM('<!doctype html><body><button id="save" dj-click="save" dj-loading.disable>Save</button></body>', {
         url: 'http://localhost/', runScripts: 'dangerously',
     });
@@ -116,18 +116,11 @@ it('a repeated @cache event during a request is sent after it and keeps the cont
             return new Promise(resolve => { release = resolve; });
         };
         const pending = dom.window.djust.handleEvent('save', {_targetElement: button, value: 'uncached'});
-        // The unanswered request may change the page, so the cached answer does
-        // not stand in for the server's.
-        const repeated = dom.window.djust.handleEvent('save', {_targetElement: button, value: 'cached'});
+        await dom.window.djust.handleEvent('save', {_targetElement: button, value: 'cached'});
         expect(fetches).toBe(2);
         expect(button.disabled).toBe(true);
         release({ok: true, json: async () => ({})});
         await pending;
-        await new Promise(resolve => setTimeout(resolve, 0));
-        expect(fetches).toBe(3);
-        expect(button.disabled).toBe(true);
-        release({ok: true, json: async () => ({})});
-        await repeated;
         expect(button.disabled).toBe(false);
         expect(dom.window.djust._getEventSeqState().pendingEventRefs).toEqual([]);
     } finally { dom.window.close(); }

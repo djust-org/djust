@@ -3593,7 +3593,6 @@ async function applyPatches(patches, rootEl = null, applyIf = null, changes = nu
  * `updateCallbackDone` would land past the transition's snapshot.
  */
 function _applyPatchesInner(patches, rootEl, changes = null) {
-    _domRenders += 1;
     // #4001: what this batch changed, for the caller to scope its rescans to.
     // Recorded by a MutationObserver rather than by each patch op, so every
     // path that inserts (placements, Replace, subtrees, virtual-list renders,
@@ -3605,8 +3604,8 @@ function _applyPatchesInner(patches, rootEl, changes = null) {
     if (observer) {
         _ambientCollect(observer.takeRecords());
     } else if (patches && patches.length) {
-        // A batch nobody records (a child or sticky view's patches):
-        // nothing tells the next scoped rescan what it inserted, so
+        // A batch nobody records (a child or sticky view's patches, a cached
+        // answer): nothing tells the next scoped rescan what it inserted, so
         // the next reinitAfterDOMUpdate scans the page instead (#4001).
         window.djust._fullRescanPending = true;
     }
