@@ -623,6 +623,6 @@ def test_the_route_map_takes_the_view_the_urlconf_serves():
             assert "HttpPage" not in script
             assert ("LoginOnly" in script) is shown
     finally:
-        routing.live_session._route_maps.pop("", None)
-        routing.live_session._route_gating.pop("", None)
+        routing.live_session._route_maps.pop("/", None)
+        routing.live_session._route_gating.pop("/", None)
         routing._reset_route_map_cache()
