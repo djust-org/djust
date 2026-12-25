@@ -5,6 +5,7 @@ These tests verify that the type stubs enable proper type checking
 and would catch common errors like typos in method names.
 """
 
+import sys
 import tempfile
 from pathlib import Path
 
@@ -26,7 +27,19 @@ class TestTypeCheckingIntegration:
             # Cleanup
             Path(f.name).unlink(missing_ok=True)
 
-    def test_stub_enables_correct_usage(self, temp_test_file):
+    @pytest.fixture
+    def mypy_api(self):
+        """mypy's in-process API, with the recursion limit put back afterwards.
+
+        ``mypy.main`` raises it to 2**14 and leaves it there. Template recursion
+        is bounded by that limit, so in a serial run every later test that
+        expects a ``RecursionError`` from a deep template saw a render instead.
+        """
+        previous = sys.getrecursionlimit()
+        yield pytest.importorskip("mypy.api", reason="mypy not installed")
+        sys.setrecursionlimit(previous)
+
+    def test_stub_enables_correct_usage(self, temp_test_file, mypy_api):
         """Test that correct usage passes type checking."""
         code = """
 from djust._rust import render_template
@@ -35,8 +48,6 @@ from djust._rust import render_template
 html = render_template("<h1>{{ title }}</h1>", {"title": "Hello"})
 """
         temp_test_file.write_text(code)
-
-        mypy_api = pytest.importorskip("mypy.api", reason="mypy not installed")
 
         result = mypy_api.run([str(temp_test_file), "--strict"])
         stdout, stderr, exit_code = result
