@@ -13,9 +13,9 @@
   },
   "devDependencies": {
     "@vitest/coverage-istanbul": "^5.1.2",
-    "@vitest/istanbul-lib-coverage": "^2.1.2",
-    "@vitest/istanbul-lib-instrument": "^2.1.2",
-    "@vitest/istanbul-lib-source-maps": "^2.1.2",
+    "@vitest/istanbul-lib-coverage": "^2.2.0",
+    "@vitest/istanbul-lib-instrument": "^2.2.0",
+    "@vitest/istanbul-lib-source-maps": "^2.2.0",
     "@vitest/ui": "^5.1.2",
     "chart.js": "4.6.3",
     "eslint": "^10.17.0",
