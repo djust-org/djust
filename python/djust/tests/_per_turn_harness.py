@@ -244,14 +244,15 @@ def counting(monkeypatch: Any) -> Counts:
 def _pass_the_shared_ints() -> None:
     """Move the object serials of the fingerprints past CPython's cached ints.
 
-    An int up to 256 is one object for the whole process, so a fingerprint that
-    holds such a serial costs nothing when the state holds the same number and
-    28 bytes when it does not. The serials count up as tests run, so without
-    this the size of the baseline followed the test order.
+    A small int is one object for the whole process (up to 256, and up to 1,024
+    from CPython 3.15), so a fingerprint that holds such a serial costs nothing
+    when the state holds the same number and 28 bytes when it does not. The
+    serials count up as tests run, so without this the size of the baseline
+    followed the test order.
     """
     from djust import change_detection
 
-    while next(change_detection._serials) <= 256:
+    while next(change_detection._serials) <= 1024:
         pass
 
 
