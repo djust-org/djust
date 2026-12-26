@@ -663,6 +663,8 @@ class TestDeployCommand:
     def test_deploy_server_flag_overrides_default(
         self, runner, creds_dir, saved_creds, requests_mock
     ):
+        saved_creds["server_url"] = "https://other-server.com"
+        (creds_dir / "credentials").write_text(json.dumps(saved_creds))
         self._mock_preconditions(requests_mock, server="https://other-server.com", slug="proj")
         adapter = requests_mock.post(
             "https://other-server.com/api/v1/projects/proj/environments/production/deploy/",

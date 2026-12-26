@@ -18,6 +18,8 @@ import logging
 import re
 from typing import Any, Callable
 
+from django.utils.cache import patch_vary_headers
+
 logger = logging.getLogger(__name__)
 
 
@@ -85,6 +87,11 @@ class DjustMainOnlyMiddleware:
 
     def __call__(self, request: Any) -> Any:
         response = self.get_response(request)
+
+        # The body depends on the header, so a cache must keep the two answers
+        # apart: also the whole page's, or it is served for the fragment.
+        if _is_html_response(response):
+            patch_vary_headers(response, ["X-Djust-Main-Only"])
 
         # Only act on opt-in requests.
         if request.META.get("HTTP_X_DJUST_MAIN_ONLY") != "1":

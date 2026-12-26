@@ -1523,6 +1523,18 @@
       "version": "1.0.107"
     },
     {
+      "bom-ref": "rust:pkg:cargo/psm@0.1.30",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "psm",
+      "purl": "pkg:cargo/psm@0.1.30",
+      "type": "library",
+      "version": "0.1.30"
+    },
+    {
       "bom-ref": "rust:pkg:cargo/pulldown-cmark-escape@0.11.0",
       "licenses": [
         {
@@ -1869,6 +1881,18 @@
       "purl": "pkg:cargo/socket2@0.6.3",
       "type": "library",
       "version": "0.6.3"
+    },
+    {
+      "bom-ref": "rust:pkg:cargo/stacker@0.1.25",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "stacker",
+      "purl": "pkg:cargo/stacker@0.1.25",
+      "type": "library",
+      "version": "0.1.25"
     },
     {
       "bom-ref": "rust:pkg:cargo/string_cache@0.11.0",

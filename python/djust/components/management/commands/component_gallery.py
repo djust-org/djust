@@ -91,6 +91,8 @@ class Command(BaseCommand):
         # Temporarily override ROOT_URLCONF
         original_urlconf = getattr(settings, "ROOT_URLCONF", None)
         settings.ROOT_URLCONF = "_gallery_urls"
+        # The command serves the gallery to whoever runs it, whatever DEBUG is.
+        settings.DJUST_THEMING_GALLERY_PUBLIC = True
 
         try:
             run(

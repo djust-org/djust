@@ -180,7 +180,7 @@ class TestASlotsMarkupRendersLive:
         assert out == "<div class=card><strong>hello</strong></div>"
 
     def test_the_issues_own_example(self) -> None:
-        assert render("{% render_slot p %}", {"p": {"content": "<strong>rendered</strong>"}}) == (
+        assert render("{% render_slot p %}", {"p": _entry("<strong>rendered</strong>")}) == (
             "<strong>rendered</strong>"
         )
 
@@ -325,8 +325,20 @@ class TestTheTrustContractOfTheDictExit:
     surface is strictly narrower than what shipped.
     """
 
-    def test_a_hand_built_dict_is_taken_at_its_word(self) -> None:
-        assert render("{% render_slot p %}", {"p": {"content": XSS}}) == XSS
+    def test_a_hand_built_entry_is_taken_at_its_word(self) -> None:
+        assert render("{% render_slot p %}", {"p": _entry(XSS)}) == XSS
+
+    def test_a_dict_that_is_no_entry_is_escaped(self) -> None:
+        """A JSON value with a ``content`` key is context data like any other."""
+        out = render("{% render_slot p %}", {"p": {"content": XSS}})
+        assert out == render("{{ p }}", {"p": XSS})
+        assert "<" not in out
+
+    def test_markup_of_a_hand_built_dict_can_be_marked_safe(self) -> None:
+        from django.utils.safestring import mark_safe
+
+        out = render("{% render_slot p %}", {"p": {"content": mark_safe("<b>x</b>")}})
+        assert out == "<b>x</b>"
 
     def test_a_dict_without_content_renders_empty_not_its_other_keys(self) -> None:
         """Only ``content`` is emitted, so an unrelated dict cannot leak its

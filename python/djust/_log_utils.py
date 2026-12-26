@@ -49,3 +49,10 @@ def sanitize_for_log(value: Any) -> str:
     # this line: it is load-bearing for static analysis, pinned by
     # test_log_sanitizer_barrier_pin in python/djust/tests/test_log_sanitization.py.
     return cleaned.replace("\r", "").replace("\n", "")
+
+
+def redis_label(client: Any) -> str:
+    """``host:port/db`` of a Redis client, for logs: its URL can hold the password."""
+    options = getattr(getattr(client, "connection_pool", None), "connection_kwargs", None) or {}
+    where = options.get("path") or "%s:%s" % (options.get("host", "?"), options.get("port", "?"))
+    return "%s/%s" % (where, options.get("db") or 0)

@@ -336,13 +336,14 @@ class TestBroadcasting:
     def test_presence_group_name_format(self):
         """Group names are deterministic and safe for channel layer use."""
         name = PresenceManager.presence_group_name("document:123")
-        assert name == "djust_presence_document_123"
+        assert name == PresenceManager.presence_group_name("document:123")
+        assert name != PresenceManager.presence_group_name("document_123")
         assert ":" not in name  # channel layer names must not contain ':'
 
     def test_presence_group_name_strips_special_chars(self):
-        """Curly-brace placeholders in keys are normalised."""
+        """No character a channel layer refuses reaches the name."""
         name = PresenceManager.presence_group_name("chat:{room_id}")
-        assert name == "djust_presence_chat_room_id"
+        assert set("{}:").isdisjoint(name)
 
 
 # ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from .._log_utils import redis_label
 from .base import (
     PerConnectionPresenceBackend,
     aggregate_by_user,
@@ -321,7 +322,7 @@ class RedisPresenceBackend(PerConnectionPresenceBackend):
         # Verify connection
         try:
             self._client.ping()
-            logger.info("RedisPresenceBackend connected to %s", redis_url)
+            logger.info("RedisPresenceBackend connected to %s", redis_label(self._client))
         except Exception as e:
             logger.error("RedisPresenceBackend failed to connect: %s", e)
             raise

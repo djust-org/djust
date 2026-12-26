@@ -263,7 +263,12 @@ const TEMPLATE_URLS = [
 {% endfor %}];
 
 // All URLs to precache
-const PRECACHE_URLS = [...STATIC_ASSETS, ...TEMPLATE_URLS];
+const PRECACHE_URLS = [...STATIC_ASSETS, OFFLINE_URL, ...TEMPLATE_URLS];
+
+const STATIC_DESTINATIONS = ['script', 'style', 'image', 'font', 'audio', 'video', 'manifest'];
+
+// How long a page fetched on hover may be shown.
+const PREFETCH_MS = 30 * 1000;
 
 // Install event - cache assets
 self.addEventListener('install', (event) => {
@@ -275,7 +280,12 @@ self.addEventListener('install', (event) => {
                 // Cache assets individually to handle failures gracefully
                 return Promise.allSettled(
                     PRECACHE_URLS.map(url =>
-                        cache.add(url).catch(err => {
+                        // Without cookies: what is shown offline is nobody's own page.
+                        fetch(url, { credentials: 'omit' }).then(response => {
+                            if (response.ok && !response.redirected) {
+                                return cache.put(url, response);
+                            }
+                        }).catch(err => {
                             _log('[djust SW] Failed to cache:', url, err);
                         })
                     )
@@ -308,8 +318,9 @@ self.addEventListener('activate', (event) => {
 
 // Fetch event - serve from cache, fall back to network
 self.addEventListener('fetch', (event) => {
-    // Skip non-GET requests
+    // Skip non-GET requests. One can log in or out: pages fetched before it are not used.
     if (event.request.method !== 'GET') {
+        event.waitUntil(caches.delete('djust-prefetch'));
         return;
     }
 
@@ -323,61 +334,72 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
+    const url = new URL(event.request.url);
+
+    // djust's own endpoints and event streams are live.
+    if (url.pathname.startsWith('/djust/') ||
+            (event.request.headers.get('Accept') || '').includes('text/event-stream')) {
+        return;
+    }
+
+    // Pages come from the network: a stored one can be another user's, and a
+    // LiveView needs the HTML its server state was built from.
+    if (event.request.mode === 'navigate') {
+        event.respondWith(
+            takePrefetched(event.request)
+                .then(prefetched => prefetched || fetch(event.request))
+                .catch(() => caches.match(event.request, { ignoreVary: true })
+                    .then(page => page || caches.match(OFFLINE_URL, { ignoreVary: true }))
+                    .then(page => page || new Response('Offline', { status: 503 })))
+        );
+        return;
+    }
+
+    // Only files of the site are cached; data requests go to the network.
+    if (!STATIC_DESTINATIONS.includes(event.request.destination) &&
+            !STATIC_ASSETS.some(asset => new URL(asset, self.location.href).href === url.href)) {
+        return;
+    }
+
     event.respondWith(
         caches.match(event.request)
             .then((cachedResponse) => {
+                const fetched = fetch(event.request).then((response) => {
+                    if (response && response.status === 200 && response.type === 'basic' &&
+                            isShareable(response)) {
+                        const copy = response.clone();
+                        event.waitUntil(
+                            caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy))
+                        );
+                    }
+                    return response;
+                });
                 if (cachedResponse) {
-                    // Return cached response and update cache in background
-                    event.waitUntil(
-                        fetch(event.request)
-                            .then(response => {
-                                if (response && response.status === 200) {
-                                    const responseClone = response.clone();
-                                    caches.open(CACHE_NAME).then(cache => {
-                                        cache.put(event.request, responseClone);
-                                    });
-                                }
-                            })
-                            .catch(() => {})
-                    );
+                    // Answer from the cache and refresh it in the background.
+                    event.waitUntil(fetched.catch(() => {}));
                     return cachedResponse;
                 }
-
-                // Check prefetch cache before going to network
-                return caches.open('djust-prefetch').then(prefetchCache => {
-                    return prefetchCache.match(event.request);
-                }).then(prefetchedResponse => {
-                    if (prefetchedResponse) {
-                        return prefetchedResponse;
-                    }
-
-                    return fetch(event.request)
-                        .then((response) => {
-                            // Don't cache non-successful responses
-                            if (!response || response.status !== 200 || response.type !== 'basic') {
-                                return response;
-                            }
-
-                            // Cache the response
-                            const responseToCache = response.clone();
-                            caches.open(CACHE_NAME)
-                                .then((cache) => {
-                                    cache.put(event.request, responseToCache);
-                                });
-
-                            return response;
-                        })
-                        .catch(() => {
-                            // Return offline page for navigation requests
-                            if (event.request.mode === 'navigate') {
-                                return caches.match(OFFLINE_URL);
-                            }
-                            return new Response('Offline', { status: 503 });
-                        });
-                });
+                return fetched.catch(() => new Response('Offline', { status: 503 }));
             })
     );
 });
+
+// Whether a response may be stored and shown to whoever uses this browser next.
+function isShareable(response) {
+    const control = (response.headers.get('Cache-Control') || '').toLowerCase();
+    const vary = (response.headers.get('Vary') || '').toLowerCase();
+    return !/no-store|private/.test(control) && !/cookie|\\*/.test(vary);
+}
+
+// The page a hover fetched, once and while it is new: it is this session's page.
+async function takePrefetched(request) {
+    const cache = await caches.open('djust-prefetch');
+    const page = await cache.match(request, { ignoreVary: true });
+    if (!page) return undefined;
+    await cache.delete(request, { ignoreVary: true });
+    const age = Date.now() - parseInt(page.headers.get('sw-cached-time') || '0');
+    return age < PREFETCH_MS ? page : undefined;
+}
 
 // Background sync for queued events
 self.addEventListener('sync', (event) => {
@@ -412,19 +434,24 @@ self.addEventListener('message', (event) => {
                 });
                 break;
             case 'PREFETCH':
-                // Cache cleanup (TTL, size limits) deferred to SW Phase 2
                 var prefetchUrl = event.data.url;
-                caches.open('djust-prefetch').then(function (cache) {
-                    cache.match(prefetchUrl).then(function (existing) {
-                        if (!existing) {
-                            fetch(prefetchUrl, { credentials: 'same-origin' }).then(function (response) {
-                                if (response.ok) {
-                                    cache.put(prefetchUrl, response);
-                                }
-                            }).catch(function () {});
-                        }
+                // Fetched on each request: a page kept from before is stale.
+                fetch(prefetchUrl, { credentials: 'same-origin' }).then(function (response) {
+                    const control = response.headers.get('Cache-Control') || '';
+                    if (!response.ok || response.redirected || /no-store/i.test(control)) {
+                        return;
+                    }
+                    const headers = new Headers(response.headers);
+                    headers.set('sw-cached-time', Date.now().toString());
+                    const page = new Response(response.body, {
+                        status: response.status,
+                        statusText: response.statusText,
+                        headers: headers
                     });
-                });
+                    return caches.open('djust-prefetch').then(function (cache) {
+                        return cache.put(prefetchUrl, page);
+                    });
+                }).catch(function () {});
                 break;
         }
     }

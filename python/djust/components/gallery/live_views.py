@@ -21,6 +21,7 @@ from djust.components.descriptors import (
     Tabs,
 )
 
+from .access import GalleryAccessMixin
 from .views import _render_component_cards
 
 # This mixin is only ever combined with LiveView (see the class declarations
@@ -66,7 +67,7 @@ def _category_url(slug: str) -> str:
     return ""
 
 
-class GalleryCategoryMixin(_GalleryMixinBase):
+class GalleryCategoryMixin(GalleryAccessMixin, _GalleryMixinBase):
     """Base for per-category gallery views.
 
     Handles category validation, sidebar data, navigation, and component
@@ -167,7 +168,7 @@ class GalleryCategoryMixin(_GalleryMixinBase):
 # ---------------------------------------------------------------------------
 
 
-class GalleryIndexView(LiveView):
+class GalleryIndexView(GalleryAccessMixin, LiveView):
     """Landing page showing category cards with search."""
 
     template_name = "djust_components/gallery/index.html"

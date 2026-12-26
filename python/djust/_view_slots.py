@@ -106,6 +106,7 @@ PER_VIEW_ATTRS: Dict[str, Callable[[], Any]] = {
     # consult: a view's own, so a slow turn in one view does not hold up the
     # renders of another (#3252). The page view's are the consumer's own.
     "_render_lock": asyncio.Lock,
+    "_upload_authorized_at": lambda: None,
     "_processing_user_event": lambda: False,
     "_deferred_pushes": lambda: None,
     "_push_drain_task": lambda: None,

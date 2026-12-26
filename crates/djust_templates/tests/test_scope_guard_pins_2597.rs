@@ -135,16 +135,22 @@ fn the_registry_declares_exactly_two_scope_exit_hooks() {
 
 /// The other half of the same net: the scope guard types themselves.
 #[test]
-fn the_renderer_declares_exactly_three_scope_guard_types() {
+fn the_renderer_declares_only_reviewed_drop_guard_types() {
     let found: BTreeSet<&str> = production_half(RENDERER_SRC)
         .lines()
         .filter_map(|line| line.trim().strip_prefix("impl Drop for "))
         .filter_map(|rest| rest.split_whitespace().next())
         .filter(|name| name.ends_with("Guard"))
         .collect();
-    let expected: BTreeSet<&str> = ["ActiveTimezoneGuard", "ScopeExitGuard", "UseL10nGuard"]
-        .into_iter()
-        .collect();
+    // `RecursionGuard` guards the depth of includes, unrelated to the family.
+    let expected: BTreeSet<&str> = [
+        "ActiveTimezoneGuard",
+        "RecursionGuard",
+        "ScopeExitGuard",
+        "UseL10nGuard",
+    ]
+    .into_iter()
+    .collect();
     assert_eq!(
         found, expected,
         "the set of scope Drop guards in renderer.rs changed — a fifth arm of \

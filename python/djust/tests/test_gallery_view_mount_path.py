@@ -33,7 +33,11 @@ from django.test import Client, override_settings
 #   `{"djust"}` fallback, so djust's own views cannot mount until the project
 #   allowlists them. Unrelated to this suite; overridden to keep them separate.
 # ROOT_URLCONF — the gallery templates reverse `djust_theming:*`.
-_BASE = override_settings(LIVEVIEW_ALLOWED_MODULES=None, ROOT_URLCONF="djust.tests.urls_theming")
+_BASE = override_settings(
+    LIVEVIEW_ALLOWED_MODULES=None,
+    ROOT_URLCONF="djust.tests.urls_theming",
+    DJUST_THEMING_GALLERY_PUBLIC=True,
+)
 
 _CATEGORY_SLUGS = [
     "layout",

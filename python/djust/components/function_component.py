@@ -543,7 +543,10 @@ class RenderSlotTagHandler:
                 return ""
             value = value[0]
         if isinstance(value, dict):
-            return safe_html(str(value.get("content", "")))
+            content = str(value.get("content", ""))
+            # Only a slot entry's content was rendered and escaped by the engine;
+            # any other dict with a ``content`` key is context data.
+            return safe_html(content) if frozenset(value) == _SLOT_ENTRY_KEYS else content
         return str(value)
 
 

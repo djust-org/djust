@@ -654,11 +654,15 @@ class ContextMixin:
                                 )
                                 and _rows_lack_optimization(value, optimization)
                             ):
-                                pks = [obj.pk for obj in value]
+                                # Rows of another model in the same list keep
+                                # their own relations: their pks name rows of
+                                # another table.
+                                rows = [obj for obj in value if obj.__class__ is model_class]
+                                pks = [obj.pk for obj in rows]
                                 qs = model_class._default_manager.filter(pk__in=pks)
                                 qs = optimize_queryset(qs, optimization)
                                 pk_map = {obj.pk: obj for obj in qs}
-                                _graft_optimization_caches(value, pk_map, optimization)
+                                _graft_optimization_caches(rows, pk_map, optimization)
 
                             if paths:
                                 # Use codegen serializer directly — avoids DjangoJSONEncoder fallback

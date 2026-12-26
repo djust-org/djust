@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, Iterable, Optional, cast
 from asgiref.sync import async_to_sync
 from django.core.exceptions import PermissionDenied
 from django.core.serializers.json import DjangoJSONEncoder
-from django.http import HttpRequest, HttpResponse, HttpResponseBase, JsonResponse
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBase, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -36,6 +36,7 @@ from djust.api.auth import resolve_auth_classes
 from djust.api.errors import api_error
 from djust.api.registry import resolve_api_view
 from djust.auth.core import check_handler_permission, check_view_auth
+from djust.hooks import run_on_mount_hooks
 from djust.decorators import is_push_only
 from djust.rate_limit import (
     caller_key_for_request,
@@ -120,6 +121,28 @@ def _is_exposed(handler: Any) -> bool:
     return bool(meta and meta.get("event_handler", {}).get("expose_api"))
 
 
+class _MountHalted(Exception):
+    """Auth or an ``on_mount`` hook answered with a redirect: nothing was mounted."""
+
+
+def _authorize_mount(view: Any, request: HttpRequest) -> None:
+    """What every transport runs before ``mount()``: tenant, view auth, hooks."""
+    ensure_tenant = getattr(view, "_ensure_tenant", None)
+    if callable(ensure_tenant):
+        ensure_tenant(request)
+    # event=True: what only the view's post() runs applies here too.
+    if check_view_auth(view, request, event=True) or run_on_mount_hooks(view, request):
+        raise _MountHalted
+
+
+def _mount_halted(request: HttpRequest) -> JsonResponse:
+    """The answer where a page load would redirect: 401 for a visitor who can log
+    in, 403 for one who has."""
+    if getattr(getattr(request, "user", None), "is_authenticated", False):
+        return api_error(403, "permission_denied", "Permission denied")
+    return api_error(401, "login_required", "Authentication required")
+
+
 def _instantiate_view(view_cls: type, request: HttpRequest) -> Any:
     """Create a fresh view instance for a single HTTP API call.
 
@@ -128,11 +151,16 @@ def _instantiate_view(view_cls: type, request: HttpRequest) -> Any:
 
     ``self._api_request`` is set to ``True`` BEFORE ``mount()`` runs so code
     in ``mount`` can branch on transport if needed. WS never sets this flag.
+
+    View-level auth and the ``on_mount`` hooks run first, as on every other
+    transport: raises ``PermissionDenied`` for a user the view refuses and
+    :class:`_MountHalted` where a page load would redirect.
     """
     instance = view_cls()
     instance.request = request
     # Set the transport flag before mount so mount() can branch on it.
     instance._api_request = True
+    _authorize_mount(instance, request)
     api_mount = getattr(instance, "api_mount", None)
     if callable(api_mount) and api_mount is not getattr(view_cls, "mount", None):
         _call_possibly_async(api_mount, request)
@@ -376,13 +404,18 @@ def _dispatch_api_authenticated(
     if not isinstance(body, dict):
         return api_error(400, "invalid_json", "Request body must be a JSON object")
 
-    # 5. Instantiate the view and run mount/api_mount.
+    # 5. Instantiate the view, authorize it and run mount/api_mount.
     # ``_instantiate_view`` sets ``instance._api_request = True`` before
     # mount so mount() can branch on transport if needed.
     try:
         view = _instantiate_view(view_cls, request)
     except PermissionDenied as exc:
         return _permission_denied((view_cls,), exc)
+    except _MountHalted:
+        return _mount_halted(request)
+    except Http404:
+        # A required tenant that does not resolve.
+        return api_error(404, "not_found", "Not found")
     except Exception as exc:
         from .._exposure_diagnostics import log_failure_for
 
@@ -396,16 +429,7 @@ def _dispatch_api_authenticated(
         )
         return api_error(500, "mount_failed", "View initialization failed")
 
-    # 6. View-level auth (login_required + @permission_required on the class).
-    try:
-        redirect_url = check_view_auth(view, request, event=True)
-    except PermissionDenied as exc:
-        return _permission_denied((view,), exc)
-    if redirect_url:
-        # View demands login — in HTTP land, this is 401 not a redirect.
-        return api_error(401, "login_required", "Authentication required")
-
-    # 6b. Object-permission check (ADR-017) on the HTTP-API mount path. The view
+    # 6. Object-permission check (ADR-017) on the HTTP-API mount path. The view
     # is instantiated + mount()ed (step 5, so get_object()'s access-determining
     # state exists) and request is bound; enforce the object-level check here —
     # after view-level auth, before the handler runs — so a handler can't read/
@@ -646,11 +670,16 @@ def _dispatch_server_function_checked(
                 "Received body with unexpected keys.",
             )
 
-    # 4. Instantiate the view (runs mount / api_mount).
+    # 4. Instantiate the view (authorizes it, then runs mount / api_mount).
     try:
         view = _instantiate_view(view_cls, request)
     except PermissionDenied as exc:
         return _permission_denied((view_cls,), exc)
+    except _MountHalted:
+        return _mount_halted(request)
+    except Http404:
+        # A required tenant that does not resolve.
+        return api_error(404, "not_found", "Not found")
     except Exception as exc:
         from .._exposure_diagnostics import log_failure_for
 
@@ -664,16 +693,8 @@ def _dispatch_server_function_checked(
         )
         return api_error(500, "mount_failed", "View initialization failed")
 
-    # 5. View-level auth (login_required + @permission_required on the class).
-    try:
-        redirect_url = check_view_auth(view, request, event=True)
-    except PermissionDenied as exc:
-        return _permission_denied((view,), exc)
-    if redirect_url:
-        return api_error(401, "login_required", "Authentication required")
-
-    # 5b. Object-permission check (ADR-017) on the @server_function mount path.
-    # Same rationale as dispatch_api step 6b: the view is mounted (request bound)
+    # 5. Object-permission check (ADR-017) on the @server_function mount path.
+    # Same rationale as dispatch_api step 6: the view is mounted (request bound)
     # so get_object() works; enforce after view-level auth, before the function
     # runs, so a server function can't read/mutate a denied object (IDOR). No-op
     # for views without a custom get_object; fail-closed on denial.
