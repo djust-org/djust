@@ -7,6 +7,364 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0rc10] - 2026-12-24
+
+> **Upgrading from rc9.** This release needs Python 3.12 and Django 5.2, and it
+> changes names an app may use:
+>
+> - `tick_interval` (milliseconds) is now `tick_every` (seconds).
+> - Every setting lives in one `DJUST_CONFIG` dictionary. An old dictionary or
+>   an unknown key stops startup, and the error names the key.
+> - Five browser events have the `djust:` prefix (`djust:stale-assets`,
+>   `djust:mutation`, `djust:viewport`, `djust:reorder`, `djust:resize`). A
+>   listener for an old name gets no error, so search your JavaScript for them.
+> - Seventeen classes that existed twice are gone from `djust.components.ui`.
+>
+> Run `migrate` (background tasks add a table), and `manage.py generate_sw`
+> again if you use a generated `sw.js`. The admin logs out with a POST, and the
+> component gallery is open under `DEBUG` or to staff unless
+> `DJUST_THEMING_GALLERY_PUBLIC` is set. Security: djust no longer uses orjson,
+> `serde_json` is 1.0.157, and the pre-2.0 review's hardening is in. New and off
+> by default: live queries, shared render, and tracing.
+
+### Added
+
+- **Ready-made list, detail and form views: `LiveListView`, `LiveDetailView`, `LiveCreateView`,
+  `LiveUpdateView` and `LiveFormView` in `djust.generic`.** Django's generic views as LiveViews.
+  Declare the model and its fields and each page works with its default template. The list keeps
+  search, filters, sorting and paging in the URL, so it can be bookmarked and walked with Back and
+  Forward, and it accepts only the fields it declares. The detail and update views look up and
+  authorize their record before every event, as `ModelFormMixin` does. Put them in your own layout
+  by overriding one base template. See `docs/website/guides/generic-views.md`.
+- **An open page that nobody uses holds less memory.** After 60 seconds without a render, djust packs the page's rendered tree and drops its render caches; the next render unpacks it and renders the whole template once. The view, its state, timers, pushes and presence are not touched. For a 1,000-row table, resident memory went from 8.1 to 4.5 MB per open page, and the first event afterwards took about 47 ms instead of 9 ms. Small pages are left alone. Set `DJUST_CONFIG["sleep_idle_pages_after"]` to another number of seconds, or to `0` to turn it off.
+- **Islands: a region of the page that loads its own data and updates alone.**
+  `@island("app/_revenue.html", lazy=True, poll=30)` from `djust.islands` turns a
+  LiveView method into a region the page places with `{{ revenue }}`. djust keeps
+  its markup, and loads it again when a view value the method reads changes, when
+  a table it read is written, or on `self.revenue.refresh()`, a poll or
+  `dj-click="refresh_island"`. When only islands are out of date the page is not
+  rendered: `get_context_data()` does not run and each island is patched in
+  place. A lazy island loads when it scrolls into view. No new `dj-*` attribute,
+  setting or client code. Tests in `python/djust/tests/test_islands.py`; see the
+  [Islands guide](docs/website/guides/islands.md).
+- **The demo project shows live queries in two windows.** Open `/demos/live-query/` in one window and the Django admin in another: a maintenance request edited in the admin changes on the open page. `tests/playwright/test_live_query_demo.py` checks it with two browsers. The project now sets `DJUST_CONFIG["live_queries"] = True`, and the test suite keeps running against the shipped default, off.
+- **Live queries: a page refreshes when the data it shows changes.** Set `DJUST_CONFIG["live_queries"] = True` and `live_queries = True` on a LiveView, and a committed write to a table the page reads (by another visitor, a task, the admin or a management command) renders it again and sends what changed, over WebSocket and SSE. `live_queries = [Order]` watches only the tables you name, `live_queries_interval` bounds how often one page refreshes, and `handle_live_change(tables)` reloads rows the view copied. Each refresh is authorized as an event is, and writes reach other processes over the channel layer as table names only. It is off by default. The new system check V039 reports a view that asks for it in a project that has not turned it on. See `docs/website/guides/live-queries.md`.
+- **Background tasks with progress, cancel and reattach, on Django Tasks.**
+  Declare a function with `@live_task` and start it with `self.start_task()`
+  from a view that uses `LiveTaskMixin`. It runs in your task worker, so a
+  deploy of the web process does not end it. The page shows its progress live,
+  can cancel it, and finds it again after a reload or in a second tab. Works
+  with any Django Tasks backend; `pip install "djust[tasks]"` adds a
+  database-backed one, and the `django-tasks` backport that Django 5.2 needs.
+  Adds a table, so run `migrate`. See
+  `docs/website/guides/live-tasks.md`.
+- **A LiveView can be shown inside an AI chat, as an MCP App (experimental).**
+  `djust.mcp.apps.add_live_view(server, MyView, name=..., description=...)`
+  adds a tool to a `FastMCP` server that shows the live view in clients that
+  support MCP Apps, and returns its text to the others. The view, its handlers
+  and its template are unchanged. The chat client's sandbox allows no
+  WebSocket, so the client's frames travel as MCP tool calls to a consumer in
+  the MCP server's process. No uploads or navigation yet. See
+  `docs/website/guides/mcp-apps.md`; 21 cases in
+  `python/djust/tests/test_mcp_apps.py`, 10 in
+  `tests/js/mcp-app-bridge.test.js`, and a Chromium run in
+  `tests/playwright/test_mcp_app.py`.
+- **Optimistic updates that roll back.** `JS.set_local(..., optimistic=True)` and
+  `JS.toggle_local(..., optimistic=True)` show the result of the chain's next
+  `push()` before the server answers. The answer settles the value to what the
+  template declares in `data-dj-local`. An error, a refusal, a rate limit, a lost
+  connection or no answer within 10 seconds restores the previous value and fires
+  `djust:local-rollback`. Works over WebSocket, SSE and the HTTP fallback, with no
+  wire change. System check `djust.T031` reports an optimistic write with no later
+  push. The optimistic-updates tutorial now uses it.
+- **Shared render: one render serves every viewer who sees the same page.** Set `shared_render = True` on a LiveView whose page does not depend on the person, and a push or a live-query refresh runs `get_context_data()`, its queries and the template once per process; the other viewers in the same state diff that render against their own page. A push to 40 viewers of a 200-row list went from about 860 ms of CPU time to about 110 ms. Each viewer is still authorized separately. A render that reads the user, permissions, session, headers or a CSRF token is never shared: such a page is rendered per viewer, and the log says why. It is off by default. See `docs/website/guides/shared-render.md`.
+- **Tracing and metrics for every turn.** `DJUST_CONFIG = {"tracing": True}`
+  times each turn on every transport and splits it into handler, render, diff, send
+  and the other steps, with the database time and query count. With
+  `opentelemetry-api` installed (`pip install "djust[otel]"`) each turn is a span with
+  a child span per phase, and three histograms are recorded. HTTP answers carry a
+  `Server-Timing` header under `DEBUG` or `DJUST_EXPOSE_TIMING`, and the
+  `turn_timings` observability endpoint shows the average split. No parameters, SQL,
+  users or exception messages are exported. Off by default. See the
+  [tracing guide](docs/website/guides/tracing.md).
+
+### Changed
+
+- **An `{% extends %}` page renders its shell without the root (#4408).** The
+  shell of an inheriting page (every scaffolded page) was rendered from the
+  whole page, so the whole view context, rows included, was normalized,
+  form-checked and walked for the sidecar on every page load. The shell now cuts
+  the root out of the child template and is given only the names the Rust
+  dependency walk finds over the whole `{% extends %}` chain (new
+  `djust._rust.extract_context_reads`); a template that may read any name (an
+  include, a block or assignment tag, a tag handler without `READS_ONLY_ARGS`)
+  still gets the whole context. `{% djust_client_config %}` now declares what it
+  reads. On a 300-row page the profiled full-template render fell from 4.8 to
+  2.6 ms. New cases in `test_shell_and_class_caches_4408_4409.py`.
+- **The parameter manifest and the state-name rule are kept per class (#4409).**
+  A new view instance reuses its class's manifest unless the instance holds
+  something the handler lookup reads, and `_Names` no longer copies every class
+  dictionary of the MRO on each mount. Profiled per mount: manifest 2.6 to
+  0.4 ms, `_Names` 2.2 to 0.4 ms. New cases in
+  `test_shell_and_class_caches_4408_4409.py`.
+- **A new visitor's page load stores its session in one insert, and masks the
+  CSRF token once (#4414).** `LiveView.get()` gave a key-less session
+  `create()`: a key lookup, an empty insert in its own transaction, then the
+  page's save updated the row in a second one (7 session round trips on the
+  `db` engine). The key is now drawn up front and the session's first save,
+  whoever makes it, is the `must_create` insert with the page's data (3 round
+  trips); a taken key gets a new one as `create()` does, and a store without
+  rows (`signed_cookies`) is created as before. `ensure_csrf_cookie` masked the
+  secret and dropped the token, and the render masked it again; djust's own
+  `ensure_csrf_cookie` keeps the token for the request
+  (`djust.security.csrf.csrf_token_for`), so each page load masks once. New
+  cases in `test_page_load_session_and_csrf_4414.py`.
+- **The page shell's context-read list is kept per template (#4417).** The names an `{% extends %}` page's root-less shell reads (#4408) were listed again on every page load, parsing the child and walking its chain. They are now kept per shell source, template name and template dirs while `DEBUG` is off, and cleared with the other template caches.
+- **Breaking: five browser events are renamed to djust's `djust:` prefix.** `dj:stale-assets`, `dj-mutation-fire`, `dj-viewport`, `dj-reorder` and `dj-resize` are now `djust:stale-assets`, `djust:mutation`, `djust:viewport`, `djust:reorder` and `djust:resize`. Their `detail` is unchanged. Update the name in each `addEventListener`.
+- **The first WebSocket connection no longer sends the page twice.** The page request already carries a signed fingerprint of its render. The browser now returns it when it connects, if its page still has that shape, and the server answers "unchanged" instead of sending the same HTML again. For a table of 1,000 rows the first frame went from 212 KB to 1 KB, and it arrived in about half the time on one machine. The server still renders the page when the socket connects, so anything that changed in between is sent as before. A page is also sent in full when its root is `<body>`, or when it has scripts, embedded views, or `dj-update` or `dj-virtual` content in the root. SSE connections are unchanged. What a visitor typed before the socket connected is no longer reset on such a page. New cases in `test_mount_unchanged.py` and `mount-unchanged.test.js`.
+- **A list item that moves keeps its iframe, video, focus and scroll position.** When a keyed list is reordered, the client now moves the rows with the browser's `moveBefore()`, which does not take them out of the page. Before, an iframe in a moved row loaded again, a video stopped, and running animations started over. Browsers without `moveBefore()` move rows as before.
+- **Pushes, ticks, database notifications and upload hooks run one shared function on every transport.** The WebSocket, the WebSocket with worker threads and SSE each had their own copy of these turns, and the copies had drifted. Two differences are gone. An event that waited for a hidden `{% dj_activity %}` is now released as soon as a push or a tick shows that activity, on SSE after a notification too; before, only a notification over the WebSocket released it and otherwise it waited for the person's next event. An event released by a notification over the WebSocket is now dispatched by the same code as a live one, so its answer also carries form resets. A failing hook of one of these turns is now logged by `djust._server_turn` instead of `djust.websocket` or `djust.runtime`, at `ERROR` on SSE as well.
+- **BREAKING: `DJUST_CONFIG` is the one settings dictionary.** Everything that was in `LIVEVIEW_CONFIG` moves there under the same key, `DJUST_TENANTS` keys get a `TENANT_` prefix (`REQUIRED` becomes `TENANT_REQUIRED`), and the `DJUST_PWA_*` settings become `PWA_*` keys. Several keys used to work in only one of the dictionaries, with no error for the wrong one. Startup refuses each old name and says where it goes, and so does `override_settings` in a test. See "Settings" in `docs/website/guides/migrating-to-2.0.md`.
+- **Lists of model rows render about twice as fast when the template reads only columns.** A push that changes one of 1,000 rows went from about 61 ms to 32 ms, and of 200 rows from about 16 ms to 11 ms. djust now reads the columns a `{% for %}` loop uses once per row, through the same field protection, instead of calling back into Python for each value. A list the template also uses in another way (a method, a relation, a whole row, a custom tag that is not djust's) renders as before.
+- **Pages that list model objects render faster.** The floor that keeps sensitive fields out of a template asked each model row about a dozen `isinstance` questions per path segment, and read the `sensitive_field_types` setting (through a copy) once per attribute. It now settles a value by its exact type first and reads the live setting without copying it; what is refused is unchanged, and a changed setting still applies to the next attribute read. A push that re-renders 200 model rows of four columns took about 20% less server CPU (19 to 16 ms), and one of 1,000 rows about 20% less (71 to 56 ms), on one machine. New cases in `test_sidecar_walk_settled_types.py`.
+- **Breaking: `tick_interval` is now `tick_every`, in seconds.** `tick_interval = 2000` becomes `tick_every = 2`, so that a view's intervals all use one unit. A view that still sets `tick_interval` is refused when its class is created, and the message names the replacement.
+- **BREAKING: an unknown key in `DJUST_CONFIG` stops startup.** A misspelled key used to be ignored without a word, so `max_mesage_size` left the default limit in place. The error names the nearest known key. Any `TENANT_*` key now turns tenancy on, so `TENANT_REQUIRED = True` without a resolver no longer leaves `TenantMiddleware` idle.
+- **BREAKING: djust 2.0 needs Python 3.12 and Django 5.2 or newer.** The package declared Python 3.11 and Django 4.2, but CI has tested only Python 3.12 and up with Django 5.2 and up, so the older versions were a promise nothing checked. Python 3.11 wheels are no longer built, and `djust doctor`, new projects and generated theme packages use the new minimums. An app that must stay on Python 3.11 or Django 4.2 to 5.1 can stay on the 1.3 line.
+
+### Fixed
+
+- **Page-shell source caches are read in one lookup (#4418, #4419).** On the free-threaded build another thread clearing the cache between the membership test and the read could raise `KeyError` on a page load. The plain and `{% extends %}` child shell entries now have separate caches, so one kind of page no longer evicts the other. A view's stale `{% extends %}` child source is also reset on the named-partial path.
+- **Page actions wait for the first WebSocket mount (#4425).** An early form submission or filter change could run over HTTP and then appear to revert when the mount arrived. The wait starts when the socket starts connecting, and the held action shows its loading state. A connection failure, a mount error (such as "View not found") or a mount that has not answered within 10 seconds sends the action over HTTP once instead. Navigation and access refusal cancel it.
+- **An old tab can no longer reset its reconnect budget on every incompatible mount (#4426).** After repeated unversioned refusals, the server pauses legacy handshakes for that session. A refreshed client advertises its protocol and can connect immediately.
+- **Two persisted-state problems surface during Django checks (#4427, #4428).** For routed LiveViews, V038 names the inherited field that requires redeclaration and C047 warns if authentication middleware is missing.
+- **The DEBUG host check recognizes bracketed IPv6 loopback (#4429).** S004 accepts `[::1]` and still reports remote IPv6 addresses.
+- **Page actions wait for the first SSE mount too (#4434).** On a page served over SSE (`use_websocket: False`, or after the WebSocket fails over to SSE), a form submission or filter change before the stream's `mount` event went to the HTTP fallback, and the mount's older HTML then replaced the page, so the form showed the old value. The SSE transport now uses the WebSocket's page-mount hold (#4425): the action waits from stream start, shows its loading state, and is sent once over the SSE message POST after the mount. A stream failure before the mount, a mount error or the 10-second limit (per connection attempt) sends it over HTTP once; navigation and an access refusal cancel it. An action held when the WebSocket fails over to SSE, or when the stream is retried with a fresh session id, now waits for the new stream's mount instead of going over HTTP; each attempt has its own 10-second limit, so a chain of failing connections can hold an action longer, always with its loading state shown.
+- **A held page action has one 10-second limit across connection attempts (#4437).** An action taken before the page mount waits for it (#4425, #4434). When the WebSocket failed over to SSE, or the SSE stream was retried with a fresh session id, each new connection attempt started its own 10-second limit, so one action could show its loading state for about 30 seconds before it went over HTTP. The limit is now set when the action is first held and carried across those handovers: the action goes over HTTP once, at most 10 seconds after it was taken, and a later mount does not send it again.
+- **`dj-loading.disable` re-enables the button when two actions for one handler finish (#4438).** With two actions for the same handler in flight, the first without a trigger (`handleEvent('save', {})`) and the second from the button, the button stayed disabled after both were answered, although its `djust-loading` class was removed. A completion without a trigger now ends only its own entry: it no longer waits on, or clears, the button's action, so the button is enabled again when the last of the two finishes, in any order.
+- **A hidden `{% dj_activity %}` panel can be shown again.** The client skipped every update to a hidden panel, the one that shows it included, so after the first tab switch both panels stayed hidden. Updates to a hidden panel are now applied as they arrive.
+- **The djust admin add page starts from the model's defaults.** It showed blank fields, unchecked boxes
+  and the first choice, and Save stored those instead of the defaults; a model with a UUID key could not
+  be added without typing one.
+- **A djust admin field with grouped choices shows its options again.** Each group was drawn as one
+  meaningless option, so no value could be chosen and Save cleared an optional field. The select now
+  has the groups and their options, one empty option, and allows several values for a multiple-choice field.
+- **Saving a djust admin change page no longer clears related rows or seconds you did not touch.** The
+  foreign-key and many-to-many selects offered the first 100 rows, so a value past them was missing
+  from the page and Save stored it as empty. The current values are now always among the options, the
+  options follow the form field (its queryset and `limit_choices_to`), and date-time and time fields
+  keep their seconds.
+- **`DjustTemplateBackend` compares a `Decimal` and a `UUID` on a QuerySet's rows.** They were
+  turned into text, so `{% if row.price > 5 %}` and `{% if row.ref == ref %}` were false for
+  every row and `|add` and `|stringformat:".2f"` printed nothing. A row now keeps its `Decimal`
+  (a custom filter handed `row.price` receives it, as in Django), and a `UUID` equals its text.
+- **`DjustTemplateBackend` renders the rows of a `.values()` QuerySet.** `{{ row.name }}` over
+  `Model.objects.values("name")` printed nothing, with no error, and looping over `row.items`
+  raised. The rows now reach the template as Django hands them out, as they already did on a
+  LiveView.
+- **`cancel_async()` no longer drops the next task of the same name.** Cancelling a name with nothing running, or cancelling and starting it again in one handler ("stop the old reply, start a new one"), left a mark that made the next `start_async(name=...)` return without running, so the page stayed on its loading state. A cancel now applies only to runs already under way; the new task runs and its result is shown.
+- **System checks no longer evaluate a view's lazy class attributes.** With `settings_obj = SimpleLazyObject(load)` in a view's class body, `manage.py check` ran `load`, and an exception from it stopped the command. V029, V030 and the reserved-attribute and push-handler checks now recognize a lazy object by its type and skip it; V030 still reports one stored under a djust method's name. The exposure inventory lists it as a class value without evaluating it.
+- **`push_toast()`, `{% streaming_text %}`, `{% live_counter %}`, `{% connection_status %}`,
+  `{% infinite_scroll %}` and `{% countdown %}` work.** Their scripts waited for browser events the client
+  never sends. Server pushes now reach them, the status bar follows the connection, infinite scroll sends
+  its load event when the end of the list comes into view, and a countdown sends its event when it
+  reaches zero on the page.
+- **`@computed("day")` follows a dependency assigned twice in one event.** With a date, UUID, Decimal or model instance as the dependency, `self.day = self.day.replace(day=1); self.day -= timedelta(days=1)` could return the value computed for the old date, and an event that changed only such an attribute could be answered as if nothing changed. `@island` inputs had the same fault.
+- **Dragging a `{% data_table %}` column leaves it where you dropped it.** The browser moved the column and
+  the server's update moved it again. The browser now only sends the new order, and the table changes when
+  the view renders it. `DataTableMixin` now renders its columns in the new order; a view with its own
+  reorder handler must do the same.
+- **Checkboxes and expand buttons work in clickable `{% data_table %}` rows.** With `row_click_event` or
+  `row_url` set, clicks on the row's own controls were swallowed before they sent anything. They now send
+  their event, and still do not open the row.
+- **A dict keyed by objects renders as in Django.** `{% for customer, total in totals.items %}`
+  with model instances as keys printed nothing for `{{ customer.name }}`, and of two customers
+  with the same `__str__` only the last was shown. A key is now the object itself: attributes of
+  a model, an enum member or a date can be read, a date key prints as `Feb. 3, 2024`, and
+  `{% if customer in totals %}` finds it. A custom filter that is handed such a dict now gets the
+  object keys, not their text.
+- **Pressing Cancel in a `dj-confirm` dialog no longer leaves a `dj-lock` control locked.** The control was locked before the question was asked, so after Cancel the button, form or field stayed dead until some unrelated server answer arrived. It is now locked only once the user has confirmed.
+- A control with `dj-lock` or `dj-disable-with` is released again when its event ends in an error, a rate limit, a lost connection or failed background work. It stayed disabled before.
+- **`dj-patch` links and controls now work without a WebSocket or SSE connection.** In HTTP-only
+  mode, or before the view had mounted, clicking one did nothing. It now loads the URL as an
+  ordinary page, so `handle_params()` receives the same parameters.
+- **A page with an embedded view no longer re-reads everything after every write.** The reads of a view shown with `{% live_render %}` were never recorded as complete, so djust treated its page as reading unknown tables and emptied every QuerySet and cached property it held after any write. The embedded render now completes its read set, and only what reads a written table is read again.
+- **An update no longer moves the focus to another field with the same name.** In a list of rows with the same field name, or a group of radio buttons, every update moved the focus to the first one, and typing continued there. The focused field now keeps the focus.
+- **LiveViews inside ordinary pages that use htmx work through swaps, `hx-boost` and Back.** A `dj-lazy` view that htmx swaps in now mounts, a container that comes back with the same `id` gets a new view instead of staying on its placeholder, and a page that htmx restores on Back is live again. `hx-*` attributes in a view's own template reach htmx. A link from an ordinary page to a LiveView page loads that page: before, the address changed and the content did not. A page with only `dj-lazy` views mounted each of them twice on load, and now mounts them once. A view that has no session to keep its state in says so and how to start one. New guide: "Add a LiveView to an htmx Page".
+- **`djust.components.components.Icon` draws its icon.** It rendered an empty `<span>`; it now renders the same SVG as the `{% icon %}` tag, and keeps the `<span>` only for a name its icon set does not have.
+- **A `dj-update="ignore"` element no longer shows another element's content.** The server
+  matched ignored elements by position and tag, so a card added above two ignored cards showed
+  the first card's content, a chart that replaced a "Loading" element never appeared, and
+  removing an error message above a chart replaced the chart. An ignored element is now matched
+  by its `dj-key`, its `id`, or by being the only ignored element of its tag among its siblings.
+  An element that becomes ignored shows the content of that render first. An ignored element
+  whose `id` or `dj-key` changes is a new element and is replaced, so keep its `id` the same
+  across renders.
+- **Escape and Tab in a modal act on that modal when other dialogs are closed but still in the page.** With two theme modals, Escape in the first one closed or opened the second. A popover inside a modal blocked Tab and Escape in the modal.
+- **Keyed rows with an `{% if %}` block between them could end up in the wrong order.**
+  In a list such as `{% for m in messages %}{% if m.new_day %}<h3>…</h3>{% endif %}<p
+  dj-key="{{ m.id }}">…</p>{% endfor %}`, deleting the first row, adding one at the top or
+  reordering rows left a header above the wrong row, and it stayed there. Rows and blocks are
+  now placed together. Rows that share a `dj-key` also keep separate ids, so a later update no
+  longer changes the wrong one.
+- **A `dj-lazy` view inside the page view hydrates when it is visible at page load.** It was mounted before the page view, whose own mount then put the placeholder back for good. It is now mounted right after the page view.
+- **A value named `<list>_count` is updated on the page.** `{{ todos_count }}` next to a list called `todos` kept its first value, whether the count was a `state()` field or came from `get_context_data()`: the name was still treated as one djust 1.x generated.
+- **`{% live_form %}` and `{% live_field %}` show a stored 0.** An integer, decimal or float field holding
+  0 was drawn empty, so saving the form stored NULL, or a required field blocked the save.
+- **Live tasks belong to the page they were started on, over a WebSocket too.** Over a WebSocket they were filed under the socket's own address instead of the page's, so a task started on `/orders/1/` was missing from that page's HTML after a reload and appeared on `/orders/2/`. All transports now use the path the page was opened at (a later `live_patch` to another path does not change it). A task started over a WebSocket on an earlier 2.0 release candidate is not found again after upgrading.
+- **Saving an edit form no longer deselects its many-to-many choices.** After a save that stayed on the page, a `ModelForm`'s many-to-many field showed nothing selected, and saving again removed every relation from the record. `form_data` now holds the selected keys after a save, also for a `ModelMultipleChoiceField` on a plain form.
+- **File uploads and dialog, dropdown and tab keyboard handling work again with the default production client.** In `client-core.min.js` the values shared with the on-demand chunks pointed at names that no longer existed, so each use threw a `ReferenceError`. The readable bundle served under `DEBUG` was not affected.
+- **A Decimal, date or UUID inside a dict or list is updated every time it changes.** Such values were compared by memory address, which the new value often shares with the old one, so `{{ stats.total }}` from an `aggregate()` could keep an old amount. They are now compared by value, and other objects by an identity that is never reused.
+- **On Redis, an open live-queries page or SSE client no longer stops server pushes to the WebSockets of its process.** Both opened their channel with a prefix of their own, and `channels_redis` receives for all prefixes under one lock. They now use the default prefix.
+- **Twenty browser-client bugs found in a full code review**
+  - A socket still connecting when the page navigates away no longer marks the next page connected; it is closed when it opens.
+  - A debounced `dj-click` on a link or submit button no longer follows the link or submits the form.
+  - `dj-copy` puts the element's own content back (icons included), also when it is clicked twice, and keeps what the server rendered meanwhile.
+  - A lazy view asked for while the first connection failed mounts on the next one, and one inserted by an update is registered.
+  - Auto-navigated links keep their `#anchor` and scroll to it; links to pages that are not LiveViews are left to the browser.
+  - `dj-patch`, `live_patch` and `live_redirect` keep every value of a repeated query key.
+  - Back loads the page again when no connection can answer it, instead of leaving the old one under the new address.
+  - Without the service-worker cache options, Back no longer waits up to a second for answers that cannot come.
+  - A `dj-loading.show` indicator stays hidden after an update that dropped its inline style.
+  - A debounced `dj-model` edit is sent before the click or submit that follows it and when the page is left.
+  - A handler with `@debounce` that is shared by several controls no longer drops the first control's edit when the next one calls it.
+  - `dj-virtual` rows that stay in view keep their focus while scrolling, and lists that left the page are released.
+  - `dj-viewport-bottom` works for a list with one row.
+  - The tour bubble is placed where its target ends up, and `dj-sticky-scroll` follows text that grows in place.
+  - Data-table arrow keys leave a field being edited alone, and the theme's modal and dropdown scripts stand down on LiveView pages.
+  - `{% if %}` content no longer vanishes when an element without a `dj-key` is inserted before the one that holds it.
+  - Unticking a lone checkbox in a form that only submits is saved. A `dj-submit` handler with a `**` parameter (`submit_form` and the wizard included) now receives the unticked box as `""`, where the name used to be missing; test the value, not `"name" in form_data`. A handler that names the field still gets its own default.
+- **Component tags.** `{% modal %}`, `{% card %}`, `{% tab %}` and the other paired tags accept filters in their arguments (`title=name|upper`); before, the argument was empty. `{% tab %}` works inside `{% if %}` and `{% for %}`. `{% accordion %}` shows every open item of an `Accordion(multiple=True)`, and `{% accordion %}`, `{% tabs %}`, `{% wizard %}` and `{% nav_menu %}` match an integer id with the text a click sends. `{% date_picker %}` accepts `date` and `datetime` objects. A tag inside `{% tabs %}` can read `context.request`, and an error there is reported as itself.
+- **Component classes.** `PaginationComponent` draws one empty page for an empty result instead of failing. `TableComponent` sorts a column that has blanks or values of different types. A component `State` that extends another keeps the inherited fields.
+- **djust admin.** Rows with a UUID or text key can be selected. A computed column sorts by the field `@display(ordering=...)` names and is not clickable without one; `@display(boolean=True)` shows Yes or No. A model field that shares its name with a `DjustModelAdmin` attribute shows its value. The action list shows each action's description. Deleting a row that other rows protect says so on the page.
+- **Themes.** `theme.css` and `deferred.css` are sent again after an upgrade or a theme edit, where browsers kept the old copy. A theme pack's icon, animation, pattern and hover styles reach the page in the default configuration, its translucent colors are valid CSS, and it no longer repaints djust's charts. `get_theme_css_url()` is the same in every process. `toggle_theme_mode` stays light when `enable_dark_mode` is off.
+- **Theme form tags.** `{% theme_radio %}` compares values as text, `{% theme_textarea %}`, `{% theme_checkbox %}` and `{% theme_radio %}` pass on `dj_*`, `data_*` and `aria_*` attributes, `{% theme_checkbox %}` accepts `id`, `{% theme_progress %}` accepts fractions, and `{% theme_pagination %}` accepts a brace in its URL.
+- **Smaller fixes.** `{% djust_pwa_manifest %}` writes a manifest browsers can read. `render_labels=False` hides the labels of `{% live_form %}` and `{% live_field %}`. T001, T004, T005 and T013 skip `{% verbatim %}` text, and T001 skips templates that use Alpine.js. An exception whose own text raises no longer hides the error it reports. The MCP server's generators return code that runs.
+- **Data tables.** Hidden and reordered columns are drawn by the server, so an update no longer undoes them and group headers, statistics and totals stay above their own columns. Editing a row submits its inputs (named `cell_<column>`) and saves them.
+- **Form widgets.** A field rendered through a CSS framework adapter keeps its choices, `disabled`, a value of `0` and the right input type, and a hidden field has no label. `ForeignKeySelect` and `ManyToManySelect` search and select in the browser; their `search()` takes `value`, not `query`.
+- **Live theme switching.** Changing the preset or the mode over the live connection repaints the page at once, and a choice made there is no longer overruled by an older cookie until the next reload.
+- **Debug panel.** Clicking a variable opens its details, Copy and expand act on the row that was clicked while a search is on, typing in a filter keeps every letter, and recommendations are listed from high to low.
+- **Generators.** Forms from `djust new --from-schema` and `djust_gen_live` have an input for every field and save through a Django model form. A required date or number no longer fails in the database, an emptied field is cleared, and mistakes are shown on the page.
+- **Component classes** such as `StatCard(value=1234)` and `Badge(3)` accept numbers and lazy translations.
+- **Template-engine bugs found in a full code review**
+  - `{% if %}` no longer splits a quoted string that contains ` and `, ` or `, `==` or another operator, and chained comparisons (`a < b < c`, `a == b == c`) are evaluated left to right as Django does.
+  - After an event whose render fails, the next event also shows the values the failed one set.
+  - An update that changes only text no longer writes into a `dj-update="ignore"` element.
+  - Dict keys above 2**53 that are close together stay separate entries.
+  - A cached loop item is no longer reused under another language, time zone, number format or autoescape setting.
+  - `timesince`, `timeuntil` and `yesno` without an argument are translated, and `date` and `time` without an argument use the active locale's format in LiveViews.
+  - A variable used only as the argument of a filter on a quoted literal (`{% if "x"|add:b == "xc" %}`) updates the page when it changes, and `{% resetcycle %}` is applied in every update.
+  - `{% comment %}` ends at the first `{% endcomment %}`, and an unclosed one is an error instead of dropping the rest of the page.
+  - An escaped quote inside a `{% with %}` or `{% cycle %}` literal, and `stringformat` with a precision above 65535, no longer raise.
+  - `{{ block.super }}` inside a live root that is in the base template renders the parent block, on the first load and in updates. Live navigation can now use a `<title>` that contains it, and an asset block that contains it fingerprints with the parent's assets.
+  - White space inside an attribute value (a hidden field, a `data-*` attribute) reaches the page unchanged. `class` is still collapsed.
+  - With the template backend, a `mark_safe` or `format_html` property of a QuerySet row is no longer escaped, and an integer above 64 bits keeps its digits.
+  - The cache of compiled templates has an upper limit.
+- **Server fixes from a full code review**:
+  - When an event handler raises, its queued redirect, push events and background work are dropped.
+    They used to go out with the user's next event.
+  - Presence: a user whose connection was silent for over a minute (a sleeping laptop, a throttled
+    tab) returns to the list with the next ping. `untrack_presence()` leaves the room that was
+    joined even if the attributes in `presence_key` changed since.
+  - `consume_uploaded_entries()` consumes an entry also when the loop stops early (`break`,
+    `return`, `next()`). The entry a handler raised on goes back to its slot.
+  - `restart_tutorial` works.
+  - `stream_to(target=...)` without `html=` sends the whole element when it contains elements of
+    the same name.
+  - A channel-layer error while a WebSocket closes no longer skips `disconnected()`.
+  - A page with `live_queries = [Model]` refreshes after the live-query listener reconnects.
+  - Database notifications work with a password that contains a space, quote or backslash, and
+    `self.listen()` works from an `async def` handler.
+- **Command-line tools, system checks and theme generators** (from a full code review):
+  - `djust_check --fix` no longer breaks a file whose last import spans several lines or sits
+    inside a function, and it fixes every finding in a file rather than only the first.
+  - `djust.T018` and `djust_typecheck` no longer report names bound with `as`, `{{ _("text") }}`,
+    or anything inside a comment or `{% verbatim %}`.
+  - `check`, `migrate` and `runserver` no longer stop on a dangling `.py` symlink (such as an Emacs
+    lock file) or an unreadable file, and the scanners stay out of nested `node_modules`, `.venv`,
+    `tests` and `migrations`.
+  - `djust.C004` and `djust.A106` accept an app installed by its AppConfig path.
+  - `djust deploy-dir` exits with status 1 when the deployment failed, was cancelled or timed out.
+    It also uploads files committed under a directory named `logs`, `media`, `build` or `dist`, and
+    lists the directories it leaves out.
+  - `djust_doctor` reports a missing template directory given as a `Path` instead of crashing, and
+    `djust_setup_css tailwind` works with the npx command.
+  - `djust_theme tailwind-config` writes valid JavaScript, `shadcn-import` reads `oklch()`, `hsl()`
+    and hex colours and `px` radii (and refuses what it can't read), and `create-package` generates
+    a package that registers its theme.
+- **Reads through a model method on the rows of a list work on a LiveView.**
+  `{{ item.get_owner.name }}`, `{% for s in item.siblings %}{{ s.name }}{% endfor %}` and
+  `{{ item.siblings.count }}` printed nothing when the rows came from a QuerySet or a list of
+  models, and a loop printing a method's own items could fail the render with
+  `'method' object is not iterable`. The method is now called and its result read as Django reads
+  it, also for a property that returns models, and in the two loop forms that were empty on
+  `DjustTemplateBackend`. A method marked `alters_data` is still never called.
+- **A page on the SSE transport works again after the browser Back button restores it from its page cache.** The client reopened its stream without naming the view, the server refused it and the page stayed dead.
+- **SVG charts drawn in a loop keep their labels after an update.** With
+  `{% for b in bars %}<rect .../><text>{{ b.name }}</text>{% endfor %}` in an `<svg>`, the first
+  update put every existing `<text>` inside its `<rect>`, where a browser does not draw it. The
+  same reuse of an earlier parse is no longer made for `<math>` or for blocks inside a `<p>`.
+- **`djust.T018` and `djust_typecheck` no longer call a framework mixin's own
+  template names undefined.** Names that a mixin's context provider renders,
+  such as `draft_key` from `DraftModeMixin`, now count as defined.
+- **`{% theme_input %}`, `{% theme_textarea %}` and `{% theme_checkbox %}` keep `value=0`.** They dropped it,
+  so an edit form showed a stored 0 as an empty field and saved it as empty.
+- **Navigating with TurboNav while the connection is down no longer leaves two live connections.** The old page's pending reconnect still ran after the navigation, so the new page's view was mounted twice, on two sockets.
+- **`dj-window-*` and `dj-document-*` events are sent once after TurboNav navigations.** Every navigation added another set of window and document listeners, so one key press, click or scroll ran its handler several times.
+- **An upload whose connection is lost ends with an error, and the next file is sent.** The upload used to wait forever, or its remaining chunks went to the new connection, which refused them; the other selected files never started. `uploadFile()` now rejects, `djust:upload:error` fires, and the remaining files are sent after the reconnect.
+- **Large uploads on a fast connection complete.** A file over about 25 MB sent faster than the upload rate limit lost chunks: the upload stalled, the page was disconnected, or the file was reported complete with a hole in it. The client now sends no faster than the server accepts (named in the `connect` frame), an upload that does exceed the limit is stopped with an error, and an upload with bytes missing is never reported complete.
+- **A view's context now wins over context processors in the djust template backend, as in Django.** A plain
+  Django view that passed `user`, `messages`, `perms`, `request` or any other name a processor also
+  supplies got the processor's value: `DetailView(model=User)` showed the logged-in user instead of the
+  requested one.
+
+### Security
+
+- **djust no longer uses orjson (#4416).** Every orjson release through 3.13.0 carries unpatched advisories (PYSEC-2026-4403, -4404, -4405, -4406), including an `orjson.loads()` object-key cache that can return the wrong key on a hash collision, across requests. djust's only use was `orjson.loads()` on VDOM patch JSON, whose object keys include attribute names a template may take from data. `fast_json_loads` now always uses the standard library's `json`, and orjson is dropped from the `performance` and `dev` extras and from `uv.lock`. An application that installs orjson itself is unaffected by djust either way; it should track the upstream fix.
+- **Security hardening from the pre-2.0 review.**
+  - HTTP API and `@server_function` calls check view access and run the `on_mount` hooks before
+    `mount()`, as the other transports do.
+  - WebSocket: a refused connection no longer frees another one's per-IP slot, frames that do not
+    parse or are too large count towards the rate limit, and a `mount_batch` mounts at most
+    `max_views_per_connection` views, each target once. Upload frames are refused once the session
+    has ended.
+  - Uploads: a slot that lists only MIME types checks the extension of a file sent without a type.
+    A page view no longer leaves an empty temporary directory.
+  - `DjustMainOnlyMiddleware` answers `Vary: X-Djust-Main-Only`.
+  - Admin: `AdminPage(permission=...)` is enforced on the page itself, the Social Accounts page
+    requires `socialaccount.view_socialaccount`, and logging out takes a POST.
+  - The route map leaves out gated `live_session()` routes, and entries with a wrong prefix.
+  - The component gallery is open under `DEBUG` or to staff (`DJUST_THEMING_GALLERY_PUBLIC`).
+  - Service workers store no response that depends on the session, take pages from the network and
+    leave event streams alone. `PWA_PRECACHE_URLS` are fetched without a session. Run
+    `manage.py generate_sw` again to update a generated `sw.js`.
+  - Nested defaults in `temporary_assigns` and in class-level components are copied for each view;
+    a view that sets state before `super().__init__()` is no longer rendered once for several
+    visitors; rows of two models in one list keep their own related objects.
+  - `render_slot` escapes the `content` of a dict that is not a slot. Markup of a dict you build
+    yourself needs `mark_safe`.
+  - Presence keys that differ only in punctuation no longer share a channel group, and keys with
+    spaces or `@` can be broadcast to.
+  - A template that includes itself without end raises `RecursionError` instead of crashing the
+    process.
+  - A page served over HTTP is freed also when an object of its context holds the view.
+  - Redis passwords are not logged, and `djust deploy --server` does not send a login saved for
+    another server.
+- **`serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659;
+  yanked `pin-project-lite` 0.2.17 → 0.2.19.** RUSTSEC-2026-0649: deserializing a
+  `RawValue` from a `Map` skipped JSON validation. `pin-project-lite` comes in
+  through `tracing`. `Cargo.lock` only: the workspace already requires
+  `serde_json = "1.0"`, so no `Cargo.toml` changes, and `cargo audit` is clean.
+
+### Documentation
+
+- **A page that says which features to learn first.** "Core, Extra and Experimental Features" sorts the guides into what almost every app uses, what solves one kind of problem, and what may still change.
+- **The per-view memory table in the scaling guide is measured again.** An object's attributes are now counted as an ordinary dict, so the numbers no longer depend on what the process created before. A counter view reads 49 KB (it was published as 47 KB).
+
+### Removed
+
+- **Seventeen `djust.components.ui` classes that existed twice are removed.** `Accordion`, `Alert`, `Avatar`, `Badge`, `Breadcrumb`, `Button`, `Card`, `Dropdown`, `Icon`, `Modal`, `Pagination`, `Progress`, `Spinner`, `Switch`, `Tabs`, `Toast` and `Tooltip` are now only in `djust.components.components`. Importing an old name raises `ImportError` with the arguments to change. To keep the Bootstrap or Tailwind markup, use the `*Component` class of the same widget. See "One class per component name" in the 2.0 migration guide.
+- **BREAKING: settings that did nothing are removed.** `websocket_compression`, `loading_grouping_classes` and the `service_worker` dictionary were never used, and neither were five `PWA_*` keys named in a docstring; `csp_strict_styles` was a second name for `csp_strict`. Startup refuses each one and says what to do instead. System checks C301, C302, C303 and C039 are retired. `debug_auto_open_on_error`, which the browser never received, now works.
+
 ## [2.0.0rc9] - 2026-12-07
 
 > **Upgrading from rc8.** A performance release. A page load renders its root

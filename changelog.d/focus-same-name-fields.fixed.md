@@ -1,1 +1,0 @@
-- **An update no longer moves the focus to another field with the same name.** In a list of rows with the same field name, or a group of radio buttons, every update moved the focus to the first one, and typing continued there. The focused field now keeps the focus.

@@ -1,1 +1,0 @@
-- **A list item that moves keeps its iframe, video, focus and scroll position.** When a keyed list is reordered, the client now moves the rows with the browser's `moveBefore()`, which does not take them out of the page. Before, an iframe in a moved row loaded again, a video stopped, and running animations started over. Browsers without `moveBefore()` move rows as before.

@@ -1,1 +1,0 @@
-- **`djust.components.components.Icon` draws its icon.** It rendered an empty `<span>`; it now renders the same SVG as the `{% icon %}` tag, and keeps the `<span>` only for a name its icon set does not have.

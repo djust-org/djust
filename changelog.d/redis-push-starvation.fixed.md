@@ -1,1 +1,0 @@
-- **On Redis, an open live-queries page or SSE client no longer stops server pushes to the WebSockets of its process.** Both opened their channel with a prefix of their own, and `channels_redis` receives for all prefixes under one lock. They now use the default prefix.

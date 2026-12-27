@@ -1,1 +1,0 @@
-- **The per-view memory table in the scaling guide is measured again.** An object's attributes are now counted as an ordinary dict, so the numbers no longer depend on what the process created before. A counter view reads 49 KB (it was published as 47 KB).

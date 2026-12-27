@@ -1,1 +1,0 @@
-- **A Decimal, date or UUID inside a dict or list is updated every time it changes.** Such values were compared by memory address, which the new value often shares with the old one, so `{{ stats.total }}` from an `aggregate()` could keep an old amount. They are now compared by value, and other objects by an identity that is never reused.

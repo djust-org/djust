@@ -1,1 +1,0 @@
-- **A value named `<list>_count` is updated on the page.** `{{ todos_count }}` next to a list called `todos` kept its first value, whether the count was a `state()` field or came from `get_context_data()`: the name was still treated as one djust 1.x generated.
