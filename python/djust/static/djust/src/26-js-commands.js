@@ -162,13 +162,27 @@
         });
     }
 
-    async function execPush(args, originEl, guesses) {
+    async function execPush(args, originEl, guesses, execCtx) {
         // push op: bridge a chain to a server event. Uses the existing
         // handleEvent() pipeline so debouncing, rate limiting, and the
         // HTTP/WebSocket fallback path all work identically.
         const event = args.event;
         if (!event) return;
-        const params = Object.assign({}, args.value || {});
+        let params = Object.assign({}, args.value || {});
+        if (execCtx && execCtx.formFields && typeof window.djust._strictBinding === 'function') {
+            const bound = window.djust._strictBinding(
+                originEl, event, execCtx.formFields, [], originEl, false
+            );
+            if (bound === false) {
+                if (guesses.length) window.djust._localBindings.release(guesses.splice(0));
+                return;
+            }
+            params = Object.assign({}, bound, params);
+            if (originEl) params._targetElement = originEl;
+        } else if (execCtx && execCtx.formFields) {
+            params = Object.assign({}, execCtx.formFields, params);
+            if (originEl) params._targetElement = originEl;
+        }
         // The explicit push value is the application payload; the server
         // validates it against the handler's contract.
         // The chain's optimistic local writes so far are this event's to answer.
@@ -196,6 +210,13 @@
         if (guess) guesses.push(guess);
     }
 
+    const execListOp = (args, originEl, guesses, pos) => {
+        const lb = window.djust._localBindings;
+        const targets = resolveTargets(args, originEl);
+        const created = pos ? lb?.optimisticInsert(targets, args, originEl, pos) : lb?.optimisticRemove(targets, args);
+        if (created) guesses.push(...created);
+    };
+
     const COMMAND_TABLE = {
         show: execShow,
         hide: execHide,
@@ -214,6 +235,9 @@
         push: execPush,
         set_local: (args, origin, guesses) => execLocal(args, origin, guesses, false),
         toggle_local: (args, origin, guesses) => execLocal(args, origin, guesses, true),
+        optimistic_append: (a, o, g) => execListOp(a, o, g, 'append'),
+        optimistic_prepend: (a, o, g) => execListOp(a, o, g, 'prepend'),
+        optimistic_remove: (a, o, g) => execListOp(a, o, g, null),
     };
 
     // ------------------------------------------------------------------------
@@ -305,9 +329,9 @@
      * Execute a parsed op list against the event origin element.
      * ops: array of [opName, args] tuples.
      */
-    async function executeOps(ops, originEl) {
+    async function executeOps(ops, originEl, execCtx) {
         if (!Array.isArray(ops)) return;
-        // Optimistic local writes waiting for the chain's next push.
+        // Optimistic local writes and list mutations waiting for the chain's next push.
         const guesses = [];
         for (const entry of ops) {
             if (!Array.isArray(entry) || entry.length < 1) continue;
@@ -336,13 +360,13 @@
             }
             try {
                 // Some ops are async (push); others are sync. Await handles both.
-                await fn(args || {}, originEl, guesses);
+                await fn(args || {}, originEl, guesses, execCtx);
             } catch (err) {
                 if (globalThis.djustDebug) console.log('[js-commands] op failed', opName, err);
             }
         }
         if (guesses.length) {
-            if (globalThis.djustDebug) console.warn('[js-commands] optimistic local write without a later push: undone');
+            if (globalThis.djustDebug) console.warn('[js-commands] optimistic write without a later push: undone');
             window.djust._localBindings.release(guesses);
         }
     }
@@ -372,10 +396,10 @@
      * Command chain (returning true) or bail out so the caller can fall
      * back to the legacy event-name behavior (returning false).
      */
-    async function tryExecuteAttribute(value, originEl) {
+    async function tryExecuteAttribute(value, originEl, execCtx) {
         const ops = parseCommandValue(value);
         if (!ops) return false;
-        await executeOps(ops, originEl);
+        await executeOps(ops, originEl, execCtx);
         return true;
     }
 
@@ -464,6 +488,24 @@
         return _chainAdd(this, 'toggle_local', Object.assign({ key }, options || {}));
     };
 
+    JSChain.prototype.optimisticAppend = function(selector, options) {
+        const args = Object.assign({}, options || {});
+        if (selector) args.to = selector;
+        return _chainAdd(this, 'optimistic_append', args);
+    };
+
+    JSChain.prototype.optimisticPrepend = function(selector, options) {
+        const args = Object.assign({}, options || {});
+        if (selector) args.to = selector;
+        return _chainAdd(this, 'optimistic_prepend', args);
+    };
+
+    JSChain.prototype.optimisticRemove = function(selector, options) {
+        const args = Object.assign({}, options || {});
+        if (selector) args.to = selector;
+        return _chainAdd(this, 'optimistic_remove', args);
+    };
+
     /**
      * Run the chain against ``originEl`` (or the document body if omitted).
      * Returns a promise that resolves when every op is complete — relevant
@@ -497,6 +539,9 @@
         push: function(event, options) { return new JSChain().push(event, options); },
         setLocal: function(key, value, options) { return new JSChain().setLocal(key, value, options); },
         toggleLocal: function(key, options) { return new JSChain().toggleLocal(key, options); },
+        optimisticAppend: function(selector, options) { return new JSChain().optimisticAppend(selector, options); },
+        optimisticPrepend: function(selector, options) { return new JSChain().optimisticPrepend(selector, options); },
+        optimisticRemove: function(selector, options) { return new JSChain().optimisticRemove(selector, options); },
         ext: function(name, options) { return new JSChain().ext(name, options); },
 
         // Internal hooks used by the event-binding layer:

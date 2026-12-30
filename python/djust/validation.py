@@ -183,6 +183,7 @@ def _validate_strict_handler_params(
             "expected": expected,
             "provided": [],
             "missing": list(exc.missing),
+            "field_errors": dict(exc.field_errors),
             "type_errors": None,
             "coerced_params": {},
         }
@@ -191,6 +192,7 @@ def _validate_strict_handler_params(
         "error": None,
         "expected": expected,
         "provided": list(_flat_arguments(bound)),
+        "field_errors": {},
         "type_errors": None,
         "coerced_params": _flat_arguments(bound),
         "bound_arguments": bound,

@@ -1903,6 +1903,8 @@ function _shapeChildren(hash, node, keep) {
         } else if (child.nodeType === Node.TEXT_NODE) {
             hash.put('"' + _shapeText(child.textContent) + '\0');
         } else {
+            const pending = child.getAttribute && child.getAttribute('data-dj-optimistic-pending');
+            if (pending === 'append' || pending === 'prepend') continue;
             hash.add(_shapePiece(child, keep));
         }
     }

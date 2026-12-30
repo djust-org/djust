@@ -620,6 +620,7 @@ convert the value in the browser, before it is sent:
 | `:float` / `:number` | Number (float) | `dj-value-price:float="19.99"` → `19.99` |
 | `:bool` / `:boolean` | Boolean (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`) | `dj-value-active:bool="true"` → `true` |
 | `:list` / `:array` | A JSON array | `dj-value-tags:list='["a","b"]'` → `["a", "b"]` |
+| `:object` | A JSON object (fits `dict[str, T]`, `@dataclass`, `TypedDict`, or Django `Form`) | `dj-value-payload:object='{"title":"Ship"}'` → `{"title": "Ship"}` |
 | `:json` | Any JSON value | `dj-value-ids:json='[1, 2]'` → `[1, 2]` |
 
 A hint is optional, because the annotation converts the text anyway. A hint
@@ -748,6 +749,9 @@ handlers. (The JSON `dj-params` attribute is not read at all since 2.0.)
 | `Optional[T]` | JSON `null` or a valid `T`. The argument is still required unless it has a default |
 | `list[T]` | A JSON array whose members are valid `T`. Not comma-separated text |
 | `dict[str, T]` | A JSON object whose values are valid `T` (keys are strings). Not query-string text |
+| `@dataclass` | A JSON object (or flat `dj-submit` form fields when it is the handler's sole structured parameter) validated field-by-field and instantiated into the dataclass. Undeclared keys and cyclic/abstract dataclasses are refused |
+| `TypedDict` | A JSON object (or flat `dj-submit` form fields) validated against `Required`/`NotRequired` keys and field annotations |
+| Django `Form` / `ModelForm` | A concrete `Form` subclass (or `ModelForm` with explicit `fields`, not `"__all__"`); bound and validated via `form.is_valid()`, returning per-field errors in `validation_details["field_errors"]` on refusal |
 | `Any` | Anything, unchecked: an explicit escape hatch |
 
 Other annotations, and named parameters without one, are rejected at startup
@@ -782,6 +786,60 @@ parameter and expected type, never the submitted value.
 Converting a 1.x handler (its `data-*` arguments, `**kwargs` and defaults) is
 covered step by step in
 [Migrating to djust 2.0](../guides/migrating-to-2.0.md#2-make-event-handlers-strict).
+
+## Structured payloads (`@dataclass`, `TypedDict`, Django `Form`)
+
+When a handler accepts a single `@dataclass`, `TypedDict`, or concrete Django
+`Form` parameter, a `<form dj-submit="handler">` binds its named inputs directly
+into that payload—no manual `dict` unpacking or boilerplate required:
+
+```python
+from dataclasses import dataclass
+from django import forms
+from djust import LiveView, state
+from djust.decorators import event_handler
+
+
+@dataclass
+class TaskPayload:
+    title: str
+    priority: int = 1
+
+
+class TaskForm(forms.Form):
+    title = forms.CharField(min_length=3, max_length=100)
+    priority = forms.IntegerField(min_value=1, max_value=5)
+
+
+class TaskView(LiveView):
+    template_name = "tasks/list.html"
+    tasks = state(default_factory=list, persist="server")
+
+    @event_handler()
+    def create_task(self, payload: TaskPayload) -> None:
+        self.tasks = [*self.tasks, {"title": payload.title, "priority": payload.priority}]
+
+    @event_handler()
+    def create_from_form(self, form: TaskForm) -> None:
+        self.tasks = [
+            *self.tasks,
+            {"title": form.cleaned_data["title"], "priority": form.cleaned_data["priority"]},
+        ]
+```
+
+```html
+<form dj-submit="create_task">
+    {% csrf_token %}
+    <input name="title" required>
+    <input name="priority" type="number" value="1">
+    <button type="submit">Add</button>
+</form>
+```
+
+On invalid input, the event is refused before the handler runs across WebSocket,
+SSE, and HTTP fallback, and `validation_details["field_errors"]` maps each
+invalid field name (dot-joined for nested dataclasses/TypedDicts, or `"__all__"`
+for non-field / undeclared-key errors) to a list of value-free error messages.
 
 ## Next Steps
 

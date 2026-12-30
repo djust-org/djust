@@ -304,9 +304,17 @@ function _installParameterContracts(transport, manifest, viewPath, resetPrimary 
             if (!parameter || typeof parameter.name !== 'string' || seen.has(parameter.name) || typeof parameter.type !== 'string' ||
                 !['positional_only', 'positional_or_keyword', 'keyword_only', 'var_positional', 'var_keyword'].includes(parameter.kind) ||
                 typeof parameter.required !== 'boolean' || typeof parameter.reduced_checking !== 'boolean') reject();
+            let fields;
+            if (parameter.fields !== undefined) {
+                if (!Array.isArray(parameter.fields) || parameter.fields.length > 1024 ||
+                    !parameter.fields.every(f => typeof f === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(f))) reject();
+                fields = Object.freeze(parameter.fields.slice());
+            }
             seen.add(parameter.name);
-            return Object.freeze({name: parameter.name, type: parameter.type, kind: parameter.kind,
-                required: parameter.required, reduced_checking: parameter.reduced_checking});
+            const entry = {name: parameter.name, type: parameter.type, kind: parameter.kind,
+                required: parameter.required, reduced_checking: parameter.reduced_checking};
+            if (fields !== undefined) entry.fields = fields;
+            return Object.freeze(entry);
         });
         return Object.freeze({coerce_types: contract.coerce_types, parameters: Object.freeze(parameters)});
     });

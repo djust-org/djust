@@ -159,18 +159,23 @@ async function applyRenderDom(transport, data, event) {
     // A frame with no DOM part that answers no request (a deferred or pushed
     // effect) leaves the page's pending-event state alone.
     if (event || data.reset_form || Array.isArray(data.patches) || typeof data.html === 'string') {
+        // Temporarily detach in-flight optimistic list inserts so VDOM patch
+        // child indices match the server's baseline DOM (#4524).
+        window.djust._localBindings?.detachListGuesses?.();
         await handleServerResponse(data, event?.eventName, event?.trigger, transport);
     }
 }
 
 /** After the DOM part: the effects, then what the WebSocket held back. */
-async function finishRenderFrame(transport, data) {
+async function finishRenderFrame(transport, data, event) {
     // A refused or redirecting page mount navigates away: page actions held
     // for that mount must not then go out over HTTP (#4434).
     if (Array.isArray(data.effects) && data.effects.some(e => e && e.kind === 'navigate')) {
         transport?._finishPageMount?.(false);
     }
-    window.djust._localBindings?.answered(data, _pendingAsyncBatches.has(data.async_batch));
+    window.djust._localBindings?.answered(data, _pendingAsyncBatches.has(data.async_batch), event?.ref);
+    // Re-attach optimistic list inserts belonging to OTHER still-in-flight events.
+    window.djust._localBindings?.reattachListGuesses?.();
     applyEffects(data.effects);
     if (!hasPendingEventRequests(transport) && _tickBuffer.length > 0) {
         if (globalThis.djustDebug) djLog('[LiveView] Flushing %d buffered frames', _tickBuffer.length);
@@ -180,9 +185,13 @@ async function finishRenderFrame(transport, data) {
 
 /** Apply one `render` frame: the DOM part, then the effects. */
 async function applyRenderFrame(transport, data, event) {
-    const applied = await applyRenderDom(transport, data, event);
-    await finishRenderFrame(transport, data);
-    return applied;
+    try {
+        const applied = await applyRenderDom(transport, data, event);
+        await finishRenderFrame(transport, data, event);
+        return applied;
+    } finally {
+        window.djust._localBindings?.reattachListGuesses?.();
+    }
 }
 
 /**
