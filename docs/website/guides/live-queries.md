@@ -125,11 +125,73 @@ CHANNEL_LAYERS = {
 With the in-memory layer, or none, a write reaches the pages of its own process
 only. Table names are all that travels between processes. No row data does.
 
+## Scoping to a tenant or partition
+
+By default, a write to `Order` wakes every open view watching `Order`. In
+multi-tenant apps, declare `live_queries_scope` so only views whose scope
+values match the committed write wake up:
+
+```python
+from djust import LiveView, state
+
+class OrderBoard(LiveView):
+    template_name = "orders.html"
+    live_queries = [Order]
+    live_queries_scope = ("tenant_id",)
+    tenant_id = state(0)
+
+    def mount(self, request, tenant_id, **kwargs):
+        self.tenant_id = tenant_id
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            orders=Order.objects.filter(tenant_id=self.tenant_id), **kwargs
+        )
+```
+
+- **Tuple or dict per-table specs:** `live_queries_scope = [(Order, "tenant_id"), (Comment, ("tenant_id", "thread_id"))]` or `{Order: ("tenant_id",)}` scopes each table independently.
+- **Custom hook:** override `get_live_queries_scope(self)` to return `{"tenant_id": self.tenant_id}` (or a list of IDs, or `None` to fall back to unscoped).
+- **`TenantMixin` integration:** `"tenant_id"` automatically falls back to `self._tenant.id` when `self.tenant_id` is not set directly.
+- **Fail-closed fallback:** unscoped bulk updates (`Order.objects.all().update(...)`), raw SQL without a top-level `AND` equality, or `OR` predicates automatically fall back to table-wide broadcast so no view misses a write.
+- **Separate worker processes:** if a Celery worker or management command writes rows without importing your LiveViews, list the scope columns in settings:
+
+```python
+DJUST_CONFIG = {
+    "live_queries": True,
+    "live_queries_scope_columns": ["tenant_id"],
+}
+```
+
+Between processes, only opaque hashes of `(column, value)` travel over the
+channel layer — never raw tenant IDs or row data.
+
+## Bridging PostgreSQL `LISTEN/NOTIFY`
+
+To wake `live_queries` views for writes that happen outside Django's ORM
+(PostgreSQL triggers, `ON DELETE CASCADE`, or external writers), opt into the
+PostgreSQL `LISTEN/NOTIFY` bridge:
+
+```python
+DJUST_CONFIG = {
+    "live_queries": True,
+    "live_queries_pg_notify": True,  # listens on channel "djust_live_queries"
+    # Or map custom channels to default tables:
+    # "live_queries_pg_notify": {"orders_changes": "shop_order"},
+}
+```
+
+Payloads can be JSON (`{"table": "shop_order", "scope": {"tenant_id": 42}}`) or
+a plain table name. Use `djust.db.pg_notify_trigger_sql(Order, scope_columns=("tenant_id",))`
+in a migration's `RunSQL` step to generate an idempotent trigger that handles
+`INSERT`, `UPDATE` (notifying both old and new scopes), and `DELETE` (including
+`ON DELETE CASCADE`).
+
 ## What it does not see
 
-- Writes the database makes by itself, such as triggers and `ON DELETE CASCADE`.
-- Writes by programs that are not this Django project, such as `psql`. For those,
-  use [database notifications](database-notifications.md) on PostgreSQL.
+- Writes the database makes by itself (triggers, `ON DELETE CASCADE`) and writes
+  by external programs such as `psql`, unless bridged via
+  `DJUST_CONFIG["live_queries_pg_notify"]` above or
+  [database notifications](database-notifications.md).
 - Writes to Django's session table, to database cache tables, and to the tables
   in `DJUST_IGNORED_WRITE_TABLES`.
 - A login that only updates `last_login`.

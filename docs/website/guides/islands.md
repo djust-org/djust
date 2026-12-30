@@ -141,6 +141,39 @@ but it does delay the events after it. Turn on
 [`worker_threads`](deployment.md#more-than-one-core-per-process-worker_threads)
 if your islands are slow.
 
+## Shared islands (`shared=True`)
+
+Whole-page [`shared_render = True`](shared-render.md) cannot share an
+authenticated page whose outer shell displays `{{ user.username }}` or
+`{% csrf_token %}`. Set `shared=True` on an individual `@island` to share its
+render across viewers while keeping the outer page personalized:
+
+```python
+class DashboardView(LiveView):
+    template_name = "shop/dashboard.html"
+    login_required = True
+    live_queries = [Order]
+    live_queries_scope = ("tenant_id",)
+    period = state("week")
+
+    @island("shop/_leaderboard.html", shared=True)
+    def leaderboard(self):
+        return {"rows": Order.objects.top_products(self.period)}
+```
+
+- **Rendered once per process:** viewers with the same view class, inputs
+  (`self.period`), tenant, and locale reuse the cached island markup instead of
+  re-running queries and template rendering.
+- **Per-user authorization stays enforced:** every viewer still runs
+  `login_required` and `check_permissions` on mount, events, and live-query
+  refreshes.
+- **Immediate invalidation:** any committed write to a table the island read
+  invalidates the cached offer immediately; uncommitted `transaction.atomic()`
+  reads are never published to other viewers.
+- **Fail-closed safety:** if a `shared=True` island reads private request state
+  (`request.user`, `request.session`, cookies, headers), emits a CSRF token, or
+  mutates view attributes, djust logs a warning once and renders it per viewer.
+
 ## Good to know
 
 - **The method only loads.** Do not assign to `self` in it: it does not run on

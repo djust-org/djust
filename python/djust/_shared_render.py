@@ -73,6 +73,18 @@ def wants(view: Any) -> bool:
     return getattr(type(view), "shared_render", False) is True
 
 
+def has_shared_islands(view: Any) -> bool:
+    """Whether ``view``'s class declares at least one ``@island(..., shared=True)``."""
+    from .islands import declared
+
+    return any(isl.shared for isl in declared(type(view)).values())
+
+
+def wants_any(view: Any) -> bool:
+    """Whether ``view`` uses whole-page ``shared_render`` or any shared island."""
+    return wants(view) or has_shared_islands(view)
+
+
 _TOLD = "djust_told"
 
 
@@ -110,7 +122,7 @@ def superseded(event: Any) -> None:
 
 def expect(view: Any, events: Any) -> None:
     """The render that follows shows ``events``: until :func:`settle`, it may be shared."""
-    if view is None or not wants(view):
+    if view is None or not wants_any(view):
         return
     needs = []
     for event in events:
@@ -744,3 +756,324 @@ def _shows_csrf_token(html: str, request: Any) -> bool:
     return secret is not None and any(
         _unmask(found.group(0)) == secret for found in _CSRF_TOKEN.finditer(html)
     )
+
+
+# ---------------------------------------------------------------------------
+# Shared islands (@island(..., shared=True))
+# ---------------------------------------------------------------------------
+
+_ISLAND_RENDERS_PER_KEY = 4
+
+
+class _IslandOffer(NamedTuple):
+    """One viewer's rendered island markup, for other viewers in the same state."""
+
+    began: float
+    share_ids: FrozenSet[str]
+    state: Any
+    html: Any
+    tables: Optional[FrozenSet[str]]
+
+
+class _IslandSlot:
+    """The cached renders for one island place and the lock serializing the lead render."""
+
+    __slots__ = ("lock", "offers", "used")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.offers: List[_IslandOffer] = []
+        self.used = 0.0
+
+
+_island_slots: "collections.OrderedDict[Any, _IslandSlot]" = collections.OrderedDict()
+_island_slots_lock = threading.Lock()
+_island_solo_until: Dict[Tuple[type, str], float] = {}
+_island_said: Set[Tuple[type, str, str]] = set()
+#: Per-table last write timestamps so shared island offers invalidate immediately on writes.
+_table_written_at: Dict[str, float] = {}
+_unknown_written_at: float = 0.0
+_written_lock = threading.Lock()
+
+
+def has_island_offers() -> bool:
+    """Fast check for ``_held_rows._recorder``: True only when shared islands are cached."""
+    return bool(_island_slots)
+
+
+def invalidate_tables(tables: Optional[FrozenSet[str]], *, at: Optional[float] = None) -> None:
+    """Mark ``tables`` (or all tables when ``None``) written at ``at`` so older island offers expire."""
+    global _unknown_written_at
+    stamp = time.monotonic() if at is None else at
+    with _written_lock:
+        if tables is None:
+            _unknown_written_at = max(_unknown_written_at, stamp)
+        else:
+            for table in tables:
+                prev = _table_written_at.get(table, 0.0)
+                if stamp > prev:
+                    _table_written_at[table] = stamp
+
+
+def note_write(connection: Any, tables: Optional[FrozenSet[str]]) -> None:
+    """Invalidate shared island offers for ``tables`` once ``connection`` commits."""
+    try:
+        if not connection.in_atomic_block and connection.get_autocommit():
+            invalidate_tables(tables)
+            return
+        hooks = connection.run_on_commit
+        noted = getattr(connection, "_djust_shared_noted", None)
+        if noted is None or noted[0] is not hooks:
+            noted = connection._djust_shared_noted = (hooks, set())
+        key = (tables, tuple(connection.savepoint_ids))
+        if key in noted[1]:
+            return
+        noted[1].add(key)
+        connection.on_commit(lambda: invalidate_tables(tables), robust=True)
+    except Exception:  # noqa: BLE001
+        invalidate_tables(tables)
+
+
+def _in_atomic_block() -> bool:
+    """True when any initialized DB connection is inside an uncommitted atomic block."""
+    from django.db import connections
+
+    return any(
+        getattr(conn, "in_atomic_block", False) for conn in connections.all(initialized_only=True)
+    )
+
+
+def _island_slot(place: Any) -> _IslandSlot:
+    now = time.monotonic()
+    with _island_slots_lock:
+        slot = _island_slots.pop(place, None) or _IslandSlot()
+        slot.used = now
+        _island_slots[place] = slot
+        while _island_slots:
+            oldest, held = next(iter(_island_slots.items()))
+            if held is slot or (len(_island_slots) <= _KEYS_LIMIT and held.used > now - _TTL_S):
+                break
+            del _island_slots[oldest]
+        return slot
+
+
+def _refuse_island(bound: Any, reason: str, *, rest: bool = False) -> None:
+    """Render this island per viewer (``rest``: for a while), and log why once."""
+    cls = type(bound._view)
+    key = (cls, bound.name)
+    if rest:
+        _island_solo_until[key] = time.monotonic() + _SOLO_S
+    if (cls, bound.name, reason) not in _island_said:
+        _island_said.add((cls, bound.name, reason))
+        logger.warning(
+            "%s.%s sets shared=True, but %s: it is rendered for each viewer instead.",
+            cls.__name__,
+            bound.name,
+            reason,
+        )
+
+
+def _island_place(bound: Any, request: Any) -> Tuple[Any, ...]:
+    """What two viewers must share before their island inputs are compared."""
+    from django.urls import get_script_prefix
+    from django.utils import timezone, translation
+
+    view = bound._view
+    declaration = bound.declaration
+    reads_request = "request" in declaration._names(type(view))
+    if request is not None:
+        host = request.get_host()
+        scheme = request.scheme
+        full_path = request.get_full_path() if reads_request else None
+    else:
+        host = scheme = full_path = None
+    return (
+        type(view),
+        bound.name,
+        declaration.template_name,
+        host,
+        scheme,
+        get_script_prefix(),
+        full_path,
+        _tenants(view),
+        translation.get_language(),
+        timezone.get_current_timezone_name(),
+    )
+
+
+def _island_state(bound: Any) -> Any:
+    """Comparable snapshot of every view attribute ``bound``'s loader reads."""
+    from ._exposure import RESERVED_STATE_NAMES
+    from .islands import _MISSING, _is_state_field
+
+    view = bound._view
+    state = view.__dict__
+    framework = state.get("_framework_attrs") or frozenset()
+    chosen = bound.declaration.depends_on
+    parts: List[Any] = []
+    for name in sorted(bound.declaration._names(type(view))):
+        if name == "request":
+            continue
+        if name not in chosen and (name in framework or name in RESERVED_STATE_NAMES):
+            continue
+        if name not in state and not _is_state_field(type(view), name):
+            continue
+        value = getattr(view, name, _MISSING)
+        if value is _MISSING:
+            continue
+        try:
+            parts.append((name, _content(value)))
+        except _Unshareable as exc:
+            raise _Unshareable("its input %s holds %s" % (name, exc)) from None
+    return tuple(parts)
+
+
+def _island_serves(
+    offer: _IslandOffer,
+    needs: Any,
+    bound: Any,
+    now: float,
+    explicit_at: float,
+) -> bool:
+    """Whether ``offer`` is fresh for ``bound``'s viewer right now."""
+    if offer.began < now - _TTL_S:
+        return False
+    if offer.tables is None:
+        return False
+    with _written_lock:
+        if _unknown_written_at >= offer.began:
+            return False
+        for table in offer.tables:
+            if _table_written_at.get(table, 0.0) >= offer.began:
+                return False
+    if explicit_at and offer.began < explicit_at:
+        return False
+    loaded_at = getattr(bound, "_loaded_at", 0.0)
+    if loaded_at and offer.began <= loaded_at:
+        return False
+    if needs:
+        return all(
+            share_id in offer.share_ids or reached <= offer.began for share_id, reached in needs
+        )
+    return True
+
+
+def _view_attr_snapshot(view: Any) -> Dict[str, Any]:
+    return {
+        k: v
+        for k, v in list(view.__dict__.items())
+        if not k.startswith("_djust_") and k != "_islands"
+    }
+
+
+def _view_attrs_mutated(before: Dict[str, Any], after: Dict[str, Any]) -> bool:
+    if before.keys() != after.keys():
+        return True
+    return any(after[k] is not before[k] for k in before)
+
+
+def _lead_island(
+    bound: Any,
+    request: Any,
+    state: Any,
+    needs: Any,
+    call: Callable[[], Any],
+) -> Tuple[Optional[_IslandOffer], Any]:
+    """Run ``bound``'s loader + template render under watch; return ``(offer_or_none, html)``."""
+    from ._held_rows import _view_reads
+
+    view = bound._view
+    before = _view_attr_snapshot(view)
+    effects = _effects(view)
+    began = time.monotonic()
+    watch = _Watch()
+    had_request = request is not None
+    if had_request:
+        view.request = _watched_request(request, watch)
+    raised: Optional[BaseException] = None
+    html = None
+    try:
+        html = call()
+    except BaseException as exc:  # noqa: BLE001
+        raised = exc
+    finally:
+        if had_request:
+            view.request = request
+    if watch.read is not None:
+        # The island touched private request state (user/session/cookies/headers):
+        # refuse sharing, put this island in solo cooldown, and re-run with the real request.
+        _refuse_island(bound, "its render reads %s" % watch.read, rest=True)
+        html = call()
+        bound._loaded_at = time.monotonic()
+        return None, html
+    if raised is not None:
+        raise raised
+    if _effects(view) != effects or _view_attrs_mutated(before, _view_attr_snapshot(view)):
+        _refuse_island(bound, "its loader changes the view", rest=True)
+        bound._loaded_at = began
+        return None, html
+    if request is not None and _shows_csrf_token(str(html), request):
+        _refuse_island(bound, "its markup holds a CSRF token", rest=True)
+        bound._loaded_at = began
+        return None, html
+    bound._loaded_at = began
+    if _in_atomic_block():
+        return None, html
+    tables, unknown, _known, _token = _view_reads(bound)
+    if unknown:
+        return None, html
+    share_ids = frozenset(sid for sid, _r in (needs or ()) if sid is not None)
+    return _IslandOffer(began, share_ids, state, html, tables), html
+
+
+def run_island(bound: Any, call: Callable[[], Any], *, explicit_at: float = 0.0) -> Any:
+    """Run ``bound``'s render or reuse another viewer's fresh :class:`_IslandOffer`."""
+    from ._held_rows import note_reads, reading
+
+    view = bound._view
+    solo_key = (type(view), bound.name)
+    if _island_solo_until.get(solo_key, 0.0) > time.monotonic():
+        html = call()
+        bound._loaded_at = time.monotonic()
+        return html
+    request = real_request(getattr(view, "request", None))
+    try:
+        place = _island_place(bound, request)
+        state = _island_state(bound)
+    except _Unshareable as exc:
+        _refuse_island(bound, str(exc))
+        html = call()
+        bound._loaded_at = time.monotonic()
+        return html
+    needs = view.__dict__.get(NEEDS_ATTR)
+    slot = _island_slot(place)
+    if not slot.lock.acquire(timeout=_WAIT_S):
+        html = call()
+        bound._loaded_at = time.monotonic()
+        return html
+    try:
+        now = time.monotonic()
+        for offer in slot.offers:
+            if offer.state == state and _island_serves(offer, needs, bound, now, explicit_at):
+                with reading(bound):
+                    note_reads(bound, offer.tables, rendered=True)
+                bound._loaded_at = offer.began
+                return offer.html
+        offer_made, html = _lead_island(bound, request, state, needs, call)
+        if offer_made is not None:
+            slot.offers = [offer_made, *slot.offers][:_ISLAND_RENDERS_PER_KEY]
+        return html
+    finally:
+        slot.lock.release()
+
+
+def reset_island_cache_for_tests() -> None:
+    """Clear shared island offers, solo cooldowns, and write timestamps (test-only)."""
+    global _unknown_written_at
+    with _island_slots_lock:
+        _island_slots.clear()
+    _island_solo_until.clear()
+    _island_said.clear()
+    with _written_lock:
+        _table_written_at.clear()
+        _unknown_written_at = 0.0

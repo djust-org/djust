@@ -25,6 +25,8 @@ OPTIONAL_KEYS: frozenset[str] = frozenset(
         "extensions",
         "filter_bridge_warm",
         "live_queries",
+        "live_queries_pg_notify",
+        "live_queries_scope_columns",
         "profiler_enabled",
         "suppress_checks",
         "theme",
