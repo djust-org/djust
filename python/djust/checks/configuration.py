@@ -1349,6 +1349,14 @@ def _check_in_memory_channel_layer(errors: list[CheckMessage]) -> None:
     )
 
 
+def _is_http_only_mode() -> bool:
+    """Return True when ``DJUST_CONFIG['use_websocket']`` is explicitly False (WSGI/HTTP-only)."""
+    from django.conf import settings
+
+    raw = getattr(settings, "DJUST_CONFIG", None)
+    return isinstance(raw, dict) and raw.get("use_websocket") is False
+
+
 def _check_state_flush_reach(errors: list[CheckMessage]) -> None:
     """C046 (info) — a reconnect cannot ask another process to save (#4164).
 
@@ -1364,7 +1372,7 @@ def _check_state_flush_reach(errors: list[CheckMessage]) -> None:
     """
     from django.conf import settings
 
-    if _is_check_suppressed("djust.C046") or not _is_production():
+    if _is_check_suppressed("djust.C046") or not _is_production() or _is_http_only_mode():
         return
     try:
         from djust import _save_policy
@@ -1953,26 +1961,29 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     from django.conf import settings
 
     errors: list[CheckMessage] = []
+    http_only = _is_http_only_mode()
 
-    # C001 -- ASGI_APPLICATION not set
-    if not getattr(settings, "ASGI_APPLICATION", None):
+    # C001 -- ASGI_APPLICATION not set (skipped in explicit HTTP-only / Day-1 WSGI mode, #4523)
+    if not http_only and not getattr(settings, "ASGI_APPLICATION", None):
         errors.append(
             DjustError(
                 "ASGI_APPLICATION is not set.",
-                hint="Add ASGI_APPLICATION to your settings (e.g. 'myproject.asgi.application').",
+                hint="Add ASGI_APPLICATION to your settings (e.g. 'myproject.asgi.application'), "
+                "or set DJUST_CONFIG = {'use_websocket': False} for HTTP-only WSGI mode.",
                 id="djust.C001",
                 fix_hint="Add `ASGI_APPLICATION = 'myproject.asgi.application'` to your Django settings file.",
             )
         )
 
-    # C002 -- CHANNEL_LAYERS not configured
+    # C002 -- CHANNEL_LAYERS not configured (skipped in explicit HTTP-only / Day-1 WSGI mode, #4523)
     channel_layers = getattr(settings, "CHANNEL_LAYERS", None)
-    if not channel_layers:
+    if not http_only and not channel_layers:
         errors.append(
             DjustError(
                 "CHANNEL_LAYERS is not configured.",
                 hint=(
-                    "djust requires Django Channels. Add CHANNEL_LAYERS to your settings. "
+                    "djust WebSockets require Django Channels. Add CHANNEL_LAYERS to your settings "
+                    "(or set DJUST_CONFIG = {'use_websocket': False} for HTTP-only WSGI mode). "
                     "For development: CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}"
                 ),
                 id="djust.C002",
@@ -2001,7 +2012,7 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
                     ),
                 )
             )
-    elif not has_daphne and not _is_check_suppressed("djust.C003"):
+    elif not has_daphne and not http_only and not _is_check_suppressed("djust.C003"):
         # #1630: only fire C003 when NO ASGI server is detected. djust's
         # canonical recommendation is uvicorn (README + djust-start), not
         # daphne — so projects with uvicorn or hypercorn installed should

@@ -9,7 +9,7 @@ description: "Deploy djust with uvicorn, Redis state backend, and Nginx load bal
 
 # Production Deployment
 
-This guide covers deploying djust applications to production with horizontal scaling, Redis state backend, and WebSocket-aware load balancing.
+This guide covers deploying djust applications to production with horizontal scaling, Redis state backend, and WebSocket-aware load balancing. Run `djust doctor --prod` before deploying to audit your production settings, Redis connectivity, trusted origins, proxy headers, CSP, session engine, and Django Tasks worker readiness. For starting on plain Gunicorn WSGI before migrating to ASGI, see [Progressive Adoption](progressive-adoption.md).
 
 Before running more than one process or pod, read [Scaling djust](scaling.md). It lists the settings a multi-pod deployment needs, with measured numbers and failover behaviour. In particular, the Redis state backend on its own does not bring a view's state back after a reconnect to another process: that takes `state(..., persist="server")` and a session store every process shares (see [Option B](scaling.md#option-b-redis-between-processes)).
 

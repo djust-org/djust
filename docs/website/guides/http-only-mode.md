@@ -9,6 +9,8 @@ description: "Run djust without WebSockets: HTTP polling for environments where 
 
 # HTTP-Only Mode (Without WebSocket)
 
+> **Adopting djust incrementally?** See the [Progressive Adoption Guide](progressive-adoption.md) for the full Gunicorn + patched HTTP → SSE → WebSockets + Redis + `db_worker` ladder and `djust new --template minimal-wsgi`.
+
 djust can run without WebSockets, in two ways that suit different deployments.
 
 | | Stateless page POST | SSE transport |

@@ -3,6 +3,10 @@ Management command to scaffold a new djust project.
 
 Usage:
     python manage.py djust_new myapp                      # Basic app
+    python manage.py djust_new myapp --template minimal-wsgi  # Day-1 WSGI starter
+    python manage.py djust_new myapp --template saas      # SaaS workspace starter
+    python manage.py djust_new myapp --template ai-chat   # Streaming AI chat starter
+    python manage.py djust_new myapp --template crud-generic  # djust.generic CRUD starter
     python manage.py djust_new myapp --with-auth           # With login/logout
     python manage.py djust_new myapp --with-db             # With models + admin
     python manage.py djust_new myapp --with-presence       # With presence tracking
@@ -28,6 +32,13 @@ class Command(BaseCommand):
         parser.add_argument(
             "app_name",
             help="Name for the new project (must be a valid Python identifier)",
+        )
+        parser.add_argument(
+            "--template",
+            dest="template",
+            choices=("minimal-wsgi", "saas", "ai-chat", "crud-generic"),
+            default=None,
+            help="Curated 2.0 starter kit (minimal-wsgi, saas, ai-chat, crud-generic)",
         )
         parser.add_argument(
             "--with-auth",
@@ -81,6 +92,7 @@ class Command(BaseCommand):
         from djust.scaffolding.generator import ScaffoldSetupError, generate_project, next_steps
 
         app_name = options["app_name"]
+        template = options.get("template")
 
         try:
             generate_project(
@@ -93,12 +105,15 @@ class Command(BaseCommand):
                 from_schema=options.get("from_schema"),
                 auto_setup=not options["no_setup"],
                 bare=options.get("bare", False),
+                template=template,
             )
         except (ValueError, ScaffoldSetupError) as e:
             raise CommandError(str(e)) from e
 
         # Print success message
         features = []
+        if template:
+            features.append("template=%s" % template)
         if options["with_auth"]:
             features.append("auth")
         if options["with_db"]:
@@ -116,7 +131,7 @@ class Command(BaseCommand):
             self.stdout.write("  Features: %s" % ", ".join(features))
         self.stdout.write("")
         self.stdout.write("  Next steps:")
-        for step in next_steps(app_name, setup_ran=not options["no_setup"]):
+        for step in next_steps(app_name, setup_ran=not options["no_setup"], template=template):
             self.stdout.write("    %s" % step)
         self.stdout.write("")
         self.stdout.write("  Then open http://127.0.0.1:8000/")
