@@ -14,47 +14,48 @@
  * server actually sends an hvr-applied frame, which only happens when
  * ``DEBUG=True`` + ``DJUST_CONFIG["hvr_enabled"]``.
  */
+
+import type { DjustHvrPayload, DjustInternalNamespace } from './types.ts';
+
 (function () {
 
-    const djust = (globalThis.djust = globalThis.djust || {});
+    const djust = (globalThis.djust =
+        globalThis.djust || ({} as DjustInternalNamespace & Record<string, unknown>));
 
     /**
      * Render a short-lived toast confirming HVR applied successfully.
      * No-op outside debug mode (``globalThis.djustDebug`` falsy).
-     *
-     * @param {object} data - The ``hvr-applied`` message body. Expected
-     *     fields: ``view`` (string), ``version`` (number), ``file`` (string).
      */
-    function showIndicator(data) {
+    function showIndicator(data: DjustHvrPayload | null | undefined): void {
         if (!globalThis.djustDebug) return;
         try {
             if (!document || !document.body) return;
-            const el = document.createElement("div");
-            el.className = "djust-hvr-toast";
-            el.setAttribute("role", "status");
-            el.setAttribute("aria-live", "polite");
-            const view = (data && data.view) || "(unknown)";
+            const el = document.createElement('div');
+            el.className = 'djust-hvr-toast';
+            el.setAttribute('role', 'status');
+            el.setAttribute('aria-live', 'polite');
+            const view = (data && data.view) || '(unknown)';
             const version = (data && data.version) || 0;
-            el.textContent = "HVR applied: " + view + " (v" + version + ")";
+            el.textContent = 'HVR applied: ' + view + ' (v' + version + ')';
             el.style.cssText =
-                "position:fixed;bottom:12px;right:12px;" +
-                "background:#22c55e;color:#fff;padding:8px 12px;" +
-                "border-radius:4px;font:14px system-ui,sans-serif;" +
-                "box-shadow:0 2px 8px rgba(0,0,0,.15);z-index:999999;" +
-                "pointer-events:none;";
+                'position:fixed;bottom:12px;right:12px;' +
+                'background:#22c55e;color:#fff;padding:8px 12px;' +
+                'border-radius:4px;font:14px system-ui,sans-serif;' +
+                'box-shadow:0 2px 8px rgba(0,0,0,.15);z-index:999999;' +
+                'pointer-events:none;';
             document.body.appendChild(el);
             setTimeout(function () {
                 try {
                     el.remove();
                 } catch (err) {
                     if (globalThis.djustDebug) {
-                        console.warn("[djust.hvr] toast cleanup failed", err);
+                        console.warn('[djust.hvr] toast cleanup failed', err);
                     }
                 }
             }, 3000);
         } catch (e) {
             if (globalThis.djustDebug) {
-                console.warn("[djust.hvr] showIndicator failed", e);
+                console.warn('[djust.hvr] showIndicator failed', e);
             }
         }
     }

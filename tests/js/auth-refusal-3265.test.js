@@ -1,10 +1,10 @@
 /* eslint-disable no-script-url -- deliberate unsafe navigation inputs */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { JSDOM } from 'jsdom';
-import fs from 'fs';
+import path from 'path';
+import { compileSourceModule } from '../../scripts/build-client.mjs';
 
-// eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed local source names below
-const source = name => fs.readFileSync(`python/djust/static/djust/src/${name}`, 'utf8');
+const source = name => compileSourceModule(path.resolve(`python/djust/static/djust/src/${name}`)).code;
 const doms = [];
 afterEach(() => { for (const dom of doms.splice(0)) dom.window.close(); });
 
@@ -47,7 +47,7 @@ function harness() {
     };
     // The transport and the frame handling it shares with SSE run in one
     // scope, as they do in the bundle.
-    for (const names of [['02b-safe-nav.js'], ['02c-frame-dispatch.js', '03-websocket.js']]) {
+    for (const names of [['02b-safe-nav.ts'], ['02c-frame-dispatch.js', '03-websocket.js']]) {
         // eslint-disable-next-line no-new-func
         new Function(...Object.keys(scope), names.map(source).join('\n'))(...Object.values(scope));
     }

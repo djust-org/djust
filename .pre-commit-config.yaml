@@ -84,15 +84,22 @@ repos:
         args: ["-ll", "-ii", "-x", "tests/,python/tests/,python/djust/tests/", "-s", "B703,B308"]
         files: ^python/
 
-  # JavaScript - Build, test, and lint
+  # JavaScript & TypeScript - Typecheck, build, test, and lint
   - repo: local
     hooks:
+      - id: typecheck-client
+        name: TypeScript typecheck (tsc --noEmit) (#4526)
+        entry: npm run typecheck
+        language: system
+        files: ^(python/djust/static/djust/(src/|djust\.d\.ts)|tsconfig\.client\.json$)
+        pass_filenames: false
+
       - id: check-bundle-init-order
         name: bundle init-order static lint (#1372)
         entry: node scripts/check-bundle-init-order.mjs
         language: system
         files: ^python/djust/static/djust/src/
-        types: [javascript]
+        types_or: [javascript, ts]
         pass_filenames: false
 
       - id: check-cross-iife-refs
@@ -100,15 +107,15 @@ repos:
         entry: node scripts/check-cross-iife-refs.mjs
         language: system
         files: ^python/djust/static/djust/src/
-        types: [javascript]
+        types_or: [javascript, ts]
         pass_filenames: false
 
       - id: build-js
-        name: build client.js from src/ modules
-        entry: bash -c 'bash scripts/build-client.sh && git add python/djust/static/djust/client.js python/djust/static/djust/client-core.js python/djust/static/djust/chunks/*.js python/djust/static/djust/debug-panel.js python/djust/static/djust/client-sizes.json'
+        name: build client.js from src/ modules (TypeScript + esbuild)
+        entry: bash -c 'bash scripts/build-client.sh && git add python/djust/static/djust/client.js python/djust/static/djust/client.min.js python/djust/static/djust/client-core.js python/djust/static/djust/client-core.min.js python/djust/static/djust/chunks/*.js python/djust/static/djust/debug-panel.js python/djust/static/djust/client-sizes.json'
         language: system
         files: ^python/djust/static/djust/src/
-        types: [javascript]
+        types_or: [javascript, ts]
         pass_filenames: false
 
       # Full JS suite runs before push and in CI, not on every local commit.
@@ -116,7 +123,7 @@ repos:
         name: npm test
         entry: npm test
         language: system
-        types: [javascript]
+        types_or: [javascript, ts]
         pass_filenames: false
         stages: [pre-push]
 

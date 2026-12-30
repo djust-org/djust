@@ -165,14 +165,14 @@ window.djust.PROTOCOL = 2;
 // Strict event params are null-prototype objects, which `args.join(' ')`
 // cannot stringify, so such a wrapper throws. Diagnostics must never abort the
 // code path being logged, so a throwing console is swallowed here.
-window.djLog = function djLog(...args) {
+const djLog = (window.djLog = function djLog(...args) {
     if (!globalThis.djustDebug) return;
     try {
         console.log(...args);
     } catch (_) {
         /* a page-installed console.log hook threw; logging is best-effort */
     }
-};
+});
 
 // ============================================================================
 // CSRF token for HTTP requests (event fallback, djust.call)

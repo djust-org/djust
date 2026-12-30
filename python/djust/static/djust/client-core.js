@@ -166,14 +166,14 @@ window.djust.PROTOCOL = 2;
 // Strict event params are null-prototype objects, which `args.join(' ')`
 // cannot stringify, so such a wrapper throws. Diagnostics must never abort the
 // code path being logged, so a throwing console is swallowed here.
-window.djLog = function djLog(...args) {
+const djLog = (window.djLog = function djLog(...args) {
     if (!globalThis.djustDebug) return;
     try {
         console.log(...args);
     } catch (_) {
         /* a page-installed console.log hook threw; logging is best-effort */
     }
-};
+});
 
 // ============================================================================
 // CSRF token for HTTP requests (event fallback, djust.call)
@@ -841,172 +841,76 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
         return false;
     }
 }
-
-// ============================================================================
-// Safe navigation target validation (security finding #16)
-// ============================================================================
-//
-// Single shared scheme/origin guard applied at EVERY client-side navigation
-// sink that assigns a server- or data-derived target to `window.location.href`
-// (WS `navigate`, SSE `navigate`, and the live_patch/live_redirect cross-origin
-// fallbacks). Both transports route through THIS function so the guard cannot
-// drift apart again (#1646 — structural cure over N inline copies).
-//
-// Threat model: an attacker who influences a navigation target (a wire-protocol
-// breach, a server bug, or a developer foot-gun such as
-// `self.live_redirect(request.GET.get("next"))`) must not be able to pivot to
-// open-redirect (CWE-601) or `javascript:` / `data:` DOM-XSS (CWE-79).
-// Closes CodeQL js/client-side-unvalidated-url-redirection at every sink.
-//
-// Contract — `safeNavigationTarget(value)` returns a string SAFE to assign to
-// `window.location.href`, or `null` if the target must be rejected:
-//
-//   - SAME-ORIGIN absolute path ("/foo", "/foo?x=1#h") → re-resolved against
-//     window.location.origin and returned as pathname+search+hash. Accepted
-//     ONLY if it genuinely resolves same-origin. Protocol-relative
-//     ("//evil.com/x") and backslash/control-char tricks the WHATWG URL
-//     parser normalizes off-origin ("/\evil.com", "/\t/evil",
-//     "/\n//evil") are REJECTED.
-//   - Absolute http:/https: URL ("https://sister.example/x") → returned
-//     normalized via new URL(). This is the legitimate #1599 cross-origin
-//     sister-site case.
-//   - Everything else → null: javascript:/data:/vbscript:/blob:/file: schemes,
-//     any opaque-origin result, unparseable / empty / non-string input.
-//
-// CSP-strict: pure function, no inline scripts, no DOM writes. Published via a
-// `window.djust.*` member assignment so cross-module callers reach it by member
-// access (minification- and cross-IIFE-lint safe).
-
-(function () {
-    window.djust = window.djust || {};
-
-    function safeNavigationTarget(value) {
-        // Reject empty / non-string up front.
-        if (typeof value !== 'string' || value.length === 0) {
-            if (globalThis.djustDebug) {
-                console.warn('[djust] navigation target rejected (not a non-empty string): %o', value);
-            }
-            return null;
-        }
-
-        // Same-origin absolute path: must START with '/' (intent preserved
-        // from the original — bare relatives like "dashboard" stay rejected).
-        // A raw prefix check is NOT enough: the WHATWG URL parser normalizes
-        // '\' → '/' and strips ASCII tab/newline, so "/\evil.com",
-        // "/\/evil.com", "/\t/evil", "/\n//evil" all resolve CROSS-ORIGIN even
-        // though charAt(1) !== '/'. Canonicalize the way the sink does
-        // (#1825 — validate AFTER normalize): resolve against our own origin
-        // and accept ONLY if the result is genuinely same-origin.
-        if (value.charAt(0) === '/') {
-            let resolved;
-            try {
-                resolved = new URL(value, window.location.origin);
-            } catch (_e) {
-                if (globalThis.djustDebug) {
-                    console.warn('[djust] navigation target rejected (unparseable path): %s', value);
-                }
-                return null;
-            }
-            if (resolved.origin === window.location.origin) {
-                return resolved.pathname + resolved.search + resolved.hash;
-            }
-            // Resolved off-origin (e.g. "/\evil.com" → evil.com) → reject.
-            if (globalThis.djustDebug) {
-                console.warn('[djust] navigation target rejected (resolves cross-origin %s): %s', resolved.origin, value);
-            }
-            return null;
-        }
-
-        // Absolute URL: parse and allow only http:/https:. new URL() throws on
-        // unparseable input; javascript:/data:/blob:/file:/vbscript: parse but
-        // yield a disallowed protocol and/or an opaque ('null') origin.
-        let url;
-        try {
-            url = new URL(value);
-        } catch (_e) {
-            if (globalThis.djustDebug) {
-                console.warn('[djust] navigation target rejected (unparseable): %s', value);
-            }
-            return null;
-        }
-
-        // Opaque-origin schemes (javascript:, data:, blob:, file: in many
-        // engines) resolve to origin === 'null'. Reject defensively even if a
-        // future engine widens the http/https allow-list above.
-        if (url.origin === 'null') {
-            if (globalThis.djustDebug) {
-                console.warn('[djust] navigation target rejected (opaque origin): %s', value);
-            }
-            return null;
-        }
-
-        if (url.protocol === 'http:' || url.protocol === 'https:') {
-            return url.toString();
-        }
-
+(function() {
+  window.djust = window.djust || {};
+  function safeNavigationTarget(value) {
+    if (typeof value !== "string" || value.length === 0) {
+      if (globalThis.djustDebug) {
+        console.warn("[djust] navigation target rejected (not a non-empty string): %o", value);
+      }
+      return null;
+    }
+    if (value.charAt(0) === "/") {
+      let resolved;
+      try {
+        resolved = new URL(value, window.location.origin);
+      } catch (_e) {
         if (globalThis.djustDebug) {
-            console.warn('[djust] navigation target rejected (scheme %s): %s', url.protocol, value);
+          console.warn("[djust] navigation target rejected (unparseable path): %s", value);
         }
         return null;
+      }
+      if (resolved.origin === window.location.origin) {
+        return resolved.pathname + resolved.search + resolved.hash;
+      }
+      if (globalThis.djustDebug) {
+        console.warn("[djust] navigation target rejected (resolves cross-origin %s): %s", resolved.origin, value);
+      }
+      return null;
     }
-
-    window.djust.safeNavigationTarget = safeNavigationTarget;
-
-    // ------------------------------------------------------------------
-    // Page-shell fallback (#3036)
-    // ------------------------------------------------------------------
-    //
-    // A live navigation swaps only the dj-root, so the document around it (the
-    // <head> stylesheets and scripts, scripts outside the root) stays the
-    // PREVIOUS page's. The server renders the current page's shell fingerprint
-    // into <meta name="djust-page-shell"> and sends the destination's on the
-    // `mount` frame that answers a live_redirect_mount (dj-navigate,
-    // live_redirect, back/forward). When the two differ the destination cannot
-    // render correctly in place, so we reload: history.pushState (or the
-    // popstate itself) already moved the address bar to the destination, so
-    // reloading the current document IS a full load of the destination.
-    //
-    // It must be reload(), not location.replace(location.href): the URL is
-    // already current, and replacing the document with a URL that differs from
-    // the current one only by a fragment is a same-document FRAGMENT
-    // navigation, not a load. With "/x/#sec" nothing would load and the reader
-    // would see the old page under the new URL.
-    //
-    // No loop: only a live_redirect_mount reply carries `page_shell`, and the
-    // load that follows mounts normally. No open redirect: reload() takes no
-    // target, and nothing in the frame is read as one.
-
-    function pageShellMismatch(frame) {
-        if (!frame || typeof frame.page_shell !== 'string' || frame.page_shell === '') return false;
-        const meta = document.querySelector('meta[name="djust-page-shell"]');
-        const current = meta ? meta.getAttribute('content') : null;
-        // A page without a fingerprint (not rendered by djust, or no <head>)
-        // keeps the in-place swap, exactly as before.
-        if (!current) return false;
-        return current !== frame.page_shell;
+    let url;
+    try {
+      url = new URL(value);
+    } catch (_e) {
+      if (globalThis.djustDebug) {
+        console.warn("[djust] navigation target rejected (unparseable): %s", value);
+      }
+      return null;
     }
-
-    // The one place a shell mismatch leaves the page; a seam so jsdom tests can
-    // observe it (jsdom cannot navigate).
-    window.djust._fullPageLoad = function () {
-        window.location.reload();
-    };
-
-    /**
-     * Returns true (and starts a full page load) when ``frame`` is a mount
-     * reply whose page shell differs from the document's. The caller must
-     * then drop the frame instead of applying it.
-     */
-    function fallBackToFullLoadOnShellChange(frame) {
-        if (!frame || frame.type !== 'mount' || !pageShellMismatch(frame)) return false;
-        if (globalThis.djustDebug) {
-            console.log('[djust] page shell differs from the destination, full page load');
-        }
-        window.djust._fullPageLoad();
-        return true;
+    if (url.origin === "null") {
+      if (globalThis.djustDebug) {
+        console.warn("[djust] navigation target rejected (opaque origin): %s", value);
+      }
+      return null;
     }
-
-    window.djust.fallBackToFullLoadOnShellChange = fallBackToFullLoadOnShellChange;
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      return url.toString();
+    }
+    if (globalThis.djustDebug) {
+      console.warn("[djust] navigation target rejected (scheme %s): %s", url.protocol, value);
+    }
+    return null;
+  }
+  window.djust.safeNavigationTarget = safeNavigationTarget;
+  function pageShellMismatch(frame) {
+    if (!frame || typeof frame.page_shell !== "string" || frame.page_shell === "") return false;
+    const meta = document.querySelector('meta[name="djust-page-shell"]');
+    const current = meta ? meta.getAttribute("content") : null;
+    if (!current) return false;
+    return current !== frame.page_shell;
+  }
+  window.djust._fullPageLoad = function() {
+    window.location.reload();
+  };
+  function fallBackToFullLoadOnShellChange(frame) {
+    if (!frame || frame.type !== "mount" || !pageShellMismatch(frame)) return false;
+    if (globalThis.djustDebug) {
+      console.log("[djust] page shell differs from the destination, full page load");
+    }
+    window.djust._fullPageLoad();
+    return true;
+  }
+  window.djust.fallBackToFullLoadOnShellChange = fallBackToFullLoadOnShellChange;
 })();
 
 // ============================================================================
@@ -14576,9 +14480,13 @@ if (!window.djust.teardownInfiniteScroll) window.djust.teardownInfiniteScroll = 
 // into the dialog, so the opener is known only from here. 51-keyboard-nav.js
 // seeds its own tracker with it.
 let _djustOutsideFocus = null;
+window.djust._djustOutsideFocus = null;
 document.addEventListener('focusin', function (e) {
     const el = e.target;
-    if (el && el.closest && !el.closest('[role="dialog"], .dj-modal')) _djustOutsideFocus = el;
+    if (el && el.closest && !el.closest('[role="dialog"], .dj-modal')) {
+        _djustOutsideFocus = el;
+        window.djust._djustOutsideFocus = el;
+    }
 }, true);
 
 // Called by each chunk after its code has run (see build-client.sh).
@@ -17013,139 +16921,73 @@ function _bindModelIn(root) {
 // Export
 window.djust.bindModelElements = bindModelElements;
 } // End of double-load guard
-
-// ============================================================================
-// Flash Messages — Server-to-client transient notifications (put_flash)
-// ============================================================================
-
-(function () {
-
-    const CONTAINER_ID = 'dj-flash-container';
-    const DEFAULT_AUTO_DISMISS = 5000;
-    const REMOVE_TRANSITION_MS = 300;
-
-    /**
-     * Get or create the flash container element.
-     * Returns null if the container doesn't exist in the DOM (tag not used).
-     */
-    function getContainer() {
-        return document.getElementById(CONTAINER_ID);
+(function() {
+  const CONTAINER_ID = "dj-flash-container";
+  const DEFAULT_AUTO_DISMISS = 5e3;
+  const REMOVE_TRANSITION_MS = 300;
+  function getContainer() {
+    return document.getElementById(CONTAINER_ID);
+  }
+  function handleFlash(data) {
+    if (globalThis.djustDebug) console.log("[LiveView] flash: %o", data);
+    if (data.action === "clear") {
+      clearFlash(data.level);
+      return;
     }
-
-    /**
-     * Handle a flash message from the server.
-     *
-     * data.action === 'put':   render a new flash message
-     * data.action === 'clear': remove existing messages (optionally by level)
-     */
-    function handleFlash(data) {
-        if (globalThis.djustDebug) console.log('[LiveView] flash: %o', data);
-
-        if (data.action === 'clear') {
-            clearFlash(data.level);
-            return;
-        }
-
-        if (data.action === 'put') {
-            showFlash(data.level, data.message);
-        }
+    if (data.action === "put") {
+      showFlash(data.level, data.message);
     }
-
-    /**
-     * Render a flash message into the container.
-     */
-    function showFlash(level, message) {
-        const container = getContainer();
-        if (!container) {
-            if (globalThis.djustDebug) console.log('[LiveView] flash: no #dj-flash-container found, skipping');
-            return;
-        }
-
-        const el = document.createElement('div');
-        el.className = 'dj-flash dj-flash-' + level;
-        // One live region per message, its politeness by level. The container is not a live
-        // region: an alert inside a status region leaves the announcement to each screen reader.
-        el.setAttribute('role', level === 'warning' || level === 'error' ? 'alert' : 'status');
-        el.setAttribute('data-dj-flash-level', level);
-        el.textContent = message;
-
-        container.appendChild(el);
-
-        // Auto-dismiss
-        let timeout = parseInt(container.getAttribute('data-dj-auto-dismiss'), 10);
-        if (isNaN(timeout)) {
-            timeout = DEFAULT_AUTO_DISMISS;
-        }
-        if (timeout > 0) {
-            setTimeout(function () {
-                dismissFlash(el);
-            }, timeout);
-        }
+  }
+  function showFlash(level, message) {
+    const container = getContainer();
+    if (!container) {
+      if (globalThis.djustDebug) console.log("[LiveView] flash: no #dj-flash-container found, skipping");
+      return;
     }
-
-    /**
-     * Dismiss a single flash element with a removal animation.
-     */
-    function dismissFlash(el) {
-        if (!el || !el.parentNode) return;
-        el.classList.add('dj-flash-removing');
-        setTimeout(function () {
-            if (el.parentNode) {
-                el.parentNode.removeChild(el);
-            }
-        }, REMOVE_TRANSITION_MS);
+    const el = document.createElement("div");
+    el.className = "dj-flash dj-flash-" + level;
+    el.setAttribute("role", level === "warning" || level === "error" ? "alert" : "status");
+    el.setAttribute("data-dj-flash-level", level);
+    el.textContent = message;
+    container.appendChild(el);
+    let timeout = parseInt(container.getAttribute("data-dj-auto-dismiss") ?? "", 10);
+    if (isNaN(timeout)) {
+      timeout = DEFAULT_AUTO_DISMISS;
     }
-
-    /**
-     * Clear flash messages from the container.
-     * If level is provided, only clear messages with that level.
-     */
-    function clearFlash(level) {
-        const container = getContainer();
-        if (!container) return;
-
-        const selector = level
-            ? '.dj-flash[data-dj-flash-level="' + level + '"]'
-            : '.dj-flash';
-        const elements = container.querySelectorAll(selector);
-        for (let i = 0; i < elements.length; i++) {
-            // eslint-disable-next-line security/detect-object-injection
-            dismissFlash(elements[i]);
-        }
+    if (timeout > 0) {
+      setTimeout(function() {
+        dismissFlash(el);
+      }, timeout);
     }
-
-    // Expose to djust namespace
-    window.djust.flash = {
-        handleFlash: handleFlash,
-        show: showFlash,
-        clear: clearFlash,
-        dismiss: dismissFlash,
-    };
-
+  }
+  function dismissFlash(el) {
+    if (!el || !el.parentNode) return;
+    el.classList.add("dj-flash-removing");
+    setTimeout(function() {
+      if (el.parentNode) {
+        el.parentNode.removeChild(el);
+      }
+    }, REMOVE_TRANSITION_MS);
+  }
+  function clearFlash(level) {
+    const container = getContainer();
+    if (!container) return;
+    const selector = level ? '.dj-flash[data-dj-flash-level="' + level + '"]' : ".dj-flash";
+    const elements = container.querySelectorAll(selector);
+    elements.forEach(function(el) {
+      dismissFlash(el);
+    });
+  }
+  window.djust.flash = {
+    handleFlash,
+    show: showFlash,
+    clear: clearFlash,
+    dismiss: dismissFlash
+  };
 })();
-
-// ============================================================================
-// Page Loading Bar — NProgress-style loading indicator for navigation
-//
-// Lifecycle events:
-//   djust:navigate-start  — dispatched when navigation begins
-//   djust:navigate-end    — dispatched when navigation completes
-//
-// CSS class:
-//   .djust-navigating     — added to [dj-root] during navigation
-//
-// Example (zero-JS page transition):
-//   [dj-root].djust-navigating main {
-//       opacity: 0.3;
-//       transition: opacity 0.15s ease;
-//       pointer-events: none;
-//   }
-// ============================================================================
-
-(function () {
-    // Inject CSS for the loading bar
-    const style = document.createElement('style');
-    style.textContent = `
+(function() {
+  const style = document.createElement("style");
+  style.textContent = `
         #djust-page-loading-bar {
             position: fixed;
             top: 0;
@@ -17157,143 +16999,95 @@ window.djust.bindModelElements = bindModelElements;
             pointer-events: none;
         }
     `;
-    document.head.appendChild(style);
-
-    let barElement = null;
-    let finishTimeout = null;
-
-    function start() {
-        // Clean up any existing bar
-        if (barElement) {
-            barElement.remove();
-            barElement = null;
-        }
-        if (finishTimeout) {
-            clearTimeout(finishTimeout);
-            finishTimeout = null;
-        }
-
-        barElement = document.createElement('div');
-        barElement.id = 'djust-page-loading-bar';
-        barElement.style.width = '0%';
-        barElement.style.opacity = '1';
-        document.body.appendChild(barElement);
-
-        // Animate to 90% (never completes until finish() is called)
-        requestAnimationFrame(() => {
-            if (barElement) {
-                barElement.style.width = '90%';
-            }
-        });
-
-        // Add navigating class to dj-root for CSS-based transitions.
-        // Sticky LiveViews (Phase B): exclude [dj-sticky-root] wrappers
-        // so a sticky child doesn't incorrectly receive the navigating
-        // class — the class is a whole-page transition cue.
-        const root = document.querySelector('[dj-root]:not([dj-sticky-root])') || document.querySelector('[dj-root]');
-        if (root) root.classList.add('djust-navigating');
-
-        // Dispatch lifecycle event
-        document.dispatchEvent(new CustomEvent('djust:navigate-start'));
+  document.head.appendChild(style);
+  let barElement = null;
+  let finishTimeout = null;
+  function start() {
+    if (barElement) {
+      barElement.remove();
+      barElement = null;
     }
-
-    function finish() {
-        if (!barElement) return;
-
-        // Remove navigating class from dj-root (exclude sticky roots,
-        // matching start()).
-        const root = document.querySelector('[dj-root]:not([dj-sticky-root])') || document.querySelector('[dj-root]');
-        if (root) root.classList.remove('djust-navigating');
-
-        // Dispatch lifecycle event
-        document.dispatchEvent(new CustomEvent('djust:navigate-end'));
-
-        // Snap to 100%
-        barElement.style.transition = 'width 0.2s ease, opacity 0.3s ease 0.2s';
-        barElement.style.width = '100%';
-        barElement.style.opacity = '0';
-
-        const bar = barElement;
-        finishTimeout = setTimeout(() => {
-            bar.remove();
-            if (barElement === bar) {
-                barElement = null;
-            }
-            finishTimeout = null;
-        }, 500);
+    if (finishTimeout !== null) {
+      clearTimeout(finishTimeout);
+      finishTimeout = null;
     }
-
-    window.djust.pageLoading = {
-        start: start,
-        finish: finish,
-        enabled: true,
-    };
-
-    // Hook into TurboNav: start bar before navigation
-    window.addEventListener('turbo:before-visit', function () {
-        if (window.djust.pageLoading.enabled) {
-            start();
-        }
+    barElement = document.createElement("div");
+    barElement.id = "djust-page-loading-bar";
+    barElement.style.width = "0%";
+    barElement.style.opacity = "1";
+    document.body.appendChild(barElement);
+    requestAnimationFrame(() => {
+      if (barElement) {
+        barElement.style.width = "90%";
+      }
     });
-
-    // Hook into TurboNav: finish bar after load
-    window.addEventListener('turbo:load', function () {
-        if (window.djust.pageLoading.enabled) {
-            finish();
-        }
-    });
+    const root = document.querySelector("[dj-root]:not([dj-sticky-root])") || document.querySelector("[dj-root]");
+    if (root) root.classList.add("djust-navigating");
+    document.dispatchEvent(new CustomEvent("djust:navigate-start"));
+  }
+  function finish() {
+    if (!barElement) return;
+    const root = document.querySelector("[dj-root]:not([dj-sticky-root])") || document.querySelector("[dj-root]");
+    if (root) root.classList.remove("djust-navigating");
+    document.dispatchEvent(new CustomEvent("djust:navigate-end"));
+    barElement.style.transition = "width 0.2s ease, opacity 0.3s ease 0.2s";
+    barElement.style.width = "100%";
+    barElement.style.opacity = "0";
+    const bar = barElement;
+    finishTimeout = setTimeout(() => {
+      bar.remove();
+      if (barElement === bar) {
+        barElement = null;
+      }
+      finishTimeout = null;
+    }, 500);
+  }
+  const api = {
+    start,
+    finish,
+    enabled: true
+  };
+  window.djust.pageLoading = api;
+  window.addEventListener("turbo:before-visit", function() {
+    if (window.djust.pageLoading.enabled) {
+      start();
+    }
+  });
+  window.addEventListener("turbo:load", function() {
+    if (window.djust.pageLoading.enabled) {
+      finish();
+    }
+  });
 })();
-
-// ============================================================================
-// Page Metadata — Dynamic document title and meta tag updates
-// ============================================================================
-
-(function () {
-
-    // CSS.escape fallback for environments that don't support it (e.g., older browsers).
-    // Called through a wrapper, NOT stored as a detached `CSS.escape` reference:
-    // jsdom >= 30 generates `CSS` from WebIDL and brand-checks the receiver, so a
-    // detached call throws "'escape' called on an object that is not a valid
-    // instance of CSS". Matches `03-websocket.js` and `45-child-view.js`, which
-    // both already call it as a method — this module was the odd one out.
-    const cssEscape = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
-        ? function (s) { return CSS.escape(s); }
-        : function (s) { return String(s).replace(/([^\w-])/g, '\\$1'); };
-
-    /**
-     * Handle a page metadata command from the server.
-     *
-     * data.action === 'title': update document.title
-     * data.action === 'meta':  update or create a <meta> tag
-     */
-    function handlePageMetadata(data) {
-        if (globalThis.djustDebug) console.log('[LiveView] page_metadata: %o', data);
-
-        if (data.action === 'title') {
-            document.title = data.value;
-        } else if (data.action === 'meta') {
-            const name = data.name;
-            // Support both name= and property= attributes (og: and twitter: use property)
-            const isOg = name.indexOf('og:') === 0 || name.indexOf('twitter:') === 0;
-            const attr = isOg ? 'property' : 'name';
-            const selector = 'meta[' + attr + '="' + cssEscape(name) + '"]';
-            let el = document.querySelector(selector);
-            if (el) {
-                el.setAttribute('content', data.content);
-            } else {
-                el = document.createElement('meta');
-                el.setAttribute(attr, name);
-                el.setAttribute('content', data.content);
-                document.head.appendChild(el);
-            }
-        }
+(function() {
+  const cssEscape = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? function(s) {
+    return CSS.escape(s);
+  } : function(s) {
+    return String(s).replace(/([^\w-])/g, "\\$1");
+  };
+  function handlePageMetadata(data) {
+    if (globalThis.djustDebug) console.log("[LiveView] page_metadata: %o", data);
+    if (data.action === "title") {
+      document.title = data.value;
+    } else if (data.action === "meta") {
+      const name = data.name;
+      const isOg = name.indexOf("og:") === 0 || name.indexOf("twitter:") === 0;
+      const attr = isOg ? "property" : "name";
+      const selector = "meta[" + attr + '="' + cssEscape(name) + '"]';
+      let el = document.querySelector(selector);
+      if (el) {
+        el.setAttribute("content", data.content);
+      } else {
+        el = document.createElement("meta");
+        el.setAttribute(attr, name);
+        el.setAttribute("content", data.content);
+        document.head.appendChild(el);
+      }
     }
-
-    // Expose to djust namespace
-    window.djust.pageMetadata = {
-        handlePageMetadata: handlePageMetadata,
-    };
-
+  }
+  window.djust.pageMetadata = {
+    handlePageMetadata
+  };
 })();
 // ============================================================================
 // JS Commands — client-side interpreter + fluent chain API
@@ -17884,50 +17678,20 @@ window.djust.bindModelElements = bindModelElements;
     // Expose the handler for tests and for debug-panel inspection.
     window.djust._execListener = { handleDjustExec: handleDjustExec };
 })();
-// ============================================================================
-// dj-ignore-attrs — Client-owned attributes skipped by VDOM SetAttr patches
-// ============================================================================
-//
-// Mark HTML attributes as client-owned so VDOM SetAttr patches skip them.
-// Essential for browser-native elements (<dialog open>, <details open>) and
-// third-party JS libraries that manage attributes the server doesn't know
-// about.
-//
-// Phoenix 1.1 parity: JS.ignore_attributes/1.
-//
-// Usage (template):
-//   <dialog dj-ignore-attrs="open">
-//   <div dj-ignore-attrs="data-lib-state, aria-expanded">
-//
-// Format: comma-separated attribute names, whitespace-tolerant.
-// ============================================================================
-
 (function initIgnoreAttrs() {
-    globalThis.djust = globalThis.djust || {};
-
-    /**
-     * Return true when the element opts out of SetAttr updates for attrName.
-     *
-     * @param {Element|null} el - DOM element
-     * @param {string} attrName - attribute key to check
-     * @returns {boolean}
-     */
-    globalThis.djust.isIgnoredAttr = function(el, attrName) {
-        if (!el || typeof el.getAttribute !== 'function') return false;
-        const raw = el.getAttribute('dj-ignore-attrs');
-        if (!raw) return false;
-        // Empty attribute name never matches a listed key.
-        if (!attrName) return false;
-        // CSV with whitespace tolerance. Exact match on attribute name.
-        // Empty tokens (from "open,,close" or trailing "open,") are skipped
-        // so they don't accidentally match an empty attribute name.
-        for (const item of raw.split(',')) {
-            const trimmed = item.trim();
-            if (!trimmed) continue;
-            if (trimmed === attrName) return true;
-        }
-        return false;
-    };
+  globalThis.djust = globalThis.djust || {};
+  globalThis.djust.isIgnoredAttr = function(el, attrName) {
+    if (!el || typeof el.getAttribute !== "function") return false;
+    const raw = el.getAttribute("dj-ignore-attrs");
+    if (!raw) return false;
+    if (!attrName) return false;
+    for (const item of raw.split(",")) {
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      if (trimmed === attrName) return true;
+    }
+    return false;
+  };
 })();
 // ============================================================================
 // Colocated JS Hooks — Phoenix 1.1 parity
@@ -18184,79 +17948,61 @@ globalThis.djust.formPolish = {
     _isEnterKey,
     _isEligibleEnterTarget,
 };
-// ============================================================================
-// Deferred-save status (#4164): a nonblocking notice, in every mode
-// ============================================================================
-//
-// A `djust:error` frame that is a deferred state save (code `state_error` or
-// `state_not_restored` with the server's literal `transient: true`) shows a
-// small polite status in the corner instead of an error; a successful render
-// of the same view/target clears it, and so does any other error for it.
-//
-// Split out of 36-error-overlay.js (#4320): this part is core, in every mode,
-// while the DEBUG error overlay is the `error-overlay` client chunk, loaded
-// only when `window.DEBUG_MODE` is true.
-
 (function initSaveStatus() {
-    const STATUS_ID = 'djust-save-status';
-    const saving = new Map();
-
-    function _owner(detail) {
-        return JSON.stringify([
-            typeof detail.view === 'string' ? detail.view : null,
-            typeof detail.target_id === 'string' ? detail.target_id : null,
-        ]);
+  const STATUS_ID = "djust-save-status";
+  const saving = /* @__PURE__ */ new Map();
+  function _owner(detail) {
+    return JSON.stringify([
+      typeof detail.view === "string" ? detail.view : null,
+      typeof detail.target_id === "string" ? detail.target_id : null
+    ]);
+  }
+  function _clearSaving(detail) {
+    const key = _owner(detail);
+    const entry = saving.get(key);
+    if (!entry) return;
+    entry.remove();
+    saving.delete(key);
+    if (!saving.size) document.getElementById(STATUS_ID)?.remove();
+  }
+  function _showSaving(detail) {
+    let status = document.getElementById(STATUS_ID);
+    if (!status) {
+      status = document.createElement("div");
+      status.id = STATUS_ID;
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      status.style.cssText = "position:fixed;bottom:16px;right:16px;z-index:99998;pointer-events:none;padding:12px;background:#1e293b;color:#fff;border-radius:8px;";
+      document.body.appendChild(status);
     }
-
-    function _clearSaving(detail) {
-        const key = _owner(detail);
-        const entry = saving.get(key);
-        if (!entry) return;
-        entry.remove();
-        saving.delete(key);
-        if (!saving.size) document.getElementById(STATUS_ID)?.remove();
+    const key = _owner(detail);
+    let entry = saving.get(key);
+    if (!entry) {
+      entry = document.createElement("div");
+      saving.set(key, entry);
+      status.appendChild(entry);
     }
-
-    function _showSaving(detail) {
-        let status = document.getElementById(STATUS_ID);
-        if (!status) {
-            status = document.createElement('div');
-            status.id = STATUS_ID;
-            status.setAttribute('role', 'status');
-            status.setAttribute('aria-live', 'polite');
-            status.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:99998;' +
-                'pointer-events:none;padding:12px;background:#1e293b;color:#fff;border-radius:8px;';
-            document.body.appendChild(status);
-        }
-        const key = _owner(detail);
-        let entry = saving.get(key);
-        if (!entry) {
-            entry = document.createElement('div');
-            saving.set(key, entry);
-            status.appendChild(entry);
-        }
-        // Only the message, never traceback or HTML. The server's literal
-        // boolean distinguishes a deferred save from a persistent error.
-        entry.textContent = typeof detail.error === 'string' ? detail.error : 'Saving your change…';
+    entry.textContent = typeof detail.error === "string" ? detail.error : "Saving your change\u2026";
+  }
+  function _onError(e) {
+    const detail = e?.detail || {};
+    const notice = detail.code === "state_error" || detail.code === "state_not_restored";
+    if (notice && detail.transient === true) _showSaving(detail);
+    else _clearSaving(detail);
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("djust:error", _onError);
+    window.addEventListener("djust:rendered", (e) => {
+      const detail = e?.detail || {};
+      _clearSaving(detail);
+    });
+    for (const event of ["djust:before-navigate", "pagehide"]) {
+      window.addEventListener(event, () => {
+        saving.clear();
+        document.getElementById(STATUS_ID)?.remove();
+      });
     }
-
-    function _onError(e) {
-        const detail = (e && e.detail) || {};
-        const notice = detail.code === 'state_error' || detail.code === 'state_not_restored';
-        if (notice && detail.transient === true) _showSaving(detail);
-        else _clearSaving(detail);
-    }
-
-    if (typeof window !== 'undefined') {
-        window.addEventListener('djust:error', _onError);
-        window.addEventListener('djust:rendered', e => _clearSaving(e.detail || {}));
-        for (const event of ['djust:before-navigate', 'pagehide']) {
-            window.addEventListener(event, () => {
-                saving.clear();
-                document.getElementById(STATUS_ID)?.remove();
-            });
-        }
-    }
+  }
 })();
 
 // dj-mutation — declarative DOM mutation → server event (v0.6.0)
@@ -18434,211 +18180,137 @@ globalThis.djust.djMutation = {
     _installDjMutationFor,
     _tearDownDjMutation,
 };
-
-// dj-sticky-scroll — auto-scroll preservation (v0.6.0)
-//
-// Keeps a scrollable container pinned to the bottom when new content is
-// appended, but backs off when the user scrolls up to read history.
-// Resumes auto-scroll when the user scrolls back to the bottom.
-//
-// Usage:
-//   <div dj-sticky-scroll style="overflow-y: auto; height: 400px">
-//       {% for msg in messages %}
-//       <div>{{ msg.text }}</div>
-//       {% endfor %}
-//   </div>
-//
-// Use cases: chat messages, log viewers, terminal output, live feeds.
-// Replaces the custom dj-hook authors otherwise wrote with ~30 lines of
-// scroll-position math.
-
-const _djStickyObservers = new WeakMap();
-// 1px tolerance for sub-pixel scroll math (clientHeight and scrollHeight
-// can round differently in some layouts).
-const _STICKY_TOLERANCE = 1;
-
-function _isAtBottom(el) {
+(function() {
+  const _djStickyObservers = /* @__PURE__ */ new WeakMap();
+  const _STICKY_TOLERANCE = 1;
+  function _isAtBottom(el) {
     return el.scrollTop + el.clientHeight >= el.scrollHeight - _STICKY_TOLERANCE;
-}
-
-function _scrollToBottom(el) {
+  }
+  function _scrollToBottom(el) {
     el.scrollTop = el.scrollHeight;
-}
-
-function _installDjStickyScrollFor(el) {
+  }
+  function _installDjStickyScrollFor(el) {
     if (_djStickyObservers.has(el)) return;
-
-    // Seed: assume we start at bottom so the first append scrolls.
-    el._djStickyAtBottom = true;
-    // #881: Deliberately scroll-to-bottom on install regardless of current
-    // position. Matches Phoenix's phx-auto-scroll / Ember's scroll-into-view
-    // behavior — sticky-scroll is an "opt into bottom-pinning" attribute,
-    // and authors typically want the initial view to show the most recent
-    // content (chat, log output).
-    _scrollToBottom(el);
-
+    const target = el;
+    target._djStickyAtBottom = true;
+    _scrollToBottom(target);
     function onScroll() {
-        el._djStickyAtBottom = _isAtBottom(el);
+      target._djStickyAtBottom = _isAtBottom(target);
     }
-    el.addEventListener('scroll', onScroll, { passive: true });
-
-    const observer = new MutationObserver(function () {
-        if (el._djStickyAtBottom) {
-            _scrollToBottom(el);
-        }
+    target.addEventListener("scroll", onScroll, { passive: true });
+    const observer = new MutationObserver(function() {
+      if (target._djStickyAtBottom) {
+        _scrollToBottom(target);
+      }
     });
-    observer.observe(el, { childList: true, characterData: true, subtree: true });
-
-    _djStickyObservers.set(el, { observer: observer, onScroll: onScroll });
-}
-
-function _tearDownDjStickyScroll(el) {
+    observer.observe(target, { childList: true, characterData: true, subtree: true });
+    _djStickyObservers.set(target, { observer, onScroll });
+  }
+  function _tearDownDjStickyScroll(el) {
     const entry = _djStickyObservers.get(el);
     if (!entry) return;
     entry.observer.disconnect();
-    el.removeEventListener('scroll', entry.onScroll);
+    el.removeEventListener("scroll", entry.onScroll);
     _djStickyObservers.delete(el);
     delete el._djStickyAtBottom;
-}
-
-function _installDjStickyScrollObserver() {
-    document.querySelectorAll('[dj-sticky-scroll]').forEach(_installDjStickyScrollFor);
-
-    const rootObserver = new MutationObserver(function (mutations) {
-        mutations.forEach(function (m) {
-            // #879: if the dj-sticky-scroll attribute itself is removed from
-            // an already-observed element, tear down the observer so we
-            // don't leave a stale MutationObserver + scroll listener attached.
-            if (m.type === 'attributes' && m.attributeName === 'dj-sticky-scroll') {
-                const target = m.target;
-                if (target && target.nodeType === 1 && !target.hasAttribute('dj-sticky-scroll')) {
-                    if (_djStickyObservers.has(target)) _tearDownDjStickyScroll(target);
-                }
-                return;
+  }
+  function _installDjStickyScrollObserver() {
+    document.querySelectorAll("[dj-sticky-scroll]").forEach(_installDjStickyScrollFor);
+    const rootObserver = new MutationObserver(function(mutations) {
+      mutations.forEach(function(m) {
+        if (m.type === "attributes" && m.attributeName === "dj-sticky-scroll") {
+          const target = m.target;
+          if (target && target.nodeType === 1 && !target.hasAttribute("dj-sticky-scroll")) {
+            if (_djStickyObservers.has(target)) {
+              _tearDownDjStickyScroll(target);
             }
-            m.addedNodes.forEach(function (node) {
-                if (node.nodeType !== 1) return;
-                if (node.hasAttribute && node.hasAttribute('dj-sticky-scroll')) {
-                    _installDjStickyScrollFor(node);
-                }
-                if (node.querySelectorAll) {
-                    node.querySelectorAll('[dj-sticky-scroll]').forEach(_installDjStickyScrollFor);
-                }
-            });
-            m.removedNodes.forEach(function (node) {
-                if (node.nodeType !== 1) return;
-                if (_djStickyObservers.has(node)) _tearDownDjStickyScroll(node);
-                if (node.querySelectorAll) {
-                    node.querySelectorAll('[dj-sticky-scroll]').forEach(_tearDownDjStickyScroll);
-                }
-            });
+          }
+          return;
+        }
+        m.addedNodes.forEach(function(node) {
+          if (node.nodeType !== 1) return;
+          const el = node;
+          if (typeof el.hasAttribute === "function" && el.hasAttribute("dj-sticky-scroll")) {
+            _installDjStickyScrollFor(el);
+          }
+          if (typeof el.querySelectorAll === "function") {
+            el.querySelectorAll("[dj-sticky-scroll]").forEach(_installDjStickyScrollFor);
+          }
         });
+        m.removedNodes.forEach(function(node) {
+          if (node.nodeType !== 1) return;
+          const el = node;
+          if (_djStickyObservers.has(el)) _tearDownDjStickyScroll(el);
+          if (typeof el.querySelectorAll === "function") {
+            el.querySelectorAll("[dj-sticky-scroll]").forEach(_tearDownDjStickyScroll);
+          }
+        });
+      });
     });
     rootObserver.observe(document.documentElement, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        attributeFilter: ['dj-sticky-scroll'],
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["dj-sticky-scroll"]
     });
-}
-
-if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', _installDjStickyScrollObserver);
+  }
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", _installDjStickyScrollObserver);
     } else {
-        _installDjStickyScrollObserver();
+      _installDjStickyScrollObserver();
     }
-}
-
-globalThis.djust = globalThis.djust || {};
-globalThis.djust.djStickyScroll = {
+  }
+  globalThis.djust = globalThis.djust || {};
+  globalThis.djust.djStickyScroll = {
     _installDjStickyScrollFor,
     _tearDownDjStickyScroll,
-    _isAtBottom,
-};
-
-// dj-layout — runtime layout switching (v0.6.0)
-//
-// Handles the {"type": "layout", "path": ..., "html": ...} WebSocket
-// frame emitted by LayoutMixin.set_layout(). Swaps the document body
-// with the new layout while physically moving the live
-// [dj-root] element into the new layout's
-// root-shaped slot — preserving all inner LiveView state (form values,
-// scroll position, focused element, dj-hook bookkeeping, third-party
-// widget instances hanging off live nodes).
-//
-// Use case: toggling between admin / public layouts, fullscreen mode
-// for editors, minimal layout during onboarding.
-//
-// Known limitations (v1):
-//   - <head> tags are NOT merged. If the new layout needs different
-//     stylesheets or scripts, add them to the original layout's <head>.
-//   - Dispatches djust:layout-changed on document for app-level hooks.
-
-function _findRoot(scope) {
-    // Sticky LiveViews (Phase B): exclude [dj-sticky-root] wrappers so
-    // a sticky child embedded via {% live_render ... sticky=True %}
-    // does not masquerade as the layout root. Sticky subtrees carry
-    // [dj-sticky-root] on their outermost [dj-view]; the parent view's
-    // [dj-root] is always outside of them.
-    return (
-        scope.querySelector('[dj-root]:not([dj-sticky-root])')
-        || scope.querySelector('[dj-root]')
-    );
-}
-
-function _applyLayout(payload) {
+    _isAtBottom
+  };
+})();
+(function() {
+  function _findRoot(scope) {
+    return scope.querySelector("[dj-root]:not([dj-sticky-root])") || scope.querySelector("[dj-root]");
+  }
+  function _applyLayout(payload) {
     const html = payload && payload.html;
-    if (!html || typeof html !== 'string') {
-        if (globalThis.djustDebug) console.warn('[djust:layout] empty html payload; ignoring');
-        return;
+    if (!html || typeof html !== "string") {
+      if (globalThis.djustDebug) console.warn("[djust:layout] empty html payload; ignoring");
+      return;
     }
     let newDoc;
     try {
-        newDoc = new DOMParser().parseFromString(html, 'text/html');
+      newDoc = new DOMParser().parseFromString(html, "text/html");
     } catch (_e) {
-        console.warn('[djust:layout] failed to parse incoming layout HTML');
-        return;
+      console.warn("[djust:layout] failed to parse incoming layout HTML");
+      return;
     }
     const newRoot = _findRoot(newDoc);
     const currentRoot = _findRoot(document);
-    if (!newRoot || !currentRoot) {
-        console.warn(
-            '[djust:layout] could not locate dj-root in ' +
-            (newRoot ? 'current document' : 'incoming layout') + '; ignoring swap'
-        );
-        return;
+    if (!newRoot || !currentRoot || !newRoot.parentNode) {
+      console.warn(
+        "[djust:layout] could not locate dj-root in " + (newRoot ? "current document" : "incoming layout") + "; ignoring swap"
+      );
+      return;
     }
-    // Physically move the current (live) root into the new layout's body
-    // in place of the new layout's root-shaped placeholder. This
-    // preserves every inner DOM node, including focused elements and
-    // third-party-widget references.
     newRoot.parentNode.replaceChild(currentRoot, newRoot);
-    // Swap the live body with the reconstructed body. document.body
-    // adoption is automatic across DOMParser documents in modern
-    // browsers.
     const newBody = newDoc.body;
     if (newBody) {
-        document.body.replaceWith(newBody);
-        // #2058: newBody comes from DOMParser().parseFromString(), which —
-        // like innerHTML / morphChildren — never executes <script> it
-        // contains (same #1848 trap). The "Known limitations" docblock above
-        // already warns heads/scripts aren't merged; back it with a loud
-        // DEBUG-mode console.error.
-        if (window.djust && typeof window.djust._warnDeadScripts === 'function') {
-            window.djust._warnDeadScripts(document.body);
-        }
+      document.body.replaceWith(newBody);
+      if (window.djust && typeof window.djust._warnDeadScripts === "function") {
+        window.djust._warnDeadScripts(document.body);
+      }
     }
-    document.dispatchEvent(new CustomEvent('djust:layout-changed', {
-        detail: { path: payload.path || null },
+    document.dispatchEvent(new CustomEvent("djust:layout-changed", {
+      detail: { path: payload.path || null }
     }));
-}
-
-globalThis.djust = globalThis.djust || {};
-globalThis.djust.djLayout = {
+  }
+  globalThis.djust = globalThis.djust || {};
+  globalThis.djust.djLayout = {
     applyLayout: _applyLayout,
-    _findRoot,
-};
+    _findRoot
+  };
+})();
 
 // 45-child-view.js — Embedded child LiveView dispatch + Sticky LiveView
 // preservation across live_redirect.
@@ -19144,119 +18816,77 @@ globalThis.djust.djLayout = {
         lookupStateForUrl: lookupStateForUrl,
     };
 })();
-/**
- * Hot View Replacement (HVR) — v0.6.1
- *
- * Client-side dev indicator for state-preserving Python reloads. The server
- * broadcasts a ``{type:'hvr-applied'}`` frame after successfully swapping
- * ``__class__`` on the live view instance; the websocket module (03) routes
- * it here to:
- *   1. Dispatch a ``djust:hvr-applied`` CustomEvent on ``document`` so
- *      application code / tests can observe HVR bursts.
- *   2. In DEBUG mode (``globalThis.djustDebug === true``) paint a small
- *      corner toast confirming the reload. Toast auto-dismisses after 3s.
- *
- * Module is development-only in intent — nothing here runs unless the
- * server actually sends an hvr-applied frame, which only happens when
- * ``DEBUG=True`` + ``DJUST_CONFIG["hvr_enabled"]``.
- */
-(function () {
-
-    const djust = (globalThis.djust = globalThis.djust || {});
-
-    /**
-     * Render a short-lived toast confirming HVR applied successfully.
-     * No-op outside debug mode (``globalThis.djustDebug`` falsy).
-     *
-     * @param {object} data - The ``hvr-applied`` message body. Expected
-     *     fields: ``view`` (string), ``version`` (number), ``file`` (string).
-     */
-    function showIndicator(data) {
-        if (!globalThis.djustDebug) return;
+(function() {
+  const djust = globalThis.djust = globalThis.djust || {};
+  function showIndicator(data) {
+    if (!globalThis.djustDebug) return;
+    try {
+      if (!document || !document.body) return;
+      const el = document.createElement("div");
+      el.className = "djust-hvr-toast";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      const view = data && data.view || "(unknown)";
+      const version = data && data.version || 0;
+      el.textContent = "HVR applied: " + view + " (v" + version + ")";
+      el.style.cssText = "position:fixed;bottom:12px;right:12px;background:#22c55e;color:#fff;padding:8px 12px;border-radius:4px;font:14px system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.15);z-index:999999;pointer-events:none;";
+      document.body.appendChild(el);
+      setTimeout(function() {
         try {
-            if (!document || !document.body) return;
-            const el = document.createElement("div");
-            el.className = "djust-hvr-toast";
-            el.setAttribute("role", "status");
-            el.setAttribute("aria-live", "polite");
-            const view = (data && data.view) || "(unknown)";
-            const version = (data && data.version) || 0;
-            el.textContent = "HVR applied: " + view + " (v" + version + ")";
-            el.style.cssText =
-                "position:fixed;bottom:12px;right:12px;" +
-                "background:#22c55e;color:#fff;padding:8px 12px;" +
-                "border-radius:4px;font:14px system-ui,sans-serif;" +
-                "box-shadow:0 2px 8px rgba(0,0,0,.15);z-index:999999;" +
-                "pointer-events:none;";
-            document.body.appendChild(el);
-            setTimeout(function () {
-                try {
-                    el.remove();
-                } catch (err) {
-                    if (globalThis.djustDebug) {
-                        console.warn("[djust.hvr] toast cleanup failed", err);
-                    }
-                }
-            }, 3000);
-        } catch (e) {
-            if (globalThis.djustDebug) {
-                console.warn("[djust.hvr] showIndicator failed", e);
-            }
+          el.remove();
+        } catch (err) {
+          if (globalThis.djustDebug) {
+            console.warn("[djust.hvr] toast cleanup failed", err);
+          }
         }
+      }, 3e3);
+    } catch (e) {
+      if (globalThis.djustDebug) {
+        console.warn("[djust.hvr] showIndicator failed", e);
+      }
     }
-
-    djust.hvr = { showIndicator: showIndicator };
+  }
+  djust.hvr = { showIndicator };
 })();
-// ============================================================================
-// Server Functions — djust.call(viewSlug, funcName, params)
-// ============================================================================
-// Same-origin RPC from the browser to an @server_function method on a
-// LiveView. No re-render, no assigns diff — pure request/response. Rejects
-// with an Error carrying {code, status, details} on non-2xx responses.
-//
-// CSRF: window.djust.csrfToken() (00-namespace.js), shared with the
-// HTTP event fallback in src/11-event-handler.js.
-
-(function () {
-    function _csrf() {
-        return window.djust.csrfToken();
+(function() {
+  function _csrf() {
+    return window.djust.csrfToken();
+  }
+  async function call(viewSlug, funcName, params) {
+    if (!viewSlug || !funcName) {
+      throw new Error("djust.call requires (viewSlug, funcName)");
     }
-
-    async function call(viewSlug, funcName, params) {
-        if (!viewSlug || !funcName) {
-            throw new Error('djust.call requires (viewSlug, funcName)');
-        }
-        // #987: resolve the URL prefix through djust.apiUrl() so
-        // FORCE_SCRIPT_NAME / api_patterns(prefix=...) sub-path deploys
-        // work. djust.apiPrefix is set at bootstrap from the
-        // {% djust_client_config %} meta tag (see 00-namespace.js).
-        const url = window.djust.apiUrl(
-            'call/' + encodeURIComponent(viewSlug) + '/' + encodeURIComponent(funcName) + '/'
-        );
-        const resp = await fetch(url, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRFToken': _csrf(),
-                'X-Requested-With': 'XMLHttpRequest',
-            },
-            body: JSON.stringify({ params: params || {} }),
-        });
-        let data = {};
-        try { data = await resp.json(); } catch (_) { /* empty / non-json */ }
-        if (!resp.ok) {
-            const err = new Error(data.message || ('djust.call failed: ' + resp.status));
-            err.code = data.error || 'http_error';
-            err.status = resp.status;
-            err.details = data.details;
-            throw err;
-        }
-        return data.result;
+    const url = window.djust.apiUrl(
+      "call/" + encodeURIComponent(viewSlug) + "/" + encodeURIComponent(funcName) + "/"
+    );
+    const resp = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": _csrf(),
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      body: JSON.stringify({ params: params || {} })
+    });
+    let data = {};
+    try {
+      data = await resp.json();
+    } catch (_) {
     }
-
-    window.djust = window.djust || {};
-    window.djust.call = call;
+    if (!resp.ok) {
+      const err = new Error(
+        data.message || "djust.call failed: " + resp.status
+      );
+      err.code = data.error || "http_error";
+      err.status = resp.status;
+      err.details = data.details;
+      throw err;
+    }
+    return data.result;
+  }
+  window.djust = window.djust || {};
+  window.djust.call = call;
 })();
 // ============================================================================
 // {% dj_activity %} — activity visibility tracker (v0.7.0)
@@ -19420,70 +19050,30 @@ globalThis.djust.djLayout = {
     };
     window.djust.activityVisible = activityVisible;
 })();
-// 50-lazy-fill.js — v0.9.0 PR-B (#1043, ADR-015): client-side reception
-// for `{% live_render lazy=True %}` chunks.
-//
-// Wire format from the server:
-//
-//   <dj-lazy-slot data-id="X" data-trigger="flush"></dj-lazy-slot>     // shell chunk
-//   ...rest of body, </body></html>...                                  // body close
-//   <template id="djl-fill-X" data-target="X" data-status="ok">
-//       <div dj-view data-djust-embedded="X">...rendered child...</div>
-//   </template>
-//   <script>window.djust&&window.djust.lazyFill&&window.djust.lazyFill("X")</script>
-//
-// The browser parses each chunk as it streams in. Templates are
-// inert-by-spec; the inline <script> after each fills runs at parse
-// time and calls into this module to swap the slot.
-//
-// `data-trigger="visible"` defers the actual replaceWith until the
-// slot enters the viewport — useful for below-fold lazy content where
-// the user may never scroll to it.
-//
-// Status="error" / "timeout" wraps the fill in `<dj-error
-// aria-live="polite">` for screen-reader announcement.
-
-(function () {
-
-
-  if (!window.djust) window.djust = {};
-
-  // Re-bind dj-* events on a freshly-inserted subtree. djust's
-  // standard post-mutation reinit hook lives at window.djustReinit
-  // when registered; if absent, slot-fills still work but events on
-  // the new subtree won't bind until the next full reinit.
+(function() {
+  if (!window.djust) {
+    window.djust = {};
+  }
   function _reinitAfterFill() {
     try {
-      if (typeof window.djustReinit === 'function') window.djustReinit();
+      if (typeof window.djustReinit === "function") window.djustReinit();
     } catch (e) {
-      if (window.djustDebug) console.warn('[lazy-fill] djustReinit threw', e);
+      if (window.djustDebug) console.warn("[lazy-fill] djustReinit threw", e);
     }
   }
-
-  // #2058: scan a not-yet-attached clone for classic <script> tags before
-  // it's spliced into the live DOM. `<template>` content is inert-by-spec
-  // (see the module docblock above), and cloneNode() does not change that —
-  // a <script> inside a lazy-render chunk is silently dead exactly like
-  // #1848. Loud DEBUG-mode warning.
   function _warnDeadScriptsInClone(node) {
-    if (window.djust && typeof window.djust._warnDeadScripts === 'function') {
+    if (window.djust && typeof window.djust._warnDeadScripts === "function") {
       window.djust._warnDeadScripts(node);
     }
   }
-
   function _replaceSlot(slot, tpl, status) {
-    if (status === 'ok') {
-      // tpl.content is a DocumentFragment; cloneNode keeps the template
-      // intact for double-fire idempotency.
+    if (status === "ok") {
       const clone = tpl.content.cloneNode(true);
       _warnDeadScriptsInClone(clone);
       slot.replaceWith(clone);
     } else {
-      // error / timeout — wrap in <dj-error aria-live="polite"> so
-      // screen readers announce. Custom element name is treated as
-      // HTMLUnknownElement which is fine for layout-only purposes.
-      const err = document.createElement('dj-error');
-      err.setAttribute('aria-live', 'polite');
+      const err = document.createElement("dj-error");
+      err.setAttribute("aria-live", "polite");
       const clone = tpl.content.cloneNode(true);
       _warnDeadScriptsInClone(clone);
       err.appendChild(clone);
@@ -19492,80 +19082,50 @@ globalThis.djust.djLayout = {
     tpl.remove();
     _reinitAfterFill();
   }
-
-  /**
-   * Replace the `<dj-lazy-slot data-id="X">` placeholder with the
-   * contents of `<template id="djl-fill-X">`. Idempotent — second call
-   * for the same slot id is a no-op.
-   *
-   * Called by the inline activator script the server emits after each
-   * fill chunk, AND by the auto-scan on DOMContentLoaded for templates
-   * that arrived before this module loaded.
-   */
   window.djust.lazyFill = function lazyFill(slotId) {
-    const tpl = document.getElementById('djl-fill-' + slotId);
-    if (!tpl || tpl.tagName !== 'TEMPLATE') {
-      // Already filled (template removed) OR the template arrived
-      // before this module loaded — auto-scan will retry.
+    const rawTpl = document.getElementById("djl-fill-" + slotId);
+    if (!rawTpl || rawTpl.tagName !== "TEMPLATE") {
       return;
     }
-
-    const slot = document.querySelector(
-      'dj-lazy-slot[data-id="' + (window.CSS && window.CSS.escape ? window.CSS.escape(slotId) : slotId) + '"]'
-    );
+    const tpl = rawTpl;
+    const escapedId = window.CSS && typeof window.CSS.escape === "function" ? window.CSS.escape(slotId) : slotId;
+    const slot = document.querySelector('dj-lazy-slot[data-id="' + escapedId + '"]');
     if (!slot) {
-      // The fill chunk arrived but the slot was never in the DOM
-      // (template-author error) or was removed by user JS. Drop the
-      // template so a future call doesn't see stale state.
       tpl.remove();
       if (window.djustDebug) {
-        console.warn('[lazy-fill] no slot found for id %s', slotId);
+        console.warn("[lazy-fill] no slot found for id %s", slotId);
       }
       return;
     }
-
-    const status = (tpl.dataset && tpl.dataset.status) || 'ok';
-    const trigger = (slot.dataset && slot.dataset.trigger) || 'flush';
-
-    if (trigger === 'visible' && 'IntersectionObserver' in window) {
+    const status = tpl.dataset && tpl.dataset.status || "ok";
+    const trigger = slot.dataset && slot.dataset.trigger || "flush";
+    if (trigger === "visible" && "IntersectionObserver" in window) {
       const io = new IntersectionObserver(
-        function (entries) {
-          for (let i = 0; i < entries.length; i++) {
-            // eslint-disable-next-line security/detect-object-injection
-            if (entries[i].isIntersecting) {
+        function(entries) {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
               _replaceSlot(slot, tpl, status);
               io.disconnect();
               return;
             }
           }
         },
-        { rootMargin: '50px' }
+        { rootMargin: "50px" }
       );
       io.observe(slot);
       return;
     }
-
-    // Default flush trigger OR visible-trigger fallback when
-    // IntersectionObserver is unavailable.
     _replaceSlot(slot, tpl, status);
   };
-
-  // Auto-scan: catch templates that landed before this module
-  // initialized. Race scenarios: (1) the module is at slot 50, late
-  // in the bundle; (2) the inline activator <script> runs before
-  // window.djust.lazyFill is defined when the bundle loads
-  // asynchronously.
   function _autoFillOnDOMReady() {
     const tpls = document.querySelectorAll('template[id^="djl-fill-"]');
-    for (let i = 0; i < tpls.length; i++) {
-      // eslint-disable-next-line security/detect-object-injection
-      const slotId = tpls[i].id.slice('djl-fill-'.length);
+    tpls.forEach(function(el) {
+      const slotId = el.id.slice("djl-fill-".length);
       window.djust.lazyFill(slotId);
-    }
+    });
   }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', _autoFillOnDOMReady);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", _autoFillOnDOMReady);
   } else {
     _autoFillOnDOMReady();
   }
@@ -19626,99 +19186,65 @@ globalThis.djust.djLayout = {
         document.addEventListener('DOMContentLoaded', startAudioLoader, { once: true });
     } else { startAudioLoader(); }
 })();
-// ============================================================================
-// Online / offline body classes — dj-offline-hide / -show / -disable (#3041)
-// and the {% djust_offline_indicator %} text and status class (#3051)
-// ============================================================================
-// `{% djust_pwa_head %}` and `{% djust_offline_styles %}` emit CSS keyed on
-// `body.djust-online` / `body.djust-offline`:
-//
-//     body.djust-offline [dj-offline-hide],
-//     body:not(.djust-online) [dj-offline-hide] { display: none !important }
-//
-// Nothing set those classes after the unbundled pwa.js was removed (#2659),
-// so `body:not(.djust-online)` always matched: dj-offline-hide elements were
-// always hidden, dj-offline-disable always disabled, dj-offline-show never
-// shown. This module sets them from `navigator.onLine` at startup and keeps
-// them current from the window `online` / `offline` events.
-//
-// It also keeps every `.djust-offline-indicator` in step (#3051): the
-// indicator's `.djust-indicator-text` takes `data-online-text` /
-// `data-offline-text`, and the element carries the classes named in
-// `data-online-class` or `data-offline-class`. Visibility stays in CSS (the
-// `dj-offline-show` / `dj-offline-hide` rules); this only swaps text and class.
-//
-// Browser network state only: a WebSocket reconnect is not "offline" (the
-// HTTP fallback still works), so the socket state does not drive these.
-
-(function () {
-    // Last known state. `navigator.onLine === false` is the only reliable
-    // signal; anything else (true, or no navigator) counts as online.
-    let _online = !(typeof navigator !== 'undefined' && navigator.onLine === false);
-
-    // Never toggle the class the indicator is found by, or a state switch
-    // could drop it and the indicator would stop updating.
-    function _classList(value) {
-        return (value || '').split(/\s+/).filter(function (c) {
-            return c && c !== 'djust-offline-indicator';
-        });
+(function() {
+  let _online = !(typeof navigator !== "undefined" && navigator.onLine === false);
+  function _classList(value) {
+    return (value || "").split(/\s+/).filter(function(c) {
+      return Boolean(c) && c !== "djust-offline-indicator";
+    });
+  }
+  function _syncIndicator(el) {
+    const onClasses = _classList(el.getAttribute("data-online-class"));
+    const offClasses = _classList(el.getAttribute("data-offline-class"));
+    const remove = _online ? offClasses : onClasses;
+    const add = _online ? onClasses : offClasses;
+    remove.forEach(function(c) {
+      el.classList.remove(c);
+    });
+    add.forEach(function(c) {
+      el.classList.add(c);
+    });
+    const attr = _online ? "data-online-text" : "data-offline-text";
+    const text = el.querySelector(".djust-indicator-text");
+    if (text && el.hasAttribute(attr)) {
+      const value = el.getAttribute(attr);
+      if (text.textContent !== value) text.textContent = value;
     }
-
-    function _syncIndicator(el) {
-        const onClasses = _classList(el.getAttribute('data-online-class'));
-        const offClasses = _classList(el.getAttribute('data-offline-class'));
-        // Remove the other state's classes first, then add this state's, so a
-        // class named in both lists stays on.
-        const remove = _online ? offClasses : onClasses;
-        const add = _online ? onClasses : offClasses;
-        remove.forEach(function (c) { el.classList.remove(c); });
-        add.forEach(function (c) { el.classList.add(c); });
-
-        const attr = _online ? 'data-online-text' : 'data-offline-text';
-        const text = el.querySelector('.djust-indicator-text');
-        if (text && el.hasAttribute(attr)) {
-            const value = el.getAttribute(attr);
-            if (text.textContent !== value) text.textContent = value;
-        }
+  }
+  function _syncIndicators(scope) {
+    const root = scope || document;
+    if (!root || typeof root.querySelectorAll !== "function") return;
+    const maybeEl = root;
+    if (maybeEl.classList && maybeEl.classList.contains("djust-offline-indicator")) {
+      _syncIndicator(root);
     }
-
-    function _syncIndicators(scope) {
-        const root = scope || document;
-        if (!root || typeof root.querySelectorAll !== 'function') return;
-        if (root.classList && root.classList.contains('djust-offline-indicator')) {
-            _syncIndicator(root);
-        }
-        root.querySelectorAll('.djust-offline-indicator').forEach(_syncIndicator);
-    }
-
-    function _apply() {
-        const body = document.body;
-        if (!body) return;
-        body.classList.toggle('djust-online', _online);
-        body.classList.toggle('djust-offline', !_online);
-        _syncIndicators(document);
-    }
-
-    function _set(online) {
-        _online = online;
-        _apply();
-    }
-
-    // reinitAfterDOMUpdate (09-event-binding.js) calls this after every DOM
-    // update, so an indicator that a patch or a navigation inserts shows the
-    // current state rather than the server-rendered default.
-    window.djust._syncOfflineIndicators = _syncIndicators;
-
-    window.addEventListener('online', function () { _set(true); });
-    window.addEventListener('offline', function () { _set(false); });
-    // A layout switch replaces <body> (40-dj-layout.js); re-stamp the new one.
-    document.addEventListener('djust:layout-changed', _apply);
-
-    if (document.body) {
-        _apply();
-    } else {
-        document.addEventListener('DOMContentLoaded', _apply, { once: true });
-    }
+    root.querySelectorAll(".djust-offline-indicator").forEach(_syncIndicator);
+  }
+  function _apply() {
+    const body = document.body;
+    if (!body) return;
+    body.classList.toggle("djust-online", _online);
+    body.classList.toggle("djust-offline", !_online);
+    _syncIndicators(document);
+  }
+  function _set(online) {
+    _online = online;
+    _apply();
+  }
+  window.djust = window.djust || {};
+  window.djust._syncOfflineIndicators = _syncIndicators;
+  window.addEventListener("online", function() {
+    _set(true);
+  });
+  window.addEventListener("offline", function() {
+    _set(false);
+  });
+  document.addEventListener("djust:layout-changed", _apply);
+  if (document.body) {
+    _apply();
+  } else {
+    document.addEventListener("DOMContentLoaded", _apply, { once: true });
+  }
 })();
 // ADR-045: app-authored local state and presentation-only bindings.
 (function () {

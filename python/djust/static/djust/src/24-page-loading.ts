@@ -1,4 +1,3 @@
-
 // ============================================================================
 // Page Loading Bar — NProgress-style loading indicator for navigation
 //
@@ -17,6 +16,8 @@
 //   }
 // ============================================================================
 
+import type { DjustPageLoadingApi } from './types.ts';
+
 (function () {
     // Inject CSS for the loading bar
     const style = document.createElement('style');
@@ -34,16 +35,16 @@
     `;
     document.head.appendChild(style);
 
-    let barElement = null;
-    let finishTimeout = null;
+    let barElement: HTMLDivElement | null = null;
+    let finishTimeout: ReturnType<typeof setTimeout> | null = null;
 
-    function start() {
+    function start(): void {
         // Clean up any existing bar
         if (barElement) {
             barElement.remove();
             barElement = null;
         }
-        if (finishTimeout) {
+        if (finishTimeout !== null) {
             clearTimeout(finishTimeout);
             finishTimeout = null;
         }
@@ -72,7 +73,7 @@
         document.dispatchEvent(new CustomEvent('djust:navigate-start'));
     }
 
-    function finish() {
+    function finish(): void {
         if (!barElement) return;
 
         // Remove navigating class from dj-root (exclude sticky roots,
@@ -98,11 +99,12 @@
         }, 500);
     }
 
-    window.djust.pageLoading = {
+    const api: DjustPageLoadingApi = {
         start: start,
         finish: finish,
         enabled: true,
     };
+    window.djust.pageLoading = api;
 
     // Hook into TurboNav: start bar before navigation
     window.addEventListener('turbo:before-visit', function () {

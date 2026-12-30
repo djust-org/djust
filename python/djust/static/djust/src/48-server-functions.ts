@@ -8,12 +8,22 @@
 // CSRF: window.djust.csrfToken() (00-namespace.js), shared with the
 // HTTP event fallback in src/11-event-handler.js.
 
+import type {
+    DjustInternalNamespace,
+    DjustServerFunctionError,
+    DjustServerFunctionResponse,
+} from './types.ts';
+
 (function () {
-    function _csrf() {
+    function _csrf(): string {
         return window.djust.csrfToken();
     }
 
-    async function call(viewSlug, funcName, params) {
+    async function call(
+        viewSlug: string,
+        funcName: string,
+        params?: Record<string, unknown>,
+    ): Promise<unknown> {
         if (!viewSlug || !funcName) {
             throw new Error('djust.call requires (viewSlug, funcName)');
         }
@@ -34,10 +44,16 @@
             },
             body: JSON.stringify({ params: params || {} }),
         });
-        let data = {};
-        try { data = await resp.json(); } catch (_) { /* empty / non-json */ }
+        let data: DjustServerFunctionResponse = {};
+        try {
+            data = (await resp.json()) as DjustServerFunctionResponse;
+        } catch (_) {
+            /* empty / non-json */
+        }
         if (!resp.ok) {
-            const err = new Error(data.message || ('djust.call failed: ' + resp.status));
+            const err: DjustServerFunctionError = new Error(
+                data.message || ('djust.call failed: ' + resp.status)
+            );
             err.code = data.error || 'http_error';
             err.status = resp.status;
             err.details = data.details;
@@ -46,6 +62,6 @@
         return data.result;
     }
 
-    window.djust = window.djust || {};
+    window.djust = window.djust || ({} as DjustInternalNamespace & Record<string, unknown>);
     window.djust.call = call;
 })();

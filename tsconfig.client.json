@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noEmit": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": [
+    "python/djust/static/djust/src/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "python/djust/static/djust/chunks",
+    "python/djust/static/djust/client.js",
+    "python/djust/static/djust/client-core.js"
+  ]
+}

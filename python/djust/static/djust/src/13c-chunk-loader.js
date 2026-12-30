@@ -418,9 +418,13 @@ if (!window.djust.teardownInfiniteScroll) window.djust.teardownInfiniteScroll = 
 // into the dialog, so the opener is known only from here. 51-keyboard-nav.js
 // seeds its own tracker with it.
 let _djustOutsideFocus = null;
+window.djust._djustOutsideFocus = null;
 document.addEventListener('focusin', function (e) {
     const el = e.target;
-    if (el && el.closest && !el.closest('[role="dialog"], .dj-modal')) _djustOutsideFocus = el;
+    if (el && el.closest && !el.closest('[role="dialog"], .dj-modal')) {
+        _djustOutsideFocus = el;
+        window.djust._djustOutsideFocus = el;
+    }
 }, true);
 
 // Called by each chunk after its code has run (see build-client.sh).

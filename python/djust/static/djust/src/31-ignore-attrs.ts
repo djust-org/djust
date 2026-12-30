@@ -16,17 +16,15 @@
 // Format: comma-separated attribute names, whitespace-tolerant.
 // ============================================================================
 
+import type { DjustInternalNamespace } from './types.ts';
+
 (function initIgnoreAttrs() {
-    globalThis.djust = globalThis.djust || {};
+    globalThis.djust = globalThis.djust || ({} as DjustInternalNamespace & Record<string, unknown>);
 
     /**
      * Return true when the element opts out of SetAttr updates for attrName.
-     *
-     * @param {Element|null} el - DOM element
-     * @param {string} attrName - attribute key to check
-     * @returns {boolean}
      */
-    globalThis.djust.isIgnoredAttr = function(el, attrName) {
+    globalThis.djust.isIgnoredAttr = function (el: Element | null | undefined, attrName: string): boolean {
         if (!el || typeof el.getAttribute !== 'function') return false;
         const raw = el.getAttribute('dj-ignore-attrs');
         if (!raw) return false;

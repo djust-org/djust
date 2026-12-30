@@ -84,11 +84,8 @@ def test_full_bundle_setting_injects_client_min_js_without_chunks(full_bundle):
 
 
 def test_chunk_list_matches_the_build_and_the_loader():
-    build = (ROOT / "scripts/build-client.sh").read_text()
-    spec_block = build[
-        build.index("CHUNK_SPECS=(") : build.index(")", build.index("CHUNK_SPECS=("))
-    ]
-    built = re.findall(r'^\s+"([\w-]+)\|', spec_block, re.MULTILINE)
+    manifest_ts = (STATIC / "src/chunk-manifest.ts").read_text()
+    built = re.findall(r"name:\s*'([\w-]+)'", manifest_ts)
     assert sorted(built) == sorted(CLIENT_CHUNKS)
 
     loader = (STATIC / "src/13c-chunk-loader.js").read_text()

@@ -30,6 +30,24 @@ djust injects its client runtime into every LiveView page; you never add a
 `client-sizes.json` (next to the bundles) lists the current gzipped size of the
 core, the full bundle and every chunk; `make sizes` prints them.
 
+## Build pipeline (TypeScript + esbuild)
+
+The client bundles are compiled from `python/djust/static/djust/src/` by
+`scripts/build-client.mjs` (invoked via `npm run build:client`, `make build-js`,
+or `bash scripts/build-client.sh`):
+
+- **TypeScript type checking:** `npm run typecheck` runs `tsc --noEmit -p tsconfig.client.json`
+  across the internal runtime types (`src/types.ts`), the typed chunk manifest
+  (`src/chunk-manifest.ts`), migrated `.ts` client modules, and the shipped
+  public `djust.d.ts` declarations.
+- **esbuild compilation + AST chunk scoping:** `.ts` modules compile via
+  `esbuild` to ES2022, and chunk core-scope bindings are rewritten via an
+  Acorn AST scope-aware transform rather than regexes.
+- **Production minification:** `esbuild` syntax optimization + Terser
+  multi-pass mangling emits deterministic `.min.js`, `.min.js.gz`, `.min.js.br`,
+  and local `.min.js.map` source maps (without `sourceMappingURL` comments so
+  `ManifestStaticFilesStorage` never fails `collectstatic`).
+
 ## How loading works
 
 When the page loads, the core scans the document for the attributes above. If

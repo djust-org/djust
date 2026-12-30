@@ -25,7 +25,7 @@ import { dirname, resolve } from 'path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(__dirname, '../../python/djust/static/djust/src');
 
-const safeNavSrc = readScript(resolve(SRC, '02b-safe-nav.js'));
+const safeNavSrc = readScript(resolve(SRC, '02b-safe-nav.ts'));
 const navSrc = readScript(resolve(SRC, '18-navigation.js'));
 const sseSrc = readScript(resolve(SRC, '03b-sse.js'));
 const frameDispatchSrc = readScript(resolve(SRC, '02c-frame-dispatch.js'));

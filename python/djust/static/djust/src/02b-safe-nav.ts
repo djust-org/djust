@@ -1,4 +1,3 @@
-
 // ============================================================================
 // Safe navigation target validation (security finding #16)
 // ============================================================================
@@ -34,10 +33,12 @@
 // `window.djust.*` member assignment so cross-module callers reach it by member
 // access (minification- and cross-IIFE-lint safe).
 
-(function () {
-    window.djust = window.djust || {};
+import type { DjustInternalNamespace } from './types.ts';
 
-    function safeNavigationTarget(value) {
+(function () {
+    window.djust = window.djust || ({} as DjustInternalNamespace & Record<string, unknown>);
+
+    function safeNavigationTarget(value: unknown): string | null {
         // Reject empty / non-string up front.
         if (typeof value !== 'string' || value.length === 0) {
             if (globalThis.djustDebug) {
@@ -55,7 +56,7 @@
         // (#1825 — validate AFTER normalize): resolve against our own origin
         // and accept ONLY if the result is genuinely same-origin.
         if (value.charAt(0) === '/') {
-            let resolved;
+            let resolved: URL;
             try {
                 resolved = new URL(value, window.location.origin);
             } catch (_e) {
@@ -77,7 +78,7 @@
         // Absolute URL: parse and allow only http:/https:. new URL() throws on
         // unparseable input; javascript:/data:/blob:/file:/vbscript: parse but
         // yield a disallowed protocol and/or an opaque ('null') origin.
-        let url;
+        let url: URL;
         try {
             url = new URL(value);
         } catch (_e) {
@@ -133,7 +134,7 @@
     // load that follows mounts normally. No open redirect: reload() takes no
     // target, and nothing in the frame is read as one.
 
-    function pageShellMismatch(frame) {
+    function pageShellMismatch(frame: { type?: string; page_shell?: unknown } | null | undefined): boolean {
         if (!frame || typeof frame.page_shell !== 'string' || frame.page_shell === '') return false;
         const meta = document.querySelector('meta[name="djust-page-shell"]');
         const current = meta ? meta.getAttribute('content') : null;
@@ -154,7 +155,9 @@
      * reply whose page shell differs from the document's. The caller must
      * then drop the frame instead of applying it.
      */
-    function fallBackToFullLoadOnShellChange(frame) {
+    function fallBackToFullLoadOnShellChange(
+        frame: { type?: string; page_shell?: unknown } | null | undefined,
+    ): boolean {
         if (!frame || frame.type !== 'mount' || !pageShellMismatch(frame)) return false;
         if (globalThis.djustDebug) {
             console.log('[djust] page shell differs from the destination, full page load');

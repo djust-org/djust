@@ -1,7 +1,8 @@
-
 // ============================================================================
 // Page Metadata — Dynamic document title and meta tag updates
 // ============================================================================
+
+import type { DjustPageMetadataPayload } from './types.ts';
 
 (function () {
 
@@ -11,9 +12,10 @@
     // detached call throws "'escape' called on an object that is not a valid
     // instance of CSS". Matches `03-websocket.js` and `45-child-view.js`, which
     // both already call it as a method — this module was the odd one out.
-    const cssEscape = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
-        ? function (s) { return CSS.escape(s); }
-        : function (s) { return String(s).replace(/([^\w-])/g, '\\$1'); };
+    const cssEscape: (s: string) => string =
+        (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+            ? function (s: string): string { return CSS.escape(s); }
+            : function (s: string): string { return String(s).replace(/([^\w-])/g, '\\$1'); };
 
     /**
      * Handle a page metadata command from the server.
@@ -21,7 +23,7 @@
      * data.action === 'title': update document.title
      * data.action === 'meta':  update or create a <meta> tag
      */
-    function handlePageMetadata(data) {
+    function handlePageMetadata(data: DjustPageMetadataPayload): void {
         if (globalThis.djustDebug) console.log('[LiveView] page_metadata: %o', data);
 
         if (data.action === 'title') {

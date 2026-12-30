@@ -4,6 +4,8 @@
   "description": "Blazing fast reactive server-side rendering for Django, powered by Rust",
   "type": "module",
   "scripts": {
+    "build:client": "node scripts/build-client.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.client.json && tsc --noEmit --strict --target ES2022 --lib ES2022,DOM,DOM.Iterable python/djust/static/djust/djust.d.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
@@ -18,12 +20,14 @@
     "@vitest/istanbul-lib-source-maps": "^2.1.2",
     "@vitest/ui": "^5.1.2",
     "chart.js": "4.6.3",
+    "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-security": "^4.2.1",
     "happy-dom": "^21.0.4",
     "jsdom": "^31.3.0",
     "magic-string": "^1.5.1",
     "terser": "^5.51.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "overrides": {

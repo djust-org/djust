@@ -1,42 +1,80 @@
 /**
- * #1676 — guard the minified bundle against terser-mangle × IIFE cross-module
- * reference breakage (`Uncaught ReferenceError: ie is not defined` in
+ * #1676 / #4526 — guard the minified bundles against cross-module mangling
+ * ReferenceErrors (`Uncaught ReferenceError: ie is not defined` in
  * client.min.js, production-only).
  *
- * ROOT CAUSE: after the #1635 single-IIFE wrap, terser `--mangle` could rename a
- * cross-module function declaration (`applyPatches` → `ie`) and relocate it so a
- * caller's `await ie(...)` no longer resolved → ReferenceError, crashing the
- * minified client (the unminified bundle resolves via the shared outer-IIFE
- * scope, so the unit suite never caught it). FIX: `--keep-fnames` in
- * `scripts/build-client.sh` — function names are preserved through mangling, so
- * no cross-module reference can be renamed out of scope. Terser-version
- * independent and covers the whole class (every cross-module function), unlike
- * namespacing individual call sites.
+ * Historically (#1676), terser `--keep-fnames` worked around cross-module
+ * mangling breaks caused by bare cross-IIFE references. With the TypeScript +
+ * esbuild pipeline (#4526) and the #1706/#1716 cross-IIFE static guard, global
+ * `--keep-fnames` is no longer needed (saving ~4 KB gzipped on core and ~5 KB
+ * gzipped on full). Instead, this test enforces TWO stronger invariants across
+ * BOTH `client.min.js` and `client-core.min.js`:
  *
- * REPRODUCTION NOTE: the crash is browser-runtime / terser-version specific and
- * does NOT reproduce under jsdom/Node V8 (the IIFE-hoisted mangled declaration
- * resolves at the call site there) — a behavioral jsdom test is tautological
- * (it passes on the broken bundle too; verified via gate-off). The reporter has
- * a bit-exact prod console repro. So this is a STRUCTURAL guard on the fix,
- * non-tautological: revert `--keep-fnames`, rebuild → `applyPatches` mangles to
- * `ie` and both assertions fail (verified).
+ *   1. Structural: ESLint `no-undef` finds ZERO unbound/free identifiers in
+ *      the minified output (catches ANY mangled or relocated symbol reference,
+ *      not just `applyPatches`).
+ *   2. Behavioral: executing the real minified bundles in JSDOM exposes a
+ *      working `window.djust.applyPatches` function (and `_applyPatches` alias)
+ *      without throwing ReferenceError.
  */
 
 import { describe, it, expect } from 'vitest';
+import { JSDOM } from 'jsdom';
+import { Linter } from 'eslint';
 import fs from 'fs';
 
-const MIN = fs.readFileSync('./python/djust/static/djust/client.min.js', 'utf-8');
+const FULL_MIN = fs.readFileSync('./python/djust/static/djust/client.min.js', 'utf-8');
+const CORE_MIN = fs.readFileSync('./python/djust/static/djust/client-core.min.js', 'utf-8');
 
-describe('minified bundle: cross-module function names preserved (#1676)', () => {
-    it('preserves the applyPatches function name (--keep-fnames active)', () => {
-        // Gate-off: drop `--keep-fnames` from build-client.sh + rebuild →
-        // `applyPatches` mangles to a 2-char name (`ie`) → this fails.
-        expect(MIN).toMatch(/function applyPatches\(/);
-    });
+function getBrowserGlobals() {
+    const { window } = new JSDOM('', { url: 'http://localhost/' });
+    const globals = {};
+    for (let o = window; o; o = Object.getPrototypeOf(o)) {
+        for (const k of Object.getOwnPropertyNames(o)) globals[k] = 'readonly';
+    }
+    for (const k of Object.getOwnPropertyNames(globalThis)) globals[k] = 'readonly';
+    for (const k of [
+        'indexedDB',
+        'IDBKeyRange',
+        'caches',
+        'DataTransfer',
+        'matchMedia',
+        'EventSource',
+        'requestIdleCallback',
+    ]) {
+        globals[k] = 'readonly';
+    }
+    return globals;
+}
 
-    it('exports applyPatches by its preserved name, not a mangled identifier', () => {
-        // The export `globalThis.djust.applyPatches = applyPatches` must
-        // reference the real name (so it resolves), not `=ie`.
-        expect(MIN).toMatch(/\.applyPatches=applyPatches/);
-    });
+describe('minified bundles: zero unbound identifiers and applyPatches intact (#1676, #4526)', () => {
+    const browserGlobals = getBrowserGlobals();
+
+    for (const [label, code] of [
+        ['client.min.js', FULL_MIN],
+        ['client-core.min.js', CORE_MIN],
+    ]) {
+        it(`${label} has zero unbound/free identifiers (no-undef)`, () => {
+            const messages = new Linter().verify(code, {
+                languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: browserGlobals },
+                rules: { 'no-undef': 'error' },
+            });
+            const undefs = messages
+                .filter((m) => m.ruleId === 'no-undef' || m.fatal)
+                .map((m) => `${m.line}:${m.column}: ${m.message}`);
+            expect(undefs).toEqual([]);
+        });
+
+        it(`${label} executes in JSDOM and exposes working window.djust.applyPatches`, () => {
+            const dom = new JSDOM('<!DOCTYPE html><html><body><div dj-root><span dj-id="1">old</span></div></body></html>', {
+                url: 'http://localhost/',
+                runScripts: 'dangerously',
+            });
+            dom.window.DJUST_USE_WEBSOCKET = false;
+            dom.window.eval(code);
+            expect(typeof dom.window.djust.applyPatches).toBe('function');
+            expect(typeof dom.window.djust._applyPatches).toBe('function');
+            expect(dom.window.djust._applyPatches).toBe(dom.window.djust.applyPatches);
+        });
+    }
 });

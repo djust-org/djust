@@ -23,6 +23,8 @@
 // Browser network state only: a WebSocket reconnect is not "offline" (the
 // HTTP fallback still works), so the socket state does not drive these.
 
+import type { DjustInternalNamespace } from './types.ts';
+
 (function () {
     // Last known state. `navigator.onLine === false` is the only reliable
     // signal; anything else (true, or no navigator) counts as online.
@@ -30,21 +32,21 @@
 
     // Never toggle the class the indicator is found by, or a state switch
     // could drop it and the indicator would stop updating.
-    function _classList(value) {
-        return (value || '').split(/\s+/).filter(function (c) {
-            return c && c !== 'djust-offline-indicator';
+    function _classList(value: string | null): string[] {
+        return (value || '').split(/\s+/).filter(function (c: string) {
+            return Boolean(c) && c !== 'djust-offline-indicator';
         });
     }
 
-    function _syncIndicator(el) {
+    function _syncIndicator(el: Element): void {
         const onClasses = _classList(el.getAttribute('data-online-class'));
         const offClasses = _classList(el.getAttribute('data-offline-class'));
         // Remove the other state's classes first, then add this state's, so a
         // class named in both lists stays on.
         const remove = _online ? offClasses : onClasses;
         const add = _online ? onClasses : offClasses;
-        remove.forEach(function (c) { el.classList.remove(c); });
-        add.forEach(function (c) { el.classList.add(c); });
+        remove.forEach(function (c: string) { el.classList.remove(c); });
+        add.forEach(function (c: string) { el.classList.add(c); });
 
         const attr = _online ? 'data-online-text' : 'data-offline-text';
         const text = el.querySelector('.djust-indicator-text');
@@ -54,16 +56,17 @@
         }
     }
 
-    function _syncIndicators(scope) {
+    function _syncIndicators(scope?: ParentNode | Element | null): void {
         const root = scope || document;
         if (!root || typeof root.querySelectorAll !== 'function') return;
-        if (root.classList && root.classList.contains('djust-offline-indicator')) {
-            _syncIndicator(root);
+        const maybeEl = root as { classList?: DOMTokenList };
+        if (maybeEl.classList && maybeEl.classList.contains('djust-offline-indicator')) {
+            _syncIndicator(root as Element);
         }
         root.querySelectorAll('.djust-offline-indicator').forEach(_syncIndicator);
     }
 
-    function _apply() {
+    function _apply(): void {
         const body = document.body;
         if (!body) return;
         body.classList.toggle('djust-online', _online);
@@ -71,11 +74,12 @@
         _syncIndicators(document);
     }
 
-    function _set(online) {
+    function _set(online: boolean): void {
         _online = online;
         _apply();
     }
 
+    window.djust = window.djust || ({} as DjustInternalNamespace & Record<string, unknown>);
     // reinitAfterDOMUpdate (09-event-binding.js) calls this after every DOM
     // update, so an indicator that a patch or a navigation inserts shows the
     // current state rather than the server-rendered default.
@@ -83,7 +87,7 @@
 
     window.addEventListener('online', function () { _set(true); });
     window.addEventListener('offline', function () { _set(false); });
-    // A layout switch replaces <body> (40-dj-layout.js); re-stamp the new one.
+    // A layout switch replaces <body> (40-dj-layout.ts); re-stamp the new one.
     document.addEventListener('djust:layout-changed', _apply);
 
     if (document.body) {

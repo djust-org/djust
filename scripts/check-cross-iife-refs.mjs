@@ -79,6 +79,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'acorn';
+import { compileSourceModule } from './build-client.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_DIR = path.resolve(SCRIPT_DIR, '..');
@@ -101,7 +102,7 @@ function buildBundle() {
     }
     const files = fs
         .readdirSync(SRC_DIR)
-        .filter((f) => /^[0-9].*\.js$/.test(f))
+        .filter((f) => /^[0-9].*\.(?:js|ts)$/.test(f))
         .sort();
     if (files.length === 0) {
         console.error(`ERROR: no source files in ${SRC_DIR}`);
@@ -113,7 +114,7 @@ function buildBundle() {
     let bundle = '';
     for (let i = 0; i < files.length; i++) {
         const filePath = path.join(SRC_DIR, files[i]);
-        const content = fs.readFileSync(filePath, 'utf8');
+        const content = compileSourceModule(filePath).code;
         offsets.push({
             file: filePath,
             relPath: path.relative(PROJECT_DIR, filePath),

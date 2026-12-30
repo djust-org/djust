@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import MagicString, { Bundle } from 'magic-string';
 import { createInstrumenter } from '@vitest/istanbul-lib-instrument';
+import { compileSourceModule } from '../../../scripts/build-client.mjs';
 
 function scriptInstrumenter() {
   return createInstrumenter({
@@ -17,9 +18,10 @@ export function instrumentBundle(fs, filename) {
   const client = path.basename(filename) === 'client.js';
   const dir = path.join(path.dirname(filename), client ? 'src' : 'src/debug');
   const bundle = new Bundle({ separator: '', intro: client ? ';(function () {\n' : '' });
-  const sources = fs.readdirSync(dir).filter(name => /^\d.*\.js$/.test(name)).sort().map(name => path.join(dir, name));
+  const sources = fs.readdirSync(dir).filter(name => /^\d.*\.(?:js|ts)$/.test(name)).sort().map(name => path.join(dir, name));
   for (const source of sources) {
-    bundle.addSource({ filename: source, content: new MagicString(fs.readFileSync(source, 'utf8')) });
+    const code = compileSourceModule(source, fs).code;
+    bundle.addSource({ filename: source, content: new MagicString(code) });
   }
   const original = fs.readFileSync(filename, 'utf8');
   // build-client.sh names the full bundle before closing the IIFE (#4007).
@@ -35,7 +37,7 @@ export function instrumentBundle(fs, filename) {
 // Use explicitly for independently executable modules. Source-inspection tests
 // keep readFileSync so instrumentation never changes their text assertions.
 export function readScript(filename) {
-  const source = fs.readFileSync(filename, 'utf8');
+  const source = compileSourceModule(filename).code;
   if (!globalThis.__VITEST_COVERAGE__) return source;
   return instrumentSource(source, filename);
 }

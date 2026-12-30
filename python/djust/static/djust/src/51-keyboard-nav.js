@@ -51,8 +51,7 @@
     // chunk after a patch rendered the first modal, this module starts after
     // the opener lost focus to the dialog. (No `x ? y : z` here: the chunk
     // build reads `name :` as an object key and would not rewrite it.)
-    let _lastOutsideFocus = null;
-    if (typeof _djustOutsideFocus !== 'undefined') _lastOutsideFocus = _djustOutsideFocus;
+    let _lastOutsideFocus = (window.djust && window.djust._djustOutsideFocus) || null;
 
     // -----------------------------------------------------------------------
     // Helpers

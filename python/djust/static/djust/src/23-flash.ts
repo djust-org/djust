@@ -1,7 +1,8 @@
-
 // ============================================================================
 // Flash Messages — Server-to-client transient notifications (put_flash)
 // ============================================================================
+
+import type { DjustFlashLevel, DjustFlashPayload } from './types.ts';
 
 (function () {
 
@@ -13,7 +14,7 @@
      * Get or create the flash container element.
      * Returns null if the container doesn't exist in the DOM (tag not used).
      */
-    function getContainer() {
+    function getContainer(): HTMLElement | null {
         return document.getElementById(CONTAINER_ID);
     }
 
@@ -23,7 +24,7 @@
      * data.action === 'put':   render a new flash message
      * data.action === 'clear': remove existing messages (optionally by level)
      */
-    function handleFlash(data) {
+    function handleFlash(data: DjustFlashPayload): void {
         if (globalThis.djustDebug) console.log('[LiveView] flash: %o', data);
 
         if (data.action === 'clear') {
@@ -39,7 +40,7 @@
     /**
      * Render a flash message into the container.
      */
-    function showFlash(level, message) {
+    function showFlash(level: DjustFlashLevel, message: string): void {
         const container = getContainer();
         if (!container) {
             if (globalThis.djustDebug) console.log('[LiveView] flash: no #dj-flash-container found, skipping');
@@ -57,7 +58,7 @@
         container.appendChild(el);
 
         // Auto-dismiss
-        let timeout = parseInt(container.getAttribute('data-dj-auto-dismiss'), 10);
+        let timeout = parseInt(container.getAttribute('data-dj-auto-dismiss') ?? '', 10);
         if (isNaN(timeout)) {
             timeout = DEFAULT_AUTO_DISMISS;
         }
@@ -71,7 +72,7 @@
     /**
      * Dismiss a single flash element with a removal animation.
      */
-    function dismissFlash(el) {
+    function dismissFlash(el: Element | null): void {
         if (!el || !el.parentNode) return;
         el.classList.add('dj-flash-removing');
         setTimeout(function () {
@@ -85,7 +86,7 @@
      * Clear flash messages from the container.
      * If level is provided, only clear messages with that level.
      */
-    function clearFlash(level) {
+    function clearFlash(level?: DjustFlashLevel): void {
         const container = getContainer();
         if (!container) return;
 
@@ -93,10 +94,9 @@
             ? '.dj-flash[data-dj-flash-level="' + level + '"]'
             : '.dj-flash';
         const elements = container.querySelectorAll(selector);
-        for (let i = 0; i < elements.length; i++) {
-            // eslint-disable-next-line security/detect-object-injection
-            dismissFlash(elements[i]);
-        }
+        elements.forEach(function (el) {
+            dismissFlash(el);
+        });
     }
 
     // Expose to djust namespace
