@@ -670,7 +670,7 @@ def removed_settings_in_use(settings: Any) -> list[str]:
     """One line per removed setting or key that ``settings`` still sets, and per unknown key."""
     from ._config_keys import (
         misplaced_config_key,
-        misplaced_or_misspelled_top_level_problems,
+        misplaced_top_level_problems,
         unknown_key_problems,
     )
 
@@ -679,7 +679,7 @@ def removed_settings_in_use(settings: Any) -> list[str]:
         for name, replacement in REMOVED_FLAT_SETTINGS.items()
         if hasattr(settings, name)
     ]
-    problems.extend(misplaced_or_misspelled_top_level_problems(settings))
+    problems.extend(misplaced_top_level_problems(settings))
     templates = getattr(settings, "TEMPLATES", None)
     if isinstance(templates, (list, tuple)):
         for i, entry in enumerate(templates):

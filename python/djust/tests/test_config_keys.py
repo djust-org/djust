@@ -16,7 +16,7 @@ from djust._config_keys import (
     TOP_LEVEL_SETTINGS,
     known_keys,
     misplaced_config_key,
-    misplaced_or_misspelled_top_level_problems,
+    misplaced_top_level_problems,
     unknown_key_problems,
     unrecognized_top_level_settings,
 )
@@ -419,7 +419,7 @@ def test_top_level_setting_inside_djust_config_is_reported_as_misplaced(key, exp
 )
 def test_djust_config_key_at_top_level_is_refused_at_startup(name, config_key):
     ns = SimpleNamespace(**{name: True})
-    [problem] = misplaced_or_misspelled_top_level_problems(ns)
+    [problem] = misplaced_top_level_problems(ns)
     assert problem == "settings.%s is not a top-level setting; use DJUST_CONFIG[%r]." % (
         name,
         config_key,
@@ -436,18 +436,37 @@ def test_djust_config_key_at_top_level_is_refused_at_startup(name, config_key):
         ("DJUST_AUTOMATIC_STAT", "settings.DJUST_AUTOMATIC_STATE"),
     ],
 )
-def test_misspelled_top_level_setting_names_the_nearest_one(typo, expected):
+def test_misspelled_top_level_setting_is_a_warning_that_names_the_nearest_one(typo, expected):
     ns = SimpleNamespace(**{typo: 1})
-    [problem] = misplaced_or_misspelled_top_level_problems(ns)
-    assert "settings.%s is not a djust setting; did you mean %s?" % (typo, expected) == problem
-    assert removed_settings_in_use(ns) == [problem]
+    assert removed_settings_in_use(ns) == []
+    [(name, _message, hint)] = unrecognized_top_level_settings(ns)
+    assert name == typo
+    assert "settings.%s is not a djust setting; did you mean %s?" % (typo, expected) in hint
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "DJUST_SITE_NAME",
+        "DJUST_THEMES_DIR",
+        "DJUST_WIDGETS_DIR",
+        "DJUST_DEMO_WIDGETS",
+        "DJUST_STATE_STORE_URL",
+        "DJUST_ALLOWED_HOSTS",
+    ],
+)
+def test_a_projects_own_setting_that_resembles_one_does_not_stop_startup(name):
+    ns = SimpleNamespace(**{name: "x"})
+    assert removed_settings_in_use(ns) == []
+    [(_name, _message, hint)] = unrecognized_top_level_settings(ns)
+    assert "a setting of your own" in hint
 
 
 def test_unrelated_custom_djust_prefixed_setting_is_not_a_startup_error_but_emits_c048():
     from djust.checks.configuration import _check_unrecognized_top_level_settings
 
     ns = SimpleNamespace(DJUST_ACME_CUSTOM_FLAG=True)
-    assert misplaced_or_misspelled_top_level_problems(ns) == []
+    assert misplaced_top_level_problems(ns) == []
     assert removed_settings_in_use(ns) == []
     [(name, message, hint)] = unrecognized_top_level_settings(ns)
     assert name == "DJUST_ACME_CUSTOM_FLAG"

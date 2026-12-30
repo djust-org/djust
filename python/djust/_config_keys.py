@@ -283,14 +283,17 @@ def _classify_top_level_djust_name(name: str) -> tuple[str, str]:
     )
 
 
-def misplaced_or_misspelled_top_level_problems(settings_obj: Any) -> list[str]:
-    """Startup refusal lines for top-level ``DJUST_*`` settings that are either
-    misplaced ``DJUST_CONFIG`` keys (``DJUST_LIVE_QUERIES``) or close typos of a
-    known djust setting (``DJUST_ALLOWED_ORIGNS``)."""
+def misplaced_top_level_problems(settings_obj: Any) -> list[str]:
+    """Startup refusal lines for ``DJUST_CONFIG`` keys set at the top level
+    (``DJUST_LIVE_QUERIES``).
+
+    A name that only resembles one of djust's is not refused: ``DJUST_SITE_NAME`` may be the
+    project's own, and nothing tells it from a misspelling. ``djust.C048`` warns about it.
+    """
     problems: list[str] = []
     for name in _iter_unrecognized_top_level_djust_names(settings_obj):
         kind, message = _classify_top_level_djust_name(name)
-        if kind in ("misplaced_config", "typo"):
+        if kind == "misplaced_config":
             problems.append(message)
     return problems
 
@@ -298,16 +301,20 @@ def misplaced_or_misspelled_top_level_problems(settings_obj: Any) -> list[str]:
 def unrecognized_top_level_settings(settings_obj: Any) -> list[tuple[str, str, str]]:
     """Every unrecognized top-level ``DJUST_*`` setting on ``settings_obj`` for
     system check ``djust.C048``: ``(name, message, hint)``."""
+    own = (
+        "If it is a setting of your own, rename it outside the DJUST_ prefix or silence djust.C048."
+    )
     results: list[tuple[str, str, str]] = []
     for name in _iter_unrecognized_top_level_djust_names(settings_obj):
         kind, message = _classify_top_level_djust_name(name)
-        if kind in ("misplaced_config", "typo"):
+        if kind == "misplaced_config":
             hint = message
+        elif kind == "typo":
+            hint = "%s %s" % (message, own)
         else:
             hint = (
                 "Check the spelling against DJUST_CONFIG and djust's top-level DJUST_* "
-                "settings, rename it outside the DJUST_ prefix if it is an application "
-                "setting, or silence djust.C048."
+                "settings. %s" % own
             )
         results.append((name, "settings.%s is not a recognized djust setting." % name, hint))
     return results
