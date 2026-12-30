@@ -21,8 +21,8 @@ assistant write djust code. Here you build an MCP server for your own users.
 
 ## Serve a view
 
-Install the MCP package (`pip install 'mcp[cli]'`; tested with 1.30) and write
-a small server:
+Install version 2 of the MCP package (`pip install 'mcp[cli]>=2'`) and write a
+small server:
 
 ```python
 # shop_mcp.py
@@ -33,11 +33,11 @@ import django
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "shop.settings")
 django.setup()
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from djust.mcp.apps import add_live_view
 
-server = FastMCP("shop")
+server = MCPServer("shop")
 add_live_view(
     server,
     "shop.views.OrderBoard",
@@ -47,6 +47,9 @@ add_live_view(
 )
 server.run()
 ```
+
+With version 1 (tested with 1.30), the server class is `FastMCP` from
+`mcp.server.fastmcp`; everything else here is the same.
 
 The tool's arguments are the named parameters of the view's `mount()`. Annotate
 them: the annotations are the schema the model sees.
