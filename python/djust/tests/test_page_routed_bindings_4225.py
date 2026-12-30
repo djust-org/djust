@@ -63,7 +63,7 @@ def _mutation_payloads() -> list[set[str]]:
         ("dj-viewport-top", "30-infinite-scroll.js", "eventName"),
         ("dj-viewport-bottom", "30-infinite-scroll.js", "eventName"),
         ("dj-copy-event", "09-event-binding.js", "copyEvent"),
-        ("dj-dialog-close-event", "35-dj-dialog.js", "eventName"),
+        ("dj-dialog-close-event", "35-dj-dialog.ts", "eventName"),
     ],
 )
 def test_the_server_lists_the_generated_names_the_client_sends(directive, file, handler_var):

@@ -61,7 +61,7 @@ _JS_COMMANDS_FILE = _SRC_DIR / "26-js-commands.js"
 
 
 def _all_client_src_text() -> str:
-    files = sorted(_SRC_DIR.glob("*.js"))
+    files = sorted(list(_SRC_DIR.glob("*.js")) + list(_SRC_DIR.glob("*.ts")))
     assert len(files) >= 30, (
         f"only found {len(files)} client JS modules under {_SRC_DIR} — the "
         "source layout moved; extraction below would silently scan nothing."

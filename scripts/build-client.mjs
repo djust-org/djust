@@ -22,11 +22,37 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import esbuild from 'esbuild';
-import { parse as parseAcorn } from 'acorn';
-import MagicString from 'magic-string';
-import { minify as terserMinify } from 'terser';
+
+const _require = createRequire(import.meta.url);
+let _esbuild = null;
+let _acorn = null;
+let _MagicString = null;
+let _terser = null;
+
+function getEsbuild() {
+    if (!_esbuild) _esbuild = _require('esbuild');
+    return _esbuild;
+}
+
+function getAcorn() {
+    if (!_acorn) _acorn = _require('acorn');
+    return _acorn;
+}
+
+function getMagicString() {
+    if (!_MagicString) {
+        const mod = _require('magic-string');
+        _MagicString = mod.default || mod;
+    }
+    return _MagicString;
+}
+
+async function getTerser() {
+    if (!_terser) _terser = await import('terser');
+    return _terser;
+}
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const PROJECT_DIR = path.resolve(SCRIPT_DIR, '..');
@@ -45,7 +71,7 @@ export function compileSourceModule(absPath, fsImpl = fs) {
     if (!absPath.endsWith('.ts')) {
         return { code: raw, map: null, isTs: false };
     }
-    const result = esbuild.transformSync(raw, {
+    const result = getEsbuild().transformSync(raw, {
         loader: 'ts',
         target: 'es2022',
         format: 'esm',
@@ -88,7 +114,7 @@ export function discoverModules(srcDir) {
 export function loadChunkSpecs(srcDir = DEFAULT_SRC_DIR) {
     const manifestPath = path.join(srcDir, 'chunk-manifest.ts');
     const source = fs.readFileSync(manifestPath, 'utf8');
-    const transformed = esbuild.transformSync(source, {
+    const transformed = getEsbuild().transformSync(source, {
         loader: 'ts',
         target: 'es2022',
         format: 'cjs',
@@ -204,8 +230,9 @@ function collectBlockBindings(statements, out) {
 export function rewriteChunkScopeRefs(code, bridgedNames) {
     if (!bridgedNames || bridgedNames.length === 0) return code;
     const targetSet = new Set(bridgedNames);
-    const ast = parseAcorn(code, { ecmaVersion: 2022, sourceType: 'script', ranges: true });
-    const ms = new MagicString(code);
+    const ast = getAcorn().parse(code, { ecmaVersion: 2022, sourceType: 'script', ranges: true });
+    const MagicStringCtor = getMagicString();
+    const ms = new MagicStringCtor(code);
 
     const scopes = [];
     function isBound(name) {
@@ -414,7 +441,7 @@ async function minifyAndCompress(inputPath) {
     const baseName = path.basename(inputPath);
 
     // Stage 1: esbuild syntax optimization & ES2022 lowering
-    const esb = await esbuild.transform(source, {
+    const esb = await getEsbuild().transform(source, {
         loader: 'js',
         target: 'es2022',
         minifySyntax: true,
@@ -427,6 +454,7 @@ async function minifyAndCompress(inputPath) {
     });
 
     // Stage 2: Terser multi-pass compress + full identifier mangle (no --keep-fnames)
+    const { minify: terserMinify } = await getTerser();
     const min = await terserMinify(
         { [baseName]: esb.code },
         {
