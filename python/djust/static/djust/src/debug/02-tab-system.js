@@ -7,6 +7,12 @@
                 render: () => this.renderEventsTab()
             });
 
+            this.registerTab('timings', {
+                name: 'Timings',
+                icon: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3H10M2 8H14M2 13H7" stroke-linecap="round"/></svg>',
+                render: () => this.renderTimingsTab()
+            });
+
             this.registerTab('network', {
                 name: 'Network',
                 icon: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="7"/><path d="M2 8H14M8 1C6 3 6 5 6 8C6 11 6 13 8 15M8 1C10 3 10 5 10 8C10 11 10 13 8 15"/></svg>',
