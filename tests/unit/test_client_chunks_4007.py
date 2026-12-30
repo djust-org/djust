@@ -92,7 +92,7 @@ def test_chunk_list_matches_the_build_and_the_loader():
     assert sorted(built) == sorted(CLIENT_CHUNKS)
 
     loader = (STATIC / "src/13c-chunk-loader.ts").read_text()
-    ready = loader[loader.index("const _DJUST_CHUNK_READY = {") :]
+    ready = loader[loader.index("const _DJUST_CHUNK_READY: Params = {") :]
     ready = ready[: ready.index("};")]
     assert sorted(re.findall(r"^    '([\w-]+)':", ready, re.MULTILINE)) == sorted(CLIENT_CHUNKS)
 

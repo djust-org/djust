@@ -88,7 +88,7 @@ def test_dj_loading_is_documented_as_show_only_shorthand() -> None:
     )
 
     loading = _js("10-loading-states.ts")
-    register = _between(loading, "register(element, eventName) {", "\n    },")
+    register = _between(loading, "register(element: FormField, eventName: string) {", "\n    },")
     shorthand = _between(register, "hasAttribute('dj-loading')", "Array.from(element.attributes)")
     assert _has(r"modifiers\.push\(\{\s*type:\s*'show'\s*\}\)", shorthand), (
         "the dj-loading shorthand no longer registers a .show modifier; re-check its description"
@@ -109,7 +109,7 @@ def test_dj_loading_for_is_documented_as_scoped_and_selector_only() -> None:
     assert "anywhere on the page" not in _text("dj-loading.for")
 
     loading = _js("10-loading-states.ts")
-    scope = _between(loading, "scopeFor(element) {", "\n    },")
+    scope = _between(loading, "scopeFor(element: HTMLElement | null) {", "\n    },")
     assert _has(
         r"closest\(\s*'\[dj-view\]\[data-djust-embedded\],\s*\[data-component-id\]'", scope
     ), (
@@ -169,8 +169,10 @@ def test_dj_prefetch_names_both_layers_and_the_client_honours_false_in_both() ->
     )
 
     prefetch = _js("22-prefetch.ts")
-    sw = _between(prefetch, "function _shouldPrefetch(link) {", "\n    }\n")
-    intent = _between(prefetch, "function _shouldIntentPrefetch(link) {", "\n    }\n")
+    sw = _between(prefetch, "function _shouldPrefetch(link: HTMLAnchorElement) {", "\n    }\n")
+    intent = _between(
+        prefetch, "function _shouldIntentPrefetch(link: HTMLAnchorElement) {", "\n    }\n"
+    )
     # Either `getAttribute('dj-prefetch') === 'false'` inline, or the value read
     # into a local first (the intent layer's shape); both compare to 'false'.
     reads_attr = r"getAttribute\('dj-prefetch'\)"
@@ -335,7 +337,7 @@ def test_dj_input_is_documented_as_debounced_and_the_client_debounces() -> None:
     parsing = _js("08-event-parsing.ts")
     limits = _slice_or_fail(
         parsing,
-        "const DEFAULT_RATE_LIMITS = {",
+        "const DEFAULT_RATE_LIMITS: Params = {",
         "};",
         "the client's DEFAULT_RATE_LIMITS table moved or was wrapped (e.g. Object.freeze); "
         "point this pin at its new shape",
@@ -357,7 +359,7 @@ def test_dj_input_is_documented_as_debounced_and_the_client_debounces() -> None:
     binding = _js("09-event-binding.ts")
     handler = _slice_or_fail(
         binding,
-        "on('input', function(e) {",
+        "on('input', function(e: Event) {",
         "on('keydown'",
         "the dj-input listener in 09-event-binding.ts moved or was reshaped; point this pin at it",
     )
@@ -365,7 +367,7 @@ def test_dj_input_is_documented_as_debounced_and_the_client_debounces() -> None:
     # element-level attributes override the default, 0 included.
     assert _has(r"\{\s*type:\s*'debounce',\s*ms:\s*300\s*\}", handler)
     assert _has(r"hasAttribute\('dj-debounce'\).*?hasAttribute\('dj-throttle'\)", handler)
-    assert _has(r"rateLimit\.ms\s*=\s*parseInt\(djVal,\s*10\)", handler), (
+    assert _has(r"rateLimit\.ms\s*=\s*parseInt\(djVal!?,\s*10\)", handler), (
         'dj-debounce="0" is no longer read as a 0 ms delay; re-check dj-input\'s description'
     )
 

@@ -50,7 +50,7 @@ def _strict_binding_generated(file: str, handler_var: str) -> set[str]:
 def _mutation_payloads() -> list[set[str]]:
     source = (SRC / "37-dj-mutation.ts").read_text(encoding="utf-8")
     # The strict binding is given the payload the observer built.
-    assert "_strictBinding(el, handlerName, payload," in source
+    assert "_strictBinding(el, handlerName!, payload," in source
     assert "const payload = pending;" in source
     payloads = [_object_keys(body) for body in re.findall(r"pending = \{([^}]*)\}", source)]
     assert len(payloads) == 2, payloads
