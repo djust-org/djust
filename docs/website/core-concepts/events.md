@@ -793,6 +793,7 @@ When a handler accepts a single `@dataclass`, `TypedDict`, or concrete Django
 `Form` parameter, a `<form dj-submit="handler">` binds its named inputs directly
 into that payload—no manual `dict` unpacking or boilerplate required:
 
+<!-- djust-example: skip -- exercised directly in python/djust/tests/test_optimistic_and_typed_payloads_4524.py -->
 ```python
 from dataclasses import dataclass
 from django import forms
