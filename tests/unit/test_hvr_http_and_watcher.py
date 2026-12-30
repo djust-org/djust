@@ -30,7 +30,7 @@ from django.contrib.sessions.backends.signed_cookies import SessionStore
 from django.test import RequestFactory, override_settings
 from django.urls import clear_url_caches, resolve
 
-from djust.dev_server import DjustFileChangeHandler
+from djust.dev_server import DjustFileChangeHandler, HotReloadServer
 from djust.hot_view_replacement import reload_module_if_liveview
 
 VIEW_SOURCE = """
@@ -190,6 +190,92 @@ class TestWatcher:
         handler.on_modified(_Event("/app/runs/views.py"))
         _settle(handler)
         assert seen == ["/app/runs/views.py", "/app/runs/templates/runs/run.html"]
+
+
+class TestWatcherStop:
+    """A stopped watcher reports nothing more.
+
+    Its debounce thread used to outlive ``stop()``. In the test suite its late
+    broadcast re-rendered whatever page the next test had connected, which took
+    the change that page's background result was about to send.
+    """
+
+    def test_a_pending_change_is_dropped(self):
+        handler, seen, _ = _collecting_handler()
+        handler.on_modified(_Event("/app/runs/views.py"))
+        thread = handler._debounce_thread
+        handler.stop()
+        assert not thread.is_alive()
+        assert seen == []
+
+    def test_a_running_callback_ends_first_and_the_rest_are_skipped(self):
+        entered, release, seen = threading.Event(), threading.Event(), []
+
+        def callback(path):
+            entered.set()
+            assert release.wait(10)
+            seen.append(path)
+
+        handler = DjustFileChangeHandler(on_change_callback=callback)
+        handler.DEBOUNCE_SECONDS = 0.05
+        handler.on_modified(_Event("/app/runs/a.py"))
+        handler.on_modified(_Event("/app/runs/b.py"))
+        assert entered.wait(10)
+        stopper = threading.Thread(target=handler.stop, kwargs={"timeout": 10})
+        stopper.start()
+        assert handler._stopped.wait(10)
+        assert stopper.is_alive(), "stop() returned while a callback was running"
+        release.set()
+        stopper.join(10)
+        assert not handler._debounce_thread.is_alive()
+        assert seen == ["/app/runs/a.py"]
+
+    def test_a_change_after_the_stop_is_ignored(self):
+        handler, seen, _ = _collecting_handler()
+        handler.stop()
+        handler.on_modified(_Event("/app/runs/views.py"))
+        assert handler._debounce_thread is None
+        assert seen == []
+
+    def test_a_callback_may_stop_the_watcher(self):
+        errors, done = [], threading.Event()
+
+        def callback(path):
+            try:
+                handler.stop()
+            except RuntimeError as exc:
+                errors.append(exc)
+            done.set()
+
+        handler = DjustFileChangeHandler(on_change_callback=callback)
+        handler.DEBOUNCE_SECONDS = 0.05
+        handler.on_modified(_Event("/app/runs/views.py"))
+        assert done.wait(10)
+        assert errors == []
+
+    def test_the_server_stops_its_handler_and_can_start_again(self, tmp_path):
+        pytest.importorskip("watchdog")
+        server, seen, done = HotReloadServer(), [], threading.Event()
+
+        def callback(path):
+            seen.append(path)
+            done.set()
+
+        server.start([tmp_path], callback)
+        first = server._event_handler
+        first.on_modified(_Event("/app/runs/first.py"))
+        server.stop()
+        assert not first._debounce_thread.is_alive()
+        assert seen == []
+
+        server.start([tmp_path], callback)
+        try:
+            server._event_handler.DEBOUNCE_SECONDS = 0.05
+            server._event_handler.on_modified(_Event("/app/runs/second.py"))
+            assert done.wait(10)
+        finally:
+            server.stop()
+        assert seen == ["/app/runs/second.py"]
 
 
 TEMPLATE_VIEW_SOURCE = """
