@@ -1454,7 +1454,7 @@ def write_starter_project(
 
     # Common project files
     _write(project_dir / "manage.py", T.MANAGE_PY % ctx)
-    os.chmod(project_dir / "manage.py", 0o755)  # nosec B103 — manage.py must be executable
+    os.chmod(project_dir / "manage.py", 0o700)  # owner-executable only (CodeQL)
     _write(pkg_dir / "__init__.py", T.INIT_PY)
     _write(pkg_dir / "apps.py", T.APPS_PY % ctx)
     _write(pkg_dir / "wsgi.py", T.WSGI_PY % ctx)
