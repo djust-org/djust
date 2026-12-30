@@ -2,7 +2,8 @@
 
 > **`@debounce`, `@throttle` and `@cache` are wired end-to-end.** The client
 > gate for the first two is `static/djust/src/05-handler-rate-limit.ts`,
-> configured from the mount frame's `handler_config` (#2656).
+> configured from the mount frame's `handler_config` (#2656). `@cache` keeps
+> the handler's result on the server (#4501).
 >
 > **`@optimistic` and `@client_state` were removed in djust 2.0 (#4006).**
 > They recorded metadata nothing in the shipped client read. For instant
@@ -169,12 +170,12 @@ class ContactFormView(DraftModeMixin, FormMixin, LiveView):
 |-----------|----------------|---------------|----------------|
 | `@debounce` | ~0.6 KB gz — one gate module (`05-handler-rate-limit.ts`) shared with `@throttle`, plus one timer per pending handler | ⬇️ Reduces calls | ⬇️ Fewer requests |
 | `@throttle` | ~0.6 KB gz — the same shared gate module, plus one timer per open window | ⬇️ Reduces calls | ⬇️ Fewer requests |
-| `@cache` | ~1ms lookup | ⬇️⬇️ Eliminates repeat calls | ⬇️⬇️ Zero for cache hits |
+| `@cache` | None | ⬇️⬇️ The handler does not run again | ➡️ Same |
 | `DraftModeMixin` | ~3ms | ⬆️ Adds save calls (optional) | ➡️ Small localStorage writes |
 
 **Legend:**
 - ⬇️ Reduces - Fewer calls/requests
-- ⬇️⬇️ Eliminates - Zero calls for cached responses
+- ⬇️⬇️ Eliminates - The handler does not run for a repeated call
 - ➡️ Same - No change
 - ⬆️ Adds - Increases calls/requests
 
@@ -486,39 +487,44 @@ class AutocompleteView(LiveView):
     @debounce(wait=0.3)       # Debounce requests
     def search(self, query: str = ""):
         """
-        Client checks cache first:
-        - Cache hit: Returns instantly (< 1ms)
-        - Cache miss: Sends request to server
-
-        User types "py" then deletes then types "py" again:
-        → Second "py" query returns from cache instantly!
+        User types "py", then "ja", then "py" again:
+        → The second "py" does not run this method. Its result is put back.
         """
         if not query:
             self.results = []
             return
 
         # Expensive database query
-        self.results = Language.objects.filter(
+        self.results = list(Language.objects.filter(
             name__istartswith=query
-        )[:10]
+        )[:10])
 ```
 
 #### Behavior
 
-1. **First request** (`query="python"`):
-   - Client checks cache → **miss**
-   - Send request to server
-   - Server returns results
-   - Client caches: `{"python": results}` with timestamp
+1. **First call** (`query="python"`): the handler runs. The server keeps the
+   values of the attributes it assigned.
+2. **Same call within the TTL:** the handler does not run. Its values are put
+   back on the view, and the page is rendered and patched as after any event.
+3. **After the TTL:** the handler runs again.
 
-2. **Second request** (`query="python"` again):
-   - Client checks cache → **hit** (< 5 minutes old)
-   - Returns cached results **instantly** (no server request!)
+The results belong to one mounted view (WebSocket or SSE). Nothing is shared
+between users or tabs. Over the HTTP fallback the handler runs every time.
 
-3. **After TTL expires** (> 5 minutes):
-   - Client checks cache → **expired**
-   - Send new request to server
-   - Update cache with fresh results
+A repeated call still makes a round trip, so the page always shows what the
+view's state says. Until 2.0.0rc10 the browser replayed the first answer's
+patches without asking, which showed wrong rows once the page had changed.
+
+The handler runs every time when it does more than assign attributes: it writes
+to the database or the session, pushes an event, redirects, or starts
+background work. A counter in the handler (`self.runs += 1`) counts its runs: a
+repeated call leaves it alone. Do not use `@cache` on a handler whose result
+depends on state it changes itself, such as `self.page += 1` followed by a query
+for that page.
+
+A list of rows is reused as it is. A QuerySet may be queried again when the
+page is rendered (for example when the template reads a relation), so assign
+`list(...)` when the query is what you want to save.
 
 #### Custom Cache Keys
 
@@ -547,15 +553,17 @@ def search(self, query: str = "", page: int = 1, **kwargs):
 <input type="text" dj-input="search" />
 ```
 
-The `name` attribute is used to extract parameter values for cache key generation. Without it, the cache key will be incomplete (e.g., `"search:"` instead of `"search:python"`), causing all searches to share the same cache entry.
+Without the `name` attribute the value arrives under another name. A key param that is missing from the call uses the handler's default, so all searches would share one result.
 
 #### Cache Invalidation
 
-Caches are automatically invalidated:
+A kept result is not used any more when:
 
-- **TTL expires:** After specified duration
-- **LRU eviction:** When cache reaches size limit (default: 100 entries)
-- **Manual clear:** User refreshes page (cache is session-scoped)
+- **The TTL is over.**
+- **Other state changed:** an attribute the handler does not assign has another value than when the result was kept (the handler may have read it).
+- **The view wrote to the database.** Writes from elsewhere are not seen until the TTL is over.
+- **More than 50 results are kept:** the one used longest ago goes first.
+- **The view is gone:** on navigation, reload or reconnect.
 
 #### Manual Cache Control
 
@@ -571,9 +579,7 @@ def real_time_data(self, **kwargs):
 
 #### Benefits
 
-- **Instant responses:** Cached queries return in < 1ms
-- **Reduced server load:** 50-90% fewer requests for repeated queries
-- **Better UX:** No loading spinners for cached results
+- **Reduced server load:** repeated lookups skip the query or API call
 - **Automatic:** No manual cache implementation needed
 
 #### Common Use Cases
@@ -583,16 +589,6 @@ def real_time_data(self, **kwargs):
 - User profile lookups
 - Frequently accessed reference data
 - API responses for read-only data
-
-#### Metrics
-
-Example autocomplete performance:
-
-| Scenario | Without @cache | With @cache | Improvement |
-|----------|---------------|-------------|-------------|
-| First "python" search | 150ms | 150ms | - |
-| Second "python" search | 150ms | 0.5ms | **300x faster** |
-| 10 repeated searches | 1500ms | 155ms | **~90% reduction** |
 
 #### See Also
 
@@ -1195,8 +1191,8 @@ def search(self, query: str = "", **kwargs):
     """
     Execution order:
     1. Client debounces server request (500ms delay)
-    2. Client checks cache (maybe instant return)
-    3. Server processes (if cache miss)
+    2. Server looks for a kept result
+    3. Handler runs (if there is none)
     """
     self.results = search_database(query)
 ```
@@ -1261,8 +1257,8 @@ def search(self, query: str = "", **kwargs):
     """
     Execution flow:
     1. Client debounces server request (500ms delay)
-    2. Client checks cache (maybe instant return)
-    3. Server processes (if cache miss)
+    2. Server looks for a kept result
+    3. Handler runs (if there is none)
     """
     self.results = search_database(query)
 ```

@@ -255,10 +255,9 @@ class SmartDashboardView(BaseViewWithNavbar):
 
         Flow:
         1. User clicks device
-        2. Client checks cache (1 minute TTL)
-        3. If cache hit: Returns instantly (< 1ms)
-        4. If cache miss: Debounces for 500ms, then queries server
-        5. Server response cached for future requests
+        2. Client debounces for 500ms, then asks the server
+        3. The server reuses a result younger than 1 minute
+        4. Without one, this method runs and its result is kept
 
         Demonstrates: Efficient data fetching with caching
         """

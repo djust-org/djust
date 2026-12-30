@@ -1021,7 +1021,7 @@ def debounce(wait: float = 0.3, max_wait: Optional[float] = None) -> Callable[[F
 
     Implemented client-side in ``static/djust/src/05-handler-rate-limit.ts``
     (#2656); the configuration reaches the browser on the mount frame as
-    ``handler_config``, the same route ``@cache`` uses for ``cache_config``.
+    ``handler_config``.
 
     This is the HANDLER-level control. The ``dj-debounce="500"`` HTML
     attribute is the element-level one; they compose (the attribute decides
@@ -1111,25 +1111,39 @@ def throttle(
 
 def cache(ttl: int = 60, key_params: Optional[List[str]] = None) -> Callable[[F], F]:
     """
-    Cache handler responses client-side.
+    Keep a handler's result on the server and reuse it for a repeated call.
 
-    Responses are cached in the browser with a TTL (time-to-live).
-    Cache keys are built from the handler name plus specified parameters.
+    Within ``ttl`` seconds, a call with the same parameters does not run the
+    handler: the attributes it assigned the first time are put back on the
+    view, and the page is rendered and patched as after any event (#4501).
+
+    The results belong to one mounted view (WebSocket or SSE); nothing is
+    shared between users or tabs. At most 50 are kept per view. Over the HTTP
+    fallback every call runs.
+
+    The handler runs again when:
+
+    - the TTL is over;
+    - an attribute it does not assign has changed since (it may have read it);
+    - the view wrote to the database since;
+    - the first call did more than assign attributes: it wrote to the database
+      or the session, pushed an event, redirected, or started background work.
+
+    A counter in the handler (``self.runs += 1``) counts its runs: a repeated
+    call leaves it alone. Do not use ``@cache`` on a handler whose result
+    depends on state it changes itself, such as ``self.page += 1`` followed by
+    a query for that page.
 
     Usage:
         class MyView(LiveView):
+            @event_handler()
             @cache(ttl=60, key_params=["query"])
             def search(self, query: str = "", **kwargs):
-                self.results = Product.objects.filter(name__icontains=query)
-
-            @cache(ttl=300)  # 5 minutes, cache key is just handler name
-            def get_stats(self, **kwargs):
-                self.stats = expensive_calculation()
+                self.results = list(Product.objects.filter(name__icontains=query))
 
     Args:
-        ttl: Cache time-to-live in seconds (default: 60)
-        key_params: Parameters to include in cache key (default: [])
-                   Example: ["query", "page"] creates key "search:laptop:1"
+        ttl: How long a result is reused, in seconds (default: 60)
+        key_params: The parameters that tell two calls apart (default: all)
 
     Returns:
         Decorator function

@@ -86,19 +86,19 @@ from djust.decorators import event_handler, cache
 @event_handler()
 @cache(ttl=300, key_params=["value"])  # Cache for 5 minutes per unique value
 def search(self, value: str = ""):
-    self.results = Product.objects.filter(name__icontains=value)[:20]
+    self.results = list(Product.objects.filter(name__icontains=value)[:20])
 ```
 
-A search for "laptop" costs one DB query; subsequent searches for "laptop" within 5 minutes are free.
+A search for "laptop" costs one DB query. Searching for "laptop" again within 5 minutes does not run the handler: the server puts the attributes it assigned back and renders the page as usual. The results belong to this one view, and are dropped when other state of the view changes or the view writes to the database. See the [reference](../api-reference/decorators.md#cache).
 
 ## Composing Decorators
 
-Decorators compose — apply multiple to one handler. Their order does not change behaviour: each one records configuration that the client reads. If both `@debounce` and `@throttle` are present, `@debounce` wins.
+Decorators compose — apply multiple to one handler. Their order does not change behaviour: each one records configuration that djust reads. If both `@debounce` and `@throttle` are present, `@debounce` wins.
 
 ```python
 @event_handler()
 @debounce(wait=0.5)   # wait for typing to stop
-@cache(ttl=60)        # reuse a cached response for a repeated value
+@cache(ttl=60)        # reuse the result for a repeated value
 def search(self, value: str = ""):
     self.results = Product.objects.filter(name__icontains=value)[:20]
 ```
@@ -177,10 +177,10 @@ Enable client-side logging to see decorator behavior:
 window.djustDebug = true;
 ```
 
-For example, a `@cache` hit logs:
+`@cache` works on the server. A repeated call logs this on the `djust` logger at `DEBUG` level:
 
 ```
-[LiveView:cache] Cache hit: <cache key>
+[djust] @cache: ProductSearchView.search answered from its result
 ```
 
 ## Full Reference
