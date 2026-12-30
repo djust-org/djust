@@ -463,6 +463,8 @@ def _attributes(view: Any, rendered: bool = False) -> Dict[str, Any]:
             continue
         if name.startswith("_djust_"):
             continue
+        if name == "head" and getattr(value, "__self__", None) is view:
+            continue  # Django's ``View.setup()``: ``self.head = self.get``
         if name in cached:
             continue
         try:
@@ -529,15 +531,19 @@ def _place(view: Any, request: Any) -> Tuple[Any, ...]:
     )
 
 
-def _state(view: Any, request: Any) -> Any:
-    """Everything a render of ``view`` depends on but the database."""
+def _view_state(view: Any) -> Tuple[Any, ...]:
+    """What the view holds: its attributes, its object and the arguments of its URL."""
     return (
         _attributes(view),
         _content(view.__dict__.get("_object")),
         _content(getattr(view, "args", None) or ()),
         _content(dict(getattr(view, "kwargs", None) or {})),
-        _processor_values(view, request),
     )
+
+
+def _state(view: Any, request: Any) -> Any:
+    """Everything a render of ``view`` depends on but the database."""
+    return (*_view_state(view), _processor_values(view, request))
 
 
 # ---------------------------------------------------------------------------
@@ -763,6 +769,10 @@ def _shows_csrf_token(html: str, request: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 _ISLAND_RENDERS_PER_KEY = 4
+#: Where the view keeps ``page_title`` and ``page_meta``.
+_ISLAND_PAGE_VALUES = frozenset({"_page_title", "_page_meta"})
+#: On a view while it renders an island for others: the :class:`_Watch` of that render.
+ISLAND_WATCH_ATTR = "_djust_shared_island_watch"
 
 
 class _IslandOffer(NamedTuple):
@@ -879,53 +889,47 @@ def _island_place(bound: Any, request: Any) -> Tuple[Any, ...]:
     from django.utils import timezone, translation
 
     view = bound._view
-    declaration = bound.declaration
-    reads_request = "request" in declaration._names(type(view))
-    if request is not None:
-        host = request.get_host()
-        scheme = request.scheme
-        full_path = request.get_full_path() if reads_request else None
-    else:
-        host = scheme = full_path = None
-    return (
-        type(view),
-        bound.name,
-        declaration.template_name,
-        host,
-        scheme,
-        get_script_prefix(),
-        full_path,
-        _tenants(view),
-        translation.get_language(),
-        timezone.get_current_timezone_name(),
+    # The address is always part of it: a loader can reach it (``self.kwargs``, a helper
+    # function given the view) without naming it where djust would look.
+    place = (
+        _place(view, request)
+        if request is not None
+        else (
+            type(view),
+            get_script_prefix(),
+            _tenants(view),
+            translation.get_language(),
+            timezone.get_current_timezone_name(),
+        )
     )
+    return (bound.name, bound.declaration.template_name, *place)
 
 
 def _island_state(bound: Any) -> Any:
-    """Comparable snapshot of every view attribute ``bound``'s loader reads."""
-    from ._exposure import RESERVED_STATE_NAMES
-    from .islands import _MISSING, _is_state_field
+    """Everything the island can read off its view, by content.
+
+    Every attribute counts, not only those the loader names. What a loader reads through a
+    helper function, ``getattr`` or ``self.kwargs`` cannot be found in its code, and an input
+    that is overlooked here shows one viewer the data of another.
+    """
+    from .change_detection import CHANGE_DETECTION_IGNORED
 
     view = bound._view
-    state = view.__dict__
-    framework = state.get("_framework_attrs") or frozenset()
-    chosen = bound.declaration.depends_on
-    parts: List[Any] = []
-    for name in sorted(bound.declaration._names(type(view))):
-        if name == "request":
-            continue
-        if name not in chosen and (name in framework or name in RESERVED_STATE_NAMES):
-            continue
-        if name not in state and not _is_state_field(type(view), name):
-            continue
-        value = getattr(view, name, _MISSING)
-        if value is _MISSING:
-            continue
-        try:
-            parts.append((name, _content(value)))
-        except _Unshareable as exc:
-            raise _Unshareable("its input %s holds %s" % (name, exc)) from None
-    return tuple(parts)
+    state = _view_state(view)
+    # View options that change detection passes over (``page_slug``, ``login_url``, ...) and
+    # the page's title and meta tags are still values that a loader can read.
+    passed_over = []
+    for name, value in sorted(list(view.__dict__.items())):
+        if name in _ISLAND_PAGE_VALUES or (
+            name in CHANGE_DETECTION_IGNORED
+            and not name.startswith("_")
+            and name not in ("request", "args", "kwargs")  # watched, or in ``state``
+        ):
+            try:
+                passed_over.append((name, _content(value)))
+            except _Unshareable as exc:
+                raise _Unshareable("its attribute %s holds %s" % (name, exc)) from None
+    return (*state, tuple(passed_over))
 
 
 def _island_serves(
@@ -958,20 +962,6 @@ def _island_serves(
     return True
 
 
-def _view_attr_snapshot(view: Any) -> Dict[str, Any]:
-    return {
-        k: v
-        for k, v in list(view.__dict__.items())
-        if not k.startswith("_djust_") and k != "_islands"
-    }
-
-
-def _view_attrs_mutated(before: Dict[str, Any], after: Dict[str, Any]) -> bool:
-    if before.keys() != after.keys():
-        return True
-    return any(after[k] is not before[k] for k in before)
-
-
 def _lead_island(
     bound: Any,
     request: Any,
@@ -983,20 +973,22 @@ def _lead_island(
     from ._held_rows import _view_reads
 
     view = bound._view
-    before = _view_attr_snapshot(view)
+    before = _attributes(view, rendered=True)
     effects = _effects(view)
     began = time.monotonic()
     watch = _Watch()
     had_request = request is not None
     if had_request:
         view.request = _watched_request(request, watch)
-    raised: Optional[BaseException] = None
+    view.__dict__[ISLAND_WATCH_ATTR] = watch
+    raised: Optional[Exception] = None
     html = None
     try:
         html = call()
-    except BaseException as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - raised again below, unless a stand-in caused it
         raised = exc
     finally:
+        view.__dict__.pop(ISLAND_WATCH_ATTR, None)
         if had_request:
             view.request = request
     if watch.read is not None:
@@ -1008,7 +1000,7 @@ def _lead_island(
         return None, html
     if raised is not None:
         raise raised
-    if _effects(view) != effects or _view_attrs_mutated(before, _view_attr_snapshot(view)):
+    if _changed(view, before, effects) is not None:
         _refuse_island(bound, "its loader changes the view", rest=True)
         bound._loaded_at = began
         return None, html

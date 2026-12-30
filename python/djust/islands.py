@@ -108,10 +108,11 @@ def island(
             cannot see (``getattr(self, name)``). What the method and the view's
             methods it calls read as ``self.name`` is found without it.
         shared: Render the island once per process and share its markup across
-            viewers with the same inputs, tenant, and locale, even when the
-            outer page is personalized or authenticated. Falls back to per-viewer
-            rendering automatically if the island reads private request state
-            (user, session, cookies, headers) or emits a CSRF token.
+            viewers whose views hold the same: address, attributes, tenant and
+            locale. The outer page may still be personalized from the request
+            (``{{ user }}``). Renders for each viewer when the island reads
+            private request state (user, session, cookies, headers) or emits a
+            CSRF token.
     """
     if not isinstance(template_name, str) or not template_name:
         raise TypeError("@island needs the name of the island's template: @island('app/_box.html')")
@@ -176,6 +177,10 @@ class Island:
     def __get__(self, view: Any, owner: Optional[type] = None) -> Any:
         if view is None:
             return self
+        watch = view.__dict__.get("_djust_shared_island_watch")
+        if watch is not None:
+            # A shared island reads another one, whose kept markup may be one person's.
+            watch.note("the island %s" % self.name)
         islands = view.__dict__.setdefault(ISLANDS_ATTR, {})
         bound = islands.get(self.name)
         if bound is None or bound.declaration is not self:

@@ -161,9 +161,16 @@ class DashboardView(LiveView):
         return {"rows": Order.objects.top_products(self.period)}
 ```
 
-- **Rendered once per process:** viewers with the same view class, inputs
-  (`self.period`), tenant, and locale reuse the cached island markup instead of
+- **Rendered once per process:** viewers with the same view class, address, view
+  attributes, tenant, and locale reuse the cached island markup instead of
   re-running queries and template rendering.
+- **Every attribute counts, not only those the method reads:** djust cannot see
+  all that a method reaches through a helper function, so two views that differ in
+  any attribute never share. Keep what belongs to one person off `self`
+  (`{{ user }}` in the page's template is fine): with `self.owner_id =
+  request.user.id` in `mount()`, the island is rendered for each viewer. An
+  attribute djust cannot compare, such as a component, has the same effect, and
+  logs a warning once.
 - **Per-user authorization stays enforced:** every viewer still runs
   `login_required` and `check_permissions` on mount, events, and live-query
   refreshes.
@@ -171,8 +178,8 @@ class DashboardView(LiveView):
   invalidates the cached offer immediately; uncommitted `transaction.atomic()`
   reads are never published to other viewers.
 - **Fail-closed safety:** if a `shared=True` island reads private request state
-  (`request.user`, `request.session`, cookies, headers), emits a CSRF token, or
-  mutates view attributes, djust logs a warning once and renders it per viewer.
+  (`request.user`, `request.session`, cookies, headers), reads another island,
+  emits a CSRF token, or mutates view attributes, djust logs a warning once and renders it per viewer.
 
 ## Good to know
 

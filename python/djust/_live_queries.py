@@ -44,6 +44,8 @@ from __future__ import annotations
 import asyncio
 import atexit
 import collections
+import enum
+import functools
 import hashlib
 import logging
 import os
@@ -271,16 +273,35 @@ def live_tables(view: Any) -> Optional[Tuple[bool, FrozenSet[str]]]:
 # ---------------------------------------------------------------------------
 
 
+_UUID_TEXT = re.compile(r"[0-9a-f]{8}-?([0-9a-f]{4}-?){3}[0-9a-f]{12}")
+_INT_TEXT = re.compile(r"[+-]?[0-9]{1,40}")
+
+
 def _normalize_scope_value(value: Any) -> Optional[str]:
-    """Convert a scalar scope value (int/str/UUID/Model/TenantInfo/bool) to a canonical str."""
+    """Convert a scalar scope value (int/str/UUID/Model/TenantInfo/bool) to a canonical str.
+
+    The view holds the Python value and the statement what the database takes: a UUID is 32
+    hex digits on SQLite and MySQL, ``True`` may be ``1``, a text column may ignore case. So
+    values that some database takes for equal come out equal. Two that are not may too, which
+    wakes a page for nothing; the reverse would leave one stale.
+    """
+    if isinstance(value, enum.Enum):
+        value = value.value
     if value is None:
         return None
     if isinstance(value, bool):
-        return "b:1" if value else "b:0"
-    if isinstance(value, (int, str)):
-        return str(value)
+        return "1" if value else "0"
+    if isinstance(value, int):
+        return str(int(value))
+    if isinstance(value, str):
+        text = str(value).strip().casefold()
+        if _UUID_TEXT.fullmatch(text):
+            return text.replace("-", "")
+        if _INT_TEXT.fullmatch(text):
+            return str(int(text))
+        return text
     if isinstance(value, uuid.UUID):
-        return str(value)
+        return value.hex
     if isinstance(value, (bytes, bytearray)):
         return bytes(value).hex()
     if hasattr(value, "_meta") and hasattr(value, "pk"):
@@ -502,12 +523,18 @@ def live_scopes(view: Any) -> Optional[Dict[Optional[str], Dict[str, FrozenSet[s
 
 
 # Thread-local hints populated by pre_save / pre_delete on explicitly scoped models so
-# ``save(update_fields=...)`` and ``instance.delete()`` (whose SQL carries only the PK)
-# stay scoped without issuing extra SELECTs.
+# ``save()`` and ``instance.delete()`` (whose WHERE carries only the PK) stay scoped without
+# issuing extra SELECTs. A hint is the scope the row is in *now*, so it needs the value the
+# instance was loaded with (``_LOADED_ATTR``); without one, or when the instance has another
+# value since, there is no hint and the write is table-wide.
 _signal_hints = threading.local()
+#: On an instance of a scoped model: ``column -> value`` as last read from or saved to its row.
+_LOADED_ATTR = "_djust_lq_loaded"
+#: Seconds a hint counts. A save that raised leaves its own behind.
+_HINT_S = 10.0
 
 
-def _hint_store(kind: str) -> Dict[str, Dict[Tuple[str, str], Dict[str, str]]]:
+def _hint_store(kind: str) -> Dict[str, Dict[Tuple[str, str], Tuple[float, Dict[str, str]]]]:
     store = getattr(_signal_hints, kind, None)
     if store is None:
         store = {}
@@ -515,16 +542,27 @@ def _hint_store(kind: str) -> Dict[str, Dict[Tuple[str, str], Dict[str, str]]]:
     return store
 
 
-def _instance_scope_values(
-    model: type, instance: Any, active_cols: FrozenSet[str]
-) -> Dict[str, str]:
+def _held_scope_values(instance: Any) -> Dict[str, Any]:
+    """``column -> value`` of the scope columns ``instance`` holds (not the deferred ones)."""
+    held = instance.__dict__
+    active = _active_scope_columns()
+    return {
+        field.column.lower(): held[field.attname]
+        for field in type(instance)._meta.concrete_fields
+        if field.attname in held and field.column.lower() in active
+    }
+
+
+def _instance_scope_values(instance: Any) -> Dict[str, str]:
+    """``column -> scope hash`` for the columns whose value is still the one of its row."""
+    loaded = instance.__dict__.get(_LOADED_ATTR)
+    if not loaded or instance._state.adding:
+        return {}
     found: Dict[str, str] = {}
-    for field in model._meta.concrete_fields:
-        col = field.column.lower()
-        if col in active_cols:
-            h = scope_hash(col, getattr(instance, field.attname, None))
-            if h is not None:
-                found[col] = h
+    for col, value in _held_scope_values(instance).items():
+        h = scope_hash(col, value)
+        if h is not None and h == scope_hash(col, loaded.get(col)):
+            found[col] = h
     return found
 
 
@@ -540,14 +578,14 @@ def _record_signal_hint(kind: str, sender: type, instance: Any) -> None:
     pk_norm = _normalize_scope_value(getattr(instance, pk_field.attname, None))
     if pk_norm is None:
         return
-    vals = _instance_scope_values(sender, instance, active)
+    vals = _instance_scope_values(instance)
     if not vals:
         return
     table = sender._meta.db_table.lower()
     table_hints = _hint_store(kind).setdefault(table, {})
     if len(table_hints) >= _MAX_HINTS_PER_TABLE:
         table_hints.clear()
-    table_hints[(pk_field.column.lower(), pk_norm)] = vals
+    table_hints[(pk_field.column.lower(), pk_norm)] = (time.monotonic(), vals)
 
 
 def _clear_signal_hint(kind: str, sender: type, instance: Any) -> None:
@@ -563,12 +601,34 @@ def _clear_signal_hint(kind: str, sender: type, instance: Any) -> None:
         table_hints.pop((pk_field.column.lower(), pk_norm), None)
 
 
+def _on_post_init(sender: type, instance: Any, **_kwargs: Any) -> None:
+    # Runs for every row of a scoped model that is read: keep it to this.
+    instance.__dict__[_LOADED_ATTR] = _held_scope_values(instance)
+
+
 def _on_pre_save(sender: type, instance: Any, **_kwargs: Any) -> None:
     _record_signal_hint("saves", sender, instance)
 
 
-def _on_post_save(sender: type, instance: Any, **_kwargs: Any) -> None:
+def _on_post_save(
+    sender: type,
+    instance: Any,
+    created: bool = False,
+    using: Optional[str] = None,
+    update_fields: Optional[FrozenSet[str]] = None,
+    **_kwargs: Any,
+) -> None:
     _clear_signal_hint("saves", sender, instance)
+    held = _held_scope_values(instance)
+    if held == instance.__dict__.get(_LOADED_ATTR) and not created:
+        return
+    from django.db import connections
+
+    if created or (update_fields is None and not connections[using or "default"].in_atomic_block):
+        instance.__dict__[_LOADED_ATTR] = held
+    else:
+        # The move may be rolled back, or was not part of this save: the row's scope is unknown.
+        instance.__dict__.pop(_LOADED_ATTR, None)
 
 
 def _on_pre_delete(sender: type, instance: Any, **_kwargs: Any) -> None:
@@ -588,7 +648,7 @@ def _ensure_scope_signals(cols: FrozenSet[str], explicit_models: Iterable[type] 
     if not cols:
         return
     from django.apps import apps
-    from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
+    from django.db.models.signals import post_delete, post_init, post_save, pre_delete, pre_save
 
     candidates: List[type] = list(explicit_models)
     if apps.ready:
@@ -601,6 +661,9 @@ def _ensure_scope_signals(cols: FrozenSet[str], explicit_models: Iterable[type] 
             if not (model_cols & cols):
                 continue
             table = model._meta.db_table.lower()
+            post_init.connect(
+                _on_post_init, sender=model, dispatch_uid=f"djust_lq_postinit_{table}"
+            )
             pre_save.connect(_on_pre_save, sender=model, dispatch_uid=f"djust_lq_presave_{table}")
             post_save.connect(
                 _on_post_save, sender=model, dispatch_uid=f"djust_lq_postsave_{table}"
@@ -804,7 +867,7 @@ def _resolve_value_token(tok: Tuple[str, Any], params: Any) -> Tuple[bool, Any]:
     if kind == "str":
         return True, val
     if kind == "num":
-        return True, val
+        return (False, None) if "." in val else (True, val)
     if kind == "kw":
         if val == "TRUE":
             return True, True
@@ -1060,14 +1123,16 @@ def _apply_pk_hints(
         targeted_pks = where_eq.get(pk_col)
         if not targeted_pks:
             continue
-        per_pk = [table_hints.get((pk_col, pk)) for pk in targeted_pks]
-        if any(entry is None for entry in per_pk):
+        fresh = time.monotonic() - _HINT_S
+        kept = [table_hints.get((pk_col, pk)) for pk in targeted_pks]
+        per_pk = [hint[1] for hint in kept if hint is not None and hint[0] >= fresh]
+        if len(per_pk) != len(kept):
             continue
         for col in scope_cols:
             hashes: Set[str] = set()
             complete = True
             for entry in per_pk:
-                h = entry.get(col) if entry is not None else None
+                h = entry.get(col)
                 if h is None:
                     complete = False
                     break
@@ -1221,6 +1286,28 @@ def _extract_delete_scopes(
     return result
 
 
+@functools.lru_cache(maxsize=1024)
+def _converted_columns(table: str) -> FrozenSet[str]:
+    """Columns of ``table`` that a project's own field class writes: what the database takes
+    (``"org_7"`` stored as ``7``) says nothing about the value a view holds, so a write is
+    not scoped by them."""
+    from django.apps import apps
+
+    converted: Set[str] = set()
+    for model in apps.get_models(include_auto_created=True):
+        if model._meta.db_table.lower() != table.lower():
+            continue
+        for field in model._meta.concrete_fields:
+            target: Any = field
+            while target.remote_field is not None:
+                target = target.target_field
+            for method in ("get_prep_value", "get_db_prep_value", "get_db_prep_save"):
+                owner = next(c for c in type(target).__mro__ if method in c.__dict__)
+                if not owner.__module__.startswith("django."):
+                    converted.add(field.column.lower())
+    return frozenset(converted)
+
+
 def _extract_write_scopes(
     sql: Any,
     params: Any,
@@ -1230,10 +1317,10 @@ def _extract_write_scopes(
     """Extract ``table -> col -> frozenset[scope_hash]`` for a write statement, or ``{}``."""
     if not tables or len(tables) != 1 or not isinstance(sql, str):
         return {}
-    scope_cols = _active_scope_columns()
+    table = next(iter(tables))
+    scope_cols = _active_scope_columns() - _converted_columns(table)
     if not scope_cols:
         return {}
-    table = next(iter(tables))
     tokens = _tokenize_sql(sql)
     if not tokens:
         return {}
@@ -1733,10 +1820,12 @@ def receive_pg_notify(channel: str, payload: Any) -> None:
             hs = _hashes_for_values(col, val)
             if hs is not None:
                 col_hashes[col.lower()] = hs
-    frozen_scopes: ScopeItems = (
-        tuple((tbl, tuple(sorted(col_hashes.items()))) for tbl in sorted(tables))
-        if col_hashes
-        else ()
+    # The database sends what it stores: see ``_converted_columns``.
+    frozen_scopes = _freeze_scopes(
+        {
+            tbl: {c: hs for c, hs in col_hashes.items() if c not in _converted_columns(tbl)}
+            for tbl in tables
+        }
     )
     deliver(Change(frozenset(tables), False, (), False, frozen_scopes))
 

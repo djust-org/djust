@@ -152,7 +152,8 @@ class OrderBoard(LiveView):
 - **Tuple or dict per-table specs:** `live_queries_scope = [(Order, "tenant_id"), (Comment, ("tenant_id", "thread_id"))]` or `{Order: ("tenant_id",)}` scopes each table independently.
 - **Custom hook:** override `get_live_queries_scope(self)` to return `{"tenant_id": self.tenant_id}` (or a list of IDs, or `None` to fall back to unscoped).
 - **`TenantMixin` integration:** `"tenant_id"` automatically falls back to `self._tenant.id` when `self.tenant_id` is not set directly.
-- **Fail-closed fallback:** unscoped bulk updates (`Order.objects.all().update(...)`), raw SQL without a top-level `AND` equality, or `OR` predicates automatically fall back to table-wide broadcast so no view misses a write.
+- **Fail-closed fallback:** a write whose scope is not certain wakes every view of the table: unscoped bulk updates (`Order.objects.all().update(...)`), raw SQL without a top-level `AND` equality, `OR` predicates, and a scope column whose field class converts its values itself.
+- **Moving a row:** `order.tenant_id = other; order.save()` is table-wide, so the page the row left refreshes too. A plain `order.save()` stays scoped when `order` was read from the database, by the scope it was read with. If another process has moved that row since, the page of its new scope is not told; read the row again (or lock it) before saving where rows move.
 - **Separate worker processes:** if a Celery worker or management command writes rows without importing your LiveViews, list the scope columns in settings:
 
 ```python
