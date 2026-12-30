@@ -1248,7 +1248,7 @@ class RequestMixin:
         placeholder and stashes an async thunk that builds a self-contained
         fill envelope: an inert ``<template id="djl-fill-X">`` holding the
         child's HTML, plus an activator that performs the replacement. The
-        envelope needs no transport, because ``50-lazy-fill.js`` fills from the
+        envelope needs no transport, because ``50-lazy-fill.ts`` fills from the
         template — and its `DOMContentLoaded` auto-scan already covers the
         activator running before the bundle defines ``lazyFill``.
 

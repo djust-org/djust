@@ -1,4 +1,5 @@
 
+    extendPanel(class extends DjustDebugPanel {
         renderHandlersTab() {
             // Normalize handlers: accept both array and object/dict formats
             let handlers = this.handlers;
@@ -11,20 +12,20 @@
 
             return `
                 <div class="handlers-list">
-                    ${handlers.map(handler => `
+                    ${handlers.map((handler: any) => `
                         <div class="handler-item">
                             <div class="handler-header">
                                 <div class="handler-name">${this.escapeHtml(handler.name)}</div>
                                 ${handler.decorators && handler.decorators.length > 0 ? `
                                     <div class="handler-decorators">
-                                        ${handler.decorators.map(d => `<span class="decorator">@${this.escapeHtml(d)}</span>`).join(' ')}
+                                        ${handler.decorators.map((d: any) => `<span class="decorator">@${this.escapeHtml(d)}</span>`).join(' ')}
                                     </div>
                                 ` : ''}
                             </div>
                             <div class="handler-description">${this.escapeHtml(handler.description || 'No description')}</div>
                             <div class="handler-params">
                                 ${handler.parameters && handler.parameters.length > 0 ?
-                                    handler.parameters.map(param =>
+                                    handler.parameters.map((param: any) =>
                                         `<span class="param ${param.required ? 'required' : 'optional'}">
                                             ${this.escapeHtml(param.name)}: ${this.escapeHtml(param.type)}
                                             ${param.default !== null && param.default !== undefined ? ` = ${this.escapeHtml(param.default)}` : ''}
@@ -41,3 +42,4 @@
                 </div>
             `;
         }
+    });

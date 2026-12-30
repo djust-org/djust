@@ -1,14 +1,15 @@
 
+    extendPanel(class extends DjustDebugPanel {
         // ====================================================================
         // Turn-Timing Flamebar Tab (#4521)
         // ====================================================================
 
-        _toNonNegNumber(val) {
+        _toNonNegNumber(val: any) {
             const n = Number(val);
             return Number.isFinite(n) && n > 0 ? n : 0;
         }
 
-        _fallbackHint(reason) {
+        _fallbackHint(reason: string) {
             switch (reason) {
                 case 'no_patches':
                     return 'VDOM diff produced no patches (check dynamic root/conditional wrappers or unstable keys).';
@@ -30,7 +31,7 @@
             }
         }
 
-        _highlightAdvice(kind, fallbackReason) {
+        _highlightAdvice(kind: any, fallbackReason: any) {
             switch (kind) {
                 case 'n_plus_one':
                     return 'Use select_related() / prefetch_related() in get_context_data() or the handler to collapse repeated queries.';
@@ -45,7 +46,7 @@
             }
         }
 
-        analyzeTurnHighlights(t) {
+        analyzeTurnHighlights(t: any) {
             const highlights = [];
             const dbQueries = Math.round(this._toNonNegNumber(t.db_queries));
             const dbMs = this._toNonNegNumber(t.db_ms);
@@ -88,7 +89,7 @@
             }
 
             if (totalMs >= 100) {
-                const phases = [
+                const phases: [string, number][] = [
                     ['db', dbMs],
                     ['handler', this._toNonNegNumber(t.handler)],
                     ['render', this._toNonNegNumber(t.render)],
@@ -110,7 +111,7 @@
             return highlights;
         }
 
-        captureTurnTiming(rawTiming) {
+        captureTurnTiming(rawTiming: any) {
             if (!rawTiming || typeof rawTiming !== 'object') return false;
 
             // Deduplicate identical turn_ids (e.g. WebSocket onmessage hook +
@@ -143,7 +144,7 @@
             const fallbackReason = rawTiming.fallback_reason ? String(rawTiming.fallback_reason) : null;
             const transport = rawTiming.transport ? String(rawTiming.transport).toLowerCase() : 'ws';
 
-            const entry = {
+            const entry: Params = {
                 turn_id: turnId,
                 event: rawTiming.event ? String(rawTiming.event) : 'render',
                 transport,
@@ -166,8 +167,8 @@
 
             if (Array.isArray(rawTiming.highlights) && rawTiming.highlights.length > 0) {
                 entry.highlights = rawTiming.highlights
-                    .filter(h => h && typeof h === 'object')
-                    .map(h => ({
+                    .filter((h: any) => h && typeof h === 'object')
+                    .map((h: any) => ({
                         kind: String(h.kind || 'warning'),
                         severity: h.severity === 'error' ? 'error' : 'warning',
                         label: String(h.label || h.kind || 'Warning'),
@@ -210,7 +211,7 @@
             return true;
         }
 
-        _percentileMs(values, pct) {
+        _percentileMs(values: number[], pct: number) {
             if (!values || values.length === 0) return 0;
             const sorted = [...values].sort((a, b) => a - b);
             if (sorted.length === 1) return sorted[0];
@@ -219,10 +220,10 @@
             const hi = Math.min(lo + 1, sorted.length - 1);
             const loVal = sorted.at(lo);
             const hiVal = sorted.at(hi);
-            return loVal + (hiVal - loVal) * (k - lo);
+            return loVal! + (hiVal! - loVal!) * (k - lo);
         }
 
-        renderFlamebarTrack(t, maxTotalMs, compact = false) {
+        renderFlamebarTrack(t: any, maxTotalMs: number, compact = false) {
             const total = Math.max(t.total || 0, 0);
             const phaseSum = t.handler + t.render + t.diff + t.send;
             const other = Math.max(0, total - phaseSum);
@@ -268,7 +269,7 @@
             `;
         }
 
-        renderTurnHighlightBadges(highlights) {
+        renderTurnHighlightBadges(highlights: any) {
             if (!Array.isArray(highlights) || highlights.length === 0) return '';
             return highlights.map(h => {
                 const sev = h.severity === 'error' ? 'error' : 'warning';
@@ -277,9 +278,9 @@
             }).join('');
         }
 
-        renderTurnBreakdownTable(t) {
+        renderTurnBreakdownTable(t: any) {
             const total = Math.max(t.total || 0, 0.001);
-            const pct = (ms) => `${Math.min(100, (ms / total) * 100).toFixed(1)}%`;
+            const pct = (ms: number) => `${Math.min(100, (ms / total) * 100).toFixed(1)}%`;
             const payloadLabel = t.fallback_reason || (t.html_bytes > 0 && t.patch_bytes === 0)
                 ? 'Full HTML Payload'
                 : 'Patch Payload';
@@ -357,7 +358,7 @@
             const flaggedOnly = !!(this.state.filters && this.state.filters.timingFlaggedOnly);
             const searchQuery = (this.state.searchQuery || '').toLowerCase();
 
-            const filtered = history.filter(t => {
+            const filtered = history.filter((t: any) => {
                 if (transportFilter !== 'all' && t.transport !== transportFilter) return false;
                 if (flaggedOnly && (!t.highlights || t.highlights.length === 0)) return false;
                 if (searchQuery) {
@@ -365,18 +366,18 @@
                         t.event,
                         t.transport,
                         t.fallback_reason || '',
-                        ...(t.highlights || []).map(h => `${h.kind} ${h.label} ${h.detail}`),
+                        ...(t.highlights || []).map((h: any) => `${h.kind} ${h.label} ${h.detail}`),
                     ].join(' ').toLowerCase();
                     if (!haystack.includes(searchQuery)) return false;
                 }
                 return true;
             });
 
-            const totals = filtered.map(t => t.total);
+            const totals = filtered.map((t: any) => t.total);
             const maxTotalMs = totals.length > 0 ? Math.max(...totals, 1) : 1;
             const p50 = this._percentileMs(totals, 50);
             const p95 = this._percentileMs(totals, 95);
-            const flaggedCount = history.filter(t => t.highlights && t.highlights.length > 0).length;
+            const flaggedCount = history.filter((t: any) => t.highlights && t.highlights.length > 0).length;
             const hasActiveFilters = transportFilter !== 'all' || flaggedOnly;
 
             return `
@@ -415,9 +416,9 @@
                 </div>
                 <div class="timings-list">
                     ${filtered.length === 0 ? '<div class="empty-state">No turns match the current filters.</div>' :
-                    filtered.map((t, idx) => {
+                    filtered.map((t: any, idx: number) => {
                         const hasHighlights = t.highlights && t.highlights.length > 0;
-                        const hasErrorHighlight = hasHighlights && t.highlights.some(h => h.severity === 'error');
+                        const hasErrorHighlight = hasHighlights && t.highlights.some((h: any) => h.severity === 'error');
                         const rowSeverity = hasErrorHighlight ? 'turn-row-error' : (hasHighlights ? 'turn-row-warning' : '');
                         const durationClass = t.total >= 300 ? 'timing-slow' : (t.total >= 100 ? 'timing-medium' : 'timing-fast');
                         const wireBytes = (t.html_bytes > 0 && t.patch_bytes === 0) ? t.html_bytes : t.patch_bytes;
@@ -446,7 +447,7 @@
                                 <div class="turn-row-details" style="display: none;">
                                     ${hasHighlights ? `
                                         <div class="turn-highlights-detail-list">
-                                            ${t.highlights.map(h => {
+                                            ${t.highlights.map((h: any) => {
                                                 const sev = h.severity === 'error' ? 'error' : 'warning';
                                                 const advice = this._highlightAdvice(h.kind, t.fallback_reason);
                                                 return `
@@ -468,7 +469,7 @@
             `;
         }
 
-        toggleTurnRow(btnElement) {
+        toggleTurnRow(btnElement: HTMLElement) {
             const row = btnElement && btnElement.closest ? btnElement.closest('.turn-row') : null;
             if (!row) return;
             const details = row.querySelector('.turn-row-details');
@@ -481,7 +482,7 @@
             row.classList.toggle('expanded', opening);
         }
 
-        onTimingTransportFilter(value) {
+        onTimingTransportFilter(value: any) {
             this.state.filters.timingTransport = value || 'all';
             this.renderTabContent();
         }
@@ -496,3 +497,4 @@
             this.state.filters.timingFlaggedOnly = false;
             this.renderTabContent();
         }
+    });

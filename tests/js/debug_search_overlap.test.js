@@ -10,9 +10,9 @@
 import { describe, it, expect } from 'vitest';
 
 // ---------------------------------------------------------------------------
-// Replicated from 03-tab-events.js
+// Replicated from 03-tab-events.ts
 // NOTE: The debug panel is an IIFE and cannot be imported directly.
-// If the filter logic in 03-tab-events.js changes, update this function
+// If the filter logic in 03-tab-events.ts changes, update this function
 // to stay in sync. The source of truth is the inline filter in
 // renderEventsTab() → the filter block at the top of that method.
 // ---------------------------------------------------------------------------
@@ -38,7 +38,7 @@ function filterEvents(events, nameFilter, statusFilter, searchQuery) {
 }
 
 // ---------------------------------------------------------------------------
-// Replicated from 04-tab-network.js
+// Replicated from 04-tab-network.ts
 // NOTE: If the filter logic in renderNetworkTab() changes, update
 // filterMessages() here. Source of truth: the `filtered =` block
 // computed before the return statement in renderNetworkTab().
@@ -65,7 +65,7 @@ function networkCountLabel(messages, searchQuery) {
 }
 
 // ---------------------------------------------------------------------------
-// Replicated from 07-tab-state.js
+// Replicated from 07-tab-state.ts
 // NOTE: If the filter logic in renderStateTab() changes, update
 // filterStateHistory() here. Source of truth: the `filtered =` block
 // computed before the return statement in renderStateTab().

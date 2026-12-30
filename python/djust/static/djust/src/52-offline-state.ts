@@ -76,14 +76,14 @@
         _apply();
     }
 
-    // reinitAfterDOMUpdate (09-event-binding.js) calls this after every DOM
+    // reinitAfterDOMUpdate (09-event-binding.ts) calls this after every DOM
     // update, so an indicator that a patch or a navigation inserts shows the
     // current state rather than the server-rendered default.
     window.djust._syncOfflineIndicators = _syncIndicators;
 
     window.addEventListener('online', function () { _set(true); });
     window.addEventListener('offline', function () { _set(false); });
-    // A layout switch replaces <body> (40-dj-layout.js); re-stamp the new one.
+    // A layout switch replaces <body> (40-dj-layout.ts); re-stamp the new one.
     document.addEventListener('djust:layout-changed', _apply);
 
     if (document.body) {

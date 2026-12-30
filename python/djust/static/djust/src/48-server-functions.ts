@@ -5,8 +5,8 @@
 // LiveView. No re-render, no assigns diff — pure request/response. Rejects
 // with an Error carrying {code, status, details} on non-2xx responses.
 //
-// CSRF: window.djust.csrfToken() (00-namespace.js), shared with the
-// HTTP event fallback in src/11-event-handler.js.
+// CSRF: window.djust.csrfToken() (00-namespace.ts), shared with the
+// HTTP event fallback in src/11-event-handler.ts.
 
 (function () {
     function _csrf() {
@@ -20,7 +20,7 @@
         // #987: resolve the URL prefix through djust.apiUrl() so
         // FORCE_SCRIPT_NAME / api_patterns(prefix=...) sub-path deploys
         // work. djust.apiPrefix is set at bootstrap from the
-        // {% djust_client_config %} meta tag (see 00-namespace.js).
+        // {% djust_client_config %} meta tag (see 00-namespace.ts).
         const url = window.djust.apiUrl(
             'call/' + encodeURIComponent(viewSlug) + '/' + encodeURIComponent(funcName) + '/'
         );

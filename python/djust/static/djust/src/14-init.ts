@@ -221,9 +221,9 @@ if (document.readyState === 'loading') {
     // `window.djust.*` API. djustInit() calls three of them through existence
     // guards:
     //
-    //     if (window.djust.extractColocatedHooks) ...   -> 32-colocated-hooks.js
-    //     if (window.djust.initVirtualLists) ...        -> 29-virtual-list.js
-    //     if (window.djust.initInfiniteScroll) ...      -> 30-infinite-scroll.js
+    //     if (window.djust.extractColocatedHooks) ...   -> 32-colocated-hooks.ts
+    //     if (window.djust.initVirtualLists) ...        -> 29-virtual-list.ts
+    //     if (window.djust.initInfiniteScroll) ...      -> 30-infinite-scroll.ts
     //
     // Those guards make the skip SILENT: dj-virtual never virtualizes,
     // infinite-scroll observers never attach, colocated hooks never register —

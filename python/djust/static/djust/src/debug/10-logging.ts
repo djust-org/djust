@@ -1,4 +1,5 @@
-        captureEvent(event) {
+    extendPanel(class extends DjustDebugPanel {
+        captureEvent(event: any) {
             this.eventHistory.unshift({
                 ...event,
                 timestamp: Date.now()
@@ -26,7 +27,7 @@
             }
         }
 
-        capturePatch(patch) {
+        capturePatch(patch: any) {
             this.patchHistory.unshift({
                 ...patch,
                 timestamp: Date.now()
@@ -40,7 +41,7 @@
             this.showActivity();
         }
 
-        captureNetworkMessage(message) {
+        captureNetworkMessage(message: Params) {
             this.networkHistory.unshift({
                 ...message,
                 timestamp: Date.now()
@@ -57,7 +58,7 @@
         }
 
         // Public methods for client-dev.js integration
-        logEvent(eventName, params, result, duration = 0, elementInfo = null) {
+        logEvent(eventName: any, params: any, result: any, duration = 0, elementInfo = null) {
             const event = {
                 name: eventName,
                 params: params,
@@ -102,9 +103,9 @@
             this.showActivity();
         }
 
-        logPatches(patches, duration = 0, performance = null) {
+        logPatches(patches: any, duration: number | Params = 0, performance: any = null) {
             // Handle timing object with server and client breakdown
-            let timing = {};
+            let timing: Params = {};
             let totalDuration = 0;
 
             if (typeof duration === 'object') {
@@ -130,7 +131,7 @@
 
             // Update warning count
             if (performance && performance.timing) {
-                const warnings = [];
+                const warnings: Params[] = [];
                 this.collectWarningsFromNode(performance.timing, warnings, 0);
                 if (warnings.length > 0) {
                     this.warningCount += warnings.length;
@@ -157,7 +158,7 @@
             this.showActivity();
         }
 
-        logNetwork(message, type = 'unknown') {
+        logNetwork(message: Params, type = 'unknown') {
             this.captureNetworkMessage({
                 ...message,
                 _type: type
@@ -170,3 +171,4 @@
         }
 
         // Hook into LiveView
+    });

@@ -8,9 +8,9 @@
 // eslint-disable-next-line prefer-const
 let clientVdomVersion: number | null = null;
 
-// Views mounted beside the page view (#3252; the logic is in 13b-view-slots.js).
+// Views mounted beside the page view (#3252; the logic is in 13b-view-slots.ts).
 // The slot whose frame is being applied: {id, root, viewPath}, else null.
-// `let` (NOT const) — reassigned by withSlot() in 13b-view-slots.js (#1351).
+// `let` (NOT const) — reassigned by withSlot() in 13b-view-slots.ts (#1351).
 // eslint-disable-next-line prefer-const
 let _activeSlot: any = null;
 // target_id -> the client's VDOM version for that slot's container.
@@ -96,7 +96,7 @@ function registerEventRequest(transport: EventOwner, eventName: string, triggerE
     // {status, reply, error}. Rides on the promise, so every transport's
     // sendEvent hands it out unchanged.
     promise.outcome = new Promise(settle => _pendingEventOutcomes.set(ref, settle));
-    // For the optimistic local writes this event answers (55-local-bindings.js).
+    // For the optimistic local writes this event answers (55-local-bindings.ts).
     promise.ref = ref;
     return { ref, promise };
 }
@@ -265,7 +265,7 @@ window.djust.setCacheConfig = setCacheConfig;
  * the same key. This is intentional - it allows caching across repeated requests.
  *
  * Cache keys are NOT namespaced per view. The page view's own mount clears the
- * cache (`installMountEventConfig`, 05-handler-rate-limit.js), so entries do not
+ * cache (`installMountEventConfig`, 05-handler-rate-limit.ts), so entries do not
  * survive a navigation — but within one page they are shared: sticky children,
  * components, and lazily-hydrated sibling views all mount onto the same socket
  * and keep their entries (#2721). Two views on one page whose handlers share a

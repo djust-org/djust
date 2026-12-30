@@ -25,7 +25,7 @@
         // The route map has pathname -> view-slug entries. When a caller
         // passes ``fromUrl`` (the source URL captured at dispatch time —
         // see Fix #9), prefer that over ``location.pathname`` since
-        // pushState() in 18-navigation.js runs BEFORE the
+        // pushState() in 18-navigation.ts runs BEFORE the
         // ``djust:before-navigate`` dispatch, leaving
         // ``location.pathname`` already pointing at the DESTINATION.
         // #2949 / ADR-038 E3-8: ``fromUrl`` is a cache key (pathname + query);
@@ -96,7 +96,7 @@
 
     // Fix #2: kept for backwards-compat — prewarm the pending slot via
     // an async lookup. Does NOT gate popstate send (the popstate handler
-    // in 18-navigation.js now awaits ``lookupStateForUrl`` directly).
+    // in 18-navigation.ts now awaits ``lookupStateForUrl`` directly).
     function _popstateLookup(_popstateEvent: Event) {
         const bridge = _swBridge();
         if (!bridge || typeof bridge.lookupState !== 'function') return;
@@ -121,7 +121,7 @@
         });
     }
 
-    // Public awaitable used by 18-navigation.js popstate handler (Fix
+    // Public awaitable used by 18-navigation.ts popstate handler (Fix
     // #2). Resolves to ``{view_slug, state_json, ts}`` on hit, or
     // ``null`` on miss / unavailable bridge. Does NOT mutate
     // ``_pendingStateSnapshot`` — the caller owns that slot.
@@ -141,12 +141,12 @@
     }
 
     if (typeof window !== 'undefined') {
-        // before-navigate — fired by 18-navigation.js on live_redirect /
+        // before-navigate — fired by 18-navigation.ts on live_redirect /
         // dj-navigate / popstate-cross-view. Capture BEFORE the WS frame
         // goes out so the cache entry for the CURRENT URL is fresh.
         window.addEventListener('djust:before-navigate', _captureBeforeNavigate as EventListener);
         // popstate — lookup the cached snapshot for the destination URL
-        // so 18-navigation.js can attach it to the outbound
+        // so 18-navigation.ts can attach it to the outbound
         // live_redirect_mount frame.
         window.addEventListener('popstate', _popstateLookup);
     }

@@ -1,9 +1,10 @@
 
+    extendPanel(class extends DjustDebugPanel {
         collectRecentWarnings() {
-            const warnings = [];
+            const warnings: Params[] = [];
             const recentPatches = this.patchHistory.slice(0, 10); // Last 10 patches
 
-            recentPatches.forEach((entry, entryIdx) => {
+            recentPatches.forEach((entry: any, entryIdx: number) => {
                 if (entry.performance && entry.performance.timing) {
                     this.collectWarningsFromNode(entry.performance.timing, warnings, entryIdx);
                 }
@@ -12,9 +13,9 @@
             return warnings;
         }
 
-        collectWarningsFromNode(node, warnings, entryIdx) {
+        collectWarningsFromNode(node: any, warnings: any, entryIdx: number) {
             if (node.warnings && node.warnings.length > 0) {
-                node.warnings.forEach(warning => {
+                node.warnings.forEach((warning: any) => {
                     warnings.push({
                         ...warning,
                         node: node.name,
@@ -26,16 +27,16 @@
             }
 
             if (node.children) {
-                node.children.forEach(child => {
+                node.children.forEach((child: any) => {
                     this.collectWarningsFromNode(child, warnings, entryIdx);
                 });
             }
         }
 
-        renderWarningsSummary(warnings) {
+        renderWarningsSummary(warnings: any) {
             // Group warnings by type
-            const grouped = {};
-            warnings.forEach(w => {
+            const grouped: Record<string, Params[]> = {};
+            warnings.forEach((w: any) => {
                 const type = w.type || 'unknown';
                 // eslint-disable-next-line security/detect-object-injection
                 if (!grouped[type]) {
@@ -61,7 +62,7 @@
                                     <span class="warning-type-name">${this.formatWarningType(type)}</span>
                                     <span class="warning-type-count">${items.length}</span>
                                 </div>
-                                ${items.slice(0, 3).map(warning => `
+                                ${items.slice(0, 3).map((warning: any) => `
                                     <div class="warning-item ${this.getWarningSeverity(type)}">
                                         <div class="warning-message">${this.escapeHtml(warning.message)}</div>
                                         ${warning.node ? `<div class="warning-source">in ${this.escapeHtml(warning.node)}</div>` : ''}
@@ -78,8 +79,8 @@
             `;
         }
 
-        getWarningIcon(type) {
-            const icons = {
+        getWarningIcon(type: any) {
+            const icons: Record<string, string> = {
                 'n_plus_one': '🔄',
                 'slow_queries': '🐌',
                 'slow_handler': '⏱️',
@@ -92,8 +93,8 @@
             return icons[type] || '⚠️';
         }
 
-        formatWarningType(type) {
-            const names = {
+        formatWarningType(type: any) {
+            const names: Record<string, string> = {
                 'n_plus_one': 'N+1 Queries',
                 'slow_queries': 'Slow Queries',
                 'slow_handler': 'Slow Handlers',
@@ -107,8 +108,8 @@
             return this.escapeHtml(names[type] || String(type).replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()));
         }
 
-        getWarningSeverity(type) {
-            const severity = {
+        getWarningSeverity(type: any) {
+            const severity: Record<string, string> = {
                 'n_plus_one': 'severity-high',
                 'slow_queries': 'severity-high',
                 'slow_handler': 'severity-medium',
@@ -121,7 +122,7 @@
             return severity[type] || 'severity-low';
         }
 
-        renderWarningDetails(warning) {
+        renderWarningDetails(warning: any) {
             const details = [];
 
             if (warning.query_count) {
@@ -154,13 +155,13 @@
             return details.length > 0 ? `<div class="warning-details">${details.join('')}</div>` : '';
         }
 
-        renderRecommendationsList(recommendations) {
+        renderRecommendationsList(recommendations: any) {
             if (!recommendations || recommendations.length === 0) {
                 return '';
             }
 
             const sortedRecs = [...recommendations].sort((a, b) => {
-                const priorityOrder = { high: 0, medium: 1, low: 2 };
+                const priorityOrder: Record<string, number> = { high: 0, medium: 1, low: 2 };
                 return (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2);
             });
 
@@ -186,3 +187,4 @@
             html += '</div>';
             return html;
         }
+    });

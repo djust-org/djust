@@ -290,7 +290,7 @@
 
     // Escape with the list open closes the list and nothing else. This runs
     // in the capture phase on document, ahead of the dialog keyboard handler
-    // (51-keyboard-nav.js, bubble phase on document) and of window-level
+    // (51-keyboard-nav.ts, bubble phase on document) and of window-level
     // bindings such as `dj-window-keydown.escape` on a sheet, and stops the
     // event there so they do not also close the dialog or sheet. A native
     // <dialog> closes itself on Escape through its `cancel` event, which is

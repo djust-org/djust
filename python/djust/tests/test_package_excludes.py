@@ -51,13 +51,13 @@ def test_checker_flags_tests_and_sources(tmp_path):
             "djust/static/djust/widgets/notes.js",
             "djust/static/djust/widgets/notes.LICENSE.txt",
             "djust/tests/test_x.py",
-            "djust/static/djust/src/00-namespace.js",
+            "djust/static/djust/src/00-namespace.ts",
         ):
             zf.writestr(name, "")
     errors = _checker().check(str(wheel))
     assert len(errors) == 2
     assert any("djust/tests/test_x.py" in e for e in errors)
-    assert any("src/00-namespace.js" in e for e in errors)
+    assert any("src/00-namespace.ts" in e for e in errors)
 
 
 def test_checker_requires_the_bundles(tmp_path):

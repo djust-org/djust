@@ -21,7 +21,7 @@
 // through the CSSOM (a constructed stylesheet). Its selectors have zero
 // specificity (`:where`), so any rule of the page's own stylesheet wins.
 //
-// Lifted from 35-dj-dialog.js / 41-dj-transition.js: one document observer
+// Lifted from 35-dj-dialog.ts / 41-dj-transition.ts: one document observer
 // filtered to these attributes, plus a pass over every added subtree (one
 // marker selector), so a patch, a morph, a navigation and a lazily mounted
 // child are covered. `style` is watched too: a morph that drops the

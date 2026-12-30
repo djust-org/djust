@@ -13,6 +13,8 @@
         }
         return;
     }
+    // The panel's class. This file holds its state and start-up; each module
+    // after it adds the methods of one part with extendPanel().
     class DjustDebugPanel {
         constructor(config = {}) {
             this.config = {
@@ -101,7 +103,19 @@
                 console.log('[djust] Developer Bar initialized 🐍');
             }
         }
+    }
 
+    // Copy a module's methods onto the panel. `part` extends the panel only so
+    // that TypeScript types `this` in its methods; it is never instantiated.
+    function extendPanel(part) {
+        for (const name of Object.getOwnPropertyNames(part.prototype)) {
+            if (name === 'constructor') continue;
+            Object.defineProperty(DjustDebugPanel.prototype, name,
+                Object.getOwnPropertyDescriptor(part.prototype, name));
+        }
+    }
+
+    extendPanel(class extends DjustDebugPanel {
         createFloatingButton() {
             // Check if button already exists
             const existingButton = document.getElementById('djust-debug-button');
@@ -2071,7 +2085,9 @@
             document.head.appendChild(panelStyle);
             document.body.appendChild(this.panel);
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         registerTabs() {
             // Register default tabs
             this.registerTab('events', {
@@ -2156,7 +2172,7 @@
             this.state.activeTab = tabId;
 
             // Update active tab button
-            this.panel.querySelectorAll('.djust-tab').forEach(tab => {
+            this.panel.querySelectorAll('.djust-tab').forEach((tab) => {
                 tab.classList.toggle('active', tab.dataset.tab === tabId);
             });
 
@@ -2172,7 +2188,9 @@
                 contentContainer.innerHTML = activeTab.render();
             }
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         // Tab render methods
         renderEventsTab() {
             if (this.eventHistory.length === 0) {
@@ -2183,7 +2201,7 @@
             const statusFilter = this.state.filters.eventStatus || 'all';
             const searchQuery = (this.state.searchQuery || '').toLowerCase();
 
-            const filtered = this.eventHistory.filter(event => {
+            const filtered = this.eventHistory.filter((event) => {
                 const eventName = (event.handler || event.name || 'unknown').toLowerCase();
                 if (nameFilter && !eventName.includes(nameFilter)) return false;
                 if (statusFilter === 'errors' && !event.error) return false;
@@ -2353,7 +2371,9 @@
                 btnElement.title = 'Replay this event';
             }, 2000);
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         // ====================================================================
         // Turn-Timing Flamebar Tab (#4521)
         // ====================================================================
@@ -2521,8 +2541,8 @@
 
             if (Array.isArray(rawTiming.highlights) && rawTiming.highlights.length > 0) {
                 entry.highlights = rawTiming.highlights
-                    .filter(h => h && typeof h === 'object')
-                    .map(h => ({
+                    .filter((h) => h && typeof h === 'object')
+                    .map((h) => ({
                         kind: String(h.kind || 'warning'),
                         severity: h.severity === 'error' ? 'error' : 'warning',
                         label: String(h.label || h.kind || 'Warning'),
@@ -2712,7 +2732,7 @@
             const flaggedOnly = !!(this.state.filters && this.state.filters.timingFlaggedOnly);
             const searchQuery = (this.state.searchQuery || '').toLowerCase();
 
-            const filtered = history.filter(t => {
+            const filtered = history.filter((t) => {
                 if (transportFilter !== 'all' && t.transport !== transportFilter) return false;
                 if (flaggedOnly && (!t.highlights || t.highlights.length === 0)) return false;
                 if (searchQuery) {
@@ -2720,18 +2740,18 @@
                         t.event,
                         t.transport,
                         t.fallback_reason || '',
-                        ...(t.highlights || []).map(h => `${h.kind} ${h.label} ${h.detail}`),
+                        ...(t.highlights || []).map((h) => `${h.kind} ${h.label} ${h.detail}`),
                     ].join(' ').toLowerCase();
                     if (!haystack.includes(searchQuery)) return false;
                 }
                 return true;
             });
 
-            const totals = filtered.map(t => t.total);
+            const totals = filtered.map((t) => t.total);
             const maxTotalMs = totals.length > 0 ? Math.max(...totals, 1) : 1;
             const p50 = this._percentileMs(totals, 50);
             const p95 = this._percentileMs(totals, 95);
-            const flaggedCount = history.filter(t => t.highlights && t.highlights.length > 0).length;
+            const flaggedCount = history.filter((t) => t.highlights && t.highlights.length > 0).length;
             const hasActiveFilters = transportFilter !== 'all' || flaggedOnly;
 
             return `
@@ -2772,7 +2792,7 @@
                     ${filtered.length === 0 ? '<div class="empty-state">No turns match the current filters.</div>' :
                     filtered.map((t, idx) => {
                         const hasHighlights = t.highlights && t.highlights.length > 0;
-                        const hasErrorHighlight = hasHighlights && t.highlights.some(h => h.severity === 'error');
+                        const hasErrorHighlight = hasHighlights && t.highlights.some((h) => h.severity === 'error');
                         const rowSeverity = hasErrorHighlight ? 'turn-row-error' : (hasHighlights ? 'turn-row-warning' : '');
                         const durationClass = t.total >= 300 ? 'timing-slow' : (t.total >= 100 ? 'timing-medium' : 'timing-fast');
                         const wireBytes = (t.html_bytes > 0 && t.patch_bytes === 0) ? t.html_bytes : t.patch_bytes;
@@ -2801,7 +2821,7 @@
                                 <div class="turn-row-details" style="display: none;">
                                     ${hasHighlights ? `
                                         <div class="turn-highlights-detail-list">
-                                            ${t.highlights.map(h => {
+                                            ${t.highlights.map((h) => {
                                                 const sev = h.severity === 'error' ? 'error' : 'warning';
                                                 const advice = this._highlightAdvice(h.kind, t.fallback_reason);
                                                 return `
@@ -2851,7 +2871,9 @@
             this.state.filters.timingFlaggedOnly = false;
             this.renderTabContent();
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         renderNetworkTab() {
             // Get WebSocket stats from liveview client (Phase 2.1: WebSocket Inspector)
             const stats = window.liveview && window.liveview.stats ? window.liveview.stats : null;
@@ -2869,7 +2891,7 @@
 
             // Filter messages by search query and compute count label
             const searchQuery = (this.state.searchQuery || '').toLowerCase();
-            const filtered = searchQuery ? messages.filter(msg => {
+            const filtered = searchQuery ? messages.filter((msg) => {
                 const payload = msg.data || msg.payload;
                 const type = msg.type || (payload ? (payload.type || payload.event || 'data') : 'unknown');
                 const payloadStr = payload ? JSON.stringify(payload).toLowerCase() : '';
@@ -2982,7 +3004,9 @@
                 setTimeout(() => { btnElement.textContent = 'Copy JSON'; }, 1500);
             });
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         renderPatchesTab() {
             if (this.patchHistory.length === 0) {
                 return '<div class="empty-state">No DOM patches applied yet. Interact with the page to see patches.</div>';
@@ -2997,16 +3021,16 @@
                 <div class="patches-list">
                     ${(() => {
                         const searchQuery = (this.state.searchQuery || '').toLowerCase();
-                        return this.patchHistory.filter(entry => {
+                        return this.patchHistory.filter((entry) => {
                             if (!searchQuery) return true;
-                            const types = entry.patches ? entry.patches.map(p => p.type || p.op || 'update').join(' ').toLowerCase() : '';
-                            const paths = entry.patches ? entry.patches.map(p => p.path || '').join(' ').toLowerCase() : '';
-                            const values = entry.patches ? entry.patches.map(p => p.value != null ? JSON.stringify(p.value) : '').join(' ').toLowerCase() : '';
+                            const types = entry.patches ? entry.patches.map((p) => p.type || p.op || 'update').join(' ').toLowerCase() : '';
+                            const paths = entry.patches ? entry.patches.map((p) => p.path || '').join(' ').toLowerCase() : '';
+                            const values = entry.patches ? entry.patches.map((p) => p.value != null ? JSON.stringify(p.value) : '').join(' ').toLowerCase() : '';
                             return types.includes(searchQuery) || paths.includes(searchQuery) || values.includes(searchQuery);
                         });
                     })().map((entry, index) => {
                         const hasDetails = entry.patches && entry.patches.length > 0;
-                        const patchTypes = [...new Set(entry.patches.map(p => p.type || p.op || 'update'))];
+                        const patchTypes = [...new Set(entry.patches.map((p) => p.type || p.op || 'update'))];
 
                         return `
                             <div class="patch-item ${hasDetails ? 'expandable' : ''}" data-index="${index}">
@@ -3042,7 +3066,9 @@
                 </div>
             `;
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         renderComponentsTab() {
             if (!this.components) {
                 return '<div class="empty-state">No components detected. Components will appear after the view is mounted.</div>';
@@ -3069,7 +3095,7 @@
                             <pre>${this.escapeHtml(JSON.stringify(component.state, null, 2))}</pre>
                         </div>
                     ` : ''}
-                    ${component.children ? component.children.map(child =>
+                    ${component.children ? component.children.map((child) =>
                         this.renderComponentNode(child, level + 1)
                     ).join('') : ''}
                 </div>
@@ -3077,7 +3103,7 @@
         }
 
         renderComponentTree(components, level = 0) {
-            return components.map(comp => `
+            return components.map((comp) => `
                 <div class="component-node" style="padding-left: ${level * 20}px">
                     <div class="component-header">
                         <span class="component-name">${this.escapeHtml(comp.name)}</span>
@@ -3087,7 +3113,9 @@
                 </div>
             `).join('');
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         renderStateSizeSection() {
             const debugInfo = window.DJUST_DEBUG_INFO;
             if (!debugInfo || !debugInfo.state_sizes) return '';
@@ -3134,7 +3162,7 @@
             const sizeSection = this.renderStateSizeSection();
             const searchQuery = (this.state.searchQuery || '').toLowerCase();
             const filtered = searchQuery
-                ? this.stateHistory.filter(entry => {
+                ? this.stateHistory.filter((entry) => {
                     const trigger = (entry.trigger || '').toLowerCase();
                     const eventName = (entry.eventName || '').toLowerCase();
                     const stateStr = JSON.stringify(entry.state || {}).toLowerCase();
@@ -3483,7 +3511,9 @@
                 this.renderTabContent();
             }
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         renderHandlersTab() {
             // Normalize handlers: accept both array and object/dict formats
             let handlers = this.handlers;
@@ -3496,20 +3526,20 @@
 
             return `
                 <div class="handlers-list">
-                    ${handlers.map(handler => `
+                    ${handlers.map((handler) => `
                         <div class="handler-item">
                             <div class="handler-header">
                                 <div class="handler-name">${this.escapeHtml(handler.name)}</div>
                                 ${handler.decorators && handler.decorators.length > 0 ? `
                                     <div class="handler-decorators">
-                                        ${handler.decorators.map(d => `<span class="decorator">@${this.escapeHtml(d)}</span>`).join(' ')}
+                                        ${handler.decorators.map((d) => `<span class="decorator">@${this.escapeHtml(d)}</span>`).join(' ')}
                                     </div>
                                 ` : ''}
                             </div>
                             <div class="handler-description">${this.escapeHtml(handler.description || 'No description')}</div>
                             <div class="handler-params">
                                 ${handler.parameters && handler.parameters.length > 0 ?
-                                    handler.parameters.map(param =>
+                                    handler.parameters.map((param) =>
                                         `<span class="param ${param.required ? 'required' : 'optional'}">
                                             ${this.escapeHtml(param.name)}: ${this.escapeHtml(param.type)}
                                             ${param.default !== null && param.default !== undefined ? ` = ${this.escapeHtml(param.default)}` : ''}
@@ -3526,7 +3556,9 @@
                 </div>
             `;
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         renderVariablesTab() {
             if (!this.variables) {
                 return '<div class="empty-state">No public variables detected. Variables will appear after the view is mounted.</div>';
@@ -3607,6 +3639,8 @@
         }
 
         // Event capture methods
+    });
+    extendPanel(class extends DjustDebugPanel {
         captureEvent(event) {
             this.eventHistory.unshift({
                 ...event,
@@ -3779,6 +3813,8 @@
         }
 
         // Hook into LiveView
+    });
+    extendPanel(class extends DjustDebugPanel {
         hookIntoLiveView() {
             // Intercept WebSocket messages
             if (window.WebSocket) {
@@ -4080,7 +4116,9 @@
                 return data;
             }
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         trackMetrics(performance) {
             if (!performance) return;
 
@@ -4181,8 +4219,8 @@
 
         calculateMemoryStats() {
             const memoryData = this.memoryHistory
-                .map(m => m.memory_mb)
-                .filter(m => m !== null);
+                .map((m) => m.memory_mb)
+                .filter((m) => m !== null);
 
             if (memoryData.length === 0) {
                 return { hasData: false };
@@ -4198,8 +4236,8 @@
 
         calculateContextStats() {
             const contextData = this.memoryHistory
-                .map(m => m.context_bytes)
-                .filter(c => c !== null);
+                .map((m) => m.context_bytes)
+                .filter((c) => c !== null);
 
             if (contextData.length === 0) {
                 return { hasData: false };
@@ -4222,7 +4260,7 @@
             let receivedBytes = 0;
             const totalMessages = this.networkHistory.length;
 
-            this.networkHistory.forEach(msg => {
+            this.networkHistory.forEach((msg) => {
                 if (msg.direction === 'sent') {
                     sentBytes += msg.size || 0;
                 } else {
@@ -4255,8 +4293,8 @@
 
         renderMemorySparkline() {
             const memoryData = this.memoryHistory
-                .map(m => m.memory_mb)
-                .filter(m => m !== null)
+                .map((m) => m.memory_mb)
+                .filter((m) => m !== null)
                 .slice(0, 20)  // Last 20 data points
                 .reverse();     // Oldest to newest
 
@@ -4301,7 +4339,9 @@
                 </div>
             `;
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         collectRecentWarnings() {
             const warnings = [];
             const recentPatches = this.patchHistory.slice(0, 10); // Last 10 patches
@@ -4317,7 +4357,7 @@
 
         collectWarningsFromNode(node, warnings, entryIdx) {
             if (node.warnings && node.warnings.length > 0) {
-                node.warnings.forEach(warning => {
+                node.warnings.forEach((warning) => {
                     warnings.push({
                         ...warning,
                         node: node.name,
@@ -4329,7 +4369,7 @@
             }
 
             if (node.children) {
-                node.children.forEach(child => {
+                node.children.forEach((child) => {
                     this.collectWarningsFromNode(child, warnings, entryIdx);
                 });
             }
@@ -4338,7 +4378,7 @@
         renderWarningsSummary(warnings) {
             // Group warnings by type
             const grouped = {};
-            warnings.forEach(w => {
+            warnings.forEach((w) => {
                 const type = w.type || 'unknown';
                 // eslint-disable-next-line security/detect-object-injection
                 if (!grouped[type]) {
@@ -4364,7 +4404,7 @@
                                     <span class="warning-type-name">${this.formatWarningType(type)}</span>
                                     <span class="warning-type-count">${items.length}</span>
                                 </div>
-                                ${items.slice(0, 3).map(warning => `
+                                ${items.slice(0, 3).map((warning) => `
                                     <div class="warning-item ${this.getWarningSeverity(type)}">
                                         <div class="warning-message">${this.escapeHtml(warning.message)}</div>
                                         ${warning.node ? `<div class="warning-source">in ${this.escapeHtml(warning.node)}</div>` : ''}
@@ -4489,7 +4529,9 @@
             html += '</div>';
             return html;
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         renderPerformanceTree(performance) {
             if (!performance || !performance.timing) {
                 return '';
@@ -4525,7 +4567,7 @@
                 // Render warnings details if present
                 if (node.warnings && node.warnings.length > 0) {
                     html += '<div class="timing-warnings-details">';
-                    node.warnings.forEach(warning => {
+                    node.warnings.forEach((warning) => {
                         const severityClass = this.getWarningSeverity(warning.type || 'unknown');
                         html += '<div class="timing-warning-item ' + this.escapeHtml(severityClass) + '">';
                         html += '<div class="timing-warning-header">';
@@ -4577,7 +4619,7 @@
                 // Render children
                 if (node.children && node.children.length > 0) {
                     html += '<div class="timing-children">';
-                    node.children.forEach(child => {
+                    node.children.forEach((child) => {
                         html += renderNode(child, depth + 1);
                     });
                     html += '</div>';
@@ -4704,7 +4746,9 @@
         }
 
         // Panel control methods
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         /**
          * Debug Warning Interceptor
          *
@@ -4763,7 +4807,9 @@
                 badge.style.display = 'none';
             }
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         /**
          * Latency Simulator
          *
@@ -4871,7 +4917,9 @@
                 </div>
             `;
         }
+    });
 
+    extendPanel(class extends DjustDebugPanel {
         // ---- Dockable panel: dock position + resize ----
         //
         // The panel used to be a hardcoded full-width bottom dock, which
@@ -5026,6 +5074,8 @@
             document.addEventListener('mousemove', onMove);
             document.addEventListener('mouseup', onUp);
         }
+    });
+    extendPanel(class extends DjustDebugPanel {
         open() {
             this.state.isOpen = true;
             this._applyDockStyles();
@@ -5245,7 +5295,7 @@
 
             if (globalThis.djustDebug) console.log('[djust] Debug panel destroyed');
         }
-    }
+    });
 
     // Export DjustDebugPanel to window for manual initialization
     window.DjustDebugPanel = DjustDebugPanel;

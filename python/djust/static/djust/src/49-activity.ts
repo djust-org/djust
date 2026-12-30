@@ -7,7 +7,7 @@
 // bubbling ``djust:activity-shown`` CustomEvent when an activity flips
 // from hidden → visible. User code reads this state via
 // ``window.djust.activityVisible(name)``; the event-dispatch gate in
-// 11-event-handler.js reads the DOM itself.
+// 11-event-handler.ts reads the DOM itself.
 //
 // No autocomplete-style polling loop: one MutationObserver filtered to
 // the ``hidden`` attribute on activity roots keeps overhead low. A

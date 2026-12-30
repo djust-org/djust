@@ -16,7 +16,7 @@
 //
 // This is a hook-free integration: we install a per-parent
 // MutationObserver(childList, subtree:false), same architecture as
-// 43-dj-transition-group.js. The VDOM patcher's `MoveChild` patch
+// 43-dj-transition-group.ts. The VDOM patcher's `MoveChild` patch
 // calls `insertBefore()` on the same DOM node, so the node's identity
 // is preserved and our WeakMap rect cache survives reorders.
 //

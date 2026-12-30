@@ -1,5 +1,6 @@
 
-        trackMetrics(performance) {
+    extendPanel(class extends DjustDebugPanel {
+        trackMetrics(performance: any) {
             if (!performance) return;
 
             const metrics = {
@@ -54,8 +55,8 @@
                                 <div class="metric-value">${memoryStats.current.toFixed(1)} MB</div>
                                 <div class="metric-sparkline">${this.renderMemorySparkline()}</div>
                                 <div class="metric-details">
-                                    Peak: ${memoryStats.peak.toFixed(1)} MB
-                                    · Avg: ${memoryStats.average.toFixed(1)} MB
+                                    Peak: ${memoryStats.peak!.toFixed(1)} MB
+                                    · Avg: ${memoryStats.average!.toFixed(1)} MB
                                 </div>
                             </div>
                         ` : ''}
@@ -63,9 +64,9 @@
                             <div class="metric-card">
                                 <div class="metric-label">Context Size</div>
                                 <div class="metric-value">${this.formatBytes(contextStats.current)}</div>
-                                <div class="metric-chart">${this.renderContextBar(contextStats.current, contextStats.max)}</div>
+                                <div class="metric-chart">${this.renderContextBar(contextStats.current, contextStats.max!)}</div>
                                 <div class="metric-details">
-                                    Max: ${this.formatBytes(contextStats.max)}
+                                    Max: ${this.formatBytes(contextStats.max!)}
                                     · Avg: ${this.formatBytes(contextStats.average)}
                                 </div>
                             </div>
@@ -99,8 +100,8 @@
 
         calculateMemoryStats() {
             const memoryData = this.memoryHistory
-                .map(m => m.memory_mb)
-                .filter(m => m !== null);
+                .map((m: any) => m.memory_mb)
+                .filter((m: any) => m !== null);
 
             if (memoryData.length === 0) {
                 return { hasData: false };
@@ -110,14 +111,14 @@
                 hasData: true,
                 current: memoryData[0] || 0,
                 peak: Math.max(...memoryData),
-                average: memoryData.reduce((a, b) => a + b, 0) / memoryData.length
+                average: memoryData.reduce((a: any, b: any) => a + b, 0) / memoryData.length
             };
         }
 
         calculateContextStats() {
             const contextData = this.memoryHistory
-                .map(m => m.context_bytes)
-                .filter(c => c !== null);
+                .map((m: any) => m.context_bytes)
+                .filter((c: any) => c !== null);
 
             if (contextData.length === 0) {
                 return { hasData: false };
@@ -140,7 +141,7 @@
             let receivedBytes = 0;
             const totalMessages = this.networkHistory.length;
 
-            this.networkHistory.forEach(msg => {
+            this.networkHistory.forEach((msg: any) => {
                 if (msg.direction === 'sent') {
                     sentBytes += msg.size || 0;
                 } else {
@@ -164,7 +165,7 @@
         calculateAvgPatchTime() {
             if (this.patchHistory.length === 0) return 0;
 
-            const total = this.patchHistory.reduce((sum, entry) => {
+            const total = this.patchHistory.reduce((sum: number, entry: any) => {
                 return sum + (entry.totalDuration || 0);
             }, 0);
 
@@ -173,8 +174,8 @@
 
         renderMemorySparkline() {
             const memoryData = this.memoryHistory
-                .map(m => m.memory_mb)
-                .filter(m => m !== null)
+                .map((m: any) => m.memory_mb)
+                .filter((m: any) => m !== null)
                 .slice(0, 20)  // Last 20 data points
                 .reverse();     // Oldest to newest
 
@@ -191,7 +192,7 @@
             const height = 20;
             const step = width / (memoryData.length - 1);
 
-            const points = memoryData.map((value, index) => {
+            const points = memoryData.map((value: any, index: number) => {
                 const x = index * step;
                 const y = height - ((value - min) / range) * height;
                 return `${x},${y}`;
@@ -209,7 +210,7 @@
             `;
         }
 
-        renderContextBar(current, max) {
+        renderContextBar(current: any, max: number) {
             const percentage = max > 0 ? (current / max) * 100 : 0;
             const colorClass = percentage > 80 ? 'bar-high' : percentage > 50 ? 'bar-medium' : 'bar-low';
 
@@ -219,3 +220,4 @@
                 </div>
             `;
         }
+    });

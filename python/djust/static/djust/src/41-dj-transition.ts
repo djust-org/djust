@@ -62,7 +62,7 @@ const _djTransitionState = new WeakMap();
 const _FALLBACK_MS_DEFAULT = 600;
 
 // `_parseTimeMs` and `_computeTransitionTiming` live in
-// `40a-transition-helpers.js` (shared with `42-dj-remove.js`).
+// `40a-transition-helpers.ts` (shared with `42-dj-remove.ts`).
 
 function _parseSpec(raw: string | null) {
     const input = (raw || '').trim();
@@ -81,10 +81,10 @@ function _parseSpec(raw: string | null) {
     // 1-token form: apply one class on the next frame, wait for
     // transitionend. Mirrors dj-remove's 1-token shape so dj-transition-group
     // short-form (e.g. `dj-transition-group="fade-in | fade-out"`) works
-    // as documented at 43-dj-transition-group.js:22-23. Closes #1273.
+    // as documented at 43-dj-transition-group.ts:22-23. Closes #1273.
     if (parts.length === 1) return { single: parts[0] };
     // 2-token: ambiguous — could be (start, active) or (active, end).
-    // Reject up-front (matches dj-remove's behavior at 42-dj-remove.js:55).
+    // Reject up-front (matches dj-remove's behavior at 42-dj-remove.ts:55).
     if (parts.length === 2) {
         if (globalThis.djustDebug) {
             console.warn('[djust] dj-transition: 2-token spec is invalid, use 1 or 3 tokens:', raw);

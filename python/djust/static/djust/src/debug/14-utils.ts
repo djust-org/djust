@@ -1,10 +1,11 @@
 
-        renderPerformanceTree(performance) {
+    extendPanel(class extends DjustDebugPanel {
+        renderPerformanceTree(performance: any) {
             if (!performance || !performance.timing) {
                 return '';
             }
 
-            const renderNode = (node, depth = 0) => {
+            const renderNode = (node: any, depth = 0) => {
                 const isLast = false; // Can be enhanced to track last child
                 const prefix = depth === 0 ? '' : isLast ? '└─ ' : '├─ ';
 
@@ -34,7 +35,7 @@
                 // Render warnings details if present
                 if (node.warnings && node.warnings.length > 0) {
                     html += '<div class="timing-warnings-details">';
-                    node.warnings.forEach(warning => {
+                    node.warnings.forEach((warning: any) => {
                         const severityClass = this.getWarningSeverity(warning.type || 'unknown');
                         html += '<div class="timing-warning-item ' + this.escapeHtml(severityClass) + '">';
                         html += '<div class="timing-warning-header">';
@@ -86,7 +87,7 @@
                 // Render children
                 if (node.children && node.children.length > 0) {
                     html += '<div class="timing-children">';
-                    node.children.forEach(child => {
+                    node.children.forEach((child: any) => {
                         html += renderNode(child, depth + 1);
                     });
                     html += '</div>';
@@ -99,7 +100,7 @@
             return '<div class="performance-tree">' + renderNode(performance.timing) + '</div>';
         }
 
-        formatTime(timestamp) {
+        formatTime(timestamp: number) {
             const date = new Date(timestamp);
             return date.toLocaleTimeString('en-US', {
                 hour12: false,
@@ -110,7 +111,7 @@
             });
         }
 
-        escapeHtml(str) {
+        escapeHtml(str: string) {
             if (str === null || str === undefined) return '';
             // Escapes & < > " ' so the result is safe in both text and
             // quoted-attribute positions. Always pass RAW values: escaping an
@@ -125,13 +126,13 @@
 
         // Escaped URL for an href attribute; anything that is not http(s) or a
         // relative URL (e.g. javascript:) is replaced with '#'.
-        safeHref(url) {
+        safeHref(url: string) {
             const u = String(url == null ? '' : url).trim();
             if (/^(https?:\/\/|\/|#|\.)/i.test(u)) return this.escapeHtml(u);
             return '#';
         }
 
-        renderElementBadge(element) {
+        renderElementBadge(element: any) {
             if (!element) return '';
 
             let label = `<${element.tagName}>`;
@@ -153,7 +154,7 @@
             return `<span class="element-badge" title="${this.escapeHtml(tooltip.join(' '))}">${this.escapeHtml(label)}</span>`;
         }
 
-        renderTimingBadges(timing) {
+        renderTimingBadges(timing: any) {
             if (!timing) return '';
 
             const badges = [];
@@ -187,14 +188,14 @@
             return badges.join('');
         }
 
-        formatBytes(bytes) {
+        formatBytes(bytes: any) {
             if (bytes === null || bytes === undefined) return 'N/A';
             if (bytes < 1024) return `${bytes}B`;
             if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
             return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
         }
 
-        toggleExpand(headerElement) {
+        toggleExpand(headerElement: any) {
             const item = headerElement.parentElement;
             const details = item.querySelector('.event-details, .patch-details, .network-details, .variable-details');
             const icon = headerElement.querySelector('.expand-icon');
@@ -213,3 +214,4 @@
         }
 
         // Panel control methods
+    });

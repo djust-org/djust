@@ -11,7 +11,7 @@
 // `push_event("djust:exec", {"ops": chain.ops})` → the WebSocket consumer
 // flushes the push-event queue → client.js dispatches a global
 // `djust:push_event` CustomEvent on `window` with `detail: {event, payload}`
-// (see 03-websocket.js case 'push_event'). We filter for `event === 'djust:exec'`
+// (see 03-websocket.ts case 'push_event'). We filter for `event === 'djust:exec'`
 // and interpret the `payload.ops` array using the same `_executeOps` function
 // used by inline `dj-click="[[...]]"` JSON chains and fluent-API `.exec()` calls
 // from dj-hook code.
@@ -32,7 +32,7 @@
 
         if (!window.djust.js || !window.djust.js._executeOps) {
             // JS Commands module hasn't loaded yet (shouldn't happen since the
-            // module ordering puts 26-js-commands.js before this file in the
+            // module ordering puts 26-js-commands.ts before this file in the
             // build, but be defensive).
             if (globalThis.djustDebug) {
                 djLog('[djust:exec] js commands module not loaded; skipping exec chain');
@@ -64,7 +64,7 @@
     }
 
     // Register the listener once. The CustomEvent is fired on `window` by the
-    // WebSocket consumer in 03-websocket.js — matches existing push_event
+    // WebSocket consumer in 03-websocket.ts — matches existing push_event
     // delivery semantics used by dj-hook's handleEvent() registrations.
     window.addEventListener('djust:push_event', handleDjustExec as EventListener);
 

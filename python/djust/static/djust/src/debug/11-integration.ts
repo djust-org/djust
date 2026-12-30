@@ -1,3 +1,4 @@
+    extendPanel(class extends DjustDebugPanel {
         hookIntoLiveView() {
             // Intercept WebSocket messages
             if (window.WebSocket) {
@@ -10,7 +11,7 @@
                     self.captureNetworkMessage({
                         direction: 'sent',
                         type: self.detectMessageType(data),
-                        size: new Blob([data]).size,
+                        size: new Blob([data as BlobPart]).size,
                         payload: payload
                     });
 
@@ -31,9 +32,9 @@
 
                 // Also hook into message receive via addEventListener
                 const originalAddEventListener = WebSocket.prototype.addEventListener;
-                WebSocket.prototype.addEventListener = function(type, listener) {
+                WebSocket.prototype.addEventListener = function(type: any, listener: any) {
                     if (type === 'message') {
-                        const wrappedListener = function(event) {
+                        const wrappedListener = function(this: WebSocket, event: any) {
                             self._handleReceivedMessage(event);
                             return listener.call(this, event);
                         };
@@ -49,16 +50,16 @@
                     Object.defineProperty(WebSocket.prototype, 'onmessage', {
                         set(handler) {
                             if (typeof handler !== 'function') {
-                                return onmessageDescriptor.set.call(this, handler);
+                                return onmessageDescriptor.set!.call(this, handler);
                             }
-                            const wrappedHandler = function(event) {
+                            const wrappedHandler = function(this: WebSocket, event: any) {
                                 self._handleReceivedMessage(event);
                                 return handler.call(this, event);
                             };
-                            onmessageDescriptor.set.call(this, wrappedHandler);
+                            onmessageDescriptor.set!.call(this, wrappedHandler);
                         },
                         get() {
-                            return onmessageDescriptor.get.call(this);
+                            return onmessageDescriptor.get!.call(this);
                         },
                         configurable: true
                     });
@@ -79,7 +80,7 @@
 
             const self = this;
             const originalSend = ws.send.bind(ws);
-            ws.send = function(data) {
+            ws.send = function(data: any) {
                 const payload = self.parsePayload(data);
                 self.captureNetworkMessage({
                     direction: 'sent',
@@ -110,7 +111,7 @@
             ws._djustDebugHooked = true;
         }
 
-        _handleReceivedMessage(event) {
+        _handleReceivedMessage(event: any) {
             const payload = this.parsePayload(event.data);
 
             this.captureNetworkMessage({
@@ -152,7 +153,7 @@
         }
 
         // Process debug information from server
-        processDebugInfo(debugInfo) {
+        processDebugInfo(debugInfo: any) {
             if (!debugInfo) return;
 
             // Update handlers
@@ -231,7 +232,7 @@
             }
         }
 
-        updateStats(performance) {
+        updateStats(performance: any) {
             const footer = this.panel.querySelector('.djust-panel-footer');
             if (!footer) return;
 
@@ -276,14 +277,14 @@
             this.updateCounter('error-count', this.errorCount);
         }
 
-        updateCounter(id, count) {
+        updateCounter(id: any, count: any) {
             const counter = document.getElementById(id);
             if (counter) {
                 counter.textContent = count;
             }
         }
 
-        detectMessageType(data) {
+        detectMessageType(data: any) {
             try {
                 const parsed = JSON.parse(data);
                 return parsed.type || 'unknown';
@@ -292,10 +293,11 @@
             }
         }
 
-        parsePayload(data) {
+        parsePayload(data: any) {
             try {
                 return JSON.parse(data);
             } catch {
                 return data;
             }
         }
+    });

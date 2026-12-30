@@ -71,11 +71,11 @@ function _installDjMutationFor(el: HTMLElement) {
         // no owner context, so the server runs it on the page's view; a strict
         // handler there gets the generated values it declares (#4225).
         if (globalThis.djust && typeof globalThis.djust.handleEvent === 'function') {
-            const strict = globalThis.djust._strictBinding(el, handlerName, payload, [], null, true);
+            const strict = globalThis.djust._strictBinding(el, handlerName!, payload, [], null, true);
             if (strict === false) return;
             const sent = strict;
             if (typeof globalThis.djust._markSlotOf === 'function') globalThis.djust._markSlotOf(sent, el);
-            globalThis.djust.handleEvent(handlerName, sent);
+            globalThis.djust.handleEvent(handlerName!, sent);
         }
     }
 

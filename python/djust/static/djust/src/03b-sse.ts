@@ -15,7 +15,7 @@
 // Views mounted beside the page view (dj-lazy containers, #3252) are independent
 // views of the session, as on the WebSocket: each mounts with a `mount` frame
 // that names its container (`target_id`), the server addresses every frame of it
-// the same way, and the shared slot code in 13b-view-slots.js applies them.
+// the same way, and the shared slot code in 13b-view-slots.ts applies them.
 // ============================================================================
 
 class LiveViewSSE {
@@ -49,7 +49,7 @@ class LiveViewSSE {
         this.eventSource = null;
         this.sseBaseUrl = null;
         this.enabled = true;
-        // Lets the lazy-hydration manager (13-lazy-hydration.js) tell this
+        // Lets the lazy-hydration manager (13-lazy-hydration.ts) tell this
         // transport from the WebSocket one without referencing either class.
         this.transportName = 'sse';
         this.viewMounted = false;
@@ -196,7 +196,7 @@ class LiveViewSSE {
             }
             // #4434: a stream failure before the page mount sends held actions
             // over HTTP once. A fresh-id retry below starts a new hold, which
-            // the held actions then wait for instead (11-event-handler.js).
+            // the held actions then wait for instead (11-event-handler.ts).
             this._finishPageMount(true);
             // #3164: the server refuses (409) a session id that is live under
             // another owner, e.g. after a login or logout in another tab
@@ -298,7 +298,7 @@ class LiveViewSSE {
     /**
      * Handle a server-pushed message.
      * The message format is identical to the WebSocket protocol so that
-     * 02-response-handler.js and all other message-handling modules work
+     * 02-response-handler.ts and all other message-handling modules work
      * without modification.
      */
     async _handleMessageImpl(data: ServerFrame, inSlot = false) {
@@ -307,7 +307,7 @@ class LiveViewSSE {
         if (!inSlot) {
             if (globalThis.djustDebug) console.log('[SSE] Received:', data.type, data);
             // Shell-change fallback, mount metadata, signed snapshot and the
-            // views mounted beside the page view (02c-frame-dispatch.js).
+            // views mounted beside the page view (02c-frame-dispatch.ts).
             if (await routeInboundFrame(this, data)) return;
         }
 
@@ -347,7 +347,7 @@ class LiveViewSSE {
                 installMountEventConfig(data);
                 // A reconnect's mount replaces the page's markup: keep what the
                 // user had typed for form recovery and dj-auto-recover, as the
-                // WebSocket mount does (03-websocket.js, #4178).
+                // WebSocket mount does (03-websocket.ts, #4178).
                 const formRecoverySnapshot = window.djust._isReconnect
                     && typeof window.djust._captureFormRecovery === 'function'
                     ? window.djust._captureFormRecovery() : null;
@@ -446,7 +446,7 @@ class LiveViewSSE {
                 break;
 
             default:
-                // The frames both transports apply alike (02c-frame-dispatch.js).
+                // The frames both transports apply alike (02c-frame-dispatch.ts).
                 if (!(await dispatchCommonFrame(this, data)) && globalThis.djustDebug) {
                     console.log('[SSE] Unknown message type:', data.type);
                 }
@@ -484,7 +484,7 @@ class LiveViewSSE {
      * Send an event to the server via HTTP POST.
      *
      * Returns true if the event was dispatched, false if not (mirrors
-     * LiveViewWebSocket.sendEvent so 11-event-handler.js works unchanged).
+     * LiveViewWebSocket.sendEvent so 11-event-handler.ts works unchanged).
      *
      * Since #1237, this delegates to ``sendMessage`` so every existing
      * ``liveViewWS.sendEvent(...)`` call site flows through the same
@@ -589,8 +589,8 @@ class LiveViewSSE {
      * Send a wire-shape message to the server via HTTP POST.
      *
      * #1237 parity with ``LiveViewWebSocket.sendMessage``. Every call site
-     * in 18-navigation.js / 02-response-handler.js / 13-lazy-hydration.js
-     * / 15-uploads.js that does ``liveViewWS.sendMessage({type, ...})``
+     * in 18-navigation.ts / 02-response-handler.ts / 13-lazy-hydration.ts
+     * / 15-uploads.ts that does ``liveViewWS.sendMessage({type, ...})``
      * works transparently when the SSE transport is active.
      *
      * Returns true on accepted dispatch, false if the transport is
@@ -670,7 +670,7 @@ class LiveViewSSE {
             has_prerendered: false,
             client_timezone: tz,
         };
-        // #3988: as the WebSocket mount does (reconnectStateSnapshot, 03-websocket.js).
+        // #3988: as the WebSocket mount does (reconnectStateSnapshot, 03-websocket.ts).
         const snapshot = reconnectStateSnapshot(viewPath);
         if (snapshot) frame.state_snapshot = snapshot;
         const serial = reconnectStateSerial(viewPath);
@@ -709,8 +709,8 @@ class LiveViewSSE {
     }
 }
 
-// The page-mount hold, shared with the WebSocket (03-websocket.js, #4434).
+// The page-mount hold, shared with the WebSocket (03-websocket.ts, #4434).
 Object.assign(LiveViewSSE.prototype, _pageMountHold);
 
-// Expose to window for 14-init.js transport negotiation
+// Expose to window for 14-init.ts transport negotiation
 window.djust.LiveViewSSE = LiveViewSSE;

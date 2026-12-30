@@ -715,7 +715,7 @@
      * are re-discovered from the DOM rather than tracked in a parallel list.
      *
      * MUST be scoped to the same root the patch resolved against: dj-id
-     * namespaces are PER-VIEW (see 12-vdom-patch.js — "child / sticky patches
+     * namespaces are PER-VIEW (see 12-vdom-patch.ts — "child / sticky patches
      * don't resolve against the parent view's dj-id namespace"). Scanning the
      * whole document would let a sticky child's detached item get blamed for a
      * parent-root miss on the same id — the exact misdirection this helper

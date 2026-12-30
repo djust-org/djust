@@ -1,7 +1,7 @@
 
 // transition-helpers — shared CSS-timing helpers for dj-transition + dj-remove
 //
-// Both `41-dj-transition.js` and `42-dj-remove.js` need to inspect the
+// Both `41-dj-transition.ts` and `42-dj-remove.ts` need to inspect the
 // computed `transition-property`, `transition-duration`, and
 // `transition-delay` of an element to size their fallback timeouts and
 // count expected `transitionend` events. They previously kept identical
@@ -13,7 +13,7 @@
 // Because the build is a concat (`scripts/build-client.sh:74`,
 // `cat src/[0-9]*.js > client.js`), this file only needs to sort
 // LEXICOGRAPHICALLY before its consumers. `40a-` slots between
-// `40-dj-layout.js` and `41-dj-transition.js`.
+// `40-dj-layout.ts` and `41-dj-transition.ts`.
 //
 // Closes #1360.
 

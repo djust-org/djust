@@ -20,7 +20,7 @@ let _httpEventChain: Promise<any> | null = null;
 // token in two halves, "<digest>.<shape>". The digest is a keyed digest of
 // that render: the page GET carries one (a <meta>, outside dj-root), every
 // fallback answer carries the next, and each fallback POST echoes the latest.
-// The shape is a checksum of that render's tree (domShape, 12-vdom-patch.js):
+// The shape is a checksum of that render's tree (domShape, 12-vdom-patch.ts):
 // every element with its attributes, every text. A patch answer is addressed
 // by path, so it may only be applied to a DOM that is the tree the server
 // diffed against: the client sends the shape of its own DOM with the digest
@@ -331,7 +331,7 @@ function _strictBinding(element: HTMLElement, eventName: string, generated: Para
     }
 }
 
-/** The optimistic local writes claimed for `params` (55-local-bindings.js) are event `ref`'s to answer. */
+/** The optimistic local writes claimed for `params` (55-local-bindings.ts) are event `ref`'s to answer. */
 function _trackGuesses(params: Params, ref: any) {
     if (!window.djust._localBindings?.track(params, ref)) return;
     // The send failed at once: its request is settled already.
@@ -684,7 +684,7 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
                 return;
             }
         }
-        // Input, configured-name cookie, then server meta tag (00-namespace.js).
+        // Input, configured-name cookie, then server meta tag (00-namespace.ts).
         const csrfToken = window.djust.csrfToken();
         // Read here, after the wait above: the previous answer set it.
         const sentDigest = teardown ? null : _renderTokenToSend();

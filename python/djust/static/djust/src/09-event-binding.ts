@@ -2094,7 +2094,7 @@ function _warnInertShortcutKeyNames(attrValue: string, warned: Set<string>) {
  * directive.
  *
  * `dj-model` parses its own attribute NAME for `.lazy` / `.debounce-N`
- * (`20-model-binding.js` `_parseModelAttr`). Every other directive —
+ * (`20-model-binding.ts` `_parseModelAttr`). Every other directive —
  * `dj-input`, `dj-change`, `dj-click`, … — controls throttling via the
  * SEPARATE standalone `dj-debounce="N"` attribute and does NOT parse any
  * in-name modifier. Because a dot is a legal attribute-name character,
@@ -2379,7 +2379,7 @@ function throttle(func: (...args: any[]) => any, limit: number) {
 // [dj-view] is the parent") — which is exactly the premise #2632 showed
 // to be false (a sticky/embedded root can precede the page container),
 // so selection is by QUALIFIER via the shared helper instead. Sticky
-// targets are reached via the scoped applier in 45-child-view.js, NOT
+// targets are reached via the scoped applier in 45-child-view.ts, NOT
 // via getLiveViewRoot().
 function getLiveViewRoot() {
     // While a frame for a view mounted beside the page view is applied, that
@@ -2469,7 +2469,7 @@ function reinitAfterDOMUpdate(scope?: Root, changes?: ChangeSet) {
     }
 
     // {% djust_offline_indicator %} text / status class for any indicator
-    // this update inserted (#3051, 52-offline-state.js), or whose content or
+    // this update inserted (#3051, 52-offline-state.ts), or whose content or
     // attributes it rewrote.
     if (window.djust._syncOfflineIndicators) {
         if (scoped) {
@@ -2478,7 +2478,7 @@ function reinitAfterDOMUpdate(scope?: Root, changes?: ChangeSet) {
                 const ind = el.closest('.djust-offline-indicator');
                 if (ind) indicators.add(ind);
             });
-            indicators.forEach((el) => window.djust._syncOfflineIndicators(el));
+            indicators.forEach((el: any) => window.djust._syncOfflineIndicators(el));
         } else {
             window.djust._syncOfflineIndicators(scope || document);
         }

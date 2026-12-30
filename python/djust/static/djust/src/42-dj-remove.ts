@@ -17,7 +17,7 @@
 // class, and phase 3 applies the end class that drives the transition.
 // The single-token form applies one class and waits for transitionend.
 //
-// Lifecycle — the caller in 12-vdom-patch.js invokes
+// Lifecycle — the caller in 12-vdom-patch.ts invokes
 // window.djust.maybeDeferRemoval(node) instead of its usual removeChild
 // / replaceChild / el.remove() call. If the element carries
 // [dj-remove], we apply the exit classes but do NOT detach the node —
@@ -37,7 +37,7 @@
 // element stays mounted. Implemented via a per-element MutationObserver
 // watching `dj-remove`.
 //
-// Unlike 41-dj-transition.js, this module does NOT install a
+// Unlike 41-dj-transition.ts, this module does NOT install a
 // document-level MutationObserver. dj-remove is a pull API — the patch
 // applier reaches out to us via maybeDeferRemoval() — so we don't need
 // to watch the DOM for new dj-remove attributes.
@@ -46,7 +46,7 @@ const _pendingRemovals = new WeakMap();   // Element -> { fallback, onEnd, obser
 const _REMOVE_FALLBACK_MS = 600;
 
 // `_parseTimeMs` and `_computeTransitionTiming` live in
-// `40a-transition-helpers.js` (shared with `41-dj-transition.js`).
+// `40a-transition-helpers.ts` (shared with `41-dj-transition.ts`).
 
 function _parseRemoveSpec(raw: string | null) {
     if (raw === null || raw === undefined) return null;
@@ -203,7 +203,7 @@ function _runRemove(el: HTMLElement, spec: any) {
 }
 
 function maybeDeferRemoval(el: HTMLElement) {
-    // Entry point for 12-vdom-patch.js. Returns TRUE if removal was
+    // Entry point for 12-vdom-patch.ts. Returns TRUE if removal was
     // deferred (caller should SKIP its normal removeChild/remove call);
     // FALSE otherwise (caller continues its normal removal path).
     if (!el || el.nodeType !== 1) return false;

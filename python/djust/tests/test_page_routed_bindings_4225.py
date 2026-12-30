@@ -48,7 +48,7 @@ def _strict_binding_generated(file: str, handler_var: str) -> set[str]:
 
 
 def _mutation_payloads() -> list[set[str]]:
-    source = (SRC / "37-dj-mutation.js").read_text(encoding="utf-8")
+    source = (SRC / "37-dj-mutation.ts").read_text(encoding="utf-8")
     # The strict binding is given the payload the observer built.
     assert "_strictBinding(el, handlerName, payload," in source
     assert "const payload = pending;" in source
@@ -60,10 +60,10 @@ def _mutation_payloads() -> list[set[str]]:
 @pytest.mark.parametrize(
     "directive, file, handler_var",
     [
-        ("dj-viewport-top", "30-infinite-scroll.js", "eventName"),
-        ("dj-viewport-bottom", "30-infinite-scroll.js", "eventName"),
-        ("dj-copy-event", "09-event-binding.js", "copyEvent"),
-        ("dj-dialog-close-event", "35-dj-dialog.js", "eventName"),
+        ("dj-viewport-top", "30-infinite-scroll.ts", "eventName"),
+        ("dj-viewport-bottom", "30-infinite-scroll.ts", "eventName"),
+        ("dj-copy-event", "09-event-binding.ts", "copyEvent"),
+        ("dj-dialog-close-event", "35-dj-dialog.ts", "eventName"),
     ],
 )
 def test_the_server_lists_the_generated_names_the_client_sends(directive, file, handler_var):

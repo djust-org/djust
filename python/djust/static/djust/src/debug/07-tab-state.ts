@@ -1,4 +1,5 @@
 
+    extendPanel(class extends DjustDebugPanel {
         renderStateSizeSection() {
             const debugInfo = window.DJUST_DEBUG_INFO;
             if (!debugInfo || !debugInfo.state_sizes) return '';
@@ -45,7 +46,7 @@
             const sizeSection = this.renderStateSizeSection();
             const searchQuery = (this.state.searchQuery || '').toLowerCase();
             const filtered = searchQuery
-                ? this.stateHistory.filter(entry => {
+                ? this.stateHistory.filter((entry: any) => {
                     const trigger = (entry.trigger || '').toLowerCase();
                     const eventName = (entry.eventName || '').toLowerCase();
                     const stateStr = JSON.stringify(entry.state || {}).toLowerCase();
@@ -88,7 +89,7 @@
                         </button>
                     </div>
                     <div class="state-timeline-list">
-                        ${filtered.map((entry, index) => {
+                        ${filtered.map((entry: any, index: number) => {
                             const origIndex = this.stateHistory.indexOf(entry);
                             const prevEntry = this.stateHistory[origIndex + 1];
                             const changes = this.computeStateDiff(prevEntry?.state, entry.state);
@@ -155,7 +156,7 @@
             `;
         }
 
-        captureState(trigger, eventName = null, state = null, patches = null) {
+        captureState(trigger: any, eventName = null, state = null, patches = null) {
             // Capture current state from variables if not provided
             const currentState = state || (this.variables ? { ...this.variables } : {});
             const now = Date.now();
@@ -197,7 +198,7 @@
             }
         }
 
-        cloneState(state) {
+        cloneState(state: any) {
             // Deep clone the state to avoid reference issues
             try {
                 return JSON.parse(JSON.stringify(state));
@@ -226,7 +227,7 @@
             }
         }
 
-        computeStateDiff(prevState, currentState) {
+        computeStateDiff(prevState: any, currentState: any) {
             const changes = [];
 
             if (!prevState) {
@@ -282,7 +283,7 @@
             return changes;
         }
 
-        formatStateValue(value) {
+        formatStateValue(value: any) {
             if (value === undefined) return 'undefined';
             if (value === null) return 'null';
             try {
@@ -299,7 +300,7 @@
             }
         }
 
-        toggleStateEntry(index) {
+        toggleStateEntry(index: number) {
             if (index >= 0 && index < this.stateHistory.length) {
                 // eslint-disable-next-line security/detect-object-injection
                 this.stateHistory[index]._expanded = !this.stateHistory[index]._expanded;
@@ -314,12 +315,12 @@
         // the patches are the ones the event's response carried. The format is
         // the one ``djust.bug_capture.BugCapture.decode``, the replay viewer and
         // ``djust replay`` read.
-        buildBugCapture(index) {
+        buildBugCapture(index: number) {
             // eslint-disable-next-line security/detect-object-injection
             const entry = this.stateHistory[index];
             if (!entry) return null;
-            const plain = (state) => {
-                const out = {};
+            const plain = (state: any) => {
+                const out: Params = {};
                 for (const [name, desc] of Object.entries(state || {})) {
                     // eslint-disable-next-line security/detect-object-injection
                     out[name] = (desc && typeof desc === 'object' && 'value' in desc) ? desc.value : desc;
@@ -352,13 +353,13 @@
             };
         }
 
-        encodeBugCapture(capture) {
+        encodeBugCapture(capture: any) {
             // Keys sorted at every level, as BugCapture.encode does, so the
             // same capture gives the same blob on either side.
-            const sorted = (value) => {
+            const sorted = (value: any): any => {
                 if (Array.isArray(value)) return value.map(sorted);
                 if (value && typeof value === 'object') {
-                    const out = {};
+                    const out: Params = {};
                     // eslint-disable-next-line security/detect-object-injection
                     for (const key of Object.keys(value).sort()) out[key] = sorted(value[key]);
                     return out;
@@ -372,7 +373,7 @@
             return 'djbug1.' + b64;
         }
 
-        shareStateEntry(index) {
+        shareStateEntry(index: number) {
             const capture = this.buildBugCapture(index);
             if (!capture) return null;
             const blob = this.encodeBugCapture(capture);
@@ -394,3 +395,4 @@
                 this.renderTabContent();
             }
         }
+    });

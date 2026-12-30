@@ -17,7 +17,7 @@ window.djust = window.djust || {};
 //   3. Compile-time default '/djust/api/'.
 //
 // Companion helper: djust.apiUrl(path) joins prefix + path with slash
-// normalization. Used by 48-server-functions.js (djust.call) and will
+// normalization. Used by 48-server-functions.ts (djust.call) and will
 // be the canonical API URL builder for future client modules.
 (function initApiPrefix() {
     // 1. Explicit override wins — developer set it manually before the
@@ -54,7 +54,7 @@ window.djust = window.djust || {};
 // call like apiUrl('https://evil.com/') would return
 // '/djust/api/https://evil.com/' — the concatenation is naive by design.
 // All current callers pass relative paths built from encodeURIComponent()
-// segments (see 48-server-functions.js), so an attacker-controlled
+// segments (see 48-server-functions.ts), so an attacker-controlled
 // absolute URL cannot reach this helper. If a future caller derives
 // `path` from user input, it MUST validate or encode it first.
 window.djust.apiUrl = function apiUrl(path: string) {
@@ -70,7 +70,7 @@ window.djust.apiUrl = function apiUrl(path: string) {
 // ============================================================================
 // Resolves window.djust.ssePrefix once at bootstrap. Priority matches
 // apiPrefix: explicit global > <meta name="djust-sse-prefix"> > '/djust/'.
-// Used by 03b-sse.js for EventSource + event POST URL construction.
+// Used by 03b-sse.ts for EventSource + event POST URL construction.
 (function initSsePrefix() {
     if (typeof window.djust.ssePrefix !== 'undefined' && window.djust.ssePrefix !== null) {
         return;
@@ -102,7 +102,7 @@ window.djust.sseUrl = function sseUrl(path: string) {
 // Resolves window.djust.wsPath once at bootstrap. Priority: explicit global >
 // <meta name="djust-ws-path"> (emitted by {% djust_client_config %} from the
 // script prefix, so it honors FORCE_SCRIPT_NAME / SCRIPT_NAME) > '/ws/live/'.
-// Used by 03-websocket.js connect() to build the socket URL.
+// Used by 03-websocket.ts connect() to build the socket URL.
 (function initWsPath() {
     if (typeof window.djust.wsPath !== 'undefined' && window.djust.wsPath !== null) {
         return;
@@ -146,7 +146,7 @@ window.djust.wsUrl = function wsUrl() {
 // The shape of the frames this bundle reads and writes. It must equal
 // PROTOCOL_VERSION in python/djust/_protocol.py (a test compares the two). The
 // client sends it with every mount verb and fallback POST, and reloads the page
-// when the server names another (02c-frame-dispatch.js `protocolMismatch`).
+// when the server names another (02c-frame-dispatch.ts `protocolMismatch`).
 window.djust.PROTOCOL = 2;
 
 // ============================================================================

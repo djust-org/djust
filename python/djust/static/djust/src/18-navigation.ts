@@ -291,7 +291,7 @@
         }
 
         // State-snapshot capture (v0.6.0) — fire the public event
-        // so 46-state-snapshot.js can post the current view's
+        // so 46-state-snapshot.ts can post the current view's
         // public state to the SW cache BEFORE this URL leaves.
         try {
             window.dispatchEvent(new CustomEvent('djust:before-navigate', {
@@ -307,7 +307,7 @@
             url: newUrl.pathname,
         };
         // Attach pending state-snapshot (populated by popstate
-        // handler in 46-state-snapshot.js when the user hits back).
+        // handler in 46-state-snapshot.ts when the user hits back).
         if (window.djust && window.djust._pendingStateSnapshot) {
             outgoing.state_snapshot = window.djust._pendingStateSnapshot;
             window.djust._pendingStateSnapshot = null;

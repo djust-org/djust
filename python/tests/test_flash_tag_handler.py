@@ -29,7 +29,7 @@ def _container(markup):
 
 
 class TestContainerIsNotALiveRegion:
-    """Each message the client adds is its own live region (``23-flash.js``, #3968); a container
+    """Each message the client adds is its own live region (``23-flash.ts``, #3968); a container
     that is one too nests ``role="alert"`` inside ``role="status"``, which leaves the announcement
     (twice, or at the wrong urgency) to each screen reader. BOTH renderers of the container."""
 

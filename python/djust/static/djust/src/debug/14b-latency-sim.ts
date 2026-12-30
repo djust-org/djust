@@ -1,4 +1,5 @@
 
+    extendPanel(class extends DjustDebugPanel {
         /**
          * Latency Simulator
          *
@@ -10,7 +11,7 @@
             if (!window.DEBUG_MODE) return;
 
             // Ensure djust namespace
-            if (!window.djust) window.djust = {};
+            if (!window.djust) window.djust = {} as DjustClient;
 
             // Load persisted latency settings
             const stored = localStorage.getItem('djust_debug_latency');
@@ -31,8 +32,8 @@
             this._updateLatencyBadge();
         }
 
-        _setLatency(ms, jitter) {
-            if (!window.djust) window.djust = {};
+        _setLatency(ms: number, jitter: any) {
+            if (!window.djust) window.djust = {} as DjustClient;
             window.djust._simulatedLatency = Math.max(0, Number(ms) || 0);
             if (jitter !== undefined) {
                 window.djust._simulatedJitter = Math.max(0, Math.min(1, Number(jitter) || 0));
@@ -106,3 +107,4 @@
                 </div>
             `;
         }
+    });

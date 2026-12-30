@@ -87,7 +87,7 @@ def test_dj_loading_is_documented_as_show_only_shorthand() -> None:
         ["dj-loading.for", "dj-loading.show", "hidden", "does not disable anything"],
     )
 
-    loading = _js("10-loading-states.js")
+    loading = _js("10-loading-states.ts")
     register = _between(loading, "register(element, eventName) {", "\n    },")
     shorthand = _between(register, "hasAttribute('dj-loading')", "Array.from(element.attributes)")
     assert _has(r"modifiers\.push\(\{\s*type:\s*'show'\s*\}\)", shorthand), (
@@ -108,7 +108,7 @@ def test_dj_loading_for_is_documented_as_scoped_and_selector_only() -> None:
     )
     assert "anywhere on the page" not in _text("dj-loading.for")
 
-    loading = _js("10-loading-states.js")
+    loading = _js("10-loading-states.ts")
     scope = _between(loading, "scopeFor(element) {", "\n    },")
     assert _has(
         r"closest\(\s*'\[dj-view\]\[data-djust-embedded\],\s*\[data-component-id\]'", scope
@@ -140,7 +140,7 @@ def test_dj_document_scroll_and_resize_are_documented_as_never_firing() -> None:
     )
     assert "scroll/resize" not in _text("dj-document-*").replace("dj-window-scroll", "")
 
-    binding = _js("09-event-binding.js")
+    binding = _js("09-event-binding.ts")
     assert _has(
         r"target\s*===\s*document\s*&&\s*\(\s*evtType\s*===\s*'scroll'\s*\|\|\s*"
         r"evtType\s*===\s*'resize'\s*\)\s*\)\s*continue",
@@ -168,7 +168,7 @@ def test_dj_prefetch_names_both_layers_and_the_client_honours_false_in_both() ->
         ],
     )
 
-    prefetch = _js("22-prefetch.js")
+    prefetch = _js("22-prefetch.ts")
     sw = _between(prefetch, "function _shouldPrefetch(link) {", "\n    }\n")
     intent = _between(prefetch, "function _shouldIntentPrefetch(link) {", "\n    }\n")
     # Either `getAttribute('dj-prefetch') === 'false'` inline, or the value read
@@ -198,7 +198,7 @@ def test_dj_trigger_action_example_carries_the_id_the_text_names() -> None:
         "that trigger_submit('#...') selects, or the example cannot work as written"
     )
 
-    polish = _js("34-form-polish.js")
+    polish = _js("34-form-polish.ts")
     handler = _between(polish, "const handleTriggerAction = function", "form.submit();")
     # The refusal must be the last thing before the native submit: the guard's
     # block ends in `return;` with nothing between it and `form.submit()`.
@@ -206,7 +206,7 @@ def test_dj_trigger_action_example_carries_the_id_the_text_names() -> None:
         r"!\s*form\.hasAttribute\('dj-trigger-action'\)\s*\)\s*\{.*?\breturn;\s*\}\s*$", handler
     ), (
         "the client no longer refuses a form without dj-trigger-action before submitting it; "
-        "re-check the description (and the SECURITY note in 34-form-polish.js)"
+        "re-check the description (and the SECURITY note in 34-form-polish.ts)"
     )
     assert (ROOT / "python" / "djust" / "mixins" / "push_events.py").read_text(
         encoding="utf-8"
@@ -221,13 +221,13 @@ def test_dj_patch_reload_is_read_only_by_dj_patch() -> None:
 
     readers = {
         path.name: re.findall(r"dj-patch-reload", _js(path.name))
-        for path in sorted(SRC.glob("*.js"))
+        for path in sorted(SRC.glob("*.[jt]s"))
         if "dj-patch-reload" in _js(path.name)
     }
-    assert set(readers) == {"18-navigation.js"}, (
+    assert set(readers) == {"18-navigation.ts"}, (
         f"dj-patch-reload is read in more files than the dj-patch path: {sorted(readers)}"
     )
-    navigation = _js("18-navigation.js")
+    navigation = _js("18-navigation.ts")
     assert len(re.findall(r"hasAttribute\('dj-patch-reload'\)", navigation)) == 1
     execute_patch = _between(navigation, "function _executePatch(", "\n    }\n")
     assert "hasAttribute('dj-patch-reload')" in execute_patch, (
@@ -332,7 +332,7 @@ def test_dj_input_is_documented_as_debounced_and_the_client_debounces() -> None:
     )
     assert "on every keystroke" not in _text("dj-input")
 
-    parsing = _js("08-event-parsing.js")
+    parsing = _js("08-event-parsing.ts")
     limits = _slice_or_fail(
         parsing,
         "const DEFAULT_RATE_LIMITS = {",
@@ -354,12 +354,12 @@ def test_dj_input_is_documented_as_debounced_and_the_client_debounces() -> None:
     for kind in ("radio", "checkbox", "select-one", "select-multiple"):
         assert rate(kind) == "type: 'passthrough'", (kind, rate(kind))
 
-    binding = _js("09-event-binding.js")
+    binding = _js("09-event-binding.ts")
     handler = _slice_or_fail(
         binding,
         "on('input', function(e) {",
         "on('keydown'",
-        "the dj-input listener in 09-event-binding.js moved or was reshaped; point this pin at it",
+        "the dj-input listener in 09-event-binding.ts moved or was reshaped; point this pin at it",
     )
     # An input type the table does not list is debounced 300 ms too, and the
     # element-level attributes override the default, 0 included.

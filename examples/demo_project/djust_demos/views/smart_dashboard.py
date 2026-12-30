@@ -8,7 +8,7 @@ mechanism.
 
 Of the five decorators used below, @cache, @debounce and @throttle are wired
 end-to-end — the last two as of #2656, whose client gate is
-static/djust/src/05-handler-rate-limit.js. @client_state and @optimistic are
+static/djust/src/05-handler-rate-limit.ts. @client_state and @optimistic are
 still INERT (#2680, #2699): they stamp metadata nothing in the shipped client
 reads, so those handlers behave exactly as they would undecorated. The
 StateBus this demo used to credit had zero consumers and was deleted in #2680.

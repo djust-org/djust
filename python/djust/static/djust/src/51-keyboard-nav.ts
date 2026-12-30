@@ -16,7 +16,7 @@
 //
 // A native `<dialog>` modal (`{% modal native=True %}`) opened with
 // showModal() keeps the browser's own Escape (cancel → close, which
-// 35-dj-dialog.js reports to the server); the focus trap and return focus
+// 35-dj-dialog.ts reports to the server); the focus trap and return focus
 // apply to it as to the <div> modal.
 //
 // CSP-strict (Action #183): one delegated `keydown` listener on `document`
@@ -47,7 +47,7 @@
     // The last element focused outside any dialog. A native <dialog> may
     // already hold focus when the presence observer sees it (showModal()
     // moves focus in), so this, not activeElement, is where focus returns.
-    // Seeded from the core's tracker (13c-chunk-loader.js, #4320): loaded as a
+    // Seeded from the core's tracker (13c-chunk-loader.ts, #4320): loaded as a
     // chunk after a patch rendered the first modal, this module starts after
     // the opener lost focus to the dialog. (No `x ? y : z` here: the chunk
     // build reads `name :` as an object key and would not rewrite it.)
@@ -84,7 +84,7 @@
     //
     // #1706: read the published alias `globalThis.djust.handleEvent`, NOT the
     // bare `handleEvent` symbol. `handleEvent` is declared in
-    // 11-event-handler.js inside the double-load-guard `else {}` block
+    // 11-event-handler.ts inside the double-load-guard `else {}` block
     // (block-scoped); this module runs at bundle top level, OUTSIDE that
     // block, so the bare reference is out of scope even unminified and throws
     // ReferenceError under terser-minified bundles. Same class as #1676 /
@@ -176,7 +176,7 @@
     }
 
     // Esc inside a modal — dispatch the modal's configured close event so
-    // server state stays in sync (mirrors 35-dj-dialog.js reverse-sync).
+    // server state stays in sync (mirrors 35-dj-dialog.ts reverse-sync).
     //
     // Only an EXPLICIT close control counts: the stock modal's
     // `.dj-modal__close`, or any `[dj-click]` an app marks `data-dj-close`.
@@ -567,7 +567,7 @@
         }
     }
 
-    // Small test surface (mirrors 35-dj-dialog.js).
+    // Small test surface (mirrors 35-dj-dialog.ts).
     globalThis.djust = globalThis.djust || {};
     globalThis.djust.keyboardNav = {
         _handleKeydown: _handleKeydown,

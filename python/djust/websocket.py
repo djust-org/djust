@@ -911,7 +911,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         # counter keeps the wire sequence strictly monotonic per-CONNECTION,
         # so a post-baseline-loss ``html_update`` still satisfies the client's
         # ``clientVdomVersion === data.version - 1`` check
-        # (``static/djust/src/02-response-handler.js:58``) and the client
+        # (``static/djust/src/02-response-handler.ts:58``) and the client
         # accepts it directly without a ``request_html`` recovery round-trip.
         # SEPARATE from ``_hvr_version`` above (telemetry for ``hvr-applied``).
         self._last_sent_version: int = 0
@@ -1202,7 +1202,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         """Send a VDOM patch frame targeted at a specific child view.
 
         Phase A of Sticky LiveViews introduces the ``child_update`` wire
-        frame: the client's ``45-child-view.js`` module scopes the patches
+        frame: the client's ``45-child-view.ts`` module scopes the patches
         to the child's subtree (selector
         ``[dj-view][data-djust-embedded="..."]``) so patch coordinates
         don't collide with the parent view's VDOM.
@@ -1753,7 +1753,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         The recovery version is the consumer's CURRENT ``_last_sent_version``
         (#1788) — NOT a Rust version. Recovery (``html_recovery``) sets
         ``clientVdomVersion = data.version`` directly on the client
-        (``static/djust/src/03-websocket.js:727``), so the recovery frame MUST
+        (``static/djust/src/03-websocket.ts:727``), so the recovery frame MUST
         carry the consumer version of the frame it replaces. The canonical call
         ordering at every arming site is therefore: allocate ``v`` from
         ``_next_version()`` FIRST, THEN arm recovery (which captures
@@ -1806,7 +1806,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         This is the canonical primitive for every RENDER-SEND path — any frame
         that ships a freshly-rendered patch/HTML the client applies as new
         display state (and that WRITES ``clientVdomVersion = data.version``,
-        ``static/djust/src/02-response-handler.js:77``). It folds the
+        ``static/djust/src/02-response-handler.ts:77``). It folds the
         ``_next_version()`` allocation and the ``_arm_recovery(html)`` capture
         into a single call so the two can never drift apart.
 
@@ -1818,7 +1818,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         later ``request_html`` returned an ``html_recovery`` stamped with the
         STALE ``_recovery_version`` (``handle_request_html`` uses
         ``self._recovery_version`` for the wire). The client then reset
-        ``clientVdomVersion`` backwards (``03-websocket.js:727``) and the NEXT
+        ``clientVdomVersion`` backwards (``03-websocket.ts:727``) and the NEXT
         successful diff's ``data.version - 1`` no longer matched — forcing an
         extra recovery round-trip. Routing every render-send path through this
         helper keeps ``_recovery_version == _last_sent_version`` after each
@@ -4525,7 +4525,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 # Send the patches to the client.
                 # HIDDEN #1 (#1788): the hotreload patch frame is EXEMPT from the
                 # client version *check* (``!data.hotreload`` in
-                # ``02-response-handler.js:58``) but it still WRITES
+                # ``02-response-handler.ts:58``) but it still WRITES
                 # ``clientVdomVersion = data.version`` (line 77). So it MUST stamp
                 # the consumer counter — otherwise the NEXT normal event would be
                 # rejected against a stale client version. The separate
@@ -5489,7 +5489,7 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
 
         # The html_recovery frame carries the CONSUMER version of the frame it
         # replaces (#1788): the client sets ``clientVdomVersion = data.version``
-        # directly on html_recovery (``static/djust/src/03-websocket.js:727``),
+        # directly on html_recovery (``static/djust/src/03-websocket.ts:727``),
         # so it MUST equal ``_recovery_version`` (captured by _arm_recovery from
         # _last_sent_version). The fresh re-render below produces a NEW Rust
         # version which is DISCARDED for the wire — sending it would desync the

@@ -1,4 +1,5 @@
 
+    extendPanel(class extends DjustDebugPanel {
         /**
          * Debug Warning Interceptor
          *
@@ -57,3 +58,4 @@
                 badge.style.display = 'none';
             }
         }
+    });

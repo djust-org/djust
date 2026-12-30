@@ -6,7 +6,7 @@
 > the [2.0 migration guide](../guides/migrating-to-2.0.md#python-names).
 >
 > `@debounce` and `@throttle` ARE implemented (#2656) — the client gate is
-> `static/djust/src/05-handler-rate-limit.js`, configured from the mount
+> `static/djust/src/05-handler-rate-limit.ts`, configured from the mount
 > frame's `handler_config`.
 
 
@@ -88,7 +88,7 @@ def raw_handler(self, value: str = ""):
 
 ## `@debounce`
 
-Debounce the handler on the client. The browser delays the SEND until `wait` seconds after the last event, so a burst of keystrokes reaches the server as one event carrying the last payload. When another control calls the same handler, the waiting event is sent first instead of being replaced. Implemented in `static/djust/src/05-handler-rate-limit.js`; the config rides the mount frame as `handler_config`.
+Debounce the handler on the client. The browser delays the SEND until `wait` seconds after the last event, so a burst of keystrokes reaches the server as one event carrying the last payload. When another control calls the same handler, the waiting event is sent first instead of being replaced. Implemented in `static/djust/src/05-handler-rate-limit.ts`; the config rides the mount frame as `handler_config`.
 
 ```python
 @event_handler()

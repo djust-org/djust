@@ -3,14 +3,14 @@
 //
 // #2656. Until this module existed, `@debounce` and `@throttle` stamped
 // metadata that nothing read: `debounceTimers` / `throttleState` were
-// declared in 04-cache.js and only ever CLEARED on disconnect
-// (03-websocket.js), and `window.handlerMetadata` — written by
+// declared in 04-cache.ts and only ever CLEARED on disconnect
+// (03-websocket.ts), and `window.handlerMetadata` — written by
 // `mixins/template.py` — had zero readers. A decorated handler fired on
 // every event exactly as an undecorated one did.
 //
 // Transport. The config arrives on the MOUNT FRAME as `handler_config`,
 // the same route `@cache` already uses for `cache_config`
-// (runtime.py `_extract_cache_config` -> 03-websocket.js `setCacheConfig`).
+// (runtime.py `_extract_cache_config` -> 03-websocket.ts `setCacheConfig`).
 // That route is CSP-strict by construction (#1175/#2183): no inline
 // <script>, so nothing depends on a script tag surviving the #1610 mount
 // morph, and it works identically over WebSocket and SSE.
@@ -19,13 +19,13 @@
 // therefore a real reader, not a second unread emission.
 //
 // Placement. This module gates DISPATCH (`handleEvent` in
-// 11-event-handler.js), which is a different layer from the existing
+// 11-event-handler.ts), which is a different layer from the existing
 // `dj-debounce` / `dj-throttle` HTML attributes handled by
-// `_applyRateLimitAttrs` in 09-event-binding.js — those wrap the DOM
+// `_applyRateLimitAttrs` in 09-event-binding.ts — those wrap the DOM
 // LISTENER on one element. Both may apply to the same interaction and
 // compose: the element-level wrapper decides when a handler call happens,
 // this one decides when that call reaches the server. The names `debounce`
-// and `throttle` are already taken at bundle scope by 09-event-binding.js,
+// and `throttle` are already taken at bundle scope by 09-event-binding.ts,
 // hence the `_handler*Gate` names here.
 
 // event name -> {debounce: {wait, max_wait}, throttle: {interval, leading, trailing}}
@@ -83,7 +83,7 @@ window.addEventListener('pagehide', flushPendingRateLimits);
 //
 // #2721: call this ONLY for the page view's own mount frame. `case 'mount'`
 // is the reply to EVERY mount request on the socket — per-element lazy
-// hydration (13-lazy-hydration.js `mountElement`), `hydrateAll()`, and the
+// hydration (13-lazy-hydration.ts `mountElement`), `hydrateAll()`, and the
 // `mount_batch` fallback (#1031) all mount ADDITIONAL views onto the same
 // page over the SAME socket. Resetting on one of those wiped the primary
 // view's @debounce/@throttle/@cache config and its optimistic rules, silently
@@ -347,7 +347,7 @@ window.djust.applyHandlerRateLimit = applyHandlerRateLimit;
 /**
  * Immediately send every pending debounced / throttled event.
  *
- * Called from `_flushPendingEdits` in 09-event-binding.js (dj-click and
+ * Called from `_flushPendingEdits` in 09-event-binding.ts (dj-click and
  * dj-submit, #1278): a user who edits a debounced field and immediately
  * clicks or submits must not lose the last change. That helper first
  * flushes the ELEMENT-level `dj-debounce`
@@ -362,7 +362,7 @@ function flushHandlerRateLimit(debounceOnly = false) {
     // Validate BEFORE destroying anything (#2700 review). The clears below are
     // irreversible: bailing out after them would drop every pending event
     // instead of flushing it. Unreachable in the shipped bundle —
-    // 11-event-handler.js assigns `handleEvent` at load — so this is shape,
+    // 11-event-handler.ts assigns `handleEvent` at load — so this is shape,
     // not a live bug.
     if (!window.djust.handleEvent) return;
 

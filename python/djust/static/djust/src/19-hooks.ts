@@ -102,7 +102,7 @@ function _createHookInstance(hookDef: any, el: HTMLElement) {
     // applied. Never rejects. On a page that chose the HTTP transport the
     // event is a page POST, like a dj-click; a WebSocket or SSE page whose
     // connection is down does not fall back to POSTs (status disconnected).
-    instance.pushEvent = function(event: Event, payload = {}, options: any = null) {
+    instance.pushEvent = function(event: string, payload: Params = {}, options: any = null) {
         const transport = window.djust.liveViewInstance;
         const slot = slotIdFor(el);
         let outcome;
@@ -395,7 +395,7 @@ function mountHooks(root: Root, options?: Params) {
 
 /**
  * Notify active hooks that a DOM update is about to happen.
- * Called BEFORE the first DOM change of an update (12-vdom-patch.js), for the
+ * Called BEFORE the first DOM change of an update (12-vdom-patch.ts), for the
  * hooks whose element is inside the updated root.
  */
 function beforeUpdateHooks(root: Root) {

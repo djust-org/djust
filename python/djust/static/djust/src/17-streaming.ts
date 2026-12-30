@@ -33,7 +33,7 @@ const _activeStreams = new Map();
  * at all — it is not counted for the spacer height, not reachable by
  * scrolling, and dropped on the next re-render.
  *
- * Runtime lookup: 29-virtual-list.js loads after this module.
+ * Runtime lookup: 29-virtual-list.ts loads after this module.
  *
  * @returns {boolean} true if handled (caller must then skip its direct DOM path)
  */

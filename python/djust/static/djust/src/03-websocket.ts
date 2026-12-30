@@ -93,7 +93,7 @@ function findPageViewContainer(): Element|null {
  * breaks once the child subtree drifts, triggering html_recovery.
  *
  * This pass matches each server-side wrapper to the LIVE wrapper by its
- * STABLE `data-djust-embedded` value (the same selector 45-child-view.js
+ * STABLE `data-djust-embedded` value (the same selector 45-child-view.ts
  * uses) — independent of sibling position — and copies the server `dj-id`
  * onto it. Safe and idempotent: it only sets `dj-id` when the server side
  * has one and only when the live value differs.
@@ -240,7 +240,7 @@ function _runInsertedScripts(container: HTMLElement, retainedBefore?: Set<Elemen
  *    DOM presence does not establish whether the browser executed them.
  *  - `type="djust/hook"` colocated-hook payload scripts — extracted (never
  *    meant to run as a script) by `extractColocatedHooks()` in
- *    32-colocated-hooks.js.
+ *    32-colocated-hooks.ts.
  *  - Any other non-classic `type` (`application/json`, `importmap`,
  *    `speculationrules`, `module`, etc.) — data/config scripts, or a script
  *    kind djust does not claim to handle at all, out of scope here.
@@ -340,7 +340,7 @@ function storeSignedSnapshot(data: ServerFrame, primaryViewPath: string | null) 
 // #3988: the token a reconnecting page view sends back with its mount frame.
 //
 // `storeSignedSnapshot` keeps the newest signed token for the page view, and
-// until now only navigation echoed it (18-navigation.js), so a
+// until now only navigation echoed it (18-navigation.ts), so a
 // `state(persist="client")` field reset on an ordinary reconnect: the server
 // restores only from a token the mount frame carries. The token is opaque and
 // echoed verbatim; the server validates its signature, age and binding, and
@@ -460,7 +460,7 @@ class LiveViewWebSocket {
         this.lastTriggerElement = null;  // Phase 5: Track trigger element for scoped loading
         // Optional callback invoked when all reconnect attempts are exhausted.
         // If set, it is called instead of _showConnectionErrorOverlay(), allowing
-        // 14-init.js to switch to the SSE fallback transport.
+        // 14-init.ts to switch to the SSE fallback transport.
         this.onTransportFailed = null;
 
         // WebSocket statistics tracking (Phase 2.1: WebSocket Inspector)
@@ -576,7 +576,7 @@ class LiveViewWebSocket {
         let socketUrl = url;
         if (derivedUrl) {
             const endpoint = new URL(url);
-            endpoint.searchParams.set('protocol', window.djust.PROTOCOL);
+            endpoint.searchParams.set('protocol', window.djust.PROTOCOL as unknown as string);
             socketUrl = endpoint.href;
         }
         this.ws = new WebSocket(socketUrl);
@@ -668,7 +668,7 @@ class LiveViewWebSocket {
             //
             // #2721: this POST is out-of-band and races the client's own
             // reconnect+remount. Traced, and it is bounded: the teardown
-            // response is never applied to the DOM (11-event-handler.js
+            // response is never applied to the DOM (11-event-handler.ts
             // `if (teardown) return`), and the POST path restores from and
             // saves back to the SESSION (mixins/request.py `post`). So if the
             // remount's restore wins the race, the POST's session write is
@@ -903,7 +903,7 @@ class LiveViewWebSocket {
         if (!inSlot) {
             if (globalThis.djustDebug) console.log('[LiveView] Received: %s %o', String(data.type), data);
             // Shell-change fallback, mount metadata, signed snapshot and the
-            // views mounted beside the page view (02c-frame-dispatch.js).
+            // views mounted beside the page view (02c-frame-dispatch.ts).
             if (await routeInboundFrame(this, data)) return;
         }
 
@@ -913,7 +913,7 @@ class LiveViewWebSocket {
                 // The server refuses a frame over this size; 0 = no limit.
                 this.maxMessageSize = typeof data.max_message_size === 'number'
                     ? data.max_message_size : 0;
-                // What the server accepts of binary upload frames (15-uploads.js).
+                // What the server accepts of binary upload frames (15-uploads.ts).
                 this.uploadLimits = { rate: data.upload_rate, burst: data.upload_burst };
                 if (globalThis.djustDebug) console.log('[LiveView] Session ID:', this.sessionId);
                 this.autoMount();
@@ -970,7 +970,7 @@ class LiveViewWebSocket {
 
                 // A live_redirect to another view class mounts that class here;
                 // the page container's dj-view must follow it, as the SSE branch
-                // does (03b-sse.js), or a reconnect (autoMount reads dj-view)
+                // does (03b-sse.ts), or a reconnect (autoMount reads dj-view)
                 // mounts the old view at the new URL.
                 if (typeof data.view === 'string' && data.view === this.primaryViewPath) {
                     const pageContainer = findPageViewContainer();
@@ -1374,7 +1374,7 @@ class LiveViewWebSocket {
             case 'upload_resumed':
                 // Resumable upload — server replied to upload_resume
                 // with the last accepted offset. Dispatched to the
-                // pending resume promise inside 15-uploads.js. (#821)
+                // pending resume promise inside 15-uploads.ts. (#821)
                 if (window.djust.uploads && window.djust.uploads.handleResumed) {
                     window.djust.uploads.handleResumed(data);
                 }
@@ -1392,7 +1392,7 @@ class LiveViewWebSocket {
 
             case 'child_update':
                 // Sticky LiveViews Phase A: VDOM patch frame targeted at
-                // a specific child view via view_id. Routed to 45-child-view.js.
+                // a specific child view via view_id. Routed to 45-child-view.ts.
                 if (window.djust.childView && window.djust.childView.handleChildUpdate) {
                     await window.djust.childView.handleChildUpdate(data);
                 }
@@ -1472,7 +1472,7 @@ class LiveViewWebSocket {
                 }
                 break;
             default:
-                // The frames both transports apply alike (02c-frame-dispatch.js).
+                // The frames both transports apply alike (02c-frame-dispatch.ts).
                 await dispatchCommonFrame(this, data);
         }
     }
@@ -1555,7 +1555,7 @@ class LiveViewWebSocket {
     /**
      * Send a ``live_redirect_mount`` — the client-initiated view REPLACEMENT
      * that ``live_redirect`` and a back/forward ``popstate`` perform over the
-     * same socket (18-navigation.js, both senders route through here).
+     * same socket (18-navigation.ts, both senders route through here).
      *
      * #2705: this is the navigation boundary #2721 could not see. That fix
      * keys the full config reset in ``case 'mount'`` on
@@ -1930,7 +1930,7 @@ window.djust._runInsertedScripts = _runInsertedScripts;
 window.djust._warnDeadScripts = _warnDeadScripts;
 
 // Global WebSocket instance.
-// `let` (NOT const) — 14-init.js reassigns this when switching transports
+// `let` (NOT const) — 14-init.ts reassigns this when switching transports
 // (HTTP/WS/SSE) and on TurboNav reconnect. Auto-fix to const broke the
 // transport-switch path; tests relied on this rebinding (#1351). ESLint
 // can't see the cross-file reassignment from per-file analysis.

@@ -7,7 +7,7 @@
 // small polite status in the corner instead of an error; a successful render
 // of the same view/target clears it, and so does any other error for it.
 //
-// Split out of 36-error-overlay.js (#4320): this part is core, in every mode,
+// Split out of 36-error-overlay.ts (#4320): this part is core, in every mode,
 // while the DEBUG error overlay is the `error-overlay` client chunk, loaded
 // only when `window.DEBUG_MODE` is true.
 

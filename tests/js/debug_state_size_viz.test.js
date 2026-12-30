@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-// Replicate formatBytes logic from 07-tab-state.js
+// Replicate formatBytes logic from 07-tab-state.ts
 function formatBytes(bytes) {
     if (bytes === null || bytes === undefined) return 'N/A';
     if (bytes < 1024) return bytes + ' B';
@@ -22,7 +22,7 @@ function escapeHtml(text) {
     return div.innerHTML;
 }
 
-// Replicate renderStateSizeSection logic from 07-tab-state.js
+// Replicate renderStateSizeSection logic from 07-tab-state.ts
 function renderStateSizeSection(state_sizes) {
     if (!state_sizes) return '';
 

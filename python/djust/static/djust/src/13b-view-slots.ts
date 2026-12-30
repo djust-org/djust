@@ -18,7 +18,7 @@
 // them, and a buffered server push is replayed under the context of its own
 // frame), so no other frame observes the swap.
 
-// The state lives in 04-cache.js, beside `clientVdomVersion`, so every module
+// The state lives in 04-cache.ts, beside `clientVdomVersion`, so every module
 // that reads it (getLiveViewRoot, applyPatches) is initialized after it:
 // `_activeSlot`, `_slotVersions`, `_mountedSlots`.
 

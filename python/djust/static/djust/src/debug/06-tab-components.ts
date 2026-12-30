@@ -1,4 +1,5 @@
 
+    extendPanel(class extends DjustDebugPanel {
         renderComponentsTab() {
             if (!this.components) {
                 return '<div class="empty-state">No components detected. Components will appear after the view is mounted.</div>';
@@ -11,7 +12,7 @@
             `;
         }
 
-        renderComponentNode(component, level = 0) {
+        renderComponentNode(component: any, level = 0) {
             if (!component) return '';
 
             return `
@@ -25,15 +26,15 @@
                             <pre>${this.escapeHtml(JSON.stringify(component.state, null, 2))}</pre>
                         </div>
                     ` : ''}
-                    ${component.children ? component.children.map(child =>
+                    ${component.children ? component.children.map((child: any) =>
                         this.renderComponentNode(child, level + 1)
                     ).join('') : ''}
                 </div>
             `;
         }
 
-        renderComponentTree(components, level = 0) {
-            return components.map(comp => `
+        renderComponentTree(components: any, level = 0) {
+            return components.map((comp: any) => `
                 <div class="component-node" style="padding-left: ${level * 20}px">
                     <div class="component-header">
                         <span class="component-name">${this.escapeHtml(comp.name)}</span>
@@ -43,3 +44,4 @@
                 </div>
             `).join('');
         }
+    });

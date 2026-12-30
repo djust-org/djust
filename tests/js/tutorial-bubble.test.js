@@ -1,5 +1,5 @@
 /**
- * Tests for the tutorial bubble listener (src/28-tutorial-bubble.js).
+ * Tests for the tutorial bubble listener (src/28-tutorial-bubble.ts).
  *
  * The bubble listens for tour:narrate CustomEvents on document and updates
  * its text, progress indicator, and position. These tests simulate the

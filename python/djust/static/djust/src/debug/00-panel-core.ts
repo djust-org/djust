@@ -1,18 +1,5 @@
-/**
- * djust Developer Bar
- * Professional debugging tools for djust applications
- */
-
-(function() {
-    'use strict';
-
-    // Check if we should load the debug panel
-    if (!window.DEBUG_MODE) {
-        if (globalThis.djustDebug) {
-            console.log('[djust] Debug panel disabled (DEBUG_MODE=false)');
-        }
-        return;
-    }
+    // The panel's class. This file holds its state and start-up; each module
+    // after it adds the methods of one part with extendPanel().
     class DjustDebugPanel {
         constructor(config = {}) {
             this.config = {
@@ -101,3 +88,14 @@
                 console.log('[djust] Developer Bar initialized 🐍');
             }
         }
+    }
+
+    // Copy a module's methods onto the panel. `part` extends the panel only so
+    // that TypeScript types `this` in its methods; it is never instantiated.
+    function extendPanel(part: typeof DjustDebugPanel) {
+        for (const name of Object.getOwnPropertyNames(part.prototype)) {
+            if (name === 'constructor') continue;
+            Object.defineProperty(DjustDebugPanel.prototype, name,
+                Object.getOwnPropertyDescriptor(part.prototype, name)!);
+        }
+    }

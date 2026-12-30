@@ -1,6 +1,6 @@
 /**
  * #4007 — the core bundle loads optional client chunks only when the page
- * uses them (src/13c-chunk-loader.js, scripts/build-client.sh CHUNK_SPECS).
+ * uses them (src/13c-chunk-loader.ts, scripts/build-client.sh CHUNK_SPECS).
  *
  * These tests load the real built files through a JSDOM resource loader, so
  * the client script has a src, a nonce and (optionally) data-djust-chunks,

@@ -15,7 +15,7 @@
 //   service-worker       a service worker controls the page, or the app calls
 //                        djust.registerServiceWorker() (includes state-snapshot)
 //   component-behaviors  a djust.components widget (.rich-select, .combobox,
-//                        .kanban, ...: see 53-component-behaviors.js)
+//                        .kanban, ...: see 53-component-behaviors.ts)
 //   keyboard-nav         [role="dialog"], [role="tablist"], .dj-modal,
 //                        .dj-accordion, .dj-dropdown, .dj-dropdown-menu
 //   error-overlay        window.DEBUG_MODE (Django DEBUG); never in production
@@ -51,10 +51,10 @@
 //   server-functions     djust.call()
 //   dj-layout            a server layout frame (LayoutMixin.set_layout)
 //
-// The SSE transport (03b-sse.js) stays in core: see
+// The SSE transport (03b-sse.ts) stays in core: see
 // docs/website/guides/client-bundle.md, "What stays in core".
 //
-// djustInit() (14-init.js) scans the document, loads the chunks it needs and
+// djustInit() (14-init.ts) scans the document, loads the chunks it needs and
 // only then binds and connects, so a page that uses a chunk behaves exactly as
 // it did with the single bundle. A page that uses none loads none.
 //
@@ -75,7 +75,7 @@ const _DJUST_CHUNK_SELECTORS: Params = {
     'virtual-list': '[dj-virtual]',
     'cursor-overlay': '[dj-hook="CursorOverlay"]',
     'tutorial': '#dj-tutorial-bubble',
-    // The widgets 53-component-behaviors.js serves (its header lists them).
+    // The widgets 53-component-behaviors.ts serves (its header lists them).
     'component-behaviors': '.rich-select,.combobox,.dj-theme-toggle,.popover-wrapper,' +
         '.dj-popconfirm-wrapper,.collapsible,.ctx-wrapper,.code-block-copy,.dropzone,' +
         '.kanban,.rte,.multi-select,.split-pane',
@@ -114,11 +114,11 @@ function _djustSwControlled() {
 // scan (init, TurboNav swap, patch), whatever the scanned subtree.
 const _DJUST_CHUNK_PAGE_TRIGGERS: Params = {
     'service-worker': _djustSwControlled,
-    // The hover layer of 22-prefetch.js posts to the controlling worker.
+    // The hover layer of 22-prefetch.ts posts to the controlling worker.
     'prefetch': _djustSwControlled,
     // The persistent overlay only renders under DEBUG (set by the server).
     'error-overlay': function () { return window.DEBUG_MODE === true; },
-    // 54-dj-style.js reads the server-rendered head once.
+    // 54-dj-style.ts reads the server-rendered head once.
     'dj-style': function () {
         return !!(document.head &&
             document.head.querySelector('meta[name="djust-styles"][content="attrs"]'));
@@ -639,7 +639,7 @@ document.addEventListener('htmx:load', function (event) {
 // The last element focused outside any dialog, tracked from the start (#4320).
 // keyboard-nav returns focus there when a modal closes; when that chunk loads
 // after a patch rendered the first modal, showModal() has already moved focus
-// into the dialog, so the opener is known only from here. 51-keyboard-nav.js
+// into the dialog, so the opener is known only from here. 51-keyboard-nav.ts
 // seeds its own tracker with it.
 let _djustOutsideFocus: Element | null = null;
 document.addEventListener('focusin', function (e) {
@@ -762,7 +762,7 @@ window.djust._chunkReady = function (name: string) {
 // (liveViewWS) is read live. Only the core bundle exposes it: the build calls
 // this from the core bundle's last line.
 //
-// That line is outside the double-load guard's block (00-namespace.js) while
+// That line is outside the double-load guard's block (00-namespace.ts) while
 // this function is inside it, so the build must reach it through window.djust.
 // Called by name, it works unminified, but terser inlines the function at the
 // call, outside the block, where none of these bindings exist: every read of

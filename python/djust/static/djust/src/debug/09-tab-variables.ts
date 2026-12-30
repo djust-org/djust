@@ -1,10 +1,11 @@
 
+    extendPanel(class extends DjustDebugPanel {
         renderVariablesTab() {
             if (!this.variables) {
                 return '<div class="empty-state">No public variables detected. Variables will appear after the view is mounted.</div>';
             }
 
-            const entries = Object.entries(this.variables);
+            const entries = Object.entries<any>(this.variables);
             if (entries.length === 0) {
                 return '<div class="empty-state">No public variables detected.</div>';
             }
@@ -79,3 +80,4 @@
         }
 
         // Event capture methods
+    });

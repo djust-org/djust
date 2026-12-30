@@ -58,7 +58,7 @@ function _installCloseListenerOnce(el: HTMLElement) {
             return;
         }
         // #1706: read the published alias, NOT the bare `handleEvent` symbol.
-        // `handleEvent` is declared in 11-event-handler.js, inside the
+        // `handleEvent` is declared in 11-event-handler.ts, inside the
         // double-load-guard `else {}` block (block-scoped); this module runs
         // at bundle top level, OUTSIDE that block, so the bare reference is
         // out of scope even unminified (the `typeof` guard silently returns

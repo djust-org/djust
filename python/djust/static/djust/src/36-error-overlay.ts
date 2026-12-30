@@ -1,13 +1,13 @@
 /**
  * Dev-mode error overlay — Next.js/Vite-style full-screen error display.
  *
- * Listens for the `djust:error` CustomEvent (dispatched by 03-websocket.js
- * and 03b-sse.js when the server sends `type: "error"` frames) and renders
+ * Listens for the `djust:error` CustomEvent (dispatched by 03-websocket.ts
+ * and 03b-sse.ts when the server sends `type: "error"` frames) and renders
  * an in-browser panel with the error message, triggering event, Python
  * traceback, hint, and validation details when present.
  *
  * Deferred state saves use a nonblocking status in every mode instead
- * (36a-save-status.js, core). Since #4320 this module is the `error-overlay`
+ * (36a-save-status.ts, core). Since #4320 this module is the `error-overlay`
  * client chunk, which the core bundle loads only when `window.DEBUG_MODE` is
  * true; the full bundle includes it. Persistent error overlays are only
  * active when `window.DEBUG_MODE === true` (set by the `djust_tags` template
@@ -174,7 +174,7 @@
         // #4164: a reconnect that restored an older state than the page
         // showed, and changes not saved yet, are notices of the same kind.
         const notice = detail.code === 'state_error' || detail.code === 'state_not_restored';
-        // The notice itself is 36a-save-status.js (core, every mode).
+        // The notice itself is 36a-save-status.ts (core, every mode).
         if (notice && detail.transient === true) return;
         if (window.DEBUG_MODE) _render(detail);
     }

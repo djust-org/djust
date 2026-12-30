@@ -253,7 +253,7 @@ def test_page_triggers_and_order():
 
 def test_python_markers_cover_every_loader_trigger():
     """Every chunk the loader can need from the page has a server-side rule, or is browser/runtime-only."""
-    loader = (ROOT / "python/djust/static/djust/src/13c-chunk-loader.js").read_text()
+    loader = (ROOT / "python/djust/static/djust/src/13c-chunk-loader.ts").read_text()
     sel = loader[loader.index("const _DJUST_CHUNK_SELECTORS = {") :]
     sel = sel[: sel.index("\n};")]
     page = loader[loader.index("const _DJUST_CHUNK_PAGE_TRIGGERS = {") :]

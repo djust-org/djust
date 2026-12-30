@@ -1,5 +1,5 @@
 
-// 45-child-view.js — Embedded child LiveView dispatch + Sticky LiveView
+// 45-child-view.ts — Embedded child LiveView dispatch + Sticky LiveView
 // preservation across live_redirect.
 //
 // Phase A (v0.5.7) shipped the child_update wire-frame receiver (WIRE-
@@ -35,7 +35,7 @@
     // Per-view VDOM version tracking (Phase B). Keyed by view_id, with
     // the sentinel "__root" reserved for the top-level view.
     //
-    // The top-level ``clientVdomVersion`` module-local (04-cache.js)
+    // The top-level ``clientVdomVersion`` module-local (04-cache.ts)
     // remains authoritative for the root view for now — we mirror its
     // value into this map so any consumer that wants per-view versions
     // can use a single lookup.
@@ -106,7 +106,7 @@
      */
     async function _applyScopedPatches(patches: Patch[], rootEl: HTMLElement | null) {
         // #1688: reference the published alias, NOT the bare `applyPatches`
-        // symbol. `applyPatches` lives in 12-vdom-patch.js's inner IIFE and is
+        // symbol. `applyPatches` lives in 12-vdom-patch.ts's inner IIFE and is
         // only exposed as `globalThis.djust.applyPatches`; a bare reference is
         // out of scope here and throws under terser-minified bundles (the
         // #1676 class). Reading the alias is minification-independent.
@@ -301,7 +301,7 @@
     };
 
     /**
-     * Drop every entry from the sticky stash. Called from 03-websocket.js
+     * Drop every entry from the sticky stash. Called from 03-websocket.ts
      * when the WebSocket closes abnormally (server crash, network
      * partition) — the server will re-mount any sticky views from
      * scratch on reconnect, so keeping detached subtrees from a
@@ -327,7 +327,7 @@
 
     // Also expose the top-level applyPatches under a stable name so
     // other modules (and tests) can invoke the scoped variant without
-    // reaching into 12-vdom-patch.js's internals.
+    // reaching into 12-vdom-patch.ts's internals.
     // #1688: read the published alias (`globalThis.djust.applyPatches`), not the
     // bare `applyPatches` symbol — the latter is out of this IIFE's scope and
     // throws in the terser-minified bundle (and silently no-ops unminified,

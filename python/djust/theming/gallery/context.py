@@ -142,7 +142,7 @@ def _dropdown_examples() -> list[dict[str, Any]]:
     over an empty menu. Clicking it opened a blank panel, which reads as a
     broken component rather than an example that forgot its contents.
 
-    `role="menuitem"` is not decoration: `51-keyboard-nav.js` and
+    `role="menuitem"` is not decoration: `51-keyboard-nav.ts` and
     `components.js` both locate menu items with `[role="menuitem"], .dropdown-item`.
     """
     # Slot arguments escape plain strings, so the menu markup is marked safe

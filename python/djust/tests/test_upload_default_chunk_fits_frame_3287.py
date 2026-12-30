@@ -165,6 +165,6 @@ def test_client_default_matches_server_default():
     from pathlib import Path
 
     src = (
-        Path(__file__).resolve().parents[1] / "static" / "djust" / "src" / "15-uploads.js"
+        Path(__file__).resolve().parents[1] / "static" / "djust" / "src" / "15-uploads.ts"
     ).read_text()
     assert f"DEFAULT_CHUNK_SIZE = {DEFAULT_CHUNK_SIZE // 1024} * 1024" in src

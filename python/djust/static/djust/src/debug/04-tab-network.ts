@@ -1,4 +1,5 @@
 
+    extendPanel(class extends DjustDebugPanel {
         renderNetworkTab() {
             // Get WebSocket stats from liveview client (Phase 2.1: WebSocket Inspector)
             const stats = window.liveview && window.liveview.stats ? window.liveview.stats : null;
@@ -16,7 +17,7 @@
 
             // Filter messages by search query and compute count label
             const searchQuery = (this.state.searchQuery || '').toLowerCase();
-            const filtered = searchQuery ? messages.filter(msg => {
+            const filtered = searchQuery ? messages.filter((msg: any) => {
                 const payload = msg.data || msg.payload;
                 const type = msg.type || (payload ? (payload.type || payload.event || 'data') : 'unknown');
                 const payloadStr = payload ? JSON.stringify(payload).toLowerCase() : '';
@@ -74,7 +75,7 @@
                     <div class="network-header-row">
                         <span class="network-title">Recent Messages (${countLabel})</span>
                     </div>
-                    ${filtered.map((msg, index) => {
+                    ${filtered.map((msg: any, index: number) => {
                         const hasPayload = msg.data || (msg.payload && Object.keys(msg.payload).length > 0);
                         const hasDebugInfo = msg.payload && msg.payload._debug;
                         const payload = msg.data || msg.payload;
@@ -106,7 +107,7 @@
             `;
         }
 
-        copyNetworkPayload(btnElement, index) {
+        copyNetworkPayload(btnElement: HTMLElement, index: number) {
             const stats = window.liveview && window.liveview.stats ? window.liveview.stats : null;
             const messages = stats ? stats.messages : this.networkHistory;
             // eslint-disable-next-line security/detect-object-injection
@@ -129,3 +130,4 @@
                 setTimeout(() => { btnElement.textContent = 'Copy JSON'; }, 1500);
             });
         }
+    });

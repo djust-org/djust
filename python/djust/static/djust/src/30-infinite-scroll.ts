@@ -43,7 +43,7 @@
         // Dispatch a CustomEvent for tests and hook-based handlers to
         // observe, then send to the server via the same public entry
         // point that dj-click / dj-change / dj-submit use
-        // (11-event-handler.js exposes this as window.djust.handleEvent).
+        // (11-event-handler.ts exposes this as window.djust.handleEvent).
         const detail = { event: eventName, edge, target: container };
         container.dispatchEvent(new CustomEvent('djust:viewport', {
             bubbles: true,

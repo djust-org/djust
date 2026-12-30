@@ -1,3 +1,4 @@
+    extendPanel(class extends DjustDebugPanel {
         open() {
             this.state.isOpen = true;
             this._applyDockStyles();
@@ -93,7 +94,7 @@
         // Event listeners
         attachEventListeners() {
             // Keyboard shortcuts
-            this.keydownHandler = (e) => {
+            this.keydownHandler = (e: any) => {
                 const isMac = navigator.platform.match(/Mac/);
                 const ctrlKey = isMac ? e.metaKey : e.ctrlKey;
 
@@ -128,7 +129,7 @@
 
             // Search
             const searchInput = this.panel.querySelector('.djust-search');
-            searchInput.addEventListener('input', (e) => {
+            searchInput.addEventListener('input', (e: any) => {
                 this.state.searchQuery = e.target.value;
                 this.performSearch();
             });
@@ -163,12 +164,12 @@
             input.type = 'file';
             input.accept = 'application/json';
             input.onchange = (e) => {
-                const file = e.target.files[0];
+                const file = (e.target as HTMLInputElement).files![0];
                 if (file) {
                     const reader = new FileReader();
                     reader.onload = (e) => {
                         try {
-                            const data = JSON.parse(e.target.result);
+                            const data = JSON.parse(e.target!.result as string);
                             this.eventHistory = data.events || [];
                             this.turnHistory = [];
                             this._seenTurnIds = new Set();
@@ -217,9 +218,7 @@
 
             if (globalThis.djustDebug) console.log('[djust] Debug panel destroyed');
         }
-    }
+    });
 
     // Export DjustDebugPanel to window for manual initialization
     window.DjustDebugPanel = DjustDebugPanel;
-
-})();

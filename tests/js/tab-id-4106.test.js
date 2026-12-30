@@ -1,6 +1,7 @@
 import {it, expect} from 'vitest';
 import {JSDOM} from 'jsdom';
 import {readFileSync} from 'node:fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 // #4106: the page GET puts <meta name="djust-tab"> in the document; the client
 // sends that id back on every fallback POST (and on its mount frames), so the
@@ -66,12 +67,12 @@ it('a page without a tab id sends an empty one, which selects nothing', async ()
 });
 
 it('the socket mount frame, the SSE mount frames and the stream URL all read the same id', () => {
-    const source = name => readFileSync(`./python/djust/static/djust/src/${name}`, 'utf8');
-    expect(source('03-websocket.js')).toMatch(/type: 'mount',[\s\S]{0,120}tab: djustTabId\(\)/);
-    expect(source('03b-sse.js').match(/tab: djustTabId\(\)/g)).toHaveLength(2);
-    expect(source('03b-sse.js')).toContain("urlParams.set('_djust_tab', djustTabId())");
+    const source = name => readClientSource(`./python/djust/static/djust/src/${name}`);
+    expect(source('03-websocket.ts')).toMatch(/type: 'mount',[\s\S]{0,120}tab: djustTabId\(\)/);
+    expect(source('03b-sse.ts').match(/tab: djustTabId\(\)/g)).toHaveLength(2);
+    expect(source('03b-sse.ts')).toContain("urlParams.set('_djust_tab', djustTabId())");
     // #4108's resync request restores the same tab's state.
-    expect(source('11-event-handler.js')).toMatch(/'X-Djust-Resync': '1',[\s\S]{0,160}'X-Djust-Tab': djustTabId\(\)/);
+    expect(source('11-event-handler.ts')).toMatch(/'X-Djust-Resync': '1',[\s\S]{0,160}'X-Djust-Tab': djustTabId\(\)/);
 });
 
 // Where the server puts the meta (`page_with_tab`; the same shapes are pinned

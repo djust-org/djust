@@ -1,4 +1,5 @@
 
+    extendPanel(class extends DjustDebugPanel {
         // ---- Dockable panel: dock position + resize ----
         //
         // The panel used to be a hardcoded full-width bottom dock, which
@@ -22,7 +23,7 @@
             this.state.panelWidth = Math.min(Math.max(this.state.panelWidth || 480, minWidth), maxWidth);
         }
 
-        setDock(position) {
+        setDock(position: string) {
             if (!this._dockPositions().includes(position)) return;
             this.state.dock = position;
             if (this.state.isOpen) {
@@ -71,7 +72,7 @@
 
         _updateDockButtons() {
             if (!this.panel) return;
-            this.panel.querySelectorAll('.djust-btn-dock').forEach((btn) => {
+            this.panel.querySelectorAll('.djust-btn-dock').forEach((btn: HTMLElement) => {
                 btn.classList.toggle('active', btn.dataset.dock === this.state.dock);
             });
         }
@@ -98,8 +99,8 @@
         }
 
         _initDockUI() {
-            this.panel.querySelectorAll('.djust-btn-dock').forEach((btn) => {
-                btn.addEventListener('click', () => this.setDock(btn.dataset.dock));
+            this.panel.querySelectorAll('.djust-btn-dock').forEach((btn: HTMLElement) => {
+                btn.addEventListener('click', () => this.setDock(btn.dataset.dock!));
             });
             this._createResizeHandle();
             this._updateDockButtons();
@@ -108,7 +109,7 @@
         _createResizeHandle() {
             this.resizeHandle = document.createElement('div');
             this.resizeHandle.className = 'djust-resize-handle';
-            this.resizeHandle.addEventListener('mousedown', (e) => this._startResize(e));
+            this.resizeHandle.addEventListener('mousedown', (e: any) => this._startResize(e));
             this.panel.appendChild(this.resizeHandle);
             this._positionResizeHandle();
         }
@@ -124,7 +125,7 @@
             this.resizeHandle.classList.toggle('djust-resize-ew-right', dock === 'left');
         }
 
-        _startResize(e) {
+        _startResize(e: any) {
             e.preventDefault();
             const dock = this.state.dock;
             const startX = e.clientX;
@@ -133,7 +134,7 @@
             const startWidth = this.state.panelWidth;
             this.resizeHandle.classList.add('dragging');
 
-            const onMove = (ev) => {
+            const onMove = (ev: any) => {
                 if (dock === 'bottom') {
                     this.state.panelHeight = startHeight + (startY - ev.clientY);
                 } else if (dock === 'right') {
@@ -153,3 +154,4 @@
             document.addEventListener('mousemove', onMove);
             document.addEventListener('mouseup', onUp);
         }
+    });

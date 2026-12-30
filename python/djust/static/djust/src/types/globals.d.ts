@@ -100,8 +100,6 @@ interface HTMLElement {
     _djustPollIntervalId?: any;
     _djustPollVisibilityHandler?: any;
     _djustScopedListeners?: any;
-    /** DOM moveBefore(): keeps an element's state while it moves. */
-    moveBefore?(node: Node, child: Node | null): void;
 }
 
 interface Element {
@@ -183,7 +181,6 @@ interface LiveViewSSE extends PageMountHold {
     reconnectAttempts?: number;
     _holdServerFrame?: undefined;
     httpOnly?: boolean;
-    sendTeardownEvent?: any;
     _parameterManifest?: any;
     _parameterManifests?: any;
 }

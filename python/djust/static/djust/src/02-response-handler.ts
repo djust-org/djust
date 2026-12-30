@@ -13,8 +13,8 @@
  * the transport) could suppress the dropped-patch detection for a frame.
  *
  * Every transport that hands a server frame to `handleServerResponse` calls
- * this first: the WebSocket (`03-websocket.js`), SSE (`03b-sse.js`) and the
- * HTTP fallback (`11-event-handler.js`). One helper rather than an inline
+ * this first: the WebSocket (`03-websocket.ts`), SSE (`03b-sse.ts`) and the
+ * HTTP fallback (`11-event-handler.ts`). One helper rather than an inline
  * `delete` per transport, so a future transport cannot quietly omit it. The
  * deferred REPLAY calls `handleServerResponse` directly and so keeps our own
  * marker.
@@ -86,7 +86,7 @@ async function handleEmbeddedResponse(data: ServerFrame, transport: EventOwner) 
     const event = acknowledgeEventRequest(transport, data);
     if (event?.eventName && !data.async_pending) globalLoadingManager.stopLoading(event.eventName, event.trigger);
     // The frames held back meanwhile are flushed after this frame's effects
-    // (finishRenderFrame, 02c-frame-dispatch.js).
+    // (finishRenderFrame, 02c-frame-dispatch.ts).
     return true;
 }
 
@@ -142,7 +142,7 @@ function formToReset(triggerElement: HTMLElement | null, root: Root) {
 
 window.djust.formToReset = formToReset;
 
-/** dj-lock: release every locked element (see `_lockElement`, 09-event-binding.js). */
+/** dj-lock: release every locked element (see `_lockElement`, 09-event-binding.ts). */
 function _unlockLockedElements() {
     document.querySelectorAll('[data-djust-locked]').forEach(el => {
         el.removeAttribute('data-djust-locked');
@@ -200,7 +200,7 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
                 if (globalThis.djustDebug) console.log('[LiveView] Initialized VDOM version:', clientVdomVersion);
             } else if (data._deferred && data._versionConsumed) {
                 // A deferred frame whose version was ALREADY consumed at
-                // receipt (see _tickBuffer, 03-websocket.js): the gap between it
+                // receipt (see _tickBuffer, 03-websocket.ts): the gap between it
                 // and the cursor is our own deferral, not a dropped patch, so
                 // applying it must not trigger a recovery (#2829). Forward only —
                 // a flush runs after later frames may have advanced the cursor.
@@ -271,12 +271,12 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
             _isBroadcastUpdate = !!data.broadcast;
             // Sticky LiveViews (Phase B): this path handles ROOT patches
             // only. Sticky-targeted patches arrive via the ``sticky_update``
-            // frame and are routed through 45-child-view.js's
+            // frame and are routed through 45-child-view.ts's
             // ``handleStickyUpdate`` with a scoped ``rootEl``. No ambiguity
             // here — calling applyPatches(data.patches) with the default
             // null rootEl is correct for the root view.
             // `_applyIf` is set by the page-POST fallback for a patch answer
-            // (11-event-handler.js): a function, so never from the wire.
+            // (11-event-handler.ts): a function, so never from the wire.
             // #4001: the patches report what they changed, so the rescans
             // after them cover the change, not the page.
             const changes = {};
@@ -290,7 +290,7 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
             // from .textContent after initial render — must sync explicitly.
             // Routed through the shared sweep so the dj-update="ignore"
             // per-field opt-out (#1991) is honored here too (parallel-path
-            // #1646 — the helper lives once, in 12-vdom-patch.js).
+            // #1646 — the helper lives once, in 12-vdom-patch.ts).
             if (data.broadcast) {
                 syncBroadcastTextareas(getLiveViewRoot());
             }
@@ -373,7 +373,7 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
             reinitAfterDOMUpdate();
         }
         // (No DOM part: an acknowledgement. Its effects are the caller's,
-        // applyRenderFrame in 02c-frame-dispatch.js, after this returns.)
+        // applyRenderFrame in 02c-frame-dispatch.ts, after this returns.)
 
         // A deferred save's catch-up (or a later committed turn) has reached
         // this owner's DOM. Do not clear saving status for rejected, malformed

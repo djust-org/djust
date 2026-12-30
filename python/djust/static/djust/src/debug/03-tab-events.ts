@@ -1,4 +1,5 @@
 
+    extendPanel(class extends DjustDebugPanel {
         // Tab render methods
         renderEventsTab() {
             if (this.eventHistory.length === 0) {
@@ -9,7 +10,7 @@
             const statusFilter = this.state.filters.eventStatus || 'all';
             const searchQuery = (this.state.searchQuery || '').toLowerCase();
 
-            const filtered = this.eventHistory.filter(event => {
+            const filtered = this.eventHistory.filter((event: any) => {
                 const eventName = (event.handler || event.name || 'unknown').toLowerCase();
                 if (nameFilter && !eventName.includes(nameFilter)) return false;
                 if (statusFilter === 'errors' && !event.error) return false;
@@ -42,7 +43,7 @@
                 </div>
                 <div class="events-list">
                     ${filtered.length === 0 ? '<div class="empty-state">No events match the current filters.</div>' :
-                    filtered.map((event, index) => {
+                    filtered.map((event: any, index: number) => {
                         const turnTiming = event.turnTiming || null;
                         const hasDetails = event.params || event.error || event.result || turnTiming;
                         const paramCount = event.params ? Object.keys(event.params).length : 0;
@@ -112,7 +113,7 @@
             `;
         }
 
-        onEventNameFilter(value) {
+        onEventNameFilter(value: any) {
             this.state.filters.eventName = value;
             const caret = this.panel.querySelector('.events-filter-input')?.selectionStart;
             this.renderTabContent();
@@ -124,7 +125,7 @@
             }
         }
 
-        onEventStatusFilter(value) {
+        onEventStatusFilter(value: any) {
             this.state.filters.eventStatus = value;
             this.renderTabContent();
         }
@@ -135,7 +136,7 @@
             this.renderTabContent();
         }
 
-        replayEvent(index, btnElement) {
+        replayEvent(index: number, btnElement: HTMLElement) {
             // eslint-disable-next-line security/detect-object-injection
             const event = this.eventHistory[index];
             if (!event) return;
@@ -158,7 +159,7 @@
             }
         }
 
-        showReplayStatus(btnElement, status, message) {
+        showReplayStatus(btnElement: HTMLElement, status: string, message: string) {
             if (status === 'pending') {
                 btnElement.textContent = '⏳';
                 btnElement.classList.add('replay-pending');
@@ -179,3 +180,4 @@
                 btnElement.title = 'Replay this event';
             }, 2000);
         }
+    });

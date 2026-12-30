@@ -164,7 +164,7 @@ function markBodyStamped() {
 // Every element that currently owns a poll interval. A removal path tears
 // down by CONTAINMENT against this set rather than by `[dj-poll]` query, so a
 // poll whose element lost its attribute is still found. Kept in this module
-// (not 09-event-binding.js, which binds polls) because every removal path
+// (not 09-event-binding.ts, which binds polls) because every removal path
 // lives here, and some tests evaluate this file on its own.
 const _pollElements = new Set();
 
@@ -1113,7 +1113,7 @@ function createNodeFromVNode(vnode: any, context: any = false) {
  * When true, preserveFormValues skips saving/restoring the focused
  * element so remote content (from other users) takes effect.
  *
- * `let` (NOT const) — 02-response-handler.js reassigns on broadcast
+ * `let` (NOT const) — 02-response-handler.ts reassigns on broadcast
  * frames; ESLint's per-file analysis can't see the cross-module
  * reassignment (#1351).
  */
@@ -1134,7 +1134,7 @@ let _isBroadcastUpdate = false;
  * Both broadcast-sweep call sites route through here so the opt-out lives in
  * exactly one place (parallel-path-drift cure, #1646):
  *   - this module's ``preserveFormValues`` innerHTML-replacement path
- *   - ``02-response-handler.js``'s ``applyPatches`` broadcast path
+ *   - ``02-response-handler.ts``'s ``applyPatches`` broadcast path
  *
  * @param {Element|null} root - The LiveView root (or container) to sweep.
  */
@@ -1437,7 +1437,7 @@ function _morphChildrenInner(existing: HTMLElement, desired: HTMLElement) {
             if (node.nodeType === Node.ELEMENT_NODE
                 && globalThis.djust
                 && typeof globalThis.djust.maybeDeferRemoval === 'function'
-                && globalThis.djust.maybeDeferRemoval(node)) {
+                && globalThis.djust.maybeDeferRemoval(node as HTMLElement)) {
                 continue;
             }
             teardownPollsIn(node);
@@ -1520,7 +1520,7 @@ function _morphElementInner(existing: FormField, desired: FormField) {
             if (_isIgnored && _isIgnored(existing, name)) continue;
             // An open native dialog (#4286): `showModal()` put `open` there and
             // the server never renders it, so a full-page morph would close the
-            // dialog. 35-dj-dialog.js owns `open` while the server says
+            // dialog. 35-dj-dialog.ts owns `open` while the server says
             // dj-dialog="open"; otherwise (dj-dialog="close", or none) the
             // morph removes `open` as before.
             if (name === 'open' && existing.tagName === 'DIALOG' &&
@@ -2758,7 +2758,7 @@ function _removeChildNode(parent: FormField, child: Node) {
         && child.nodeType === Node.ELEMENT_NODE
         && globalThis.djust
         && typeof globalThis.djust.maybeDeferRemoval === 'function'
-        && globalThis.djust.maybeDeferRemoval(child)) {
+        && globalThis.djust.maybeDeferRemoval(child as HTMLElement)) {
         return;
     }
     teardownPollsIn(child);
@@ -3065,7 +3065,7 @@ function applySinglePatch(patch: Patch, rootEl: any = null) {
         //
         // Unconditional rather than djustDebug-gated because the helper only
         // answers when it positively identifies a detached holder: there is no
-        // speculative branch to add noise. Runtime lookup — 29-virtual-list.js
+        // speculative branch to add noise. Runtime lookup — 29-virtual-list.ts
         // loads after this module.
         // Throttled: the lookup walks state.items, which is large by
         // definition on a virtual list, and the miss path can fire once per
@@ -3088,7 +3088,7 @@ function applySinglePatch(patch: Patch, rootEl: any = null) {
             // Scope to the SAME root the patch resolved against — dj-id
             // namespaces are per-view, so a document-wide scan would blame a
             // sticky child's list for a parent-root miss.
-            const holder = globalThis.djust._findVirtualListHolding(patch.d, rootEl);
+            const holder = globalThis.djust._findVirtualListHolding(patch.d!, rootEl);
             if (holder) {
                 console.warn(
                     '[LiveView] ...the target is an off-window item held by a dj-virtual list ' +
@@ -3132,7 +3132,7 @@ function applySinglePatch(patch: Patch, rootEl: any = null) {
                         break;
                     }
                     node.parentNode.insertBefore(newNode, node);
-                    if (globalThis.djust.maybeDeferRemoval(node)) {
+                    if (globalThis.djust.maybeDeferRemoval(node as HTMLElement)) {
                         break;
                     }
                     // Declined — drop the pre-inserted duplicate and fall
@@ -3297,7 +3297,7 @@ function applySinglePatch(patch: Patch, rootEl: any = null) {
                         && child.nodeType === Node.ELEMENT_NODE
                         && globalThis.djust
                         && typeof globalThis.djust.maybeDeferRemoval === 'function'
-                        && globalThis.djust.maybeDeferRemoval(child)) {
+                        && globalThis.djust.maybeDeferRemoval(child as HTMLElement)) {
                         break;
                     }
                     teardownPollsIn(child);
@@ -3401,7 +3401,7 @@ function applySinglePatch(patch: Patch, rootEl: any = null) {
                 // change and no re-render is needed; an off-window row is
                 // re-read from the pool when it scrolls back. In
                 // variable-height mode a height change is already picked up by
-                // the ResizeObserver (29-virtual-list.js:214, `state.offsets =
+                // the ResizeObserver (29-virtual-list.ts:214, `state.offsets =
                 // null`; :409 is the NO-ResizeObserver fallback, not the RO). I could not construct a case where marking dirty
                 // here changed any observable outcome — two attempts, both
                 // gate-off-verified at 0 failures — so rather than ship an

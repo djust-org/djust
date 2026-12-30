@@ -465,7 +465,7 @@
     /**
      * Handle `upload_resumed` messages delivered by the WS frame
      * handler. Exposed as `window.djust.uploads.handleResumed` so
-     * 03-websocket.js can call it without creating a circular import.
+     * 03-websocket.ts can call it without creating a circular import.
      *
      * Security: `data` arrives from the WebSocket wire, so `data.ref`
      * is attacker-controlled. We only dispatch when:
@@ -928,7 +928,7 @@
         const scan = (sel: string) => (changes && window.djust._scanSet
             ? window.djust._scanSet(sel, changes) : document.querySelectorAll(sel));
         // File inputs with dj-upload
-        scan('[dj-upload]').forEach((input: FormField) => {
+        scan('[dj-upload]').forEach((input: any) => {
             const uploadName = input.getAttribute('dj-upload');
 
             // #2858 — the change closure captures `uploadName` at bind time,
@@ -962,7 +962,7 @@
         });
 
         // Drop zones with dj-upload-drop
-        scan('[dj-upload-drop]').forEach((zone: HTMLElement) => {
+        scan('[dj-upload-drop]').forEach((zone: any) => {
             const uploadName = zone.getAttribute('dj-upload-drop');
 
             // #2858 — same rebuild-or-skip rule as the [dj-upload] loop

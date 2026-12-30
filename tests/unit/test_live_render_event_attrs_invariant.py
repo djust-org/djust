@@ -15,7 +15,7 @@ Resolution (#2869, as decided by the maintainer): ``dj-keypress`` was pruned
 (DOM-deprecated in favour of ``keydown``, which the framework already ships
 with a full modifier system). ``dj-mouseenter`` / ``dj-mouseleave`` were
 WIRED instead of pruned — direct per-element listeners in
-``09-event-binding.js`` (they do not bubble, so the delegated shape cannot
+``09-event-binding.ts`` (they do not bubble, so the delegated shape cannot
 serve them) — making the stamp-list promise true. On the invariant's first
 run it also caught two further never-bound entries,
 ``dj-viewport-enter`` / ``dj-viewport-leave`` (same v0.6.0 commit as the
@@ -30,7 +30,7 @@ The client reads event directives via quoted attribute-name string literals —
 'dj-keydown': true, ... }``, and so on — across the modules in
 ``python/djust/static/djust/src/``. For every entry in the stamp list this
 test requires at least one **quoted string literal** match of the exact name
-in some ``src/*.js`` module: the character immediately after the name must be
+in some ``src/*.ts`` module: the character immediately after the name must be
 a quote, backtick, or ``.`` (a dotted-modifier reference such as
 ``'dj-keydown.escape'``). A bare prose mention ("the dj-click directive") is
 NOT enough, and ``dj-click`` does not match inside ``dj-click-away``.
@@ -38,7 +38,7 @@ NOT enough, and ``dj-click`` does not match inside ``dj-click-away``.
 One binding path is dynamic and cannot be seen by literal matching: the
 scoped window/document directives (``dj-window-click``, ``dj-document-scroll``,
 ...) are composed at run time from the ``scopedPrefixes`` ×
-``scopedEventTypes`` arrays in ``09-event-binding.js`` (``_scanScopedElements``).
+``scopedEventTypes`` arrays in ``09-event-binding.ts`` (``_scanScopedElements``).
 Rather than restating that cross product here — a copy that would silently
 drift — the test PARSES the two arrays out of the client source and adds
 their product to the bound set. If the client renames or removes the arrays,
@@ -61,7 +61,7 @@ see:
    outside the ``scopedPrefixes`` × ``scopedEventTypes`` path — e.g.
    ``'dj-' + eventType`` — is invisible. As of #2869 the only such
    construction produces ``dj-keydown``/``dj-keyup``
-   (``09-event-binding.js``, ``_handleDjKeyboard``), both of which ALSO
+   (``09-event-binding.ts``, ``_handleDjKeyboard``), both of which ALSO
    appear as literals (``_KEYBOARD_KEY_DIRECTIVES``), so they pass without
    special handling. A new dynamically-named directive must also keep a
    literal occurrence in its wiring module, or extend the extraction above.
@@ -80,7 +80,7 @@ import djust
 from djust.templatetags.live_tags import _LIVE_RENDER_EVENT_ATTRS
 
 _SRC_DIR = Path(djust.__file__).resolve().parent / "static" / "djust" / "src"
-_SCOPED_MODULE = "09-event-binding.js"
+_SCOPED_MODULE = "09-event-binding.ts"
 
 # The name must be introduced by a quote and followed by a quote, backtick,
 # or a dotted-modifier separator — i.e. it must read like a string literal,
@@ -88,7 +88,7 @@ _SCOPED_MODULE = "09-event-binding.js"
 # ``dj-click`` cannot be satisfied by ``dj-click-away``.
 _QUOTED_NAME_RE = re.compile(r"""['"`](?P<name>[a-z-]+)(?:\.|['"`])""")
 
-# Extraction of the client's dynamic scoped-binding arrays (09-event-binding.js,
+# Extraction of the client's dynamic scoped-binding arrays (09-event-binding.ts,
 # _scanScopedElements): 'dj-window-'/'dj-document-' prefix x event type.
 _SCOPED_PREFIXES_RE = re.compile(r"const\s+scopedPrefixes\s*=\s*\[(?P<items>[^\]]*)\]")
 _SCOPED_EVENT_TYPES_RE = re.compile(r"const\s+scopedEventTypes\s*=\s*\[(?P<items>[^\]]*)\]")
@@ -101,8 +101,8 @@ def _client_modules() -> dict[str, str]:
             "djust client source directory not found at %s — the invariant "
             "test cannot run against a package without static/djust/src/." % _SRC_DIR
         )
-    modules = sorted(_SRC_DIR.glob("*.js"))
-    assert modules, "no .js modules found under %s" % _SRC_DIR
+    modules = sorted(_SRC_DIR.glob("*.[jt]s"))
+    assert modules, "no modules found under %s" % _SRC_DIR
     return {path.name: path.read_text(encoding="utf-8") for path in modules}
 
 
@@ -196,7 +196,7 @@ def test_scoped_dynamic_path_is_derived_not_rested():
     # extraction gone wrong (matching some other array) would drift out.
     assert dynamic, "dynamic set unexpectedly empty"
     assert all(name.startswith(("dj-window-", "dj-document-")) for name in dynamic)
-    # The client's loop skips scroll/resize on document (09-event-binding.js,
+    # The client's loop skips scroll/resize on document (09-event-binding.ts,
     # ``target === document && (scroll || resize)``), so those two products are
     # never bound and are not stamped (ADR-037 row 20).
     never_bound = {"dj-document-scroll", "dj-document-resize"}

@@ -1536,7 +1536,7 @@ class Transport(Protocol):
         :meth:`next_client_version`, which arms recovery (``_next_version_armed``)
         because it stamps render-SEND frames (patch / html_update). The mount
         frame is client-checked too (the client sets ``clientVdomVersion =
-        data.version`` on mount, ``static/djust/src/03-websocket.js:382``), so the
+        data.version`` on mount, ``static/djust/src/03-websocket.ts:382``), so the
         version MUST come from the SAME monotonic per-connection source as
         ``event`` — just WITHOUT the recovery arm.
 
@@ -4516,7 +4516,7 @@ class ViewRuntime(RuntimeTurnPort):
             mount_msg["cache_config"] = cache_config
 
         # handler_config (#2656) — @debounce / @throttle metadata for the
-        # client-side rate-limit gate in src/05-handler-rate-limit.js. Same
+        # client-side rate-limit gate in src/05-handler-rate-limit.ts. Same
         # transport as cache_config deliberately: the mount frame is
         # CSP-strict (no inline <script>) and survives the #1610 mount morph,
         # unlike the `window.handlerMetadata` script tag, which the client
@@ -6564,7 +6564,7 @@ class ViewRuntime(RuntimeTurnPort):
 
         Mirrors :meth:`_extract_cache_config`; ships on the mount frame as
         ``handler_config`` and is consumed by ``setHandlerConfig`` in
-        ``static/djust/src/05-handler-rate-limit.js`` (#2656).
+        ``static/djust/src/05-handler-rate-limit.ts`` (#2656).
         """
         try:
             if metadata is None:

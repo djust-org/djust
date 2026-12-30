@@ -1,4 +1,5 @@
 
+    extendPanel(class extends DjustDebugPanel {
         registerTabs() {
             // Register default tabs
             this.registerTab('events', {
@@ -53,7 +54,7 @@
             this.renderTabButtons();
         }
 
-        registerTab(id, config) {
+        registerTab(id: any, config: any) {
             this.tabs.set(id, config);
         }
 
@@ -79,11 +80,11 @@
             }
         }
 
-        switchTab(tabId) {
+        switchTab(tabId: string) {
             this.state.activeTab = tabId;
 
             // Update active tab button
-            this.panel.querySelectorAll('.djust-tab').forEach(tab => {
+            this.panel.querySelectorAll('.djust-tab').forEach((tab: any) => {
                 tab.classList.toggle('active', tab.dataset.tab === tabId);
             });
 
@@ -99,3 +100,4 @@
                 contentContainer.innerHTML = activeTab.render();
             }
         }
+    });

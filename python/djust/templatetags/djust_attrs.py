@@ -48,7 +48,7 @@ def djust_handler_arg(value: Any) -> SafeString:
 
     The browser decodes the attribute before the client reads the handler, so HTML escaping
     alone gives the argument parser a raw ``'`` that ends the string (``&#x27;`` is ``'``
-    there). The client's parser (``parseArguments``, ``08-event-parsing.js``) reads ``\\``,
+    there). The client's parser (``parseArguments``, ``08-event-parsing.ts``) reads ``\\``,
     ``\\'`` and ``\\"`` inside a string as the character, so those three are backslash-escaped
     first, then the whole text is HTML-escaped (a marked-safe value too: it is no markup here).
     """

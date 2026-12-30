@@ -1,4 +1,4 @@
-// 50-lazy-fill.js — v0.9.0 PR-B (#1043, ADR-015): client-side reception
+// 50-lazy-fill.ts — v0.9.0 PR-B (#1043, ADR-015): client-side reception
 // for `{% live_render lazy=True %}` chunks.
 //
 // Wire format from the server:
@@ -45,7 +45,7 @@
   // #1848. Loud DEBUG-mode warning.
   function _warnDeadScriptsInClone(node: Node) {
     if (window.djust && typeof window.djust._warnDeadScripts === 'function') {
-      window.djust._warnDeadScripts(node);
+      window.djust._warnDeadScripts(node as Element);
     }
   }
 

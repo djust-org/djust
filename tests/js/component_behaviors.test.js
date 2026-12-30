@@ -1,6 +1,6 @@
 /**
  * Component behaviours that replaced inline event handlers
- * (src/53-component-behaviors.js).
+ * (src/53-component-behaviors.ts).
  *
  * rich_select, combobox and theme_toggle used to open, close, filter or switch
  * the colour mode through onclick=/onkeydown=/oninput= attributes, which a
