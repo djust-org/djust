@@ -49,6 +49,24 @@ REQUIRED_CHUNKS = (
     "prefetch",
     "track-static",
     "dialog",
+    # #4519
+    "js-commands",
+    "local-bindings",
+    "lazy-hydration",
+    "drafts",
+    "widgets",
+    "streaming",
+    "child-view",
+    "dj-mutation",
+    "form-polish",
+    "activity",
+    "lazy-fill",
+    "colocated-hooks",
+    "audio",
+    "sticky-scroll",
+    "flash",
+    "server-functions",
+    "dj-layout",
 )
 
 REQUIRED = [
