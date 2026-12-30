@@ -110,29 +110,32 @@ blank_html: if literal_blocked {
 blank_openings: Vec::new(),
 text.into()
 Value::List(s.chars().map(|c| Value::String(c.to_string())).collect()),
+return Err(DjangoRustError::TemplateError(format!(
 loop_dict.insert("parentloop".into(), parentloop);
 loop_dict.insert("length".into(), Value::Integer(len_values));
 let parent_if_loop_path = ctx.dj_if_loop_path().to_string();
 let site = format!(
+let site = format!(
 .flatten()
 .flatten();
+.flatten(),
+PreHit::FosterSafe(html.to_string())
 ctx.set_dj_if_loop_path(format!("{parent_if_loop_path}-{index}"));
 loop_dict.insert("counter0".into(), Value::Integer(counter as i64));
 loop_dict.insert("counter".into(), Value::Integer(counter as i64 + 1));
 "revcounter".into(),
 "revcounter0".into(),
 loop_dict.insert("first".into(), Value::Bool(counter == 0));
-"last".into(),
-ctx.set("forloop".to_string(), Value::Object(Box::new(loop_dict.clone())));
+loop_dict.insert("last".into(), Value::Bool(counter as i64 == len_values - 1));
+"forloop".to_string(),
 pyo3::exceptions::PyValueError::new_err(format!(
-.is_safe(&format!("{iterable}.{index}.{i}"))
+&& context.is_safe(&format!("{iterable}.{index}.{i}"))
 format!("{base}.{index}.{i}"),
-.flatten();
-Some(html) => R::from(html),
-cache.insert(hash, html.to_string())
-item_html.to_string(),
+crate::loop_cache::with_active_cache(|cache| cache.get(hash)).flatten()
+R::from(html)
+cache.insert(hash, html.to_string());
+cache.record_manifest_item(hash, parse_hit, item_html.to_string());
 store.store(key, index, hash, html.to_string());
-other => Err(DjangoRustError::TemplateError(format!(
 format!(
 let kind = filters::python_type_name(&other).to_owned();
 pyo3::exceptions::PyTypeError::new_err(format!(
@@ -646,6 +649,7 @@ Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
 .flatten()
 .flatten()
 self.dj_if_id_namespace = namespace.to_string();
+let prefix = format!("{key}.");
 let prefix = format!("{key}.");
 let key = (self.template_source.to_string(), self.template_dirs.clone());
 let key = (self.template_source.to_string(), self.template_dirs.clone());

@@ -41,8 +41,10 @@ from ..change_detection import (
     fingerprints_by_content,
     native_digest,
     retained_fingerprint,
+    structural_digest,
     warn_fingerprint_truncated,
 )
+from ..collections import KeyedList, raw_iter
 from ..serialization import holds_form, normalize_django_value
 from ..state_pass import convert_for_render, fingerprint_and_convert
 from ..template_filters import _ensure_custom_filters_bridged
@@ -367,18 +369,19 @@ def _normalize_db_values(value: Any, depth: int = 0) -> Any:
     if isinstance(value, list) and len(value) > 0:
         # Heterogeneous-safe: scan the entire list for any Model, not just
         # value[0]. ``[dict, Model]`` and ``[Model, dict]`` both trigger.
-        if any(isinstance(item, Model) for item in value):
+        if any(isinstance(item, Model) for item in raw_iter(value)):
             return [
                 normalize_django_value(item)
                 if isinstance(item, Model)
                 else _normalize_db_values(item, depth + 1)
-                for item in value
+                for item in raw_iter(value)
             ]
         # Nested-list recursion: ``[[Model, ...], [Model]]`` reaches here
         # because the outer list has no Model directly; recurse into each
         # sublist.
-        if isinstance(value[0], list):
-            return [_normalize_db_values(item, depth + 1) for item in value]
+        first = list.__getitem__(value, 0) if type(value) is KeyedList else value[0]
+        if isinstance(first, list):
+            return [_normalize_db_values(item, depth + 1) for item in raw_iter(value)]
 
     return value
 
@@ -447,7 +450,7 @@ def _collect_safe_keys(
             return safe_keys
         visited.add(value_id)
 
-        for index, sub_value in enumerate(value):
+        for index, sub_value in enumerate(raw_iter(value)):
             sub_prefix = f"{prefix}.{index}" if prefix else str(index)
             safe_keys.extend(_collect_safe_keys(sub_value, sub_prefix, visited))
 
@@ -481,7 +484,7 @@ def _collect_sub_ids(
         for v in mapping_values(value):
             _collect_sub_ids(v, collected, visited, depth + 1)
     elif isinstance(value, (list, tuple)):
-        for v in value:
+        for v in raw_iter(value):
             _collect_sub_ids(v, collected, visited, depth + 1)
 
 
@@ -621,6 +624,91 @@ def _plain_by_snapshot(walks: Optional[Dict[int, SnapshotEntry]], key: str, valu
 
 #: A list shorter than this is sent whole: the delta saves nothing there.
 _ITEM_DELTA_MIN_LEN = 16
+
+
+def _list_structural_delta(
+    key: str, value: Any, post: Any, pre: Any, previous: Any
+) -> Optional[Tuple[str, Any]]:
+    """Classify a single-slice insert/remove or rich-row replace delta for *value* (#4528).
+
+    Returns ``("replace", (indices, rows))``, ``("ops", rust_ops)`` for
+    ``RustLiveView.apply_list_deltas``, or ``None`` to send the list whole.
+    """
+    if post is None or pre is None or post[0] is not value or pre[0] is not value:
+        return None
+    post_rows, pre_rows = post[4], pre[4]
+    if post[3] is None or pre[3] is None or post_rows is None or pre_rows is None:
+        return None
+    if len(post_rows) != 16 * len(value) or previous != pre[3]:
+        return None
+    if max(len(value), len(pre_rows) // 16) < _ITEM_DELTA_MIN_LEN:
+        return None
+    from .._rust import digest_rows_diff
+
+    diff = digest_rows_diff(pre_rows, post_rows)
+    if diff is None:
+        return None
+    kind, idx, count, indices = diff
+    if kind == "replace":
+        if not indices or 4 * len(indices) > len(value):
+            return None
+        rows: List[Any] = []
+        for i in indices:
+            converted = convert_for_render(value[i], "%s.%d" % (key, i))
+            if converted is None or converted[0]:
+                return None
+            rows.append(converted[1])
+        return "replace", (indices, rows)
+    if kind == "insert":
+        rust_ops: List[Tuple[Any, ...]] = []
+        for offset in range(count):
+            pos = idx + offset
+            converted = convert_for_render(value[pos], "%s.%d" % (key, pos))
+            if converted is None or converted[0]:
+                return None
+            rust_ops.append(("insert", pos, converted[1]))
+        return "ops", rust_ops
+    if kind == "remove":
+        # Remove `count` consecutive items starting at `idx` (each removes at `idx`).
+        return "ops", [("remove", idx) for _ in range(count)]
+    return None
+
+
+def _keyed_list_delta(
+    key: str,
+    value: KeyedList,
+    post: Any,
+    pre: Any,
+    previous: Any,
+    post_ver: Optional[int],
+    pre_ver: Optional[int],
+) -> Optional[List[Tuple[Any, ...]]]:
+    """Extract ordered Rust delta ops for a :class:`KeyedList` between pre and post snapshots (#4528)."""
+    if (
+        post is None
+        or pre is None
+        or post[0] is not value
+        or pre[0] is not value
+        or post[3] is None
+        or pre[3] is None
+        or previous != pre[3]
+        or post_ver is None
+        or pre_ver is None
+    ):
+        return None
+    ops = value._deltas_between(pre_ver, post_ver)
+    if not ops or len(ops) > max(16, list.__len__(value) // 4):
+        return None
+    rust_ops: List[Tuple[Any, ...]] = []
+    for kind, idx, row in ops:
+        if kind == "remove":
+            rust_ops.append(("remove", idx))
+        else:
+            converted = convert_for_render(row, "%s.%d" % (key, idx))
+            if converted is None or converted[0]:
+                return None
+            rust_ops.append((kind, idx, converted[1]))
+    return rust_ops
 
 
 def _list_item_delta(
@@ -1632,7 +1720,7 @@ class RustBridgeMixin:
                     isinstance(_val, (list, tuple))
                     and _val
                     and not _proved_plain(_key, _val)
-                    and any(isinstance(_r, _DjModel) for _r in _val)
+                    and any(isinstance(_r, _DjModel) for _r in raw_iter(_val))
                 ):
                     if _walk_paths is None:
                         _walk_paths = _queryset_row_walk_paths_for(self)
@@ -1640,7 +1728,7 @@ class RustBridgeMixin:
                     _model_cls = (
                         _val.model
                         if _is_qs
-                        else next(type(_r) for _r in _val if isinstance(_r, _DjModel))
+                        else next(type(_r) for _r in raw_iter(_val) if isinstance(_r, _DjModel))
                     )
                     if not _paths:
                         # No field path read off the rows (``{% regroup %}``, ``{{ rows.0 }}``,
@@ -1874,6 +1962,15 @@ class RustBridgeMixin:
                             if converted_walk is not None:
                                 converted_by_fp[key] = converted_walk
                         return fp
+                    struct = structural_digest(value)
+                    if struct is not None:
+                        fp = struct[0]
+                        new_fps[key] = fp
+                        if convert:
+                            converted_walk = convert_for_render(value, key)
+                            if converted_walk is not None:
+                                converted_by_fp[key] = converted_walk
+                        return fp
                     if convert:
                         fp, truncated, converted = fingerprint_and_convert(value, key)
                         if converted is not None:
@@ -1988,6 +2085,31 @@ class RustBridgeMixin:
                         if walked is not None and walked[0] is val and walked[2]:
                             changed_sub_ids.add(id(val))
                             continue
+                        if (
+                            type(val) is KeyedList
+                            and _per_turn.on("keyed_list_deltas")
+                            and not val._fully_escaped
+                        ):
+                            _post_vers = getattr(changed_keys, "keyed_versions", None)
+                            _pre_vers = getattr(changed_keys, "pre_keyed_versions", None)
+                            if _post_vers is not None and _pre_vers is not None:
+                                _kl_ops = val._deltas_between(
+                                    _pre_vers.get(id(val), -1),
+                                    _post_vers.get(id(val), -1),
+                                )
+                                if _kl_ops is not None:
+                                    changed_sub_ids.add(id(val))
+                                    for _k, _idx, _row in _kl_ops:
+                                        if _row is not None:
+                                            _collect_sub_ids(_row, changed_sub_ids)
+                                    _n = list.__len__(val)
+                                    for _eidx in val._escaped_indices:
+                                        if 0 <= _eidx < _n:
+                                            _collect_sub_ids(
+                                                list.__getitem__(val, _eidx),
+                                                changed_sub_ids,
+                                            )
+                                    continue
                         if plain_on and type(val) in (dict, list, tuple):
                             if context_key_of is None:
                                 context_key_of = {
@@ -2135,20 +2257,52 @@ class RustBridgeMixin:
                 and hasattr(self._rust_view, "update_state_items")
             ):
                 pre_walks = getattr(turn_changed_keys, "pre_fingerprints", None) or {}
+                post_kl_vers = getattr(turn_changed_keys, "keyed_versions", None) or {}
+                pre_kl_vers = getattr(turn_changed_keys, "pre_keyed_versions", None) or {}
+                can_apply_ops = hasattr(self._rust_view, "apply_list_deltas")
                 for key, value in context.items():
-                    if type(value) is not list or key in _request_scoped_keys:
+                    if key in _request_scoped_keys:
                         continue
-                    delta = _list_item_delta(
-                        key,
-                        value,
-                        _snapshot_walk(key, value),
-                        pre_walks.get(id(value)),
-                        prev_fps.get(key, _MISSING),
-                    )
+                    vtype = type(value)
+                    if vtype is KeyedList and can_apply_ops and _per_turn.on("keyed_list_deltas"):
+                        vid = id(value)
+                        kl_ops = _keyed_list_delta(
+                            key,
+                            value,
+                            _snapshot_walk(key, value),
+                            pre_walks.get(vid),
+                            prev_fps.get(key, _MISSING),
+                            post_kl_vers.get(vid),
+                            pre_kl_vers.get(vid),
+                        )
+                        if kl_ops is not None and self._rust_view.apply_list_deltas(key, kl_ops):
+                            item_deltas[key] = ([], [])
+                        continue
+                    if vtype is not list:
+                        continue
+                    post_entry = _snapshot_walk(key, value)
+                    pre_entry = pre_walks.get(id(value))
+                    prev_key_fp = prev_fps.get(key, _MISSING)
+                    delta = _list_item_delta(key, value, post_entry, pre_entry, prev_key_fp)
                     if delta is not None and self._rust_view.update_state_items(
                         key, delta[0], delta[1]
                     ):
                         item_deltas[key] = delta
+                        continue
+                    if can_apply_ops:
+                        sdelta = _list_structural_delta(
+                            key, value, post_entry, pre_entry, prev_key_fp
+                        )
+                        if sdelta is not None:
+                            skind, spayload = sdelta
+                            if skind == "replace" and self._rust_view.update_state_items(
+                                key, spayload[0], spayload[1]
+                            ):
+                                item_deltas[key] = spayload
+                            elif skind == "ops" and self._rust_view.apply_list_deltas(
+                                key, spayload
+                            ):
+                                item_deltas[key] = ([], [])
 
             # A key already known to be sent (first render, a new key, a
             # changed name, ...) has not been fingerprinted yet: take the

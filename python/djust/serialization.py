@@ -1492,6 +1492,11 @@ def encode_state_value(
             return item if math.isfinite(item) else _tag("float", repr(item))
         if kind is list:
             return children(item, depth + 1)
+        if isinstance(item, list):
+            from .collections import KeyedList
+
+            if kind is KeyedList:
+                return children(list.__iter__(item), depth + 1)
         if kind is dict:
             # Every key an exact ``str`` (``map(type, ...)`` runs in C; an
             # empty dict is plain too), and not a lone ``__djust_`` key.

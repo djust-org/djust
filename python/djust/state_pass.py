@@ -309,6 +309,22 @@ def _convert(value: Any, depth: int, path: _Path, safe: List[Any]) -> Any:
                 return NOT_CONVERTED
             out_l.append(o)
         return out_l
+    if isinstance(value, list):
+        from .collections import KeyedList
+
+        if t is KeyedList:
+            if depth >= _MAX_DEPTH:
+                return NOT_CONVERTED
+            out_kl = []
+            for i, v in enumerate(list.__iter__(value)):
+                if type(v) in _PLAIN_SCALARS:
+                    out_kl.append(v)
+                    continue
+                o = _convert(v, depth + 1, (path, False, i), safe)
+                if o is NOT_CONVERTED:
+                    return NOT_CONVERTED
+                out_kl.append(o)
+            return out_kl
     return _leaf_out(value, t, path, safe)
 
 

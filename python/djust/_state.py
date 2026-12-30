@@ -41,9 +41,12 @@ class StateProperty(Generic[T]):
         persist: Persistence = None,
         client: bool = False,
         render: bool = True,
+        key: str | Callable[[Any], Any] | None = None,
     ) -> None:
         if type(render) is not bool:
             raise TypeError("state render must be a boolean")
+        if key is not None and not callable(key) and (not isinstance(key, str) or not key):
+            raise TypeError("state key must be a non-empty attribute/key name or callable")
         if default is not _MISSING and default_factory is not None:
             raise TypeError("state accepts either default or default_factory, not both")
         if default_factory is not None and not callable(default_factory):
@@ -54,6 +57,8 @@ class StateProperty(Generic[T]):
         # Template context only; not part of FieldExposure, so it does not
         # change the schema digest or count as an inherited grant.
         self.render = render
+        # KeyedList key spec (#4528): indexing/delta hint only, not an exposure grant.
+        self.key = key
         self.attr_name: str | None = None
         self.public_name: str | None = None
 
@@ -84,11 +89,20 @@ class StateProperty(Generic[T]):
         try:
             return getattr(obj, self.attr_name)
         except AttributeError:
-            value = (
-                self.default_factory()
-                if self.default_factory is not None
-                else deepcopy(self.default)
-            )
+            if self.key is not None and self.default_factory is None and self.default is None:
+                from .collections import KeyedList
+
+                value: Any = KeyedList(key=self.key)
+            else:
+                value = (
+                    self.default_factory()
+                    if self.default_factory is not None
+                    else deepcopy(self.default)
+                )
+                if self.key is not None and type(value) is list:
+                    from .collections import KeyedList
+
+                    value = KeyedList(value, key=self.key)
             setattr(obj, self.attr_name, value)
             return value
 
@@ -98,6 +112,10 @@ class StateProperty(Generic[T]):
             # abandoned) view (#4182).
             refuse_if_disposed(obj, "set the state field %r" % self.public_name)
         assert self.attr_name is not None
+        if self.key is not None and type(value) is list:
+            from .collections import KeyedList
+
+            value = cast(T, KeyedList(value, key=self.key))
         setattr(obj, self.attr_name, value)
         if not hasattr(obj, "_reactive_state"):
             obj._reactive_state = set()
@@ -106,7 +124,12 @@ class StateProperty(Generic[T]):
 
 @overload
 def state(
-    default: T, *, persist: Persistence = None, client: bool = False, render: bool = True
+    default: T,
+    *,
+    persist: Persistence = None,
+    client: bool = False,
+    render: bool = True,
+    key: str | Callable[[Any], Any] | None = None,
 ) -> StateProperty[T]: ...
 
 
@@ -117,12 +140,17 @@ def state(
     persist: Persistence = None,
     client: bool = False,
     render: bool = True,
+    key: str | Callable[[Any], Any] | None = None,
 ) -> StateProperty[T]: ...
 
 
 @overload
 def state(
-    *, persist: Persistence = None, client: bool = False, render: bool = True
+    *,
+    persist: Persistence = None,
+    client: bool = False,
+    render: bool = True,
+    key: str | Callable[[Any], Any] | None = None,
 ) -> StateProperty[Any]: ...
 
 
@@ -133,6 +161,7 @@ def state(
     persist: Persistence = None,
     client: bool = False,
     render: bool = True,
+    key: str | Callable[[Any], Any] | None = None,
 ) -> StateProperty[T]:
     """Declare reactive state with a typed, instance-owned default.
 
@@ -166,5 +195,6 @@ def state(
             persist=persist,
             client=client,
             render=render,
+            key=key,
         ),
     )

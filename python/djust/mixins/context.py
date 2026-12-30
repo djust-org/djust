@@ -159,7 +159,9 @@ def _holds_db_value(value: Any, depth: int = 0) -> bool:
             return False
         items = mapping_values(value)
     elif isinstance(value, list):
-        items = value
+        from ..collections import KeyedList
+
+        items = list.__iter__(value) if type(value) is KeyedList else value
     else:
         return False
     if depth >= _NESTED_DB_DEPTH:
@@ -216,10 +218,13 @@ def _state_model_values(context: Any, proved_plain: Any = None) -> Dict[str, Any
             # a proxy for, and the floor refuses a projection's rows (vector 5), so a handle would
             # be an EMPTY list shadowing the serialized rows (train/2.0-ai review B1).
             continue
-        if isinstance(value, (models.Model, QuerySet)) or (
-            isinstance(value, (list, tuple)) and any(isinstance(v, models.Model) for v in value)
-        ):
+        if isinstance(value, (models.Model, QuerySet)):
             out[key] = value
+        elif isinstance(value, (list, tuple)):
+            from ..collections import raw_iter
+
+            if any(isinstance(v, models.Model) for v in raw_iter(value)):
+                out[key] = value
     return out
 
 

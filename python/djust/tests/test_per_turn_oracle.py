@@ -1197,11 +1197,66 @@ Script = List[Tuple[Any, ...]]
 #: How many frames / responses each passing comparison covered (for the report).
 FRAMES_COMPARED: List[int] = []
 
+
+class KeyedTable(LiveView):
+    """A ``state(key='id')`` table exercising ``patch``, ``insert``, ``remove`` (#4528)."""
+
+    exposure_policy = "explicit"
+    template = (
+        "<div dj-root><h1>{{ title }}</h1><table>"
+        '{% for row in items %}<tr id="row-{{ row.id }}"><td>{{ row.sku }}</td>'
+        "<td>{{ row.qty }}</td><td>{% if row.active %}on{% else %}off{% endif %}</td>"
+        "</tr>{% endfor %}</table></div>"
+    )
+    title = state("")
+    items = state(key="id")
+
+    def _get_context_processors(self):
+        return []
+
+    def mount(self, request, **kwargs):
+        self.title = "Keyed"
+        self.items = [
+            {"id": i, "sku": f"K-{i:03d}", "qty": i % 7, "active": i % 2 == 0} for i in range(24)
+        ]
+
+    @event_handler()
+    def patch_row(self, row_id: int = 12):
+        row = self.items.get(row_id)
+        if row is not None:
+            self.items.patch(row_id, qty=row["qty"] + 1)
+
+    @event_handler()
+    def insert_head(self, row_id: int = 900):
+        self.items.insert(
+            {"id": row_id, "sku": f"K-{row_id:03d}", "qty": 1, "active": True},
+            at=0,
+        )
+
+    @event_handler()
+    def remove_row(self, row_id: int = 3):
+        self.items.remove(row_id)
+
+    @event_handler()
+    def direct_edit(self, idx: int = 4):
+        self.items[idx]["qty"] += 5
+
+
+KEYED_TABLE_SCRIPT = [
+    ("event", "patch_row", {"row_id": 12}),
+    ("event", "insert_head", {"row_id": 900}),
+    ("event", "remove_row", {"row_id": 3}),
+    ("event", "direct_edit", {"idx": 4}),
+    ("event", "patch_row", {"row_id": 900}),
+]
+
+
 WS_CASES: List[Tuple[str, type, Script]] = [
     ("counter", Counter, COUNTER_SCRIPT),
     ("counter_server", ServerCounter, COUNTER_SCRIPT),
     ("counter_client", ClientCounter, COUNTER_SCRIPT),
     ("table", Table, TABLE_SCRIPT),
+    ("keyed_table", KeyedTable, KEYED_TABLE_SCRIPT),
     ("nested_table", NestedTable, NESTED_SCRIPT),
     ("nested_outer_table", NestedOuterTable, NESTED_OUTER_SCRIPT),
     ("derived", Derived, DERIVED_SCRIPT),
@@ -1397,6 +1452,7 @@ async def test_websocket_frames_are_identical(monkeypatch, label, view_class, sc
 #: The cases each shortcut is also turned off alone on.
 ALONE_LABELS = (
     "table",
+    "keyed_table",
     "nested_table",
     "derived",
     "processors",
@@ -1997,6 +2053,19 @@ def _break_list_item_deltas(patch: Any) -> None:
     patch.setattr(rust_bridge, "_list_item_delta", short)
 
 
+def _break_keyed_list_deltas(patch: Any) -> None:
+    from djust.mixins import rust_bridge
+
+    # As if the keyed delta dropped the last operation before shipping to Rust.
+    real = rust_bridge._keyed_list_delta
+
+    def short(*args: Any) -> Any:
+        ops = real(*args)
+        return None if ops is None else ops[:-1]
+
+    patch.setattr(rust_bridge, "_keyed_list_delta", short)
+
+
 def _break_loop_item_render(patch: Any) -> None:
     from djust.mixins import rust_bridge
 
@@ -2070,6 +2139,7 @@ SABOTAGE = {
     ),
     "plain_sub_ids": (_break_plain_sub_ids, lambda: run_ws(Opaque, OPAQUE_SCRIPT)),
     "list_item_deltas": (_break_list_item_deltas, lambda: run_ws(Table, TABLE_SCRIPT)),
+    "keyed_list_deltas": (_break_keyed_list_deltas, lambda: run_ws(KeyedTable, KEYED_TABLE_SCRIPT)),
     "loop_item_render": (_break_loop_item_render, lambda: run_ws(IfTable, TABLE_SCRIPT)),
     "plain_model_scans": (
         _break_plain_model_scans,

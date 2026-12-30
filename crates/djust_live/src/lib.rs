@@ -426,7 +426,7 @@ fn next_epoch() -> u64 {
 /// One view's rendered template, before it is parsed and numbered: what another
 /// view of the same class can diff against its own page (`_shared_render.py`).
 /// It carries no state, so nothing of the view that rendered it goes along.
-#[pyclass(frozen, name = "SharedRender", skip_from_py_object)]
+#[pyclass(frozen, name = "SharedRender")]
 #[derive(Clone)]
 pub struct SharedRender {
     #[pyo3(get)]
@@ -688,7 +688,7 @@ impl RustLiveViewBackend {
             render_handles: None,
             // Default-OFF (#1967 / split-foundation #1122); flipped by
             // set_loop_render_cache_enabled from the Python config flag.
-            loop_render_cache: LoopRenderCache::new(false),
+            loop_render_cache: LoopRenderCache::new_state_tracked(false),
             // Empty = no namespace segment in marker ids (#2686). Only the
             // LiveComponent template_name entry sets one.
             dj_if_id_namespace: String::new(),
@@ -941,6 +941,7 @@ impl RustLiveViewBackend {
     /// Set a state variable
     fn set_state(&mut self, key: String, value: Value) {
         self.pending_partial_page = None;
+        self.loop_render_cache.notify_state_replaced(&key);
         std::sync::Arc::make_mut(&mut self.state).insert(key, value);
     }
 
@@ -988,6 +989,92 @@ impl RustLiveViewBackend {
         Ok(self.replace_state_items(&key, indices, converted))
     }
 
+    /// Apply ordered row deltas (`replace`, `insert`, `remove`) to the list
+    /// held under `key` in place (#4528), notifying the loop caches so
+    /// untouched rows skip re-hashing and re-rendering on the next turn.
+    ///
+    /// Each element of `ops` is a tuple:
+    /// * `("replace", index, value)`
+    /// * `("insert", index, value)`
+    /// * `("remove", index)`
+    ///
+    /// Validates all operations against the evolving length BEFORE mutating
+    /// `self.state` so any invalid op returns `Ok(false)` with zero side
+    /// effects (the caller then sends the full list via `update_state`).
+    fn apply_list_deltas(&mut self, key: String, ops: &Bound<'_, PyList>) -> PyResult<bool> {
+        let initial_len = match self.state.get(&key) {
+            Some(Value::List(items)) => items.len(),
+            _ => return Ok(false),
+        };
+        enum ListDeltaOp {
+            Replace(usize, Value),
+            Insert(usize, Value),
+            Remove(usize),
+        }
+        let mut parsed = Vec::with_capacity(ops.len());
+        let mut sim_len = initial_len;
+        for entry in ops.iter() {
+            let Ok(tup) = entry.cast::<PyTuple>() else {
+                return Ok(false);
+            };
+            if tup.len() < 2 {
+                return Ok(false);
+            }
+            let kind: String = tup.get_item(0)?.extract()?;
+            let index: usize = tup.get_item(1)?.extract()?;
+            match kind.as_str() {
+                "replace" => {
+                    if tup.len() != 3 || index >= sim_len {
+                        return Ok(false);
+                    }
+                    let val = tup.get_item(2)?.extract::<Value>()?;
+                    parsed.push(ListDeltaOp::Replace(index, val));
+                }
+                "insert" => {
+                    if tup.len() != 3 || index > sim_len {
+                        return Ok(false);
+                    }
+                    let val = tup.get_item(2)?.extract::<Value>()?;
+                    sim_len += 1;
+                    parsed.push(ListDeltaOp::Insert(index, val));
+                }
+                "remove" => {
+                    if index >= sim_len {
+                        return Ok(false);
+                    }
+                    sim_len -= 1;
+                    parsed.push(ListDeltaOp::Remove(index));
+                }
+                _ => return Ok(false),
+            }
+        }
+        self.pending_partial_page = None;
+        if !self.safe_keys.is_empty() {
+            self.safe_keys.remove(&key);
+            let prefix = format!("{key}.");
+            self.safe_keys.retain(|k| !k.starts_with(&prefix));
+        }
+        if let Some(Value::List(items)) = std::sync::Arc::make_mut(&mut self.state).get_mut(&key) {
+            for op in parsed {
+                match op {
+                    ListDeltaOp::Replace(idx, val) => {
+                        items[idx] = val;
+                        self.loop_render_cache.notify_state_replace(&key, &[idx]);
+                    }
+                    ListDeltaOp::Insert(idx, val) => {
+                        items.insert(idx, val);
+                        self.loop_render_cache.notify_state_insert(&key, idx);
+                    }
+                    ListDeltaOp::Remove(idx) => {
+                        items.remove(idx);
+                        self.loop_render_cache.notify_state_remove(&key, idx);
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+
     /// Drop every state key absent from `keys`, returning the removed keys
     /// (#2564).
     ///
@@ -1026,6 +1113,7 @@ impl RustLiveViewBackend {
             .cloned()
             .collect();
         for key in &removed {
+            self.loop_render_cache.notify_state_replaced(key);
             std::sync::Arc::make_mut(&mut self.state).remove(key);
             if !self.safe_keys.is_empty() {
                 self.safe_keys.remove(key);
@@ -1144,6 +1232,7 @@ impl RustLiveViewBackend {
     /// first render of a clone).
     fn clear_live_handles(&mut self) {
         self.render_handles = None;
+        self.loop_render_cache.notify_all_state_replaced();
         for value in std::sync::Arc::make_mut(&mut self.state).values_mut() {
             clear_live_handles_in(value);
         }
@@ -2388,7 +2477,7 @@ impl RustLiveViewBackend {
             render_handles: None,
             // Transient cache — not deserialized; rebuilt fresh, default-OFF
             // until the Python flag re-enables it post-restore (#1967).
-            loop_render_cache: LoopRenderCache::new(false),
+            loop_render_cache: LoopRenderCache::new_state_tracked(false),
             // Transient (#2686): empty post-restore. The component render
             // entry re-sets it on every render, and a restored view that is
             // not a component namespaces nothing — same as before this field.
@@ -3677,6 +3766,7 @@ impl RustLiveViewBackend {
     /// shows. A copy-on-write door like `set_state` — a render holding the
     /// map is never written through.
     pub fn set_component_html(&mut self, component_id: String, html: String) {
+        self.loop_render_cache.notify_state_replaced(&component_id);
         std::sync::Arc::make_mut(&mut self.state)
             .insert(component_id.clone(), Value::SafeString(html));
         self.safe_keys.insert(component_id);
@@ -3701,9 +3791,10 @@ impl RustLiveViewBackend {
             self.safe_keys.retain(|k| !k.starts_with(&prefix));
         }
         if let Some(Value::List(items)) = std::sync::Arc::make_mut(&mut self.state).get_mut(key) {
-            for (index, value) in indices.into_iter().zip(values) {
+            for (&index, value) in indices.iter().zip(values) {
                 items[index] = value;
             }
+            self.loop_render_cache.notify_state_replace(key, &indices);
         }
         true
     }
@@ -3735,6 +3826,9 @@ impl RustLiveViewBackend {
                 let prefix = format!("{key}.");
                 self.safe_keys.retain(|k| !k.starts_with(&prefix));
             }
+        }
+        for key in updates.keys() {
+            self.loop_render_cache.notify_state_replaced(key);
         }
         std::sync::Arc::make_mut(&mut self.state).extend(updates);
     }
@@ -5432,7 +5526,7 @@ fn resolve_template_inheritance(
 /// `djust.render_env.apply_render_env` just pushed); the getters exist so a
 /// test can assert what was captured rather than assume it (#2017). Passed to
 /// `RustLiveView.set_render_env` and `render_template(render_env=...)`.
-#[pyclass(frozen, name = "RenderEnv", skip_from_py_object)]
+#[pyclass(frozen, name = "RenderEnv")]
 #[derive(Clone)]
 pub struct RenderEnvPy {
     inner: RenderEnv,
@@ -8998,12 +9092,17 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dj_root_stamp_offsets, m)?)?;
     m.add_function(wrap_pyfunction!(collapse_inter_tag_whitespace, m)?)?;
     m.add_function(wrap_pyfunction!(fast_json_dumps, m)?)?;
-    // Native plain-data content digest for change detection (#4325).
+    // Native plain-data & structural content digests for change detection (#4325, #4528).
     m.add_function(wrap_pyfunction!(fingerprint::plain_digest, m)?)?;
+    m.add_function(wrap_pyfunction!(fingerprint::structural_digest, m)?)?;
+    m.add_function(wrap_pyfunction!(fingerprint::digest_row, m)?)?;
+    m.add_function(wrap_pyfunction!(fingerprint::digest_list_rows, m)?)?;
+    m.add_function(wrap_pyfunction!(fingerprint::combine_row_digests, m)?)?;
     m.add_function(wrap_pyfunction!(render_shape::render_shape_walk, m)?)?;
     // CPython's per-class version tag, for ClassSnapshot.fresh (#4400).
     m.add_function(wrap_pyfunction!(type_version::type_version_tag, m)?)?;
     m.add_function(wrap_pyfunction!(fingerprint::digest_rows_changed, m)?)?;
+    m.add_function(wrap_pyfunction!(fingerprint::digest_rows_diff, m)?)?;
     m.add_function(wrap_pyfunction!(
         fingerprint::_set_plain_digest_sabotage,
         m

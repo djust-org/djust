@@ -134,9 +134,14 @@ def _held_ids(view: Any) -> Set[str]:
     attributes = getattr(view, "__dict__", None)
     if not isinstance(attributes, dict):
         return held
+    from .collections import KeyedList
+
     for value in list(attributes.values()):
         take(value)
-        if isinstance(value, (list, tuple)):
+        if type(value) is KeyedList:
+            for item in list.__iter__(value):
+                take(item)
+        elif isinstance(value, (list, tuple)):
             for item in list(value):
                 take(item)
         elif isinstance(value, dict):

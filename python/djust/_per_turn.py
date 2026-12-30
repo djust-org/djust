@@ -74,12 +74,19 @@ setting, and there is no supported way to do it.
                             fingerprints, the request-scoped ones) is a 16-byte
                             digest of each fingerprint, not the fingerprint
                             tree (#3998). Off: the trees themselves.
-``native_fingerprints``    A plain-data container's fingerprint is a 16-byte
-                            digest computed in one Rust walk
-                            (``djust._rust.plain_digest``), with per-row
+``native_fingerprints``    A container's fingerprint is a 16-byte digest
+                            computed directly in Rust
+                            (``djust._rust.plain_digest`` /
+                            ``djust._rust.structural_digest``), with per-row
                             digests for a list's item delta, in place of the
-                            Python tree and its BLAKE2b digest (#4325). Off
-                            (or with ``digest_fingerprints`` off): the tree.
+                            Python tree and its BLAKE2b digest (#4325, #4528).
+                            Off (or with ``digest_fingerprints`` off): the tree.
+``keyed_list_deltas``       A :class:`~djust.KeyedList` tracks ``patch`` /
+                            ``insert`` / ``remove`` mutations incrementally
+                            in O(changed) without re-walking untouched rows,
+                            shipping ordered row deltas to
+                            ``RustLiveView.apply_list_deltas`` (#4528). Off:
+                            walked and synced whole.
 ==========================  ==================================================
 
 ``compact_fingerprints`` and ``digest_fingerprints`` change what a socket holds
@@ -107,6 +114,7 @@ ALL: FrozenSet[str] = frozenset(
         "compact_fingerprints",
         "digest_fingerprints",
         "native_fingerprints",
+        "keyed_list_deltas",
         "deferred_save",
         "snapshot_reuse",
     }

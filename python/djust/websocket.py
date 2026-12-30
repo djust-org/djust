@@ -58,14 +58,18 @@ from ._child_rendering import reconcile_child_render
 from . import _per_turn
 from .change_detection import (
     CONTAINER_TYPES,
+    DEFAULT_BUDGET,
     AssignsSnapshot,
+    _identity_serial,
     changed_keys_after,
     deep_fingerprint,
     fingerprints_by_content,
     native_digest,
     object_leaf,
+    structural_digest,
     warn_fingerprint_truncated,
 )
+from .collections import KeyedList
 from .serialization import DjangoJSONEncoder, fast_json_loads
 from ._exposure_diagnostics import owned_diagnostic_scope
 from .security import handle_exception, sanitize_for_log
@@ -590,19 +594,41 @@ def _snapshot_assigns(
             # tree, and a list's per-row digests for the item delta. The pre
             # and post snapshots take the same kind for the same value
             # (``change_detection.native_digest`` is a function of the value).
-            native = native_digest(v, rows=type(v) is list)
             content_fp: Hashable
-            if native is not None:
-                content_fp, truncated = native[0], False
-                if keep is not None:
-                    keep[vid] = (v, None, True, native[0], native[1])
-            elif keep is not None and type(v) in (dict, list, tuple):
-                plain: List[bool] = []
-                content_fp, truncated = deep_fingerprint(v, plain=plain)
-                if not truncated:
-                    keep[vid] = (v, content_fp, plain[0], None, None)
+            if (
+                type(v) is KeyedList
+                and _per_turn.on("keyed_list_deltas")
+                and _per_turn.on("native_fingerprints")
+                and _per_turn.on("digest_fingerprints")
+            ):
+                kl_res = v._snapshot_digest(DEFAULT_BUDGET, _identity_serial)
+                if kl_res is not None:
+                    kl_digest, kl_plain, kl_version, kl_rows = kl_res
+                    content_fp, truncated = kl_digest, False
+                    if keep is not None:
+                        keep[vid] = (v, None, kl_plain, kl_digest, kl_rows)
+                        snapshot.keyed_versions[vid] = kl_version
+                else:
+                    content_fp, truncated = deep_fingerprint(v)
             else:
-                content_fp, truncated = deep_fingerprint(v)
+                native = native_digest(v, rows=type(v) is list)
+                if native is not None:
+                    content_fp, truncated = native[0], False
+                    if keep is not None:
+                        keep[vid] = (v, None, True, native[0], native[1])
+                else:
+                    struct = structural_digest(v, rows=type(v) is list)
+                    if struct is not None:
+                        content_fp, truncated = struct[0], False
+                        if keep is not None:
+                            keep[vid] = (v, None, struct[1], struct[0], struct[2])
+                    elif keep is not None and type(v) in (dict, list, tuple):
+                        plain: List[bool] = []
+                        content_fp, truncated = deep_fingerprint(v, plain=plain)
+                        if not truncated:
+                            keep[vid] = (v, content_fp, plain[0], None, None)
+                    else:
+                        content_fp, truncated = deep_fingerprint(v)
             size = len(v) if isinstance(v, CONTAINER_TYPES) else None
             snapshot[k] = (vid, size, object() if truncated else content_fp)
             if truncated:

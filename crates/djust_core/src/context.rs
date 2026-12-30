@@ -2133,6 +2133,20 @@ impl Context {
         })
     }
 
+    /// True when `key` resolves directly in the base (`stack[0]`) frame
+    /// without being shadowed by any pushed `{% with %}` or outer `{% for %}` frame (#4528).
+    pub fn resolves_in_base_frame(&self, key: &str) -> bool {
+        if self.stack.is_empty() {
+            return false;
+        }
+        for frame in self.stack[1..].iter().rev() {
+            if frame.get(key).is_some() {
+                return false;
+            }
+        }
+        self.stack[0].get(key).is_some()
+    }
+
     pub fn get(&self, key: &str) -> Option<&Value> {
         // Handle nested lookups like "user.name"
         let parts: Vec<&str> = key.split('.').collect();

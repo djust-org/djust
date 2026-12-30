@@ -146,6 +146,28 @@ pub struct LoopRenderCache {
     /// keys, by address, so it must stay alive as long as they do: freed, its
     /// memory may hold the body of another loop.
     template: Option<TemplateRef>,
+    /// Index-keyed clean-slot map for content-hash-cached loops (#4528):
+    /// remembers each slot's content hash when the iterable is a bare state
+    /// list updated only via delta ops (`replace_state_items`/`apply_list_deltas`),
+    /// avoiding O(N) item hashing and `Value` cloning for untouched rows.
+    clean_slots: HashMap<u64, CleanRenderSlots>,
+    /// Renders begun on `LoopRenderCache`, for aging out stale `clean_slots`.
+    render_no: u64,
+    /// True ONLY when the owner (e.g. `RustLiveViewBackend`) routes every state
+    /// mutation through `notify_state_*` (#4528). Direct `Template::render_with_cache`
+    /// callers construct a fresh `Context` per render without notifications, so
+    /// clean-slot bypass stays off by default.
+    track_state_mutations: bool,
+}
+
+/// Clean-slot table for one `LoopRenderCache`-eligible loop (#4528).
+#[derive(Debug, Default)]
+struct CleanRenderSlots {
+    iterable_root: String,
+    env: u64,
+    hashes: Vec<Option<u64>>,
+    clean: bool,
+    last_render: u64,
 }
 
 struct TemplateRef(std::sync::Arc<crate::Template>);
@@ -173,7 +195,7 @@ pub struct ManifestEntry {
 }
 
 impl LoopRenderCache {
-    /// Create an enabled or disabled cache.
+    /// Create an enabled or disabled cache (clean-slot state delta tracking off).
     pub fn new(enabled: bool) -> Self {
         let mut cache = Self {
             enabled,
@@ -181,6 +203,15 @@ impl LoopRenderCache {
         };
         // The index-keyed item store (#4325) is on unless switched off.
         cache.item_store.enabled = true;
+        cache
+    }
+
+    /// Create a cache whose owner routes every state mutation through
+    /// `notify_state_*`, enabling O(1) clean-slot bypass on untouched rows (#4528).
+    pub fn new_state_tracked(enabled: bool) -> Self {
+        let mut cache = Self::new(enabled);
+        cache.track_state_mutations = true;
+        cache.item_store.track_state_mutations = true;
         cache
     }
 
@@ -221,6 +252,7 @@ impl LoopRenderCache {
             self.fragments.clear();
             self.seen_this_render.clear();
             self.cacheable_verdict.clear();
+            self.clean_slots.clear();
             // #1970 parse cache + manifest follow the same default-off invariant.
             #[cfg(feature = "liveview")]
             self.parsed.clear();
@@ -238,6 +270,7 @@ impl LoopRenderCache {
         self.fragments.clear();
         self.seen_this_render.clear();
         self.cacheable_verdict.clear();
+        self.clean_slots.clear();
         self.hits = 0;
         self.misses = 0;
         // #1970: the parsed subtrees also reference the OLD template AST and
@@ -259,6 +292,7 @@ impl LoopRenderCache {
         self.fragments.shrink_to_fit();
         self.seen_this_render.shrink_to_fit();
         self.cacheable_verdict.shrink_to_fit();
+        self.clean_slots.shrink_to_fit();
         #[cfg(feature = "liveview")]
         self.parsed.shrink_to_fit();
         self.manifest.shrink_to_fit();
@@ -266,6 +300,7 @@ impl LoopRenderCache {
 
     /// Begin a render: reset the per-render bookkeeping.
     pub fn begin_render(&mut self) {
+        self.render_no += 1;
         self.item_store.begin_render();
         self.seen_this_render.clear();
         self.hits = 0;
@@ -288,6 +323,9 @@ impl LoopRenderCache {
     /// render so the cache size tracks the current item set (bounds memory).
     pub fn prune(&mut self) {
         self.item_store.prune();
+        let now = self.render_no;
+        self.clean_slots
+            .retain(|_, s| now.saturating_sub(s.last_render) < ITEM_STORE_MAX_IDLE_RENDERS);
         if !self.enabled {
             return;
         }
@@ -329,6 +367,17 @@ impl LoopRenderCache {
                 .manifest
                 .iter()
                 .map(|entry| entry.item_html.capacity())
+                .sum::<usize>()
+            + table_bytes(
+                self.clean_slots.capacity(),
+                size_of::<(u64, CleanRenderSlots)>(),
+            )
+            + self
+                .clean_slots
+                .values()
+                .map(|s| {
+                    s.iterable_root.capacity() + s.hashes.capacity() * size_of::<Option<u64>>()
+                })
                 .sum::<usize>();
         #[cfg(feature = "liveview")]
         {
@@ -370,6 +419,144 @@ impl LoopRenderCache {
             }
             None => None,
         }
+    }
+
+    /// Borrow a cached fragment by content hash without cloning the `String`
+    /// (#4528). Records the hash as seen this render and bumps `hits` on a hit.
+    pub fn get_with<R>(&mut self, hash: u64, f: impl FnOnce(&str) -> R) -> Option<R> {
+        self.seen_this_render.insert(hash);
+        match self.fragments.get(&hash) {
+            Some(html) => {
+                self.hits += 1;
+                Some(f(html.as_str()))
+            }
+            None => None,
+        }
+    }
+
+    /// Open a clean-slot table for a `LoopRenderCache`-eligible bare-iterable loop (#4528).
+    /// Returns `(slot_key, is_clean)` where `is_clean` is true iff the cached slot hashes
+    /// can be trusted without re-hashing unchanged items.
+    pub fn begin_clean_slots(
+        &mut self,
+        body_id: (usize, usize),
+        site: &str,
+        env: &str,
+        iterable_root: &str,
+        len: usize,
+    ) -> (u64, bool) {
+        let mut kh = DefaultHasher::new();
+        body_id.hash(&mut kh);
+        site.hash(&mut kh);
+        let key = kh.finish();
+        let mut eh = DefaultHasher::new();
+        env.hash(&mut eh);
+        let env_hash = eh.finish();
+        let now = self.render_no;
+        let entry = self.clean_slots.entry(key).or_default();
+        let first_this_render = entry.last_render != now;
+        entry.last_render = now;
+        let usable = self.track_state_mutations
+            && entry.clean
+            && entry.env == env_hash
+            && entry.hashes.len() == len
+            && entry.iterable_root == iterable_root;
+        if !usable && first_this_render {
+            entry.iterable_root.clear();
+            entry.iterable_root.push_str(iterable_root);
+            entry.env = env_hash;
+            entry.hashes.clear();
+            entry.hashes.resize(len, None);
+            entry.clean = false;
+        }
+        (key, usable)
+    }
+
+    /// Return the clean-slot content hash for `index`, if unchanged since last render.
+    pub fn lookup_clean_slot_hash(&self, slot_key: u64, index: usize) -> Option<u64> {
+        self.clean_slots
+            .get(&slot_key)
+            .and_then(|s| s.hashes.get(index))
+            .copied()
+            .flatten()
+    }
+
+    /// Record the content hash rendered at `index` (`None` if item made live reads).
+    pub fn record_clean_slot_hash(&mut self, slot_key: u64, index: usize, hash: Option<u64>) {
+        if let Some(slot) = self
+            .clean_slots
+            .get_mut(&slot_key)
+            .and_then(|s| s.hashes.get_mut(index))
+        {
+            *slot = hash;
+        }
+    }
+
+    /// Mark `slot_key` clean for the next render (only if this loop had a clean run).
+    pub fn finish_clean_slots(&mut self, slot_key: u64, can_be_clean: bool) {
+        if let Some(entry) = self.clean_slots.get_mut(&slot_key) {
+            entry.clean = self.track_state_mutations && can_be_clean;
+        }
+    }
+
+    /// Notify both caches that `key` had specific indices replaced in place (#4528).
+    pub fn notify_state_replace(&mut self, key: &str, indices: &[usize]) {
+        for entry in self.clean_slots.values_mut() {
+            if entry.iterable_root == key && entry.clean {
+                for &idx in indices {
+                    if let Some(slot) = entry.hashes.get_mut(idx) {
+                        *slot = None;
+                    }
+                }
+            }
+        }
+        self.item_store.notify_state_replace(key, indices);
+    }
+
+    /// Notify both caches that `key` had one element inserted at `index` (#4528).
+    pub fn notify_state_insert(&mut self, key: &str, index: usize) {
+        for entry in self.clean_slots.values_mut() {
+            if entry.iterable_root == key && entry.clean {
+                if index <= entry.hashes.len() {
+                    entry.hashes.insert(index, None);
+                } else {
+                    entry.clean = false;
+                }
+            }
+        }
+        self.item_store.notify_state_insert(key, index);
+    }
+
+    /// Notify both caches that `key` had one element removed at `index` (#4528).
+    pub fn notify_state_remove(&mut self, key: &str, index: usize) {
+        for entry in self.clean_slots.values_mut() {
+            if entry.iterable_root == key && entry.clean {
+                if index < entry.hashes.len() {
+                    entry.hashes.remove(index);
+                } else {
+                    entry.clean = false;
+                }
+            }
+        }
+        self.item_store.notify_state_remove(key, index);
+    }
+
+    /// Notify both caches that `key` was replaced wholesale (e.g. `update_state`).
+    pub fn notify_state_replaced(&mut self, key: &str) {
+        for entry in self.clean_slots.values_mut() {
+            if entry.iterable_root == key {
+                entry.clean = false;
+            }
+        }
+        self.item_store.notify_state_replaced(key);
+    }
+
+    /// Notify both caches that all state keys were replaced wholesale (`set_state`).
+    pub fn notify_all_state_replaced(&mut self) {
+        for entry in self.clean_slots.values_mut() {
+            entry.clean = false;
+        }
+        self.item_store.notify_all_state_replaced();
     }
 
     /// Insert a freshly rendered fragment under its content hash, recording the
@@ -1137,6 +1324,19 @@ struct StoredLoop {
     /// The store's render number when this loop last rendered.
     last_render: u64,
     items: Vec<Option<(u128, String)>>,
+    /// Root state key (e.g. `"items"`) when the iterable is a bare variable
+    /// without filters/dots/reversal; empty otherwise (#4528).
+    iterable_root: String,
+    /// True when the body contains `{% if %}` / nested loops / `forloop`
+    /// (position-dependent marker IDs or counters).
+    position_dependent: bool,
+    /// True when the body reads `forloop.*` (any length change invalidates all
+    /// rows because `revcounter`/`last`/`length` depend on total length).
+    reads_forloop: bool,
+    /// True when every populated `items[i]` slot is guaranteed unchanged since
+    /// the previous render (preserved only by state delta notifications,
+    /// cleared by wholesale `update_state`/`set_state`).
+    clean: bool,
 }
 
 /// The index-keyed per-item store. See the section comment above.
@@ -1165,6 +1365,9 @@ pub struct LoopItemStore {
     render_no: u64,
     hits: u64,
     misses: u64,
+    /// True ONLY when the owning `LoopRenderCache` routes every state mutation
+    /// through `notify_state_*` (#4528).
+    track_state_mutations: bool,
 }
 
 /// A loop not rendered for this many renders is dropped. A partial render
@@ -1273,6 +1476,22 @@ impl LoopItemStore {
         env: &str,
         len: usize,
     ) -> Option<u64> {
+        self.begin_loop_tracked(body, var_names, site, env, len, None)
+            .map(|(k, _)| k)
+    }
+
+    /// Like [`begin_loop`](Self::begin_loop), additionally tracking a bare
+    /// state-list `iterable_root` for O(1) clean-slot hits without re-hashing
+    /// untouched rows (#4528). Returns `(loop_key, is_clean_fast_path)`.
+    pub fn begin_loop_tracked(
+        &mut self,
+        body: &[Node],
+        var_names: &[String],
+        site: &str,
+        env: &str,
+        len: usize,
+        iterable_root: Option<&str>,
+    ) -> Option<(u64, bool)> {
         if !self.enabled {
             return None;
         }
@@ -1302,6 +1521,13 @@ impl LoopItemStore {
         let entry = self.loops.entry(key).or_default();
         let first_this_render = entry.last_render != now;
         entry.last_render = now;
+        let root_matches = iterable_root.is_some_and(|r| entry.iterable_root == r);
+        let clean_fast = self.track_state_mutations
+            && self.sabotage == 0
+            && entry.clean
+            && entry.env == env
+            && entry.len == len
+            && root_matches;
         if (entry.env != env || entry.len != len) && self.sabotage != 2 {
             if !first_this_render {
                 return None;
@@ -1309,9 +1535,127 @@ impl LoopItemStore {
             entry.env = env;
             entry.len = len;
             entry.items.clear();
+            entry.clean = false;
+        }
+        if first_this_render {
+            if let Some(root) = iterable_root {
+                if entry.iterable_root != root {
+                    entry.iterable_root.clear();
+                    entry.iterable_root.push_str(root);
+                    entry.clean = false;
+                }
+                if entry.items.is_empty() {
+                    entry.position_dependent = body_is_position_dependent(body);
+                    entry.reads_forloop = crate::parser::body_root_var_names(body)
+                        .iter()
+                        .any(|r| r == "forloop");
+                }
+            } else {
+                entry.iterable_root.clear();
+                entry.clean = false;
+            }
         }
         entry.items.resize_with(len, || None);
-        Some(key)
+        Some((key, clean_fast))
+    }
+
+    /// Emit a clean-slot item directly without re-hashing the `Value` (#4528).
+    /// Returns `true` on a hit; on a miss the caller hashes and renders as usual.
+    pub fn lookup_clean_with(&mut self, key: u64, index: usize, emit: impl FnOnce(&str)) -> bool {
+        let found = self
+            .loops
+            .get(&key)
+            .and_then(|l| l.items.get(index))
+            .and_then(|slot| slot.as_ref())
+            .map(|(_, html)| html.as_str());
+        match found {
+            Some(html) => {
+                emit(html);
+                self.hits += 1;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Finish one execution of a tracked loop, enabling clean-slot bypass on
+    /// the next render if `can_be_clean` is true.
+    pub fn finish_loop(&mut self, key: u64, can_be_clean: bool) {
+        if let Some(entry) = self.loops.get_mut(&key) {
+            entry.clean =
+                self.track_state_mutations && can_be_clean && !entry.iterable_root.is_empty();
+        }
+    }
+
+    /// State delta notification: indices of `key` were replaced in place (#4528).
+    pub fn notify_state_replace(&mut self, key: &str, indices: &[usize]) {
+        for entry in self.loops.values_mut() {
+            if entry.iterable_root == key && entry.clean {
+                for &idx in indices {
+                    if let Some(slot) = entry.items.get_mut(idx) {
+                        *slot = None;
+                    }
+                }
+            }
+        }
+    }
+
+    /// State delta notification: one element was inserted at `index` in `key` (#4528).
+    pub fn notify_state_insert(&mut self, key: &str, index: usize) {
+        for entry in self.loops.values_mut() {
+            if entry.iterable_root == key && entry.clean {
+                if entry.reads_forloop || index > entry.items.len() {
+                    entry.clean = false;
+                    entry.items.clear();
+                    entry.len = 0;
+                } else {
+                    entry.items.insert(index, None);
+                    entry.len += 1;
+                    if entry.position_dependent {
+                        for slot in &mut entry.items[index..] {
+                            *slot = None;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// State delta notification: one element was removed at `index` in `key` (#4528).
+    pub fn notify_state_remove(&mut self, key: &str, index: usize) {
+        for entry in self.loops.values_mut() {
+            if entry.iterable_root == key && entry.clean {
+                if entry.reads_forloop || index >= entry.items.len() {
+                    entry.clean = false;
+                    entry.items.clear();
+                    entry.len = 0;
+                } else {
+                    entry.items.remove(index);
+                    entry.len = entry.len.saturating_sub(1);
+                    if entry.position_dependent {
+                        for slot in &mut entry.items[index..] {
+                            *slot = None;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// State notification: `key` was replaced wholesale.
+    pub fn notify_state_replaced(&mut self, key: &str) {
+        for entry in self.loops.values_mut() {
+            if entry.iterable_root == key {
+                entry.clean = false;
+            }
+        }
+    }
+
+    /// State notification: all state keys were replaced wholesale.
+    pub fn notify_all_state_replaced(&mut self) {
+        for entry in self.loops.values_mut() {
+            entry.clean = false;
+        }
     }
 
     /// The keyed 128-bit hash of a plain item value; `None` when the value
