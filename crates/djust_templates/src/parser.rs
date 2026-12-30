@@ -4116,6 +4116,9 @@ fn extract_from_nodes(
                                 if path == WHOLE_READ_MARK_STR {
                                     return single_var.then(|| ITEM_WHOLE_MARK.to_string());
                                 }
+                                if path == COMPARED_MARK_STR {
+                                    return single_var.then(|| ITEM_COMPARED_MARK.to_string());
+                                }
                                 Some(path.clone())
                             })
                             .map(|path| {
@@ -4773,14 +4776,27 @@ const WHOLE_ROW_MARK: char = '\u{5}';
 const LENGTH_READ_MARK: char = '\u{6}';
 const LENGTH_READ_MARK_STR: &str = "\u{6}";
 
+/// The value at a path is compared with another value (`{% if r.team == t %}`,
+/// `{% if r.team in teams %}`, #4502). A related model alone is serialized as its
+/// text, which says nothing about which row it is.
+const COMPARED_MARK: char = '\u{7}';
+const COMPARED_MARK_STR: &str = "\u{7}";
+
+/// Each ITEM of the iterable at a path is compared (`{% if x in rows %}`, or a
+/// loop variable's [`COMPARED_MARK`] moved onto its iterable, #4502).
+const ITEM_COMPARED_MARK: char = '\u{8}';
+const ITEM_COMPARED_MARK_STR: &str = "\u{8}";
+
 /// Every mark this extractor files in the path channel; none is a path.
-const PATH_MARKS: [char; 6] = [
+const PATH_MARKS: [char; 8] = [
     ITEM_KEY_MARK,
     WHOLE_READ_MARK,
     ITEM_WHOLE_MARK,
     ITERATED_MARK,
     WHOLE_ROW_MARK,
     LENGTH_READ_MARK,
+    COMPARED_MARK,
+    ITEM_COMPARED_MARK,
 ];
 
 /// The path a related manager's `all` files when the template reads only how
@@ -4928,6 +4944,11 @@ fn transfer_regroup_reads(
 ///   list (`{{ users|length }}`), not of a row.
 /// * [`WHOLE_ROW_MARK`]`<variable>` at the root beside field reads becomes
 ///   `*<variable>` ([`VARIABLE_KEY_PREFIX`]).
+/// * A compared value ([`COMPARED_MARK`], [`ITEM_COMPARED_MARK`]) follows the
+///   same two rules, and is filed without a field read too where the value alone
+///   would be serialized as its text: a name read off a row (`team`) and the
+///   rows of a relation's `all`. The serializers answer `team.__str__` with the
+///   identity of a related MODEL and with the plain value of anything else.
 /// * [`ITERATED_MARK`] only informs the rule above and is dropped.
 fn resolve_whole_reads(paths: &mut Vec<String>) {
     if !paths.iter().any(|path| is_marked(path)) {
@@ -4966,10 +4987,16 @@ fn resolve_whole_reads(paths: &mut Vec<String>) {
         let keep = match mark {
             ITEM_WHOLE_MARK => read_by_field(prefix),
             WHOLE_READ_MARK => !iterated.contains(prefix) && read_by_field(prefix),
+            ITEM_COMPARED_MARK => {
+                read_by_field(prefix) || prefix == "all." || prefix.ends_with(".all.")
+            }
+            COMPARED_MARK => {
+                !iterated.contains(prefix) && (!prefix.is_empty() || read_by_field(prefix))
+            }
             _ => false,
         };
         if keep {
-            let public = if mark == WHOLE_READ_MARK && prefix.is_empty() {
+            let public = if matches!(mark, WHOLE_READ_MARK | COMPARED_MARK) && prefix.is_empty() {
                 // The ROOT read whole: the value itself when it is one model,
                 // the list when it is a list (`{{ rows|pprint }}`). Only the
                 // JIT knows which, so it gets its own name (#3911).
@@ -5151,6 +5178,75 @@ fn extract_from_condition(
         }
     }
     merge_without_whole_reads(local, variables);
+    file_compared_operands(expr, variables);
+}
+
+/// File what `==`, `!=`, `in` and `not in` compare (#4502): two rows, or a row and
+/// a model of the context, are the same by their model and primary key, so each
+/// must carry them ([`COMPARED_MARK`]).
+///
+/// Only an operand that is a plain name, and only against something that is not
+/// a literal: `{% if r.status == "paid" %}` compares no rows.
+fn file_compared_operands(
+    expr: &str,
+    variables: &mut std::collections::HashMap<String, Vec<String>>,
+) {
+    const OPERATORS: [&str; 12] = [
+        " and ", " or ", " not in ", " in ", " is not ", " is ", "==", "!=", ">=", "<=", " > ",
+        " < ",
+    ];
+    let found = crate::renderer::find_operators(expr, &OPERATORS);
+    let operand = |from: usize, to: usize| {
+        let text = expr.get(from.min(to)..to).unwrap_or("").trim();
+        text.strip_prefix("not ").unwrap_or(text).trim()
+    };
+    let is_literal = |text: &str| {
+        matches!(text, "" | "None" | "True" | "False")
+            || !text.starts_with(|c: char| c.is_alphabetic() || c == '_')
+    };
+    for (at, &(pos, operator)) in found.iter().enumerate() {
+        let membership = matches!(operator, " in " | " not in ");
+        if !membership && !matches!(operator, "==" | "!=") {
+            continue;
+        }
+        let before = match at.checked_sub(1).and_then(|at| found.get(at)) {
+            Some((pos, operator)) => pos + operator.trim_end().len(),
+            None => 0,
+        };
+        let after = found.get(at + 1).map_or(expr.len(), |next| next.0);
+        let left = operand(before, pos);
+        let right = operand(pos + operator.len(), after);
+        if is_literal(left) || is_literal(right) {
+            continue;
+        }
+        file_compared_operand(left, false, variables);
+        file_compared_operand(right, membership, variables);
+    }
+}
+
+/// File one compared operand; `items` when its items are compared, not itself.
+fn file_compared_operand(
+    operand: &str,
+    items: bool,
+    variables: &mut std::collections::HashMap<String, Vec<String>>,
+) {
+    if operand.contains(|c: char| c == '|' || c.is_whitespace()) {
+        return;
+    }
+    // A row picked by index is an item of what it is picked from.
+    let (head, items) = match operand.rsplit_once('.') {
+        Some((list, last)) if is_index_segment(last) => (list, true),
+        // `qs.first` and `u.groups.all` name no attribute of a row.
+        Some((_, "all")) if !items => return,
+        Some((root, "first" | "last")) if !root.contains('.') => (root, true),
+        _ => (operand, items),
+    };
+    let mark = if items {
+        ITEM_COMPARED_MARK_STR
+    } else {
+        COMPARED_MARK_STR
+    };
+    record_marked_read(head, mark, variables);
 }
 
 /// Extract variable paths from an expression (like in if tags)
