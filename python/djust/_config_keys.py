@@ -228,11 +228,12 @@ def unknown_key_problems(config: Any, setting: str = "DJUST_CONFIG") -> list[str
 def _iter_unrecognized_top_level_djust_names(settings_obj: Any) -> list[str]:
     """Sorted uppercase ``DJUST_*`` attributes on ``settings_obj`` that are neither
     ``DJUST_CONFIG``, a known top-level setting, nor a removed flat setting."""
+    from ._class_snapshot import attribute_names
     from ._removed_settings import REMOVED_FLAT_SETTINGS
 
     known_top = TOP_LEVEL_SETTINGS | frozenset(REMOVED_FLAT_SETTINGS) | {"DJUST_CONFIG"}
     found: list[str] = []
-    for name in sorted(dir(settings_obj)):
+    for name in sorted(attribute_names(settings_obj)):
         if not name.startswith("DJUST_") or name != name.upper():
             continue
         if name in known_top:
