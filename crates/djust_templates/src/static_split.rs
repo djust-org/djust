@@ -331,6 +331,9 @@ fn static_node_html(node: &Node) -> Option<String> {
             }
             Some(collapse_between_tags(&out))
         }
+        // `{% filter %}` may invoke custom/locale/timezone-sensitive filters,
+        // so keep it dynamic rather than folding at parse time.
+        Node::Filter { .. } => None,
         _ => None,
     }
 }
@@ -393,6 +396,7 @@ fn collect_nested_static_chunks(node: &Node, seen: &mut AHashSet<String>, out: &
         Node::Located { nodes, .. }
         | Node::AutoEscape { nodes, .. }
         | Node::Spaceless { nodes }
+        | Node::Filter { nodes, .. }
         | Node::Block { nodes, .. }
         | Node::With { nodes, .. }
         | Node::PartialDef {
