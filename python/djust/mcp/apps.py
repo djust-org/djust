@@ -16,10 +16,10 @@ MCP tool calls, so this module carries the socket over it:
 The view, its handlers and its template are unchanged, and events go through
 the same authorization, validation and rate limits as on a web page::
 
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.mcpserver import MCPServer  # version 1: mcp.server.fastmcp.FastMCP
     from djust.mcp.apps import add_live_view
 
-    server = FastMCP("shop")
+    server = MCPServer("shop")
     add_live_view(server, OrderBoard, name="show_orders",
                   description="Show the open orders.")
     server.run()
@@ -41,7 +41,6 @@ import time
 from collections import deque
 from html.parser import HTMLParser
 from typing import (
-    TYPE_CHECKING,
     Any,
     Callable,
     Dict,
@@ -58,9 +57,6 @@ from asgiref.sync import sync_to_async
 
 from .._exposure_diagnostics import log_failure
 from .._protocol import PROTOCOL_VERSION
-
-if TYPE_CHECKING:
-    from mcp.server.fastmcp import FastMCP
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +91,10 @@ _REFUSAL = json.dumps(
         "code": "mcp_app_unavailable",
     }
 )
+
+
+class _Refused(ValueError):
+    """A refusal whose message the chat client may see."""
 
 
 class _Connection:
@@ -381,7 +381,7 @@ class _App:
         params = self._arguments.model_validate(dict(arguments)).model_dump(mode="json")
         for key, value in params.items():
             if isinstance(value, (list, dict)):
-                raise ValueError("argument %r must be a single value" % key)
+                raise _Refused("argument %r must be a single value" % key)
         return {key: value for key, value in params.items() if value is not None}
 
     # -- connections ---------------------------------------------------------
@@ -397,9 +397,9 @@ class _App:
             else:
                 user = await sync_to_async(self.get_user)(context)
         except Exception as exc:
-            # FastMCP would send the exception's text to the chat client.
+            # Version 1 of the MCP package would send the exception's text to the chat client.
             log_failure(logger, exc, "MCP App get_user failed", traceback=True)
-            raise ValueError("could not determine the user") from None
+            raise _Refused("could not determine the user") from None
         return user if user is not None else AnonymousUser()
 
     async def connect(self, context: Any, arguments: Mapping[str, Any]) -> _Connection:
@@ -407,7 +407,7 @@ class _App:
         user = await self._user(context)
         self._expire()
         if len(self._connections) + self._opening >= self.max_connections:
-            raise ValueError("too many open views; close one and try again")
+            raise _Refused("too many open views; close one and try again")
         self._opening += 1
         try:
             session, principal = await sync_to_async(_open_session)(user)
@@ -543,7 +543,7 @@ class _App:
                     return _html_text(frame.get("html") or "") or self.title
         finally:
             await asyncio.shield(self._disconnect(connection))
-        raise ValueError("the view could not be shown (it may need a signed-in user)")
+        raise _Refused("the view could not be shown (it may need a signed-in user)")
 
     def html(self) -> str:
         """The app's page: no data in it, so a host may fetch and cache it."""
@@ -578,7 +578,7 @@ def _closed(task: "asyncio.Task[None]") -> None:
 
 
 def add_live_view(
-    server: "FastMCP",
+    server: Any,
     view: Union[str, type],
     *,
     name: str,
@@ -602,7 +602,8 @@ def add_live_view(
     from one process, or route each client to the same one.
 
     Args:
-        server: The ``FastMCP`` server to add the tool to.
+        server: The MCP server to add the tool to: an ``MCPServer``, or a
+            ``FastMCP`` with version 1 of the ``mcp`` package.
         view: The ``LiveView`` class, or its dotted path.
         name: The tool's name. ``<name>_socket`` is registered too: the
             app-only tool the shown page talks to.
@@ -625,10 +626,13 @@ def add_live_view(
         max_connections: Views open at once; more are refused.
     """
     from django.utils.module_loading import import_string
-    from mcp.server.fastmcp import Context
 
     from ..live_view import LiveView
     from ..security.mount import resolve_view_class
+    from ._sdk import load_sdk
+
+    sdk = load_sdk()
+    Context = sdk.Context
 
     view_class = import_string(view) if isinstance(view, str) else view
     if not (isinstance(view_class, type) and issubclass(view_class, LiveView)):
@@ -660,12 +664,15 @@ def add_live_view(
     uri = "ui://djust/%s" % name
 
     async def show(mcp_context: Any, **arguments: Any) -> str:
-        return await app.text(mcp_context, arguments)
+        try:
+            return await app.text(mcp_context, arguments)
+        except _Refused as exc:
+            raise sdk.ToolError(str(exc)) from None
 
     context_parameter = inspect.Parameter(
         "mcp_context", inspect.Parameter.KEYWORD_ONLY, annotation=Context
     )
-    # FastMCP builds the tool's schema from the signature, and finds the
+    # The MCP package builds the tool's schema from the signature, and finds the
     # context parameter from the annotations.
     setattr(
         show,
@@ -681,7 +688,11 @@ def add_live_view(
         arguments: Optional[Dict[str, Any]] = None,
         close: bool = False,
     ) -> str:
-        return json.dumps(await app.socket(mcp_context, connection, frames, arguments or {}, close))
+        try:
+            reply = await app.socket(mcp_context, connection, frames, arguments or {}, close)
+        except _Refused as exc:
+            raise sdk.ToolError(str(exc)) from None
+        return json.dumps(reply)
 
     socket.__annotations__ = {
         "mcp_context": Context,
