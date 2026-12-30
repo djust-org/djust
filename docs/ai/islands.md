@@ -25,6 +25,9 @@ Rules:
 - When only islands changed, `get_context_data()` does not run. Do not rely on it for them.
 - `lazy=True`: loads when scrolled into view, always after the event's answer. The placeholder
   gets `failed`.
+- `lazy=True, stream=True, stream_timeout=30.0`: opt-in out-of-order HTTP streaming flush
+  (`StreamingHttpResponse`) on initial GET — sends the page shell + placeholders immediately, then
+  streams each island fill envelope as it completes (concurrent on ASGI, progressive on WSGI).
 - The method is sync, returns a dict, and never assigns to `self`.
 - Use `select_related` / `prefetch_related` in it. Its template sees no page state and no request.
 - Keep `dj-model` inputs in the page's template. Place each island once.

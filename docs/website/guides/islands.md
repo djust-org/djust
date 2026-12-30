@@ -132,6 +132,41 @@ rendered again with `failed` set, so it can say so and offer another try:
 
 A later load that fails keeps the last good markup.
 
+### Streaming initial flush (out-of-order HTTP streaming)
+
+By default, a `lazy=True` island waits for the WebSocket connection and loads when it scrolls into view. To start loading slow regions immediately during the **initial HTTP GET** without blocking first paint, opt into `stream=True`:
+
+```python
+from djust import LiveView, state
+from djust.islands import island
+
+
+class StreamingDashboardView(LiveView):
+    template_name = "shop/dashboard.html"
+    login_required = True
+
+    period = state("week")
+
+    @island(
+        "shop/_revenue.html",
+        lazy=True,
+        stream=True,
+        stream_timeout=15.0,
+        placeholder="shop/_revenue_wait.html",
+    )
+    def revenue(self):
+        return {"rows": Order.objects.revenue_by_day(self.period)}
+```
+
+When a view declares any `@island(..., lazy=True, stream=True)`:
+
+- Initial `GET` automatically returns a `StreamingHttpResponse` — no extra `streaming_render = True` flag is needed.
+- The page shell and each island's placeholder flush immediately for fast first paint.
+- On ASGI, all streaming islands run concurrently and flush out of order as each finishes (`asyncio.as_completed`). On WSGI, each island flushes progressively after the shell.
+- Each fill envelope propagates `request.csp_nonce` onto its `<script>` activator and swaps into the matching slot via `window.djust.lazyFill(...)`.
+- If an island raises during streaming, its `placeholder` renders with `failed=True` (never exposing exception internals); if it exceeds `stream_timeout` (default `30.0` seconds), a timeout envelope replaces the placeholder cleanly.
+- After the initial load, subsequent interactive updates over WebSocket/SSE use the standard non-blocking lazy island lifecycle.
+
 An island that is not lazy loads with the page, and an exception in it is the
 page's error.
 

@@ -655,7 +655,9 @@ class LiveView(
         ``super().as_view()`` so non-streaming views run through stock
         Django dispatch with zero overhead and no behavior change.
         """
-        if not getattr(cls, "streaming_render", False):
+        from .islands import has_streaming_islands
+
+        if not (getattr(cls, "streaming_render", False) or has_streaming_islands(cls)):
             return _protect_http_entry(cls, cast(Callable[..., Any], super().as_view(**initkwargs)))
 
         from asgiref.sync import markcoroutinefunction, sync_to_async
@@ -1426,6 +1428,18 @@ def live_view(
         return wrapper
 
     return decorator
+
+
+class StickyLiveView(LiveView):
+    """Convenience base class for sticky child LiveViews preserved across ``live_redirect``.
+
+    Sets ``sticky = True``. Subclasses still declare a unique ``sticky_id`` and
+    are embedded in layouts with ``{% live_render "app.views.MyTray" sticky=True %}``.
+    """
+
+    abstract = True
+    exposure_policy = "explicit"
+    sticky = True
 
 
 def __getattr__(name: str) -> Any:  # PEP 562
