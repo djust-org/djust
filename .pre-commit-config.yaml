@@ -254,9 +254,9 @@ repos:
     hooks:
       - id: check-doc-snippets
         name: check doc snippets + version/size claims (#1500, #1707)
-        entry: bash -c 'PYTHONPATH=. bash scripts/run-with-venv-python.sh scripts/check-doc-snippets.py'
+        entry: bash -c 'PYTHONPATH=python:. bash scripts/run-with-venv-python.sh scripts/check-doc-snippets.py'
         language: system
-        files: ^(README|QUICKSTART|CLAUDE)\.md$|^pyproject\.toml$|^docs/website/guides/.*\.md$|^python/djust/static/djust/client-sizes\.json$
+        files: ^(README|QUICKSTART|CLAUDE)\.md$|^pyproject\.toml$|^docs/website/guides/.*\.md$|^docs/website/releases/2\.0\.md$|^python/djust/static/djust/client-sizes\.json$
         pass_filenames: false
 
       # Execute the documented LiveView / LiveComponent blocks (mount, render,
@@ -265,7 +265,7 @@ repos:
       # ~5 s. See tests/test_doc_snippets_execute.py.
       - id: execute-doc-snippets
         name: execute documented LiveView snippets (docs/testing/doc-snippet-execution-inventory.md)
-        entry: bash -c 'PYTHONPATH=. bash scripts/run-with-venv-python.sh -m pytest tests/test_doc_snippets_execute.py -q -p no:cacheprovider'
+        entry: bash -c 'PYTHONPATH=python:. bash scripts/run-with-venv-python.sh -m pytest tests/test_doc_snippets_execute.py -q -p no:cacheprovider'
         language: system
         files: ^QUICKSTART\.md$|^docs/[^/]+\.md$|^docs/website/[^/]+/.*\.md$|^docs/website/getting-started.*\.md$|^docs/(ai|components|state-management|templates)/.*\.md$|^tests/test_doc_snippets_execute\.py$
         pass_filenames: false
@@ -281,7 +281,7 @@ repos:
       # when this hook's `files:` pattern covers a doc DOC_CLASSES does not.
       - id: check-doc-api-references
         name: check documented methods exist on their classes (#2652)
-        entry: bash -c 'PYTHONPATH=. bash scripts/run-with-venv-python.sh scripts/check-doc-api-references.py'
+        entry: bash -c 'PYTHONPATH=python:. bash scripts/run-with-venv-python.sh scripts/check-doc-api-references.py'
         language: system
         files: ^docs/(website/)?guides/(pwa|multi-tenant)\.md$|^python/djust/(pwa/mixins|tenants/mixin)\.py$|^scripts/check-doc-api-references\.py$
         pass_filenames: false
