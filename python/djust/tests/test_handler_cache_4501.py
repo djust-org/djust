@@ -83,6 +83,12 @@ class Search(_Base):
 
     @event_handler()
     @cache(ttl=300)
+    def streams_rows(self, value: str = ""):
+        self._find(value)
+        self.stream("rows", [{"id": len(RUNS), "body": value}])
+
+    @event_handler()
+    @cache(ttl=300)
     @background
     def later(self, value: str = ""):
         self._find(value)
@@ -276,7 +282,7 @@ async def test_private_state_is_put_back(page):
     assert view._private == ["a"] and RUNS == ["a", "b"]
 
 
-@pytest.mark.parametrize("name", ["pushes", "writes", "later", "fails"])
+@pytest.mark.parametrize("name", ["pushes", "writes", "streams_rows", "later", "fails"])
 async def test_a_handler_that_does_more_runs_every_time(page, name):
     comm, _view = page
     for count in (1, 2, 3):

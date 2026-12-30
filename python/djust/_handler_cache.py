@@ -162,7 +162,9 @@ def _session_modified(view: Any) -> bool:
 
 
 def _before(view: Any) -> _Before:
-    return _Before(_snapshot(view), dict(view.__dict__), _session_modified(view), _components(view))
+    return _Before(
+        _snapshot(view), view.__dict__.copy(), _session_modified(view), _components(view)
+    )
 
 
 def _components(view: Any) -> Dict[Any, Dict[str, Any]]:
