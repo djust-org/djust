@@ -2240,12 +2240,16 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         response: Dict[str, Any],
         event_name: Optional[str] = None,
         performance: Optional[Dict[str, Any]] = None,
+        *,
+        fallback_reason: Optional[str] = None,
+        patch_bytes: Optional[int] = None,
+        render_ms: Optional[float] = None,
     ) -> None:
         """
         Attach slim _debug payload to a WebSocket response when DEBUG is enabled.
 
-        Only sends variables (which change per event), performance, and patches.
-        Handler metadata is static and only sent on initial mount via
+        Only sends variables (which change per event), performance, turn_timing,
+        and patches. Handler metadata is static and only sent on initial mount via
         get_debug_info() / window.DJUST_DEBUG_INFO.
         """
         from .config import debug_panel_enabled
@@ -2258,6 +2262,8 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
             return
 
         try:
+            from .observability.tracing import build_debug_turn_timing
+
             debug_info = self.view_instance.get_debug_update()
             if event_name:
                 debug_info["_eventName"] = event_name
@@ -2265,6 +2271,16 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
                 debug_info["performance"] = performance
             if "patches" in response:
                 debug_info["patches"] = response["patches"]
+            debug_info["turn_timing"] = build_debug_turn_timing(
+                self.view_instance,
+                response,
+                event_name=event_name,
+                transport="ws",
+                fallback_reason=fallback_reason,
+                patch_bytes=patch_bytes,
+                state_sizes=debug_info.get("state_sizes"),
+                render_ms_fallback=render_ms,
+            )
             response["_debug"] = debug_info
         except Exception as e:
             logger.debug("Failed to attach debug payload: %s", e)
@@ -4267,8 +4283,21 @@ class LiveViewConsumer(ConsumerTurnPort, AsyncWebsocketConsumer):
         from .observability.tracing import phase
 
         with phase("send"):
+            has_debug_timing = (
+                isinstance(data, dict)
+                and "_debug" in data
+                and isinstance(data["_debug"], dict)
+                and "turn_timing" in data["_debug"]
+            )
+            t_send0 = time.perf_counter() if has_debug_timing else 0.0
             data, sent = elide_sent_manifest(self, data)
-            await self._send_frame(text_data=json.dumps(data, cls=DjangoJSONEncoder))
+            payload_text = json.dumps(data, cls=DjangoJSONEncoder)
+            if has_debug_timing:
+                from .observability.tracing import stamp_send_timing
+
+                stamp_send_timing(data, (time.perf_counter() - t_send0) * 1000.0)
+                payload_text = json.dumps(data, cls=DjangoJSONEncoder)
+            await self._send_frame(text_data=payload_text)
         if sent is not None:
             self._parameter_contract_sent = sent
 
