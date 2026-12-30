@@ -51,9 +51,16 @@ if not DEBUG:
     )
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "31536000"))
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-    SECURE_HSTS_PRELOAD = True
+    # Browsers remember HSTS for this many seconds and refuse plain HTTP meanwhile, so
+    # it starts at one hour. Raise it (a year is 31536000) once HTTPS works everywhere.
+    SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "3600"))
+    # Opt in only when every subdomain serves HTTPS too. Preloading is hard to undo.
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_PRELOAD = os.environ.get(
+        "SECURE_HSTS_PRELOAD", "False"
+    ).lower() in ("true", "1", "yes")
+    if not SECURE_HSTS_PRELOAD:
+        # The reminders of ``check --deploy`` about the two settings above.
+        SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W021"]
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     _trusted = os.environ.get("CSRF_TRUSTED_ORIGINS", "")
     if _trusted:
@@ -302,6 +309,28 @@ DJUST_CONFIG = {
     + _COMMON_SETTINGS_TAIL
     + _PROD_SECURITY_BLOCK
 )
+
+MINIMAL_WSGI_WSGI = """\
+\"\"\"
+WSGI config for %(project_name)s project.
+
+Gunicorn serves no static files. ``StaticFilesHandler`` answers ``STATIC_URL`` from this
+process, so the page has its CSS and djust's client with no extra package or server.
+When a CDN, Nginx or WhiteNoise serves them, use ``get_wsgi_application()`` alone.
+\"\"\"
+
+import os
+
+from django.core.wsgi import get_wsgi_application
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "%(settings_module)s")
+
+django_app = get_wsgi_application()
+
+from django.contrib.staticfiles.handlers import StaticFilesHandler  # noqa: E402
+
+application = StaticFilesHandler(django_app)
+"""
 
 MINIMAL_WSGI_URLS = """\
 \"\"\"URL configuration for %(app_name)s (minimal-wsgi starter).\"\"\"
@@ -1044,21 +1073,22 @@ AI_CHAT_VIEWS = """\
 \"\"\"Streaming AI chat LiveView for %(app_name)s.
 
 Replace ``stream_model_reply()`` with your LLM provider SDK (Google GenAI,
-Anthropic, OpenAI, etc.) — the LiveView pushes incremental updates safely
-across WebSocket, SSE, and HTTP fallback.
+Anthropic, OpenAI, etc.). Tokens appear as they arrive over WebSocket and SSE; on
+the HTTP fallback the reply is shown when it is complete.
 \"\"\"
 
-from typing import Iterator
+import asyncio
+from typing import AsyncIterator
 
 from djust import LiveView, state
 from djust.decorators import event_handler
 
 
-def stream_model_reply(prompt: str) -> Iterator[str]:
+async def stream_model_reply(prompt: str) -> AsyncIterator[str]:
     \"\"\"Local deterministic token stream so the starter runs with zero API keys.
 
-    Swap this generator for a real provider call (for example ``google-genai``
-    or ``anthropic`` streaming responses).
+    Swap this generator for a real provider call: use the async client of its SDK
+    and yield the text of each chunk.
     \"\"\"
     reply = (
         "Echoing your prompt: '%%s'. "
@@ -1066,14 +1096,8 @@ def stream_model_reply(prompt: str) -> Iterator[str]:
         "to stream live tokens over WebSocket or SSE."
     ) %% prompt
     for word in reply.split(" "):
+        await asyncio.sleep(0.04)  # a model takes its time, too
         yield word + " "
-
-
-def generate_reply(assistant_id: int, prompt: str) -> dict:
-    chunks = []
-    for token in stream_model_reply(prompt):
-        chunks.append(token)
-    return {"assistant_id": assistant_id, "content": "".join(chunks).strip()}
 
 
 class %(view_class)s(LiveView):
@@ -1085,16 +1109,18 @@ class %(view_class)s(LiveView):
     messages = state(default_factory=list, persist="server")
     is_generating = state(False)
     error_message = state("")
+    # Which reply is being written: one that was cleared stops at its next token.
+    reply_number = state(0, render=False)
 
     def mount(self, request, **kwargs):
         if not self.messages:
-            self.messages = [
-                {
-                    "id": 1,
-                    "role": "assistant",
-                    "content": "Ask anything to test streaming responses in djust 2.0.",
-                }
-            ]
+            self._add_message(
+                "assistant", "Ask anything to test streaming responses in djust 2.0."
+            )
+
+    def _add_message(self, role: str, content: str):
+        next_id = max((m["id"] for m in self.messages), default=0) + 1
+        self.messages = [*self.messages, {"id": next_id, "role": role, "content": content}]
 
     @event_handler
     def send_prompt(self, prompt: str = ""):
@@ -1102,16 +1128,29 @@ class %(view_class)s(LiveView):
         if not cleaned:
             self.error_message = "Enter a message before sending."
             return
+        if self.is_generating:
+            self.error_message = "Wait for the current reply to finish."
+            return
         self.error_message = ""
-        next_id = max((m["id"] for m in self.messages), default=0) + 1
-        assistant_id = next_id + 1
-        self.messages = [
-            *self.messages,
-            {"id": next_id, "role": "user", "content": cleaned},
-            {"id": assistant_id, "role": "assistant", "content": ""},
-        ]
+        self._add_message("user", cleaned)
         self.is_generating = True
-        self.start_async(generate_reply, assistant_id, cleaned, name="chat_reply")
+        self.reply_number += 1
+        self.start_async(self._reply, cleaned, self.reply_number, name="chat_reply")
+
+    async def _reply(self, prompt: str, number: int) -> str:
+        \"\"\"Runs in the background and shows each token as it arrives.
+
+        ``stream_text`` writes into the ``dj-stream="reply"`` element of the page. On
+        the HTTP fallback, which has no open connection, it does nothing: the whole
+        reply is then shown when it is complete.
+        \"\"\"
+        text = ""
+        async for token in stream_model_reply(prompt):
+            if number != self.reply_number:
+                break
+            text += token
+            await self.stream_text("reply", token)
+        return text.strip()
 
     def handle_async_result(self, name: str, result=None, error=None):
         if name != "chat_reply":
@@ -1120,16 +1159,13 @@ class %(view_class)s(LiveView):
         if error is not None:
             self.error_message = "Could not generate a response. Please retry."
             return
-        if isinstance(result, dict):
-            target_id = result.get("assistant_id")
-            text = result.get("content", "")
-            self.messages = [
-                {**m, "content": text} if m["id"] == target_id else m
-                for m in self.messages
-            ]
+        # The finished reply joins the conversation; the streamed copy goes away.
+        self._add_message("assistant", result)
 
     @event_handler
     def clear_chat(self):
+        self.cancel_async("chat_reply")
+        self.reply_number += 1
         self.messages = []
         self.error_message = ""
         self.is_generating = False
@@ -1211,6 +1247,12 @@ AI_CHAT_INDEX_HTML = """\
             {%% empty %%}
             <p class="muted">Start a conversation below.</p>
             {%% endfor %%}
+            {%% if is_generating %%}
+            <article class="chat-msg chat-msg--assistant">
+                <div class="chat-role">assistant</div>
+                <div dj-stream="reply" dj-update="ignore"></div>
+            </article>
+            {%% endif %%}
         </div>
 
         {%% if is_generating %%}
@@ -1467,6 +1509,7 @@ def write_starter_project(
 
     if template_name == "minimal-wsgi":
         _write(pkg_dir / "settings.py", MINIMAL_WSGI_SETTINGS % ctx)
+        _write(pkg_dir / "wsgi.py", MINIMAL_WSGI_WSGI % ctx)
         _write(pkg_dir / "urls.py", MINIMAL_WSGI_URLS % ctx)
         _write(pkg_dir / "views.py", MINIMAL_WSGI_VIEWS % ctx)
         _write(tpl_dir / "base.html", MINIMAL_WSGI_BASE_HTML % ctx)

@@ -34,6 +34,8 @@ make dev       # Django runserver locally
 make serve     # Gunicorn WSGI in production
 ```
 
+Gunicorn itself serves no static files. The generated `wsgi.py` wraps the application in Django's `StaticFilesHandler`, so the page gets its CSS and djust's client from the same process. An existing project needs the same, or Nginx, a CDN or WhiteNoise in front (see [Production Deployment](deployment.md)): without the client script, a page renders but does not react.
+
 ### Add Day-1 WSGI to an existing Django project
 
 1. Install `djust` (no `channels` or `uvicorn` needed):
@@ -166,7 +168,7 @@ python manage.py djust_doctor --prod --json
 - `ALLOWED_HOSTS`, `DJUST_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, and `DJUST_ALLOW_MISSING_ORIGIN`
 - Reverse-proxy headers (`SECURE_PROXY_SSL_HEADER`, `USE_X_FORWARDED_HOST`) and ASGI `DjustOriginValidator`
 - Content-Security-Policy configuration (`SECURE_CSP` / `django-csp`)
-- `SESSION_ENGINE` compatibility with `persist="server"` and secure cookie flags
+- `SESSION_ENGINE` compatibility with `persist="server"` and `SESSION_COOKIE_SECURE`
 - Django Tasks backend and `db_worker` readiness
 
 See [Developer Tools](developer-tools.md#production-readiness-audit-prod) for the full check reference.
@@ -181,5 +183,5 @@ Bootstrap any of these patterns directly with `djust new <name> --template <kit>
 | --- | --- | --- |
 | `minimal-wsgi` | Pure WSGI (Gunicorn) | Patched HTTP fallback, `persist="server"` state, zero ASGI/Channels/Redis |
 | `saas` | ASGI + Redis-ready | Auth (sign in / sign up), workspace isolation, protected `DashboardView`, theming |
-| `ai-chat` | ASGI / SSE / HTTP | `start_async()` streaming chat thread, pluggable provider hook, CSP-safe UI |
+| `ai-chat` | ASGI / SSE / HTTP | `start_async()` chat that streams the reply token by token (whole on the HTTP fallback), pluggable provider hook, CSP-safe UI |
 | `crud-generic` | ASGI / SSE / HTTP | Ready-made `djust.generic` `LiveListView`, `LiveDetailView`, `LiveCreateView`, `LiveUpdateView` |

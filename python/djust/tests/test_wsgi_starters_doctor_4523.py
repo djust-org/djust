@@ -522,3 +522,82 @@ def test_starter_template_passes_deploy_check_audit_and_smoke(tmp_path, template
         smoke.stderr,
     )
     assert ("SMOKE_OK " + template_name) in smoke.stdout
+
+
+_STATIC_SCRIPT = """
+import io, re
+from wsgiref.util import setup_testing_defaults
+from %(app)s.wsgi import application
+def get(path):
+    environ = {"PATH_INFO": path, "wsgi.input": io.BytesIO(b"")}
+    setup_testing_defaults(environ)
+    environ["HTTP_HOST"] = "localhost"
+    environ["HTTP_X_FORWARDED_PROTO"] = "https"
+    seen = {}
+    body = b"".join(application(environ, lambda status, headers, *rest: seen.update(status=status)))
+    return seen["status"], body
+from django.core.management import call_command
+call_command("migrate", verbosity=0)
+status, page = get("/")
+assert status.startswith("200"), status
+assets = re.findall(r'(?:src|href)="(/static/[^"?]+)', page.decode())
+assert any(a.endswith("app.css") for a in assets) and any(a.endswith(".js") for a in assets), assets
+for asset in assets:
+    status, body = get(asset)
+    assert status.startswith("200") and body, (asset, status)
+print("STATIC_OK")
+"""
+
+
+def test_minimal_wsgi_serves_its_css_and_client_without_a_static_server(tmp_path):
+    """``make serve`` runs Gunicorn, which serves no static files: the page did nothing."""
+    project_dir = generator.generate_project(
+        "wsgistatic", target_dir=str(tmp_path), auto_setup=False, template="minimal-wsgi"
+    )
+    run = _run_in_project(
+        project_dir,
+        "wsgistatic",
+        ["-c", _STATIC_SCRIPT % {"app": "wsgistatic"}],
+        extra_env={"DEBUG": "False", "SECRET_KEY": secrets.token_urlsafe(50)},
+    )
+    assert "STATIC_OK" in run.stdout, run.stdout + run.stderr
+
+
+_CHAT_SCRIPT = """
+import asyncio, os, django
+os.environ["DJANGO_SETTINGS_MODULE"] = "%(app)s.settings"
+django.setup()
+from django.core.management import call_command
+call_command("migrate", verbosity=0)
+from djust.testing import open_live_page
+
+async def main(page):
+    async with await page.connect() as live:
+        await live.send_event("send_prompt", {"prompt": "Hi"})
+        text = ""
+        pieces = 0
+        while True:
+            frame = await asyncio.wait_for(live.receive(), 10)
+            for op in frame.get("ops", ()) if frame.get("type") == "stream" else ():
+                text += op.get("text", "")
+                pieces += 1
+            if frame.get("type") != "stream" and "to stream live tokens over" in str(frame):
+                break
+        assert pieces > 5 and text.startswith("Echoing your prompt: 'Hi'"), (pieces, text)
+
+asyncio.run(main(open_live_page("/")))
+print("STREAM_OK")
+"""
+
+
+def test_ai_chat_streams_its_reply_in_pieces(tmp_path):
+    project_dir = generator.generate_project(
+        "chatstream", target_dir=str(tmp_path), auto_setup=False, template="ai-chat"
+    )
+    run = _run_in_project(
+        project_dir,
+        "chatstream",
+        ["-c", _CHAT_SCRIPT % {"app": "chatstream"}],
+        extra_env={"DEBUG": "True", "ALLOWED_HOSTS": "localhost,127.0.0.1,testserver"},
+    )
+    assert "STREAM_OK" in run.stdout, run.stdout + run.stderr
