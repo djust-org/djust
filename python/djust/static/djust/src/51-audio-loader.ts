@@ -6,7 +6,7 @@
     // Capture the executing framework script, never a selector-controlled URL.
     // When loaded as a lazy chunk (chunks/audio[.min].js), resolve sibling
     // audio.js / audio.css against the core client directory (one level up).
-    const clientSource = document.currentScript && document.currentScript.src;
+    const clientSource = document.currentScript && (document.currentScript as HTMLScriptElement).src;
     const baseDir = clientSource
         ? (/\/chunks\/[^/]+$/.test(new URL(clientSource).pathname) ? '../' : '')
         : '';

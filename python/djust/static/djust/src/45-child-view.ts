@@ -54,7 +54,7 @@
 
     // Fallback for environments where CSS.escape is missing (jsdom < 22
     // ships a partial CSSOM). Escapes anything other than [A-Za-z0-9_-].
-    function _escapeSelector(value) {
+    function _escapeSelector(value: any) {
         if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
             return CSS.escape(value);
         }
@@ -65,7 +65,7 @@
      * Look up the DOM root of an embedded child view by its view_id.
      * Returns null if no matching [dj-view] element is in the document.
      */
-    function _getChildRoot(viewId) {
+    function _getChildRoot(viewId: string) {
         if (!viewId) return null;
         const selector =
             '[dj-view][data-djust-embedded="' + _escapeSelector(viewId) + '"]';
@@ -76,7 +76,7 @@
      * Look up the DOM root of a sticky view by its sticky_id.
      * Returns null if no matching [dj-sticky-view] element is in the document.
      */
-    function _getStickyRoot(stickyId) {
+    function _getStickyRoot(stickyId: string) {
         if (!stickyId) return null;
         const selector = '[dj-sticky-view="' + _escapeSelector(stickyId) + '"]';
         return document.querySelector(selector);
@@ -86,7 +86,7 @@
      * Dispatch a CustomEvent on a target element, swallowing errors in
      * ancient runtimes that lack CustomEvent.
      */
-    function _dispatch(target, name, detail) {
+    function _dispatch(target: any, name: string, detail: Params) {
         try {
             target.dispatchEvent(new CustomEvent(name, {
                 bubbles: true,
@@ -104,7 +104,7 @@
      * this is a no-op so the receiver still dispatches its lifecycle
      * event without tripping an exception.
      */
-    async function _applyScopedPatches(patches, rootEl) {
+    async function _applyScopedPatches(patches: Patch[], rootEl: HTMLElement | null) {
         // #1688: reference the published alias, NOT the bare `applyPatches`
         // symbol. `applyPatches` lives in 12-vdom-patch.js's inner IIFE and is
         // only exposed as `globalThis.djust.applyPatches`; a bare reference is
@@ -130,7 +130,7 @@
      * see pre-apply state; this matches the Phase A event shape with
      * ``phase: 'B'``.
      */
-    async function handleChildUpdate(message) {
+    async function handleChildUpdate(message: ServerFrame) {
         if (!message) return;
         const viewId = message.view_id;
         if (!viewId) {
@@ -169,7 +169,7 @@
      * ``child_update`` but targets a sticky subtree via the
      * ``[dj-sticky-view]`` selector.
      */
-    async function handleStickyUpdate(message) {
+    async function handleStickyUpdate(message: ServerFrame) {
         if (!message) return;
         const viewId = message.view_id;
         if (!viewId) return;
@@ -222,7 +222,7 @@
      * are dropped + a ``djust:sticky-unmounted`` event is dispatched
      * with reason ``server-unmount``.
      */
-    function reconcileStickyHold(views) {
+    function reconcileStickyHold(views: any[]) {
         const authoritative = new Set(Array.isArray(views) ? views : []);
         stickyStash.forEach(function (subtree, stickyId) {
             if (!authoritative.has(stickyId)) {

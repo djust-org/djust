@@ -25,7 +25,7 @@
      * @param {object} data - The ``hvr-applied`` message body. Expected
      *     fields: ``view`` (string), ``version`` (number), ``file`` (string).
      */
-    function showIndicator(data) {
+    function showIndicator(data: Params) {
         if (!globalThis.djustDebug) return;
         try {
             if (!document || !document.body) return;

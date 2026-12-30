@@ -35,7 +35,7 @@ const _SLOT_FRAME_TYPES = new Set([
 // id mounts as new.
 const _slotsMountedBefore = new Set();
 
-function _slotSelector(targetId) {
+function _slotSelector(targetId: string) {
     const escaped = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
         ? CSS.escape(targetId)
         : String(targetId).replace(/([^A-Za-z0-9_-])/g, '\\$1');
@@ -43,7 +43,7 @@ function _slotSelector(targetId) {
 }
 
 /** The container of the slot `targetId`, or null. */
-function slotContainer(targetId) {
+function slotContainer(targetId: string) {
     if (typeof targetId !== 'string' || !targetId) return null;
     return document.querySelector(_slotSelector(targetId));
 }
@@ -55,7 +55,7 @@ function slotContainer(targetId) {
  * to it with this; if its view was unmounted, the server refuses the address,
  * where leaving it off would run the event on the page view.
  */
-function slotIdFor(element) {
+function slotIdFor(element: HTMLElement | null) {
     if (!element || typeof element.closest !== 'function') return null;
     const container = element.closest('[dj-view][data-djust-target]');
     const id = container && container.getAttribute('data-djust-target');
@@ -69,18 +69,18 @@ function slotIdFor(element) {
  * this: without it the event would run on the page view. No-op for an element
  * of the page view. Returns `params`.
  */
-function markSlotOf(params, element) {
+function markSlotOf(params: Params, element: HTMLElement) {
     const id = slotIdFor(element);
     if (id) params._slotId = id;
     return params;
 }
 
 /** `{target_id}` while addressing a slot, else `{}`: spread into outbound frames. */
-function slotFrameFields(targetId) {
+function slotFrameFields(targetId: string) {
     return targetId ? { target_id: targetId } : {};
 }
 
-function registerSlot(targetId, viewPath, version) {
+function registerSlot(targetId: string, viewPath: string, version: number | null) {
     // `socket`: the connection the view was asked for on, see remountSlots().
     _mountedSlots.set(targetId, { viewPath: viewPath, socket: liveViewWS && liveViewWS.ws });
     _slotVersions.set(targetId, typeof version === 'number' ? version : null);
@@ -94,8 +94,8 @@ function registerSlot(targetId, viewPath, version) {
 // detach a container and put it (or a fresh element with its address) back a
 // moment later. A container missing at one check is unmounted only if it is
 // still missing at the next, a grace period later.
-let _slotWatcher = null;
-let _slotSweepTimer = null;
+let _slotWatcher: MutationObserver | null = null;
+let _slotSweepTimer: number | null = null;
 const SLOT_SWEEP_DELAY_MS = 100;
 const SLOT_UNMOUNT_GRACE_MS = 1000;
 
@@ -113,7 +113,7 @@ function _sweepSlotContainers() {
     _stopWatchingIfIdle();
 }
 
-function _confirmSlotRemoval(candidates) {
+function _confirmSlotRemoval(candidates: any) {
     _slotSweepTimer = null;
     const instance = window.djust && window.djust.liveViewInstance;
     for (const id of candidates) {
@@ -150,7 +150,7 @@ function watchSlotContainers() {
     _slotWatcher.observe(document.documentElement, { childList: true, subtree: true });
 }
 
-function forgetSlot(targetId) {
+function forgetSlot(targetId: string) {
     // Gone for good, not reconnecting: a container later inserted under the same
     // id is a first mount again (it restores its draft).
     _slotsMountedBefore.delete(targetId);
@@ -172,7 +172,7 @@ function clearSlots() {
  * Resolves to `undefined` without running `fn` when the slot has no container
  * (the page replaced it, or it was never hydrated).
  */
-async function withSlot(targetId, fn) {
+async function withSlot(targetId: string, fn: (...args: any[]) => any) {
     const root = slotContainer(targetId);
     if (!root) return undefined;
     const outerSlot = _activeSlot;
@@ -193,7 +193,7 @@ async function withSlot(targetId, fn) {
  * enclosing view's already cover it (installing here too would send every
  * event twice).
  */
-function installSlotListeners(container) {
+function installSlotListeners(container: HTMLElement) {
     if (!container || typeof installDelegatedListeners !== 'function') return;
     const outer = container.parentElement &&
         container.parentElement.closest('[dj-view]:not([dj-sticky-root]):not([data-djust-embedded])');
@@ -218,7 +218,7 @@ function installSlotListeners(container) {
  *                            already applied it).
  * @returns {boolean} whether the slot's container was found.
  */
-function applySlotMount(transport, data, options = {}) {
+function applySlotMount(transport: EventOwner, data: Params, options: Params = {}): boolean {
     const container = slotContainer(data.target_id);
     if (!container) {
         if (globalThis.djustDebug) {
@@ -290,7 +290,7 @@ const _REFUSAL_LINK_TEXT = new Map([
  *                       reply's `refused[]`: `{target_id, reason, code, to?, view?}`.
  * @returns {boolean} whether the view's container was found.
  */
-function applyViewRefusal(data) {
+function applyViewRefusal(data: Params): boolean {
     const targetId = data && data.target_id;
     if (typeof targetId !== 'string' || !targetId) {
         // A batch entry that named no container: nowhere to show it.
@@ -311,12 +311,12 @@ function applyViewRefusal(data) {
     box.className = 'dj-view-refused';
     box.setAttribute('role', 'alert');
     const text = document.createElement('p');
-    text.textContent = _REFUSAL_TEXT.get(reason);
+    text.textContent = _REFUSAL_TEXT.get(reason)!;
     box.appendChild(text);
     if (target && _REFUSAL_LINK_TEXT.has(reason)) {
         const link = document.createElement('a');
         link.setAttribute('href', target);
-        link.textContent = _REFUSAL_LINK_TEXT.get(reason);
+        link.textContent = _REFUSAL_LINK_TEXT.get(reason)!;
         box.appendChild(link);
     }
     container.appendChild(box);
@@ -339,7 +339,7 @@ window.djust.viewSlots = {
     container: slotContainer,
     idFor: slotIdFor,
     mounted: () => Array.from(_mountedSlots.keys()),
-    version: (targetId) => (_slotVersions.has(targetId) ? _slotVersions.get(targetId) : null),
+    version: (targetId: string) => (_slotVersions.has(targetId) ? _slotVersions.get(targetId) : null),
     withSlot: withSlot,
     clear: clearSlots,
     refuse: applyViewRefusal,

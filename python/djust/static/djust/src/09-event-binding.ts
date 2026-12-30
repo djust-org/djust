@@ -3,7 +3,7 @@
  * @param {HTMLElement} element - Element with potential dj-confirm attribute
  * @returns {boolean} - true if confirmed or no dialog needed, false if cancelled
  */
-function checkDjConfirm(element) {
+function checkDjConfirm(element: HTMLElement): boolean {
     const confirmMsg = element.getAttribute('dj-confirm');
     if (confirmMsg && !window.confirm(confirmMsg)) {
         return false; // User cancelled
@@ -20,12 +20,12 @@ function checkDjConfirm(element) {
 // blocking re-binding after VDOM patches.
 const _boundHandlers = new WeakMap();
 
-function _isHandlerBound(element, type) {
+function _isHandlerBound(element: HTMLElement, type: string) {
     const set = _boundHandlers.get(element);
     return set ? set.has(type) : false;
 }
 
-function _markHandlerBound(element, type) {
+function _markHandlerBound(element: HTMLElement, type: string) {
     let set = _boundHandlers.get(element);
     if (!set) {
         set = new Set();
@@ -34,7 +34,7 @@ function _markHandlerBound(element, type) {
     set.add(type);
 }
 
-function _unmarkHandlerBound(element, type) {
+function _unmarkHandlerBound(element: HTMLElement, type: string) {
     const set = _boundHandlers.get(element);
     if (set) set.delete(type);
 }
@@ -53,7 +53,7 @@ const _scopedListenerElements = new Set();
  * element._djustScopedListeners.
  * @param {HTMLElement} element
  */
-function _cleanupScopedListeners(element) {
+function _cleanupScopedListeners(element: HTMLElement) {
     if (!element._djustScopedListeners) return;
     for (const entry of element._djustScopedListeners) {
         entry.target.removeEventListener(entry.eventType, entry.handler, entry.capture || false);
@@ -81,14 +81,14 @@ function _cleanupScopedListeners(element) {
  *   survives a morph keeps both its listener and its _boundHandlers marker,
  *   so only a value match justifies skipping the re-bind.
  */
-function _addScopedListener(element, target, eventType, handler, capture, attrName, boundType, boundValue) {
+function _addScopedListener(element: HTMLElement, target: EventTarget, eventType: string, handler: Function, capture: boolean, attrName: string, boundType: string, boundValue: string) {
     if (!element._djustScopedListeners) element._djustScopedListeners = [];
     const useCapture = capture || false;
     element._djustScopedListeners.push({
         target, eventType, handler, capture: useCapture,
         attrName: attrName, boundType: boundType, boundValue: boundValue,
     });
-    target.addEventListener(eventType, handler, useCapture);
+    target.addEventListener(eventType, handler as EventListener, useCapture);
     _scopedListenerElements.add(element);
 }
 
@@ -102,7 +102,7 @@ function _addScopedListener(element, target, eventType, handler, capture, attrNa
  * @param {string} boundType
  * @returns {string|undefined}
  */
-function _scopedBoundValue(element, boundType) {
+function _scopedBoundValue(element: HTMLElement, boundType: string): string|undefined {
     const listeners = element._djustScopedListeners;
     if (!listeners) return undefined;
     for (let i = 0; i < listeners.length; i++) {
@@ -121,7 +121,7 @@ function _scopedBoundValue(element, boundType) {
  * @param {HTMLElement} element
  * @param {string} boundType
  */
-function _removeScopedListeners(element, boundType) {
+function _removeScopedListeners(element: HTMLElement, boundType: string) {
     const listeners = element._djustScopedListeners;
     if (!listeners || listeners.length === 0) return;
     const survivors = [];
@@ -157,7 +157,7 @@ function _removeScopedListeners(element, boundType) {
 // could not share it — so it kept a stale copy of the pre-#2108 predicate
 // and dj-shortcut / dj-click-away kept firing after the template stopped
 // declaring them (#2832). One predicate, implemented once.
-let _scopedGovernorRoots = [];
+let _scopedGovernorRoots: Element[] = [];
 
 /**
  * Recompute the module-level LiveView-root set used by the shared eviction
@@ -175,7 +175,7 @@ let _scopedGovernorRoots = [];
  */
 function _refreshScopedGovernorRoots() {
     const allRoots = document.querySelectorAll('[dj-view]:not(html):not(head), [dj-root]:not(html):not(head)');
-    const roots = [];
+    const roots: Element[] = [];
     allRoots.forEach(function(r) {
         if (roots.length && roots[roots.length - 1].contains(r)) return;
         roots.push(r);
@@ -184,7 +184,7 @@ function _refreshScopedGovernorRoots() {
 }
 
 /** Is `el` one of the roots, or inside one? (No roots ⇒ document fallback.) */
-function _isGovernedByScopedRoots(el) {
+function _isGovernedByScopedRoots(el: HTMLElement) {
     if (_scopedGovernorRoots.length === 0) return true;
     for (let i = 0; i < _scopedGovernorRoots.length; i++) {
         // eslint-disable-next-line security/detect-object-injection
@@ -214,7 +214,7 @@ function _isGovernedByScopedRoots(el) {
  * refresh. Both paths used to carry their own copy of this predicate and
  * only the registry path got the #2108 fix (#2832).
  */
-function _scopedListenerIsStale(element, attrName) {
+function _scopedListenerIsStale(element: HTMLElement, attrName: string) {
     return (
         !document.contains(element) ||
         element.getAttribute(attrName) === null ||
@@ -244,7 +244,7 @@ function _scopedListenerIsStale(element, attrName) {
  * it until the next bind.
  */
 function _sweepOrphanedScopedListeners() {
-    for (const element of _scopedListenerElements) {
+    for (const element of (_scopedListenerElements as Iterable<any>)) {
         const listeners = element._djustScopedListeners;
         if (!listeners || listeners.length === 0) {
             _scopedListenerElements.delete(element);
@@ -254,9 +254,9 @@ function _sweepOrphanedScopedListeners() {
         for (let i = 0; i < listeners.length; i++) {
             // eslint-disable-next-line security/detect-object-injection
             const entry = listeners[i];
-            if (_scopedListenerIsStale(element, entry.attrName)) {
+            if (_scopedListenerIsStale(element as HTMLElement, entry.attrName)) {
                 entry.target.removeEventListener(entry.eventType, entry.handler, entry.capture || false);
-                if (entry.boundType) _unmarkHandlerBound(element, entry.boundType);
+                if (entry.boundType) _unmarkHandlerBound(element as HTMLElement, entry.boundType);
             } else {
                 survivors.push(entry);
             }
@@ -279,7 +279,7 @@ function _sweepOrphanedScopedListeners() {
 // KeyboardEvent.key is UpperCamelCase. `_warnUnrecognizedDjModifiers` consults
 // this same map to warn about that inert class in debug mode (#2842) — one
 // map, two readers, so they cannot drift (#1646).
-const _KEY_NAME_MAP = {
+const _KEY_NAME_MAP: Params = {
     'escape': 'Escape',
     'enter': 'Enter',
     'tab': 'Tab',
@@ -307,7 +307,7 @@ const _KEY_NAME_MAP = {
 // the #2842 warning pass mirrors that. Scoped twins split on the dot the
 // same way: `dj-window-keydown.escape`.split('.') gives the base as
 // `dj-window-keydown` (hyphens, not dots, inside the base name).
-const _KEYBOARD_KEY_DIRECTIVES = {
+const _KEYBOARD_KEY_DIRECTIVES: Params = {
     'dj-keydown': true,
     'dj-keyup': true,
     'dj-window-keydown': true,
@@ -321,7 +321,7 @@ const _KEYBOARD_KEY_DIRECTIVES = {
  * @param {string} name - Key name from attribute (e.g. 'escape', 'enter', 'k')
  * @returns {string} - Normalized key name
  */
-function _normalizeKeyName(name) {
+function _normalizeKeyName(name: string): string {
     const lower = name.toLowerCase();
     // eslint-disable-next-line security/detect-object-injection
     return _KEY_NAME_MAP[lower] || name;
@@ -348,9 +348,9 @@ let _scopedDelegationInstalled = false;
  * selector is wider than _refreshScopedGovernorRoots' (it also matches
  * <html>/<head>), which only sends more updates down the full path.
  */
-function _changesTouchRoots(changes) {
+function _changesTouchRoots(changes: ChangeSet) {
     const sel = '[dj-view], [dj-root]';
-    const hit = (n) => n.nodeType === 1 && (n.matches(sel) || n.querySelector(sel) !== null);
+    const hit = (n: any) => n.nodeType === 1 && (n.matches(sel) || n.querySelector(sel) !== null);
     if (changes.inserted.some(hit) || changes.removed.some(hit)) return true;
     for (const names of changes.attrs.values()) {
         if (names.has('dj-view') || names.has('dj-root')) return true;
@@ -364,13 +364,13 @@ function _changesTouchRoots(changes) {
  * attribute. An element the patch did not insert and whose attributes it did
  * not change is as it was at the last scan, so its binding is too.
  */
-function _changedMatches(changes, selector) {
+function _changedMatches(changes: ChangeSet, selector: string) {
     const out = new Set();
-    changes.inserted.forEach(function(r) {
+    changes.inserted.forEach(function(r: any) {
         if (r.matches(selector)) out.add(r);
-        r.querySelectorAll(selector).forEach(function(el) { out.add(el); });
+        r.querySelectorAll(selector).forEach(function(el: HTMLElement) { out.add(el); });
     });
-    changes.attrs.forEach(function(_names, el) {
+    changes.attrs.forEach(function(_names: string[], el: HTMLElement) {
         if (el.isConnected && el.matches(selector)) out.add(el);
     });
     return Array.from(out);
@@ -381,7 +381,7 @@ function _changedMatches(changes, selector) {
  * covers (see _changedMatches); without one, every match under `root` (the
  * document by default), as every bind loop scanned before.
  */
-function _scanSet(selector, changes, root) {
+function _scanSet(selector: string, changes: ChangeSet, root?: Root) {
     return changes ? _changedMatches(changes, selector) : (root || document).querySelectorAll(selector);
 }
 
@@ -395,7 +395,7 @@ function _scanSet(selector, changes, root) {
  * the last scan, and its registry entry with them. Eviction still visits the
  * whole registry (its size is the number of declaring elements, not the page).
  */
-function _scanScopedElements(changes) {
+function _scanScopedElements(changes: ChangeSet) {
     const scopedPrefixes = ['dj-window-', 'dj-document-'];
     const scopedEventTypes = ['keydown', 'keyup', 'click', 'scroll', 'resize'];
     const scoped = changes && changes.scoped && !_changesTouchRoots(changes);
@@ -412,7 +412,7 @@ function _scanScopedElements(changes) {
     // or the element is no longer governed by any root. The predicate's
     // comment carries the per-condition reasoning (#2108 / #2110).
     _scopedRegistry.forEach(function(entries, _key) {
-        entries.forEach(function(entry) {
+        entries.forEach(function(entry: any) {
             if (_scopedListenerIsStale(entry.element, entry.attrName)) {
                 entries.delete(entry);
             }
@@ -431,7 +431,7 @@ function _scanScopedElements(changes) {
     // Iterate the NodeList directly and scan the root separately — building a
     // combined array would allocate two arrays on every patch, and this runs on
     // every bind in one of the largest client modules.
-    function scanElement(element) {
+    function scanElement(element: HTMLElement) {
         for (let ai = 0; ai < element.attributes.length; ai++) {
             // eslint-disable-next-line security/detect-object-injection
             const attrName = element.attributes[ai].name;
@@ -470,7 +470,7 @@ function _scanScopedElements(changes) {
                 // forever (#2108).
                 const entries = _scopedRegistry.get(registryKey);
                 let alreadyRegistered = false;
-                entries.forEach(function(entry) {
+                entries.forEach(function(entry: any) {
                     if (entry.element === element && entry.attrName === attrName) {
                         entry.parsed = parsed;
                         entry.requiredKey = requiredKey;
@@ -490,12 +490,12 @@ function _scanScopedElements(changes) {
     }
 
     if (scoped) {
-        changes.inserted.forEach(function(r) {
+        changes.inserted.forEach(function(r: any) {
             if (!_isGovernedByScopedRoots(r)) return;
             scanElement(r);
             r.querySelectorAll('*').forEach(scanElement);
         });
-        changes.attrs.forEach(function(_names, el) {
+        changes.attrs.forEach(function(_names: string[], el: HTMLElement) {
             if (el.isConnected && _isGovernedByScopedRoots(el)) scanElement(el);
         });
         return;
@@ -512,7 +512,7 @@ function _scanScopedElements(changes) {
     // Each outermost root plus its descendants. Nested roots need no separate
     // visit — they are already inside one of these subtrees.
     _scopedGovernorRoots.forEach(function(r) {
-        scanElement(r);
+        scanElement(r as HTMLElement);
         r.querySelectorAll('*').forEach(scanElement);
     });
 }
@@ -552,20 +552,20 @@ function _installScopedDelegation() {
                     const entries = _scopedRegistry.get(registryKey);
                     if (!entries || entries.size === 0) return;
 
-                    entries.forEach(function(entry) {
+                    entries.forEach(function(entry: any) {
                         // Skip elements removed from DOM
                         if (!document.contains(entry.element)) return;
 
                         // Key filtering
-                        if (entry.requiredKey && e.key !== entry.requiredKey) return;
+                        if (entry.requiredKey && (e as KeyboardEvent).key !== entry.requiredKey) return;
 
-                        const generated = {};
+                        const generated: Params = {};
                         if (evtType === 'keydown' || evtType === 'keyup') {
-                            generated.key = e.key;
-                            generated.code = e.code;
+                            generated.key = (e as KeyboardEvent).key;
+                            generated.code = (e as KeyboardEvent).code;
                         } else if (evtType === 'click') {
-                            generated.clientX = e.clientX;
-                            generated.clientY = e.clientY;
+                            generated.clientX = (e as MouseEvent).clientX;
+                            generated.clientY = (e as MouseEvent).clientY;
                         } else if (evtType === 'scroll') {
                             generated.scrollY = window.scrollY;
                             generated.scrollX = window.scrollX;
@@ -590,7 +590,7 @@ function _installScopedDelegation() {
  * @param {Object} params - Event params object to augment
  * @param {HTMLElement} element - Element that triggered the event
  */
-function addEventContext(params, element) {
+function addEventContext(params: Params, element: HTMLElement) {
     const componentId = getComponentId(element);
     if (componentId) params.component_id = componentId;
     const embeddedViewId = getEmbeddedViewId(element);
@@ -608,7 +608,7 @@ const _mountedElements = new WeakSet();
  * @param {HTMLElement} element
  * @returns {boolean}
  */
-function _isFormElement(element) {
+function _isFormElement(element: HTMLElement): boolean {
     const tag = element.tagName;
     return tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
 }
@@ -619,7 +619,7 @@ function _isFormElement(element) {
  * For non-form elements: adds CSS class 'djust-locked'.
  * @param {HTMLElement} element
  */
-function _lockElement(element) {
+function _lockElement(element: FormField) {
     element.setAttribute('data-djust-locked', '');
     if (_isFormElement(element)) {
         element.disabled = true;
@@ -635,7 +635,7 @@ function _lockElement(element) {
  * @param {HTMLElement} element
  * @returns {boolean} true if the event should go on
  */
-function _confirmAndLock(element) {
+function _confirmAndLock(element: HTMLElement): boolean {
     const lock = element.hasAttribute('dj-lock');
     if (lock && element.hasAttribute('data-djust-locked')) return false;
     if (!checkDjConfirm(element)) return false;
@@ -648,7 +648,7 @@ function _confirmAndLock(element) {
  * Only saves original text if not already saved (prevents overwrite on double-submit).
  * @param {HTMLElement} element - Element with dj-disable-with attribute
  */
-function _applyDisableWith(element) {
+function _applyDisableWith(element: FormField) {
     const disableText = element.getAttribute('dj-disable-with');
     if (!disableText) return;
     if (!element.hasAttribute('data-djust-original-text')) {
@@ -679,7 +679,7 @@ function _applyDisableWith(element) {
  * @param {HTMLFormElement} form - Form being submitted
  * @param {boolean} pending - true at submit start, false on resolve
  */
-function _setFormPending(form, pending) {
+function _setFormPending(form: HTMLFormElement, pending: boolean) {
     if (!form) return;
     if (pending) {
         form.setAttribute('data-djust-form-pending', 'true');
@@ -711,17 +711,17 @@ function _setFormPending(form, pending) {
                 if (!el.hasAttribute('data-djust-form-pending-was-disabled')) {
                     el.setAttribute(
                         'data-djust-form-pending-was-disabled',
-                        el.disabled ? 'true' : 'false',
+                        (el as FormField).disabled ? 'true' : 'false',
                     );
                 }
-                el.disabled = true;
+                (el as FormField).disabled = true;
             } else {
                 const wasDisabled = el.getAttribute('data-djust-form-pending-was-disabled');
                 if (wasDisabled !== null) {
-                    el.disabled = wasDisabled === 'true';
+                    (el as FormField).disabled = wasDisabled === 'true';
                     el.removeAttribute('data-djust-form-pending-was-disabled');
                 } else {
-                    el.disabled = false;
+                    (el as FormField).disabled = false;
                 }
             }
         }
@@ -753,7 +753,7 @@ const _mouseRateLimitState = new WeakMap();
 
 // Helper: Extract field name from element attributes
 // Priority: data-field (explicit) > name (standard) > id (fallback)
-function getFieldName(element) {
+function getFieldName(element: FormField) {
     if (element.dataset && element.dataset.field) {
         return element.dataset.field;
     }
@@ -772,19 +772,19 @@ function getFieldName(element) {
  * focus): generated `value` and `field`, dj-value-* from the field itself.
  * Returns the params, or false when rejected.
  */
-function _strictFormBinding(handlerString, field, value) {
+function _strictFormBinding(handlerString: string, field: FormField, value: any) {
     const parsed = parseEventHandler(handlerString || '');
     return _strictBinding(field, parsed.name, {value, field: getFieldName(field)}, parsed.args, field);
 }
 
 /** The dj-paste payload: text, html and file metadata (never file bytes). */
-function _pastePayload(clipboardData) {
+function _pastePayload(clipboardData: DataTransfer | null) {
     let text = '';
     let html = '';
     const files = [];
-    try { text = clipboardData.getData('text/plain') || ''; } catch (_err) { /* older browsers */ }
-    try { html = clipboardData.getData('text/html') || ''; } catch (_err) { /* older browsers */ }
-    const list = clipboardData.files || [];
+    try { text = clipboardData!.getData('text/plain') || ''; } catch (_err) { /* older browsers */ }
+    try { html = clipboardData!.getData('text/html') || ''; } catch (_err) { /* older browsers */ }
+    const list = clipboardData!.files || [];
     for (let i = 0; i < list.length; i++) {
         // eslint-disable-next-line security/detect-object-injection
         const f = list[i];
@@ -804,7 +804,7 @@ function _pastePayload(clipboardData) {
  *   can carry several bindings for one event type
  * @returns {Function} - Rate-limited wrapper or raw handler
  */
-function _getOrCreateRateLimitedHandler(stateMap, element, eventType, rawHandler, variant) {
+function _getOrCreateRateLimitedHandler(stateMap: WeakMap<any, any>, element: HTMLElement, eventType: string, rawHandler: (...args: any[]) => any, variant?: string): Function {
     // The cache CANNOT be keyed on the element alone, for two independent
     // reasons — both found in review of #2831:
     //
@@ -844,7 +844,7 @@ function _getOrCreateRateLimitedHandler(stateMap, element, eventType, rawHandler
  * @param {HTMLElement} element - Element with dj-click attribute
  * @param {Event} e - The original click event
  */
-async function _handleDjClick(element, e) {
+async function _handleDjClick(element: FormField, e: Event) {
     e.preventDefault();
 
     // Read attribute at fire time so morphElement attribute updates take effect
@@ -931,7 +931,7 @@ const _copyFeedback = new WeakMap();
  * nodes themselves are kept and put back, so an icon survives, and a second
  * copy while the text shows only restarts the clock.
  */
-function _showCopyFeedback(element, text) {
+function _showCopyFeedback(element: HTMLElement, text: string) {
     const showing = _copyFeedback.get(element);
     if (showing) clearTimeout(showing.timer);
     const intact = showing && element.childNodes.length === 1
@@ -939,7 +939,7 @@ function _showCopyFeedback(element, text) {
     const nodes = intact ? showing.nodes : Array.from(element.childNodes);
     const node = document.createTextNode(text);
     element.replaceChildren(node);
-    const state = { nodes, node, text };
+    const state: Params = { nodes, node, text };
     state.timer = setTimeout(function() {
         _copyFeedback.delete(element);
         // An update that rewrote the content meanwhile is newer than ours.
@@ -955,7 +955,7 @@ function _showCopyFeedback(element, text) {
  * @param {HTMLElement} element - Element with dj-copy attribute
  * @param {Event} e - The original click event
  */
-function _handleDjCopy(element, e) {
+function _handleDjCopy(element: HTMLElement, e: Event) {
     e.preventDefault();
     // Read attribute at click time (not bind time) so morph updates take effect
     const currentValue = element.getAttribute('dj-copy');
@@ -1000,11 +1000,11 @@ function _handleDjCopy(element, e) {
  * The checkboxes sharing `field`'s name in its form (the page when it has
  * none), or null for a lone checkbox. A group is one multi-valued field.
  */
-function _checkboxGroup(field) {
+function _checkboxGroup(field: FormField) {
     if (field.type !== 'checkbox' || !field.name) return null;
     const scope = field.form || field.ownerDocument;
     const group = Array.from(scope.querySelectorAll('input[type="checkbox"]'))
-        .filter(box => box.name === field.name);
+        .filter(box => (box as FormField).name === field.name);
     return group.length > 1 ? group : null;
 }
 
@@ -1013,20 +1013,20 @@ function _checkboxGroup(field) {
  * checkbox group, the selected options of a <select multiple> (Django's
  * `getlist`); undefined for any other control.
  */
-function _multiValue(field) {
-    if (field.type === 'select-multiple') return Array.from(field.selectedOptions, option => option.value);
+function _multiValue(field: FormField) {
+    if (field.type === 'select-multiple') return Array.from(field.selectedOptions!, option => option.value);
     const group = _checkboxGroup(field);
-    return group ? group.filter(box => box.checked && !box.disabled).map(box => box.value) : undefined;
+    return group ? group.filter(box => (box as FormField).checked && !(box as FormField).disabled).map(box => (box as FormField).value) : undefined;
 }
 
 /** The value a dj-input / dj-blur / dj-focus on `field` sends: its list when multi-valued. */
-function _fieldValue(field) {
+function _fieldValue(field: FormField) {
     const list = _multiValue(field);
     return list === undefined ? field.value : list;
 }
 
 /** The value a dj-change on `field` sends: a lone checkbox keeps its checked boolean. */
-function _changeValue(field) {
+function _changeValue(field: FormField) {
     return field.type === 'checkbox' && !_checkboxGroup(field) ? field.checked : _fieldValue(field);
 }
 
@@ -1056,7 +1056,7 @@ const UNTICKED_BOX = Symbol('unticked');
  * `submitter`, the pressed button's own name=value is a field too, as on a
  * native post.
  */
-function _submitParams(form, submitter) {
+function _submitParams(form: HTMLFormElement, submitter: FormField | null) {
     const data = new FormData(form);
     if (submitter && submitter.name && !submitter.disabled
         && _SUBMITTER_NAME.test(submitter.name) && !_SUBMITTER_RESERVED.includes(submitter.name)) {
@@ -1065,20 +1065,20 @@ function _submitParams(form, submitter) {
     const boxes = new Map();
     const multi = new Set();
     for (const field of form.elements) {
-        if (!field.name) continue;
-        if (field.type === 'select-multiple') multi.add(field.name);
-        else if (field.type === 'checkbox') {
-            if (boxes.has(field.name)) multi.add(field.name);
-            boxes.set(field.name, field);
+        if (!(field as FormField).name) continue;
+        if ((field as FormField).type === 'select-multiple') multi.add((field as FormField).name);
+        else if ((field as FormField).type === 'checkbox') {
+            if (boxes.has((field as FormField).name)) multi.add((field as FormField).name);
+            boxes.set((field as FormField).name, field);
         }
     }
     const entries = Array.from(new Set(data.keys()), name => {
         const all = data.getAll(name);
         return [name, all.length > 1 || multi.has(name) ? all : all[0]];
     });
-    for (const name of multi) if (!data.has(name)) entries.push([name, []]);
+    for (const name of multi) if (!data.has(name as string)) entries.push([name as string, []]);
     for (const [name, box] of boxes) {
-        if (!multi.has(name) && !data.has(name) && !box.matches(':disabled')) entries.push([name, UNTICKED_BOX]);
+        if (!multi.has(name) && !data.has(name as string) && !box.matches(':disabled')) entries.push([name, UNTICKED_BOX]);
     }
     return Object.fromEntries(entries);
 }
@@ -1088,14 +1088,14 @@ function _submitParams(form, submitter) {
  * @param {HTMLElement} element - Form element with dj-submit attribute
  * @param {Event} e - The original submit event
  */
-async function _handleDjSubmit(element, e) {
+async function _handleDjSubmit(element: HTMLElement, e: SubmitEvent) {
     e.preventDefault();
 
     // ADR-036: form fields are generated values; a handler receives only the
     // fields it declares (all of them with **form_data), no 1.x target key. The
     // pressed button is one of them (#3958).
-    const strictParams = _strictBinding(element, element.getAttribute('dj-submit'),
-        _submitParams(element, e.submitter), []);
+    const strictParams = _strictBinding(element, element.getAttribute('dj-submit')!,
+        _submitParams(element as HTMLFormElement, e.submitter), []);
     if (strictParams === false) return;
 
     // dj-lock / dj-confirm: skip if already locked or if the user cancels
@@ -1128,7 +1128,7 @@ async function _handleDjSubmit(element, e) {
     // a `dj-form-pending="hide|show|disabled"` mode. Set BEFORE the network
     // round-trip so the loading UI flips immediately; cleared in `finally`
     // so it always resolves regardless of error.
-    _setFormPending(element, true);
+    _setFormPending(element as HTMLFormElement, true);
 
     const params = strictParams;
 
@@ -1138,9 +1138,9 @@ async function _handleDjSubmit(element, e) {
     params._targetElement = element;
 
     try {
-        await handleEvent(submitHandler, params);
+        await handleEvent(submitHandler!, params);
     } finally {
-        _setFormPending(element, false);
+        _setFormPending(element as HTMLFormElement, false);
     }
 }
 
@@ -1149,9 +1149,9 @@ async function _handleDjSubmit(element, e) {
  * @param {HTMLElement} element - Element with dj-change attribute
  * @param {Event} e - The original change event
  */
-async function _handleDjChange(element, e) {
-    const changeValue = _changeValue(e.target);
-    const strictParams = _strictFormBinding(element.getAttribute('dj-change'), e.target, changeValue);
+async function _handleDjChange(element: HTMLElement, e: Event) {
+    const changeValue = _changeValue(e.target as FormField);
+    const strictParams = _strictFormBinding(element.getAttribute('dj-change')!, e.target as FormField, changeValue);
     if (strictParams === false) return;
 
     // dj-lock / dj-confirm: skip if already locked or if the user cancels
@@ -1159,7 +1159,7 @@ async function _handleDjChange(element, e) {
 
     // Read and parse attribute at fire time
     const changeHandler = element.getAttribute('dj-change');
-    const parsedChange = parseEventHandler(changeHandler);
+    const parsedChange = parseEventHandler(changeHandler!);
 
     const value = changeValue;
     // Positional arguments (dj-change="toggle_todo(3)" -> _args) are in params.
@@ -1185,8 +1185,8 @@ async function _handleDjChange(element, e) {
  * @param {HTMLElement} element - Element with dj-input attribute
  * @param {Event} e - The original input event
  */
-async function _handleDjInput(element, e) {
-    const strictParams = _strictFormBinding(element.getAttribute('dj-input'), e.target, _fieldValue(e.target));
+async function _handleDjInput(element: HTMLElement, e: Event) {
+    const strictParams = _strictFormBinding(element.getAttribute('dj-input')!, e.target as FormField, _fieldValue(e.target as FormField));
     if (strictParams === false) return;
 
     // dj-lock / dj-confirm: skip if already locked or if the user cancels
@@ -1194,7 +1194,7 @@ async function _handleDjInput(element, e) {
 
     // Read and parse attribute at fire time
     const inputHandler = element.getAttribute('dj-input');
-    const parsedInput = parseEventHandler(inputHandler);
+    const parsedInput = parseEventHandler(inputHandler!);
 
     const params = strictParams;
 
@@ -1207,8 +1207,8 @@ async function _handleDjInput(element, e) {
  * @param {HTMLElement} element - Element with dj-blur attribute
  * @param {Event} e - The original focusout event
  */
-async function _handleDjBlur(element, e) {
-    const strictParams = _strictFormBinding(element.getAttribute('dj-blur'), e.target, _fieldValue(e.target));
+async function _handleDjBlur(element: HTMLElement, e: Event) {
+    const strictParams = _strictFormBinding(element.getAttribute('dj-blur')!, e.target as FormField, _fieldValue(e.target as FormField));
     if (strictParams === false) return;
 
     // dj-lock / dj-confirm: skip if already locked or if the user cancels
@@ -1216,7 +1216,7 @@ async function _handleDjBlur(element, e) {
 
     // Read and parse attribute at fire time
     const blurHandler = element.getAttribute('dj-blur');
-    const parsedBlur = parseEventHandler(blurHandler);
+    const parsedBlur = parseEventHandler(blurHandler!);
 
     const params = strictParams;
     markSlotOf(params, element);
@@ -1228,8 +1228,8 @@ async function _handleDjBlur(element, e) {
  * @param {HTMLElement} element - Element with dj-focus attribute
  * @param {Event} e - The original focusin event
  */
-async function _handleDjFocus(element, e) {
-    const strictParams = _strictFormBinding(element.getAttribute('dj-focus'), e.target, _fieldValue(e.target));
+async function _handleDjFocus(element: HTMLElement, e: Event) {
+    const strictParams = _strictFormBinding(element.getAttribute('dj-focus')!, e.target as FormField, _fieldValue(e.target as FormField));
     if (strictParams === false) return;
 
     // dj-lock / dj-confirm: skip if already locked or if the user cancels
@@ -1237,7 +1237,7 @@ async function _handleDjFocus(element, e) {
 
     // Read and parse attribute at fire time
     const focusHandler = element.getAttribute('dj-focus');
-    const parsedFocus = parseEventHandler(focusHandler);
+    const parsedFocus = parseEventHandler(focusHandler!);
 
     const params = strictParams;
     markSlotOf(params, element);
@@ -1251,11 +1251,11 @@ async function _handleDjFocus(element, e) {
  * @param {HTMLElement} element - Element with dj-paste attribute
  * @param {Event} e - The original paste event
  */
-async function _handleDjPaste(element, e) {
+async function _handleDjPaste(element: HTMLElement, e: ClipboardEvent) {
     const clipboard = e.clipboardData || window.clipboardData;
     let strictPaste = null;
     if (clipboard) {
-        const early = parseEventHandler(element.getAttribute('dj-paste'));
+        const early = parseEventHandler(element.getAttribute('dj-paste')!);
         strictPaste = _strictBinding(element, early.name, _pastePayload(clipboard), early.args, element);
         if (strictPaste === false) return;
     }
@@ -1265,7 +1265,7 @@ async function _handleDjPaste(element, e) {
 
     // Read and parse attribute at fire time
     const pasteHandler = element.getAttribute('dj-paste');
-    const parsedPaste = parseEventHandler(pasteHandler);
+    const parsedPaste = parseEventHandler(pasteHandler!);
 
     const clipboardData = e.clipboardData || window.clipboardData;
     if (!clipboardData) {
@@ -1322,12 +1322,12 @@ async function _handleDjPaste(element, e) {
  *
  * @param {Element} node - Node to start from (walks up via parentElement)
  * @param {string} directive - Bare directive name, e.g. 'dj-keydown'
- * @returns {{element: Element, attrName: string}|null}
+ * @returns {{element: Element, attrName: string}[]}
  */
-function _keyboardBindings(node, directive) {
+function _keyboardBindings(node: Element, directive: string): { element: Element; attrName: string; }[] {
     const prefix = directive + '.';
     const out = [];
-    for (let el = node; el && el.attributes; el = el.parentElement) {
+    for (let el: Element | null = node; el && el.attributes; el = el.parentElement) {
         const attrs = el.attributes;
         for (let i = 0; i < attrs.length; i++) {
             // eslint-disable-next-line security/detect-object-injection
@@ -1350,7 +1350,7 @@ function _keyboardBindings(node, directive) {
  * it as a keyboard filter silently killed handlers on keyed list rows (#2831
  * review).
  */
-function _declaredKey(attrName) {
+function _declaredKey(attrName: string) {
     // Only the FIRST modifier is honoured: `dj-keydown.enter.shift` is read as
     // `.enter`, and the scoped twin reads the same suffix as the literal string
     // 'enter.shift' (so it never matches). The syntax is undocumented; this
@@ -1360,7 +1360,7 @@ function _declaredKey(attrName) {
 
 /** Does this binding fire for this event? Synchronous, so the delegation can
  *  decide whether to keep walking to outer bindings without awaiting. */
-function _keyboardBindingMatches(attrName, e) {
+function _keyboardBindingMatches(attrName: string, e: KeyboardEvent) {
     const declared = _declaredKey(attrName);
     return !declared || e.key === _normalizeKeyName(declared);
 }
@@ -1376,7 +1376,7 @@ function _keyboardBindingMatches(attrName, e) {
  *   the handler name is picked up
  * @returns {Promise<void>|undefined}
  */
-async function _handleDjKeyboard(element, e, eventType, attrName) {
+async function _handleDjKeyboard(element: HTMLElement, e: KeyboardEvent, eventType: string, attrName: string): Promise<void | false | undefined> {
     // Read attribute at fire time. `attrName` is the name the delegation
     // actually matched (`dj-keydown` or `dj-keydown.enter`); falling back keeps
     // direct callers working.
@@ -1390,7 +1390,7 @@ async function _handleDjKeyboard(element, e, eventType, attrName) {
     // outer bindings. Re-checked here for direct callers.
     if (!_keyboardBindingMatches(name, e)) return false;
 
-    const keyGenerated = {key: e.key, code: e.code, value: e.target.value, field: getFieldName(e.target)};
+    const keyGenerated = {key: e.key, code: e.code, value: (e.target as FormField).value, field: getFieldName(e.target as FormField)};
     const strictParams = _strictBinding(element, handlerName, keyGenerated, []);
     if (strictParams === false) return;
 
@@ -1399,7 +1399,7 @@ async function _handleDjKeyboard(element, e, eventType, attrName) {
 
     const params = strictParams;
 
-    addEventContext(params, e.target);
+    addEventContext(params, e.target as HTMLElement);
 
     // Add target element and handle dj-target
     params._targetElement = e.target;
@@ -1421,7 +1421,7 @@ async function _handleDjKeyboard(element, e, eventType, attrName) {
  * installing new ones, preventing double-firing after TurboNav navigation.
  * @param {HTMLElement} root - The LiveView root element to delegate from
  */
-function installDelegatedListeners(root) {
+function installDelegatedListeners(root: HTMLElement) {
     // Tear down previous delegated listeners (if any) to prevent double-firing
     // after TurboNav morphs the page content while preserving the root element.
     if (root._djustDelegateAbort) {
@@ -1432,43 +1432,43 @@ function installDelegatedListeners(root) {
     const opts = { signal: controller.signal };
 
     // Helper: addEventListener with abort signal for clean teardown
-    function on(event, handler) {
+    function on(event: string, handler: (...args: any[]) => any) {
         root.addEventListener(event, handler, opts);
     }
 
     // click → dj-copy (client-only) first, then dj-click
-    on('click', function(e) {
-        const copyEl = e.target.closest('[dj-copy]');
+    on('click', function(e: Event) {
+        const copyEl = (e.target as HTMLElement).closest('[dj-copy]');
         if (copyEl) {
             _handleDjCopy(copyEl, e);
             return;
         }
-        const clickEl = e.target.closest('[dj-click]');
+        const clickEl = (e.target as HTMLElement).closest('[dj-click]');
         if (clickEl) {
             // Before the wrapper: a debounced or dropped click must not follow
             // the link or submit the form either.
             e.preventDefault();
             // Rate-limit per element using WeakMap
-            const rawHandler = function(ev) { return _handleDjClick(clickEl, ev); };
+            const rawHandler = function(ev: Event) { return _handleDjClick(clickEl, ev); };
             const wrapped = _getOrCreateRateLimitedHandler(_clickRateLimitState, clickEl, 'click', rawHandler);
             wrapped(e);
         }
     });
 
     // submit → dj-submit
-    on('submit', function(e) {
-        const submitEl = e.target.closest('[dj-submit]');
+    on('submit', function(e: SubmitEvent) {
+        const submitEl = (e.target as HTMLElement).closest('[dj-submit]');
         if (submitEl) {
             _handleDjSubmit(submitEl, e);
         }
     });
 
     // change → dj-change
-    on('change', function(e) {
-        const changeEl = e.target.closest('[dj-change]');
+    on('change', function(e: Event) {
+        const changeEl = (e.target as HTMLElement).closest('[dj-change]');
         if (changeEl) {
             // Rate-limit per element using WeakMap
-            const rawHandler = function(ev) { return _handleDjChange(changeEl, ev); };
+            const rawHandler = function(ev: Event) { return _handleDjChange(changeEl, ev); };
             const wrapped = _getOrCreateRateLimitedHandler(_changeRateLimitState, changeEl, 'change', rawHandler);
             _editRateLimitWrappers.add(wrapped);
             wrapped(e);
@@ -1476,14 +1476,14 @@ function installDelegatedListeners(root) {
     });
 
     // input → dj-input (with smart rate limiting)
-    on('input', function(e) {
-        const inputEl = e.target.closest('[dj-input]');
+    on('input', function(e: Event) {
+        const inputEl: any = (e.target as HTMLElement).closest('[dj-input]');
         if (inputEl) {
             // Get or create rate-limited wrapper for this element
             let state = _inputRateLimitState.get(inputEl);
             if (!state) {
                 // Build the raw handler
-                const rawHandler = function(ev) { return _handleDjInput(inputEl, ev); };
+                const rawHandler = function(ev: Event) { return _handleDjInput(inputEl, ev); };
 
                 // Determine rate limit strategy.
                 // Clone the default before letting dj-* overrides mutate it,
@@ -1504,17 +1504,17 @@ function installDelegatedListeners(root) {
                         rateLimit.ms = 0;
                     } else {
                         rateLimit.type = 'debounce';
-                        rateLimit.ms = parseInt(djVal, 10);
+                        rateLimit.ms = parseInt(djVal!, 10);
                     }
                 } else if (inputEl.hasAttribute('dj-throttle')) {
                     rateLimit.type = 'throttle';
-                    rateLimit.ms = parseInt(inputEl.getAttribute('dj-throttle'), 10);
+                    rateLimit.ms = parseInt(inputEl.getAttribute('dj-throttle')!, 10);
                 } else if (inputEl.hasAttribute('data-debounce')) {
                     rateLimit.type = 'debounce';
-                    rateLimit.ms = parseInt(inputEl.getAttribute('data-debounce'));
+                    rateLimit.ms = parseInt(inputEl.getAttribute('data-debounce')!);
                 } else if (inputEl.hasAttribute('data-throttle')) {
                     rateLimit.type = 'throttle';
-                    rateLimit.ms = parseInt(inputEl.getAttribute('data-throttle'));
+                    rateLimit.ms = parseInt(inputEl.getAttribute('data-throttle')!);
                 }
 
                 // Apply rate limiting wrapper
@@ -1542,7 +1542,7 @@ function installDelegatedListeners(root) {
     });
 
     // keydown → dj-keydown
-    on('keydown', function(e) {
+    on('keydown', function(e: Event) {
         // Walk EVERY binding from the target outward, not just the nearest
         // element: an element may carry several (`dj-keydown.enter` +
         // `dj-keydown.escape` is documented as a pair in the four files
@@ -1550,14 +1550,14 @@ function installDelegatedListeners(root) {
         // guides/template-cheatsheet.md and ai/templates.md), and a binding
         // whose key does not match must not swallow the event for a
         // container-level handler (#2831 review).
-        const bindings = _keyboardBindings(e.target, 'dj-keydown');
-        for (let i = 0; i < bindings.length; i++) {
+        const bindings: any = _keyboardBindings(e.target as Element, 'dj-keydown');
+        for (let i = 0; i < bindings!.length; i++) {
             // eslint-disable-next-line security/detect-object-injection
-            const hit = bindings[i];
-            if (!_keyboardBindingMatches(hit.attrName, e)) continue;
+            const hit = bindings![i];
+            if (!_keyboardBindingMatches(hit.attrName, e as KeyboardEvent)) continue;
             const keyEl = hit.element;
             const keyAttr = hit.attrName;
-            const rawHandler = function(ev) { return _handleDjKeyboard(keyEl, ev, 'keydown', keyAttr); };
+            const rawHandler = function(ev: Event) { return _handleDjKeyboard(keyEl, ev as KeyboardEvent, 'keydown', keyAttr); };
             _getOrCreateRateLimitedHandler(
                 _keydownRateLimitState, keyEl, 'keydown', rawHandler, keyAttr,
             )(e);
@@ -1573,15 +1573,15 @@ function installDelegatedListeners(root) {
     });
 
     // keyup → dj-keyup (separate WeakMap from keydown to avoid handler collision)
-    on('keyup', function(e) {
-        const bindings = _keyboardBindings(e.target, 'dj-keyup');
-        for (let i = 0; i < bindings.length; i++) {
+    on('keyup', function(e: Event) {
+        const bindings: any = _keyboardBindings(e.target as Element, 'dj-keyup');
+        for (let i = 0; i < bindings!.length; i++) {
             // eslint-disable-next-line security/detect-object-injection
-            const hit = bindings[i];
-            if (!_keyboardBindingMatches(hit.attrName, e)) continue;
+            const hit = bindings![i];
+            if (!_keyboardBindingMatches(hit.attrName, e as KeyboardEvent)) continue;
             const keyEl = hit.element;
             const keyAttr = hit.attrName;
-            const rawHandler = function(ev) { return _handleDjKeyboard(keyEl, ev, 'keyup', keyAttr); };
+            const rawHandler = function(ev: Event) { return _handleDjKeyboard(keyEl, ev as KeyboardEvent, 'keyup', keyAttr); };
             _getOrCreateRateLimitedHandler(
                 _keyupRateLimitState, keyEl, 'keyup', rawHandler, keyAttr,
             )(e);
@@ -1590,24 +1590,24 @@ function installDelegatedListeners(root) {
     });
 
     // paste → dj-paste
-    on('paste', function(e) {
-        const pasteEl = e.target.closest('[dj-paste]');
+    on('paste', function(e: ClipboardEvent) {
+        const pasteEl = (e.target as HTMLElement).closest('[dj-paste]');
         if (pasteEl) {
             _handleDjPaste(pasteEl, e);
         }
     });
 
     // focusin → dj-focus (focusin bubbles, focus doesn't)
-    on('focusin', function(e) {
-        const focusEl = e.target.closest('[dj-focus]');
+    on('focusin', function(e: Event) {
+        const focusEl = (e.target as HTMLElement).closest('[dj-focus]');
         if (focusEl) {
             _handleDjFocus(focusEl, e);
         }
     });
 
     // focusout → dj-blur (focusout bubbles, blur doesn't)
-    on('focusout', function(e) {
-        const blurEl = e.target.closest('[dj-blur]');
+    on('focusout', function(e: Event) {
+        const blurEl = (e.target as HTMLElement).closest('[dj-blur]');
         if (blurEl) {
             _handleDjBlur(blurEl, e);
         }
@@ -1633,13 +1633,13 @@ function _nativeObservationReady() {
     return !!(liveViewWS.viewMounted && connection && connection.readyState === 1);
 }
 
-function _nativeObservationIdentity(element) {
+function _nativeObservationIdentity(element: HTMLElement) {
     return [_nativeObservationGeneration, getComponentId(element), getEmbeddedViewId(element),
         element.getAttribute('data-dj-observe-toggle'),
         element.getAttribute('data-dj-observe-lifetime')].join('\u0000');
 }
 
-async function _flushNativeObservation(element, record) {
+async function _flushNativeObservation(element: HTMLElement, record: any) {
     if (record.sending || !record.dirty || !_nativeObservationReady()
         || !element.isConnected || _nativeDropdownObservers.get(element) !== record
         || !element.hasAttribute('data-dj-native-dropdown')
@@ -1668,38 +1668,38 @@ async function _flushNativeObservation(element, record) {
     }
 }
 
-function _bindNativeDropdownObservers(root, changes) {
+function _bindNativeDropdownObservers(root: Root, changes?: ChangeSet) {
     const selector = '[data-dj-native-dropdown]';
     const elements = Array.from(_scanSet(selector, changes, root));
-    if (!changes && root.matches && root.matches(selector)) elements.unshift(root);
-    elements.forEach(element => {
-        let record = _nativeDropdownObservers.get(element);
+    if (!changes && (root as HTMLElement).matches && (root as HTMLElement).matches(selector)) elements.unshift(root);
+    elements.forEach((element: any) => {
+        let record = _nativeDropdownObservers.get(element as HTMLElement);
         const handler = element.getAttribute('data-dj-observe-toggle');
         const lifetime = element.getAttribute('data-dj-observe-lifetime');
-        const identity = _nativeObservationIdentity(element);
+        const identity = _nativeObservationIdentity(element as HTMLElement);
         const changed = record && record.identity !== identity;
         if (record && (changed || !handler || !lifetime)) {
             element.removeEventListener('toggle', record.listener);
-            _nativeDropdownObservers.delete(element);
+            _nativeDropdownObservers.delete(element as HTMLElement);
             record = null;
         }
-        if (!handler || !lifetime || !getComponentId(element)) return;
+        if (!handler || !lifetime || !getComponentId(element as HTMLElement)) return;
         const sequence = Number(element.getAttribute('data-dj-observe-sequence'));
         if (!Number.isSafeInteger(sequence) || sequence < 0) {
             if (record) element.removeEventListener('toggle', record.listener);
-            _nativeDropdownObservers.delete(element);
+            _nativeDropdownObservers.delete(element as HTMLElement);
             return;
         }
         if (!record) {
             record = {identity, handler, lifetime, sequence, sending: false, dirty: false};
             const owned = record;
-            record.listener = event => {
+            record.listener = (event: ToggleEvent) => {
                 if (event.target !== element || !['open', 'closed'].includes(event.newState)) return;
                 owned.open = event.newState === 'open';
                 owned.dirty = true;
-                void _flushNativeObservation(element, owned);
+                void _flushNativeObservation(element as HTMLElement, owned);
             };
-            _nativeDropdownObservers.set(element, record);
+            _nativeDropdownObservers.set(element as HTMLElement, record);
             element.addEventListener('toggle', record.listener);
         } else {
             record.sequence = Math.max(record.sequence, sequence);
@@ -1709,13 +1709,13 @@ function _bindNativeDropdownObservers(root, changes) {
             record.dirty = true;
         }
         const current = record;
-        queueMicrotask(() => { void _flushNativeObservation(element, current); });
+        queueMicrotask(() => { void _flushNativeObservation(element as HTMLElement, current); });
     });
 }
 
 window.addEventListener('online', () => _bindNativeDropdownObservers(document));
 
-function bindLiveViewEvents(scope, changes) {
+function bindLiveViewEvents(scope?: Root, changes?: ChangeSet) {
     const root = scope || getLiveViewRoot() || document;
     // #4001: `changes` (a patch's change record, reinitAfterDOMUpdate decides
     // when it applies) narrows every bind loop below to what the patch
@@ -1727,7 +1727,7 @@ function bindLiveViewEvents(scope, changes) {
     // fallback — body persists across TurboNav page swaps, causing duplicate
     // events when navigating away from a LiveView page and back.
     const liveRoot = findPageViewContainer() || document.querySelector('[dj-root]:not(html):not(head)'); // #2632
-    if (liveRoot) installDelegatedListeners(liveRoot);
+    if (liveRoot) installDelegatedListeners(liveRoot as HTMLElement);
 
     // Bind upload handlers (dj-upload, dj-upload-drop, dj-upload-preview)
     if (window.djust.uploads) {
@@ -1749,7 +1749,7 @@ function bindLiveViewEvents(scope, changes) {
     // querySelectorAll sees only its descendants.
     const pollElements = Array.from(_scanSet(pollSelector, changes, root));
     if (!changes && typeof root.matches === 'function' && root.matches(pollSelector)) pollElements.unshift(root);
-    pollElements.forEach(element => {
+    pollElements.forEach((element: any) => {
         const pollHandler = element.getAttribute('dj-poll');
         if (!pollHandler) return;
 
@@ -1765,11 +1765,11 @@ function bindLiveViewEvents(scope, changes) {
         // every element-removal path performs) and rebuilds.
         const interval = parseInt(element.getAttribute('dj-poll-interval'), 10) || 5000;
         const boundKey = pollHandler + '\u0000' + interval;
-        if (_isHandlerBound(element, 'poll')) {
+        if (_isHandlerBound(element as HTMLElement, 'poll')) {
             if (element._djustPollBoundKey === boundKey) return;
-            _teardownPoll(element);
+            _teardownPoll(element as HTMLElement);
         }
-        _markHandlerBound(element, 'poll');
+        _markHandlerBound(element as HTMLElement, 'poll');
         element._djustPollBoundKey = boundKey;
 
         const parsed = parseEventHandler(pollHandler);
@@ -1782,7 +1782,7 @@ function bindLiveViewEvents(scope, changes) {
             // Defensive: a removal path that skipped teardownPollsIn must not
             // leave a detached element firing a handler the page no longer has.
             if (!element.isConnected) {
-                _teardownPoll(element);
+                _teardownPoll(element as HTMLElement);
                 return;
             }
             if (document.hidden) return;
@@ -1791,14 +1791,14 @@ function bindLiveViewEvents(scope, changes) {
             // when its contract lists the handler; otherwise the poll reaches
             // the host view, with no component_id.
             let hostPoll = false;
-            if (!getEmbeddedViewId(element) && getComponentId(element)) {
-                try { hostPoll = !_resolveParameterContract(element, parsed.name).contract; } catch { hostPoll = false; }
+            if (!getEmbeddedViewId(element as HTMLElement) && getComponentId(element as HTMLElement)) {
+                try { hostPoll = !_resolveParameterContract(element as HTMLElement, parsed.name).contract; } catch { hostPoll = false; }
             }
             const strictParams = hostPoll
-                ? _strictBinding(element, parsed.name, {}, [], null, true)
-                : _strictBinding(element, parsed.name, {}, [], element);
+                ? _strictBinding(element as HTMLElement, parsed.name, {}, [], null, true)
+                : _strictBinding(element as HTMLElement, parsed.name, {}, [], element);
             if (strictParams === false) return;
-            handleEvent(parsed.name, markSlotOf(Object.assign(strictParams, { _skipLoading: true }), element));
+            handleEvent(parsed.name, markSlotOf(Object.assign(strictParams, { _skipLoading: true }), element as HTMLElement));
         };
 
         const intervalId = setInterval(firePoll, interval);
@@ -1834,7 +1834,7 @@ function bindLiveViewEvents(scope, changes) {
     _scanScopedElements(changes);
 
     // --- Feature 2: dj-click-away ---
-    _scanSet('[dj-click-away]', changes).forEach(element => {
+    _scanSet('[dj-click-away]', changes).forEach((element: any) => {
         const handlerName = element.getAttribute('dj-click-away');
         if (_isHandlerBound(element, 'click-away')) {
             // #2845 — a surviving element keeps both its listener and its
@@ -1848,11 +1848,11 @@ function bindLiveViewEvents(scope, changes) {
         }
         _markHandlerBound(element, 'click-away');
 
-        const clickAwayHandler = async (e) => {
+        const clickAwayHandler = async (e: Event) => {
             // Only fire if click is outside the element
-            if (element.contains(e.target)) return;
+            if (element.contains(e.target as Node | null)) return;
 
-            const strictParams = _strictBinding(element, handlerName, {}, []);
+            const strictParams = _strictBinding(element, handlerName!, {}, []);
             if (strictParams === false) return;
 
             // dj-confirm support
@@ -1861,15 +1861,15 @@ function bindLiveViewEvents(scope, changes) {
             const params = strictParams;
             addEventContext(params, element);
 
-            await handleEvent(handlerName, params);
+            await handleEvent(handlerName!, params);
         };
 
         // Use capture phase so stopPropagation inside doesn't prevent detection
-        _addScopedListener(element, document, 'click', clickAwayHandler, true, 'dj-click-away', 'click-away', handlerName);
+        _addScopedListener(element, document, 'click', clickAwayHandler, true, 'dj-click-away', 'click-away', handlerName!);
     });
 
     // --- Feature 3: dj-shortcut ---
-    _scanSet('[dj-shortcut]', changes).forEach(element => {
+    _scanSet('[dj-shortcut]', changes).forEach((element: any) => {
         const attrValue = element.getAttribute('dj-shortcut');
         const allowInInput = element.hasAttribute('dj-shortcut-in-input');
 
@@ -1888,7 +1888,7 @@ function bindLiveViewEvents(scope, changes) {
 
         // Parse comma-separated bindings
         // Each binding: [modifier+...]key:handler[:prevent]
-        const bindings = attrValue.split(',').map(b => b.trim()).filter(b => b).map(binding => {
+        const bindings = attrValue!.split(',').map((b: string) => b.trim()).filter((b: string) => b).map((binding: string) => {
             const parts = binding.split(':');
             const keyCombo = parts[0].trim(); // e.g. 'ctrl+k' or 'escape'
             const handler = parts[1] ? parts[1].trim() : '';
@@ -1906,13 +1906,13 @@ function bindLiveViewEvents(scope, changes) {
             return { key, modifiers, handler, preventDefault, comboString: keyCombo };
         });
 
-        const shortcutHandler = async (e) => {
+        const shortcutHandler = async (e: KeyboardEvent) => {
             // Skip if active element is a form input (unless opt-out)
             if (!allowInInput) {
                 const active = document.activeElement;
                 if (active) {
                     const tag = active.tagName;
-                    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable) {
+                    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (active as HTMLElement).isContentEditable) {
                         return;
                     }
                 }
@@ -1951,7 +1951,7 @@ function bindLiveViewEvents(scope, changes) {
             }
         };
 
-        _addScopedListener(element, document, 'keydown', shortcutHandler, false, 'dj-shortcut', 'shortcut', boundKey);
+        _addScopedListener(element, document, 'keydown', shortcutHandler, false, 'dj-shortcut', 'shortcut', boundKey!);
     });
 
     // --- Feature 4: dj-mouseenter / dj-mouseleave (#2869) ---
@@ -1967,7 +1967,7 @@ function bindLiveViewEvents(scope, changes) {
     // element actually entered/left, so moving from a parent into its child
     // fires neither the parent's leave nor its enter — the entire reason
     // these directives use these event types rather than mouseover/mouseout.
-    _scanSet('[dj-mouseenter], [dj-mouseleave]', changes).forEach(element => {
+    _scanSet('[dj-mouseenter], [dj-mouseleave]', changes).forEach((element: any) => {
         for (let mi = 0; mi < 2; mi++) {
             const attrName = mi === 0 ? 'dj-mouseenter' : 'dj-mouseleave';
             const attrValue = element.getAttribute(attrName);
@@ -2025,7 +2025,7 @@ function bindLiveViewEvents(scope, changes) {
     // initial mount. Uses WeakSet to track already-fired elements so each
     // DOM node only triggers once (replaced nodes are new objects and will fire again).
     if (window.djust._mountReady) {
-        _scanSet('[dj-mounted]', changes).forEach(el => {
+        _scanSet('[dj-mounted]', changes).forEach((el: any) => {
             if (_mountedElements.has(el)) return;
             _mountedElements.add(el);
 
@@ -2061,7 +2061,7 @@ function bindLiveViewEvents(scope, changes) {
  * @param {string} attrValue - The dj-shortcut attribute value
  * @param {Set<string>} warned - Per-pass set of already-warned key names
  */
-function _warnInertShortcutKeyNames(attrValue, warned) {
+function _warnInertShortcutKeyNames(attrValue: string, warned: Set<string>) {
     const bindings = attrValue.split(',');
     for (const binding of bindings) {
         const parts = binding.trim().split(':');
@@ -2134,7 +2134,7 @@ function _warnInertShortcutKeyNames(attrValue, warned) {
  *
  * @param {ParentNode} scope - Root to scan (defaults to document).
  */
-function _warnUnrecognizedDjModifiers(scope) {
+function _warnUnrecognizedDjModifiers(scope: ParentNode) {
     if (!globalThis.djustDebug) return;
     // A `.lazy` / `.debounce[-N]` in-name modifier on some `dj-<name>` directive.
     // Group 1 is the directive base name; only `dj-model` legitimately uses it.
@@ -2145,7 +2145,7 @@ function _warnUnrecognizedDjModifiers(scope) {
     const els = root.querySelectorAll('*');
     // #2859 — per-pass dedup for the dj-shortcut key-name warning: one bind
     // pass warns about each distinct dead key name at most once.
-    const warnedShortcutKeys = new Set();
+    const warnedShortcutKeys = new Set<string>();
     for (let i = 0; i < els.length; i++) {
         // eslint-disable-next-line security/detect-object-injection
         const attrs = els[i].attributes;
@@ -2241,9 +2241,9 @@ function _warnUnrecognizedDjModifiers(scope) {
  * @param {Function} handler - Original event handler
  * @returns {Function} - Wrapped or original handler
  */
-function deferUntilBlur(element, handler) {
-    let latestArgs = null;
-    const wrapped = function (...args) {
+function deferUntilBlur(element: HTMLElement, handler: Function): Function {
+    let latestArgs: any = null;
+    const wrapped = function (...args: any[]) {
         latestArgs = args;
         pendingElementRateLimits.add(wrapped);
     };
@@ -2261,20 +2261,20 @@ function deferUntilBlur(element, handler) {
     return wrapped;
 }
 
-function _applyRateLimitAttrs(element, handler) {
+function _applyRateLimitAttrs(element: HTMLElement, handler: (...args: any[]) => any) {
     if (element.hasAttribute('dj-debounce')) {
         const val = element.getAttribute('dj-debounce');
         if (val === 'blur') {
             return deferUntilBlur(element, handler);
         }
-        const ms = parseInt(val, 10);
+        const ms = parseInt(val!, 10);
         if (ms === 0) {
             return handler; // dj-debounce="0" means no debounce
         }
         return debounce(handler, ms);
     }
     if (element.hasAttribute('dj-throttle')) {
-        const ms = parseInt(element.getAttribute('dj-throttle'), 10);
+        const ms = parseInt(element.getAttribute('dj-throttle')!, 10);
         return throttle(handler, ms);
     }
     return handler;
@@ -2292,8 +2292,8 @@ function _applyRateLimitAttrs(element, handler) {
  * call is a stream, not an edit.
  */
 function _flushPendingEdits(debounceOnly = false) {
-    Array.from(pendingElementRateLimits).forEach((wrapper) => {
-        if (wrapper._djustDebounced && _editRateLimitWrappers.has(wrapper)) wrapper.flush();
+    Array.from(pendingElementRateLimits).forEach((wrapper: any) => {
+        if (wrapper._djustDebounced && _editRateLimitWrappers.has(wrapper as HTMLElement)) wrapper.flush();
     });
     flushModelUpdates();
     flushHandlerRateLimit(debounceOnly);
@@ -2306,12 +2306,12 @@ function _flushPendingEdits(debounceOnly = false) {
 // debounced dj-input events fire before a click or form submission, otherwise
 // per-field server-state updates (set by dj-input handlers) would race
 // the submit handler that reads them. Closes #1278.
-function debounce(func, wait) {
-    let timeout = null;
-    let pendingArgs = null;
-    let pendingThis = null;
+function debounce(func: (...args: any[]) => any, wait: number) {
+    let timeout: number | null = null;
+    let pendingArgs: any = null;
+    let pendingThis: any = null;
 
-    function debounced(...args) {
+    function debounced(this: any, ...args: any[]) {
         pendingArgs = args;
         pendingThis = this;
         pendingElementRateLimits.add(debounced);
@@ -2353,9 +2353,9 @@ function debounce(func, wait) {
 }
 
 // Helper: Throttle function
-function throttle(func, limit) {
-    let timeout = null;
-    const throttled = function (...args) {
+function throttle(func: (...args: any[]) => any, limit: number) {
+    let timeout: number | null = null;
+    const throttled = function (...args: any[]) {
         if (timeout !== null) return;
         func(...args);
         pendingElementRateLimits.add(throttled);
@@ -2389,7 +2389,7 @@ function getLiveViewRoot() {
 }
 
 // Helper: Clear optimistic state
-function clearOptimisticState(eventName) {
+function clearOptimisticState(eventName: string) {
     if (eventName && optimisticUpdates.has(eventName)) {
         const { element: _element, originalState: _originalState } = optimisticUpdates.get(eventName);
         // TODO: Restore original state on error (e.g. _element, _originalState)
@@ -2410,7 +2410,7 @@ function clearOptimisticState(eventName) {
 // will scroll again — correct behavior for newly inserted content.
 const _scrolledElements = new WeakSet();
 
-function reinitAfterDOMUpdate(scope, changes) {
+function reinitAfterDOMUpdate(scope?: Root, changes?: ChangeSet) {
     // #4001: `changes` is what the patches just applied changed (applyPatches'
     // collector). With it, every rescan below visits the inserted subtrees and
     // changed elements instead of the page, and hooks hear only of changes to
@@ -2438,7 +2438,7 @@ function reinitAfterDOMUpdate(scope, changes) {
     // from the freshly-patched DOM BEFORE we mount/update hooks so definitions
     // are visible to updateHooks().
     if (window.djust.extractColocatedHooks) {
-        if (scoped) scoped.inserted.forEach((r) => window.djust.extractColocatedHooks(r));
+        if (scoped) scoped.inserted.forEach((r: any) => window.djust.extractColocatedHooks(r));
         else window.djust.extractColocatedHooks(scope || document);
     }
     // One pass over the document: destroyed() for hooks that left, then
@@ -2458,10 +2458,10 @@ function reinitAfterDOMUpdate(scope, changes) {
     // htmx wires only the HTML it loads itself: hand it what this update
     // inserted, and the elements whose hx-* attributes it changed.
     if (window.htmx && typeof window.htmx.process === 'function') {
-        const usesHtmx = (el) => el.nodeType === 1
+        const usesHtmx = (el: HTMLElement) => el.nodeType === 1
             && Array.from(el.attributes).some((a) => /^(data-)?hx-/.test(a.name));
         const roots = scoped
-            ? [...scoped.inserted, ...Array.from(scoped.touched).filter(usesHtmx)]
+            ? [...scoped.inserted, ...Array.from<HTMLElement>(scoped.touched).filter(usesHtmx)]
             : [!scope || scope === document ? document.body : scope];
         roots.forEach((root) => {
             if (root && root.nodeType === 1) window.htmx.process(root);
@@ -2474,7 +2474,7 @@ function reinitAfterDOMUpdate(scope, changes) {
     if (window.djust._syncOfflineIndicators) {
         if (scoped) {
             const indicators = new Set(_changedMatches(scoped, '.djust-offline-indicator'));
-            scoped.touched.forEach((el) => {
+            scoped.touched.forEach((el: HTMLElement) => {
                 const ind = el.closest('.djust-offline-indicator');
                 if (ind) indicators.add(ind);
             });
@@ -2495,12 +2495,12 @@ function reinitAfterDOMUpdate(scope, changes) {
     // this update rendered for the first time loads its chunk now; the
     // chunk's ready handler runs its init once it has loaded.
     _djustLoadChunksFor(reinitScope, scoped);
-    const tracked = (fn) => (typeof fn === 'function' ? fn() : 0);
+    const tracked = (fn: (...args: any[]) => any) => (typeof fn === 'function' ? fn() : 0);
     if (!scoped || tracked(window.djust._virtualListsTracked) > 0
             || _changedMatches(scoped, '[dj-virtual], [data-dj-virtual-shell]').length > 0) {
         if (window.djust.initVirtualLists) window.djust.initVirtualLists(reinitScope);
         if (window.djust.refreshVirtualList) {
-            reinitScope.querySelectorAll('[dj-virtual]').forEach((el) => {
+            reinitScope.querySelectorAll('[dj-virtual]').forEach((el: HTMLElement) => {
                 window.djust.refreshVirtualList(el);
             });
         }
@@ -2512,12 +2512,12 @@ function reinitAfterDOMUpdate(scope, changes) {
 
     // dj-scroll-into-view: auto-scroll elements into view after DOM updates
     const scrollRoot = scope || document;
-    _scanSet('[dj-scroll-into-view]', scoped, scrollRoot).forEach(el => {
+    _scanSet('[dj-scroll-into-view]', scoped, scrollRoot).forEach((el: any) => {
         if (_scrolledElements.has(el)) return;
         _scrolledElements.add(el);
 
         const value = el.getAttribute('dj-scroll-into-view') || '';
-        let options;
+        let options: ScrollIntoViewOptions;
         switch (value) {
             case 'instant':
                 options = { behavior: 'instant', block: 'nearest' };
@@ -2563,7 +2563,7 @@ function _processAutoRecover() {
         const formValues = _readControls(Array.from(container.querySelectorAll('input, textarea, select')));
 
         // Collect data-* attributes from the container element
-        const dataAttrs = {};
+        const dataAttrs: Params = {};
         for (let i = 0; i < container.attributes.length; i++) {
             // eslint-disable-next-line security/detect-object-injection
             const attr = container.attributes[i];
@@ -2599,14 +2599,14 @@ function _processAutoRecover() {
  * Fires events sequentially (batched) via handleEvent() to avoid
  * race conditions on the server.
  */
-function _formRecoveryFields(root) {
+function _formRecoveryFields(root: Root) {
     return Array.from(root.querySelectorAll('input, textarea, select')).filter(field =>
         (field.hasAttribute('dj-change') || field.hasAttribute('dj-input') || field.closest('[dj-auto-recover]'))
         && !field.hasAttribute('dj-no-recover') && !field.hasAttribute('dj-force-value')
-        && !field.disabled && field.type !== 'file' && !_isSecretControl(field));
+        && !(field as FormField).disabled && (field as FormField).type !== 'file' && !_isSecretControl(field));
 }
 
-function _formRecoveryKey(field, root) {
+function _formRecoveryKey(field: FormField, root: Root) {
     const form = field.form;
     return JSON.stringify([
         form ? (form.getAttribute('id') || form.getAttribute('name') || Array.from(root.querySelectorAll('form')).indexOf(form)) : null,
@@ -2622,31 +2622,31 @@ function _captureFormRecovery() {
     const root = findPageViewContainer() || document.querySelector('[dj-root]:not(html):not(head)');
     if (!root) return null;
     const values = new Map();
-    for (const field of _formRecoveryFields(root)) {
-        const key = _formRecoveryKey(field, root);
+    for (const field of _formRecoveryFields(root as Root)) {
+        const key = _formRecoveryKey(field, root as Root);
         if (!values.has(key)) values.set(key, []);
         values.get(key).push({
-            value: field.value, checked: field.checked,
-            selected: field.multiple ? Array.from(field.selectedOptions, option => option.value) : null,
+            value: (field as FormField).value, checked: (field as FormField).checked,
+            selected: (field as FormField).multiple ? Array.from((field as FormField).selectedOptions!, option => option.value) : null,
         });
     }
     return { view: root.getAttribute('dj-view'), values: values };
 }
 
-function _restoreFormRecovery(snapshot) {
+function _restoreFormRecovery(snapshot: any) {
     if (!snapshot) return;
     const root = findPageViewContainer() || document.querySelector('[dj-root]:not(html):not(head)');
     if (!root || root.getAttribute('dj-view') !== snapshot.view) return;
-    for (const field of _formRecoveryFields(root)) {
-        const values = snapshot.values.get(_formRecoveryKey(field, root));
+    for (const field of _formRecoveryFields(root as Root)) {
+        const values = snapshot.values.get(_formRecoveryKey(field, root as Root));
         if (!values || !values.length) continue;
         const saved = values.shift();
-        if (field.type === 'checkbox' || field.type === 'radio') {
-            field.checked = saved.checked;
+        if ((field as FormField).type === 'checkbox' || (field as FormField).type === 'radio') {
+            (field as FormField).checked = saved.checked;
         } else if (saved.selected) {
-            for (const option of field.options) option.selected = saved.selected.includes(option.value);
+            for (const option of (field as FormField).options!) option.selected = saved.selected.includes(option.value);
         } else {
-            field.value = saved.value;
+            (field as FormField).value = saved.value;
         }
     }
 }
@@ -2659,13 +2659,13 @@ function _processFormRecovery() {
     if (!root) return;
 
     // Collect fields to recover
-    const fields = _formRecoveryFields(root);
-    const pendingEvents = [];
+    const fields = _formRecoveryFields(root as Root);
+    const pendingEvents: any[] = [];
     const replayedGroups = new Set();
 
     for (let i = 0; i < fields.length; i++) {
         // eslint-disable-next-line security/detect-object-injection
-        const field = fields[i];
+        const field: any = fields[i];
 
         // Skip fields inside dj-auto-recover containers (custom handler takes precedence)
         if (field.closest('[dj-auto-recover]')) continue;
@@ -2681,7 +2681,7 @@ function _processFormRecovery() {
 
         // Determine current DOM value and server default
         const tagName = field.tagName.toLowerCase();
-        const fieldType = (field.type || '').toLowerCase();
+        const fieldType = ((field as FormField).type || '').toLowerCase();
         let domValue;
         let serverDefault;
 
@@ -2694,27 +2694,27 @@ function _processFormRecovery() {
                 replayedGroups.add(group[0]);
             }
             domValue = _changeValue(field);
-            serverDefault = (group || Array.from(field.options))
+            serverDefault = (group || Array.from((field as FormField).options!))
                 .filter(member => member.hasAttribute(group ? 'checked' : 'selected'))
-                .map(member => member.value);
+                .map(member => (member as FormField).value);
             if (JSON.stringify(domValue) === JSON.stringify(serverDefault)) continue;
         } else if (fieldType === 'checkbox') {
-            domValue = field.checked;
+            domValue = (field as FormField).checked;
             serverDefault = field.hasAttribute('checked');
         } else if (fieldType === 'radio') {
             // Match native change events: one selected VALUE, not two boolean
             // events that can restore the wrong member of the group.
-            if (!field.checked) continue;
-            domValue = field.value;
-            serverDefault = field.hasAttribute('checked') ? field.value : null;
+            if (!(field as FormField).checked) continue;
+            domValue = (field as FormField).value;
+            serverDefault = field.hasAttribute('checked') ? (field as FormField).value : null;
         } else if (tagName === 'select') {
-            domValue = field.value;
+            domValue = (field as FormField).value;
             // Server default: the option with 'selected' attribute, or the first option
             const selectedOption = field.querySelector('option[selected]');
-            serverDefault = selectedOption ? selectedOption.value : (field.options.length > 0 ? field.options[0].value : '');
+            serverDefault = selectedOption ? (selectedOption as FormField).value : ((field as FormField).options!.length > 0 ? (field as FormField).options![0].value : '');
         } else {
             // text, textarea, number, email, etc.
-            domValue = field.value;
+            domValue = (field as FormField).value;
             serverDefault = field.getAttribute('value') || (tagName === 'textarea' ? field.defaultValue : '');
         }
 
@@ -2730,7 +2730,7 @@ function _processFormRecovery() {
     // Fire events sequentially to avoid server race conditions
     if (pendingEvents.length > 0) {
         if (globalThis.djustDebug) console.log('[LiveView] Form recovery: restoring ' + pendingEvents.length + ' field(s)');
-        const fireSequentially = function(index) {
+        const fireSequentially = function(index: number) {
             if (index >= pendingEvents.length) return;
             // eslint-disable-next-line security/detect-object-injection
             const evt = pendingEvents[index];

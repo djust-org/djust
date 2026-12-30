@@ -48,7 +48,7 @@ const _REMOVE_FALLBACK_MS = 600;
 // `_parseTimeMs` and `_computeTransitionTiming` live in
 // `40a-transition-helpers.js` (shared with `41-dj-transition.js`).
 
-function _parseRemoveSpec(raw) {
+function _parseRemoveSpec(raw: string | null) {
     if (raw === null || raw === undefined) return null;
     const parts = String(raw).trim().split(/\s+/).filter(Boolean);
     if (parts.length === 0) return null;
@@ -64,7 +64,7 @@ function _parseRemoveSpec(raw) {
     return null;
 }
 
-function _durationFor(el) {
+function _durationFor(el: HTMLElement) {
     // Explicit dj-remove-duration attribute wins (clamped to 0–30s).
     const raw = el.getAttribute && el.getAttribute('dj-remove-duration');
     if (raw !== null && raw !== undefined && raw !== '') {
@@ -82,7 +82,7 @@ function _durationFor(el) {
     return _REMOVE_FALLBACK_MS;
 }
 
-function _teardownState(el, state) {
+function _teardownState(el: HTMLElement, state: any) {
     // Shared cleanup for both _finalizeRemoval and _cancelRemoval: clear
     // the fallback timer, remove the transitionend listener, disconnect
     // the MutationObserver, and drop the WeakMap entry. Safe to call
@@ -94,7 +94,7 @@ function _teardownState(el, state) {
     _pendingRemovals.delete(el);
 }
 
-function _finalizeRemoval(el) {
+function _finalizeRemoval(el: HTMLElement) {
     // Called when the animation completes or the fallback fires. Clean up
     // all pending state and physically detach the element. Guard against
     // the element having been moved or already detached by another patch.
@@ -113,14 +113,14 @@ function _finalizeRemoval(el) {
 // of the page-POST fallback is morphed in position by position; an element
 // that is on its way out is no part of the page the server sent, and left in
 // place it would be given a live row's content and then removed with it.
-function finishPendingRemovals(root) {
+function finishPendingRemovals(root: Root) {
     if (!root || !root.querySelectorAll) return;
     for (const el of root.querySelectorAll('[dj-remove]')) {
         if (_pendingRemovals.has(el)) _finalizeRemoval(el);
     }
 }
 
-function _cancelRemoval(el) {
+function _cancelRemoval(el: HTMLElement) {
     // Called when the dj-remove attribute is stripped from a pending
     // element. Revert applied classes, clear the timer, leave the
     // element where it was.
@@ -139,13 +139,13 @@ function _cancelRemoval(el) {
     }
 }
 
-function _runRemove(el, spec) {
+function _runRemove(el: HTMLElement, spec: any) {
     // Phase 1 — start state (three-token form only).
     if (!spec.single) {
         el.classList.add(spec.start);
     }
 
-    const state = { spec: spec };
+    const state: Params = { spec: spec };
     _pendingRemovals.set(el, state);
 
     // Count expected transitionend events (one per transitioning property)
@@ -157,7 +157,7 @@ function _runRemove(el, spec) {
     const timing = _computeTransitionTiming(el);
     let remainingEvents = timing.propsCount || 1;
 
-    function onEnd(ev) {
+    function onEnd(ev: Event) {
         if (ev.target !== el) return;
         remainingEvents--;
         if (remainingEvents <= 0) _finalizeRemoval(el);
@@ -202,7 +202,7 @@ function _runRemove(el, spec) {
     });
 }
 
-function maybeDeferRemoval(el) {
+function maybeDeferRemoval(el: HTMLElement) {
     // Entry point for 12-vdom-patch.js. Returns TRUE if removal was
     // deferred (caller should SKIP its normal removeChild/remove call);
     // FALSE otherwise (caller continues its normal removal path).

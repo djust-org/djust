@@ -57,7 +57,7 @@ window.djust = window.djust || {};
 // segments (see 48-server-functions.js), so an attacker-controlled
 // absolute URL cannot reach this helper. If a future caller derives
 // `path` from user input, it MUST validate or encode it first.
-window.djust.apiUrl = function apiUrl(path) {
+window.djust.apiUrl = function apiUrl(path: string) {
     const raw = window.djust.apiPrefix || '/djust/api/';
     const normalizedPrefix = raw.endsWith('/') ? raw : raw + '/';
     const p = path == null ? '' : String(path);
@@ -88,7 +88,7 @@ window.djust.apiUrl = function apiUrl(path) {
 
 // Mirror of apiUrl() for the SSE prefix. Same slash-normalization rules,
 // same absolute-URL caveat (callers must encode/validate user input).
-window.djust.sseUrl = function sseUrl(path) {
+window.djust.sseUrl = function sseUrl(path: string) {
     const raw = window.djust.ssePrefix || '/djust/';
     const normalizedPrefix = raw.endsWith('/') ? raw : raw + '/';
     const p = path == null ? '' : String(path);
@@ -187,7 +187,7 @@ window.djLog = function djLog(...args) {
 window.djust.csrfToken = function csrfToken() {
     try {
         const input = document.querySelector('[name=csrfmiddlewaretoken]');
-        if (input && input.value) return input.value;
+        if (input && (input as FormField).value) return (input as FormField).value;
         const nameMeta = document.querySelector('meta[name="djust-csrf-cookie"]');
         const cookieName = (nameMeta && nameMeta.getAttribute('content')) || 'csrftoken';
         for (const part of (document.cookie || '').split(';')) {

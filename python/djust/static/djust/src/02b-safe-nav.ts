@@ -37,7 +37,7 @@
 (function () {
     window.djust = window.djust || {};
 
-    function safeNavigationTarget(value) {
+    function safeNavigationTarget(value: any) {
         // Reject empty / non-string up front.
         if (typeof value !== 'string' || value.length === 0) {
             if (globalThis.djustDebug) {
@@ -133,7 +133,7 @@
     // load that follows mounts normally. No open redirect: reload() takes no
     // target, and nothing in the frame is read as one.
 
-    function pageShellMismatch(frame) {
+    function pageShellMismatch(frame: ServerFrame) {
         if (!frame || typeof frame.page_shell !== 'string' || frame.page_shell === '') return false;
         const meta = document.querySelector('meta[name="djust-page-shell"]');
         const current = meta ? meta.getAttribute('content') : null;
@@ -154,7 +154,7 @@
      * reply whose page shell differs from the document's. The caller must
      * then drop the frame instead of applying it.
      */
-    function fallBackToFullLoadOnShellChange(frame) {
+    function fallBackToFullLoadOnShellChange(frame: ServerFrame) {
         if (!frame || frame.type !== 'mount' || !pageShellMismatch(frame)) return false;
         if (globalThis.djustDebug) {
             console.log('[djust] page shell differs from the destination, full page load');

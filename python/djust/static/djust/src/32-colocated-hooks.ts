@@ -42,11 +42,11 @@
      *
      * @param {ParentNode} [root=document] - where to search
      */
-    function extractAndRegister(root) {
+    function extractAndRegister(root: ParentNode) {
         root = root || document;
         const scripts = Array.from(root.querySelectorAll('script[type="djust/hook"]'));
         // A patch can insert the script itself as the root it hands over (#4001).
-        if (root.matches && root.matches('script[type="djust/hook"]')) scripts.unshift(root);
+        if ((root as HTMLElement).matches && (root as HTMLElement).matches('script[type="djust/hook"]')) scripts.unshift(root as HTMLElement);
         for (const scriptEl of scripts) {
             if (scriptEl.dataset.djustHookRegistered === '1') continue;
             // #4322: a morph re-syncs this element's attributes to the server's
@@ -62,7 +62,7 @@
             }
             const nonce = scriptEl.nonce || scriptEl.getAttribute('nonce');
             if (nonce) {
-                _registerWithNonce(scriptEl, hookName, nonce);
+                _registerWithNonce(scriptEl as HTMLScriptElement, hookName, nonce);
                 continue;
             }
             try {
@@ -93,7 +93,7 @@
                 if (globalThis.djustDebug) {
                     console.debug('[colocated-hook] Registered %s', hookName);
                 }
-            } catch (err) {
+            } catch (err: any) {
                 if (globalThis.djustDebug) {
                     console.warn(
                         '[colocated-hook] Failed to register %s: %s',
@@ -111,7 +111,7 @@
      * page's nonce is allowed where `new Function` ('unsafe-eval') is not.
      * The inserted script runs synchronously and assigns the hook itself.
      */
-    function _registerWithNonce(scriptEl, hookName, nonce) {
+    function _registerWithNonce(scriptEl: HTMLScriptElement, hookName: string, nonce: string) {
         const runner = document.createElement('script');
         runner.setAttribute('nonce', nonce);
         runner.nonce = nonce;

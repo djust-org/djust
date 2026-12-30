@@ -51,7 +51,7 @@ const _APPEAR_ATTR = 'dj-group-appear';
 const _installedParents = new WeakMap();
 let _rootObserverInstalled = false;
 
-function _parseGroupAttr(raw) {
+function _parseGroupAttr(raw: string | null) {
     if (raw === null || raw === undefined) return null;
     const s = String(raw).trim();
     if (s === '') return null;
@@ -62,7 +62,7 @@ function _parseGroupAttr(raw) {
     return { enter: parts[0], leave: parts[1] };
 }
 
-function _resolveSpecs(parent) {
+function _resolveSpecs(parent: HTMLElement) {
     const longEnter = parent.getAttribute(_GROUP_ENTER_ATTR);
     const longLeave = parent.getAttribute(_GROUP_LEAVE_ATTR);
     const short = _parseGroupAttr(parent.getAttribute(_GROUP_ATTR));
@@ -72,7 +72,7 @@ function _resolveSpecs(parent) {
     };
 }
 
-function _handleChildAdded(child, parent, opts) {
+function _handleChildAdded(child: HTMLElement, parent: HTMLElement, opts: Params) {
     if (!child || child.nodeType !== 1) return;
     const specs = _resolveSpecs(parent);
     if (specs.leave && !child.hasAttribute(_LEAVE_ATTR)) {
@@ -85,7 +85,7 @@ function _handleChildAdded(child, parent, opts) {
     }
 }
 
-function _install(parent) {
+function _install(parent: HTMLElement) {
     if (!parent || parent.nodeType !== 1) return;
     if (_installedParents.has(parent)) return;
     const appear = parent.hasAttribute(_APPEAR_ATTR);
@@ -101,7 +101,7 @@ function _install(parent) {
         mutations.forEach(function (m) {
             if (m.type !== 'childList') return;
             m.addedNodes.forEach(function (node) {
-                _handleChildAdded(node, parent, { applyEnter: true });
+                _handleChildAdded(node as HTMLElement, parent, { applyEnter: true });
             });
         });
     });
@@ -109,7 +109,7 @@ function _install(parent) {
     _installedParents.set(parent, { observer: observer });
 }
 
-function _uninstall(parent) {
+function _uninstall(parent: HTMLElement) {
     if (!parent || parent.nodeType !== 1) return;
     const entry = _installedParents.get(parent);
     if (!entry) return;
@@ -130,31 +130,31 @@ function _installRootObserver() {
     const rootObserver = new MutationObserver(function (mutations) {
         mutations.forEach(function (m) {
             if (m.type === 'attributes' && m.attributeName === _GROUP_ATTR) {
-                if (m.target.hasAttribute(_GROUP_ATTR)) {
-                    _install(m.target);
+                if ((m.target as HTMLElement).hasAttribute(_GROUP_ATTR)) {
+                    _install(m.target as HTMLElement);
                 } else {
                     // Attribute stripped: uninstall the per-parent observer so it
                     // stops wiring new children. Symmetric with dj-remove's
                     // cancel-on-strip behavior.
-                    _uninstall(m.target);
+                    _uninstall(m.target as HTMLElement);
                 }
             } else if (m.type === 'childList') {
                 m.addedNodes.forEach(function (node) {
                     if (node.nodeType !== 1) return;
-                    if (node.hasAttribute && node.hasAttribute(_GROUP_ATTR)) {
-                        _install(node);
+                    if ((node as HTMLElement).hasAttribute && (node as HTMLElement).hasAttribute(_GROUP_ATTR)) {
+                        _install(node as HTMLElement);
                     }
-                    if (node.querySelectorAll) {
-                        node.querySelectorAll('[' + _GROUP_ATTR + ']').forEach(_install);
+                    if ((node as HTMLElement).querySelectorAll) {
+                        (node as HTMLElement).querySelectorAll('[' + _GROUP_ATTR + ']').forEach(_install);
                     }
                 });
                 m.removedNodes.forEach(function (node) {
                     if (node.nodeType !== 1) return;
-                    if (node.hasAttribute && node.hasAttribute(_GROUP_ATTR)) {
-                        _uninstall(node);
+                    if ((node as HTMLElement).hasAttribute && (node as HTMLElement).hasAttribute(_GROUP_ATTR)) {
+                        _uninstall(node as HTMLElement);
                     }
-                    if (node.querySelectorAll) {
-                        node.querySelectorAll('[' + _GROUP_ATTR + ']').forEach(_uninstall);
+                    if ((node as HTMLElement).querySelectorAll) {
+                        (node as HTMLElement).querySelectorAll('[' + _GROUP_ATTR + ']').forEach(_uninstall);
                     }
                 });
             }

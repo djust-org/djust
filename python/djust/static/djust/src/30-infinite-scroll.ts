@@ -32,14 +32,14 @@
     const TRACKED = new Set();
     const DEFAULT_THRESHOLD = 0.1;
 
-    function parseFloatAttr(el, name, fallback) {
+    function parseFloatAttr(el: HTMLElement, name: string, fallback: any) {
         const raw = el.getAttribute(name);
         if (raw == null || raw === '') return fallback;
         const n = parseFloat(raw);
         return Number.isFinite(n) && n >= 0 && n <= 1 ? n : fallback;
     }
 
-    function dispatch(container, eventName, edge) {
+    function dispatch(container: HTMLElement, eventName: string, edge: string) {
         // Dispatch a CustomEvent for tests and hook-based handlers to
         // observe, then send to the server via the same public entry
         // point that dj-click / dj-change / dj-submit use
@@ -80,14 +80,14 @@
         }
     }
 
-    function markFired(el) {
+    function markFired(el: HTMLElement) {
         if (el && el.setAttribute) el.setAttribute('data-dj-viewport-fired', 'true');
     }
-    function hasFired(el) {
+    function hasFired(el: HTMLElement) {
         return !!(el && el.getAttribute && el.getAttribute('data-dj-viewport-fired') === 'true');
     }
 
-    function setup(container) {
+    function setup(container: HTMLElement) {
         if (typeof IntersectionObserver === 'undefined') {
             if (globalThis.djustDebug) {
                 console.warn('[dj-viewport] IntersectionObserver not available');
@@ -106,7 +106,7 @@
             topEvent,
             bottomEvent,
             threshold,
-            observer: null,
+            observer: null as IntersectionObserver | null,
             observedTop: null,
             observedBottom: null,
         };
@@ -115,8 +115,8 @@
             for (const entry of entries) {
                 if (!entry.isIntersecting) continue;
                 const target = entry.target;
-                if (hasFired(target)) continue;
-                markFired(target);
+                if (hasFired(target as HTMLElement)) continue;
+                markFired(target as HTMLElement);
 
                 if (target === state.observedTop && state.topEvent) {
                     dispatch(container, state.topEvent, 'top');
@@ -134,9 +134,9 @@
         observeSentinels(state);
     }
 
-    function observeSentinels(state) {
+    function observeSentinels(state: any) {
         const { container, observer } = state;
-        const kids = Array.from(container.children).filter(el => el.nodeType === 1);
+        const kids = Array.from(container.children).filter((el: any) => el.nodeType === 1);
         const first = kids[0] || null;
         const last = kids[kids.length - 1] || null;
 
@@ -160,14 +160,14 @@
         }
     }
 
-    function initInfiniteScroll(root) {
+    function initInfiniteScroll(root: Root) {
         const scope = root || document;
         // Do not keep the lists of replaced pages alive.
-        TRACKED.forEach(container => { if (!container.isConnected) TRACKED.delete(container); });
+        TRACKED.forEach((container: any) => { if (!container.isConnected) TRACKED.delete(container); });
         const containers = scope.querySelectorAll
             ? scope.querySelectorAll('[dj-viewport-top], [dj-viewport-bottom]')
             : [];
-        containers.forEach(container => {
+        containers.forEach((container: HTMLElement) => {
             if (!STATE.has(container)) {
                 setup(container);
             } else {
@@ -178,14 +178,14 @@
         });
     }
 
-    function resetViewport(container) {
+    function resetViewport(container: HTMLElement) {
         const state = STATE.get(container);
         if (!state) return;
         if (state.observedTop) state.observedTop.removeAttribute('data-dj-viewport-fired');
         if (state.observedBottom) state.observedBottom.removeAttribute('data-dj-viewport-fired');
     }
 
-    function teardownInfiniteScroll(container) {
+    function teardownInfiniteScroll(container: HTMLElement) {
         const state = STATE.get(container);
         if (!state) return;
         if (state.observer) state.observer.disconnect();

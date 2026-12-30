@@ -37,7 +37,7 @@ const _activeStreams = new Map();
  *
  * @returns {boolean} true if handled (caller must then skip its direct DOM path)
  */
-function _virtualSplice(el, frag, at) {
+function _virtualSplice(el: HTMLElement, frag: DocumentFragment | HTMLElement, at: number): boolean {
     if (!globalThis.djust || typeof globalThis.djust._virtualInsert !== 'function') return false;
     const nodes = Array.prototype.filter.call(frag.childNodes, (n) => n.nodeType === 1);
     if (nodes.length === 0) return false;
@@ -45,12 +45,12 @@ function _virtualSplice(el, frag, at) {
 }
 
 /** Prune a [dj-virtual] container's pool rather than its visible window. */
-function _virtualPruneOp(el, limit, edge) {
+function _virtualPruneOp(el: HTMLElement, limit: number, edge: string) {
     if (!globalThis.djust || typeof globalThis.djust._virtualPrune !== 'function') return false;
     return globalThis.djust._virtualPrune(el, limit, edge);
 }
 
-function handleStreamMessage(data) {
+function handleStreamMessage(data: ServerFrame) {
     const ops = data.ops;
     if (!ops || !Array.isArray(ops)) return;
 
@@ -78,7 +78,7 @@ function handleStreamMessage(data) {
 /**
  * Apply a single stream operation to the DOM.
  */
-function _applyStreamOp(op, streamName) {
+function _applyStreamOp(op: any, streamName: string) {
     const target = op.target;
     if (!target) return;
 
@@ -152,7 +152,7 @@ function _applyStreamOp(op, streamName) {
                 // nodeType filter needed (was redundant per review #801).
                 const kids = Array.from(el.children);
                 while (kids.length > limit) {
-                    const victim = edge === 'top' ? kids.shift() : kids.pop();
+                    const victim: any = edge === 'top' ? kids.shift() : kids.pop();
                     if (!victim) break;
                     teardownPollsIn(victim);
                     victim.remove();
@@ -205,7 +205,7 @@ function _applyStreamOp(op, streamName) {
 /**
  * Apply text content with append/replace/prepend modes.
  */
-function _applyTextOp(el, text, mode) {
+function _applyTextOp(el: HTMLElement, text: string, mode: string) {
     switch (mode) {
         case 'replace':
             el.textContent = text;
@@ -224,7 +224,7 @@ function _applyTextOp(el, text, mode) {
 /**
  * Show an error indicator on a stream target, preserving existing content.
  */
-function _showStreamError(el, message) {
+function _showStreamError(el: HTMLElement, message: string) {
     el.setAttribute('data-stream-error', 'true');
     el.removeAttribute('data-stream-active');
 
@@ -242,7 +242,7 @@ function _showStreamError(el, message) {
 /**
  * Remove error state from a stream target.
  */
-function _removeStreamError(el) {
+function _removeStreamError(el: HTMLElement) {
     el.removeAttribute('data-stream-error');
     const errorEl = el.querySelector('.dj-stream-error');
     if (errorEl) errorEl.remove();
@@ -251,7 +251,7 @@ function _removeStreamError(el) {
 /**
  * Dispatch a custom event on a stream target element.
  */
-function _dispatchStreamEvent(el, eventName, detail) {
+function _dispatchStreamEvent(el: HTMLElement, eventName: string, detail: Params) {
     el.dispatchEvent(new CustomEvent(eventName, {
         bubbles: true,
         detail: detail,
@@ -261,7 +261,7 @@ function _dispatchStreamEvent(el, eventName, detail) {
 /**
  * Parse an HTML string into a DocumentFragment.
  */
-function _htmlToFragment(html) {
+function _htmlToFragment(html: string) {
     const template = document.createElement('template');
     // codeql[js/xss] -- html is server-rendered by the trusted Django/Rust template engine
     template.innerHTML = html || '';
@@ -272,7 +272,7 @@ function _htmlToFragment(html) {
  * Auto-scroll a container to the bottom if the user is near the bottom.
  * "Near" = within 100px of the bottom before the update.
  */
-function _autoScroll(el) {
+function _autoScroll(el: HTMLElement) {
     const threshold = 100;
     const isNearBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < threshold;
     if (isNearBottom) {
@@ -286,7 +286,7 @@ function _autoScroll(el) {
  * Get info about active streams (for debugging).
  */
 function getActiveStreams() {
-    const result = {};
+    const result: Params = {};
     for (const [name, info] of _activeStreams) {
         // eslint-disable-next-line security/detect-object-injection
         result[name] = { ...info };

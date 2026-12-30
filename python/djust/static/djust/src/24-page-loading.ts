@@ -34,8 +34,8 @@
     `;
     document.head.appendChild(style);
 
-    let barElement = null;
-    let finishTimeout = null;
+    let barElement: HTMLElement | null = null;
+    let finishTimeout: number | null = null;
 
     function start() {
         // Clean up any existing bar

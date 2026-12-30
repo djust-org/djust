@@ -27,11 +27,11 @@ const _PROTOCOL_VERBS = new Set(['mount', 'mount_batch', 'live_redirect_mount'])
 let _protocolReloaded = false;
 
 /** True when `value` (a frame field or a header) is not this bundle's protocol. */
-function protocolDiffers(value) {
+function protocolDiffers(value: any) {
     return Number(value) !== window.djust.PROTOCOL;
 }
 
-function protocolMismatch(transport) {
+function protocolMismatch(transport: EventOwner | null) {
     const now = Date.now();
     let recent = _protocolReloaded;
     try {
@@ -65,7 +65,7 @@ function protocolMismatch(transport) {
  * Receipt-time routing shared by the socket transports. Returns true when the
  * frame was handled here and the transport must not dispatch it again.
  */
-async function routeInboundFrame(transport, data) {
+async function routeInboundFrame(transport: EventOwner, data: ServerFrame) {
     // #3658: a server that names no protocol on its handshake, or another one
     // anywhere, speaks other frames than this bundle. A mount that names none
     // follows a handshake that already did.
@@ -84,7 +84,7 @@ async function routeInboundFrame(transport, data) {
     // A frame addressed to a view mounted beside the page view (#3252)
     // is applied to that view's container, in its own context.
     if (typeof data.target_id === 'string' && data.target_id &&
-        _SLOT_FRAME_TYPES.has(data.type)) {
+        _SLOT_FRAME_TYPES.has(data.type!)) {
         await transport._handleSlotFrame(data);
         return true;
     }
@@ -101,10 +101,10 @@ async function routeInboundFrame(transport, data) {
  * ``markMounted``: the WebSocket counts a slot's mount reply as its own
  * ``viewMounted``; the SSE session is mounted by the page view alone.
  */
-async function handleSlotFrame(transport, data, markMounted) {
+async function handleSlotFrame(transport: EventOwner, data: ServerFrame, markMounted: boolean) {
     if (data.type === 'mount') {
         if (markMounted) transport.viewMounted = true;
-        const container = slotContainer(data.target_id);
+        const container = slotContainer(data.target_id!);
         const hadContent = !!container && container.innerHTML.trim().length > 0;
         applySlotMount(transport, data, { html: hadContent ? 'morph' : 'replace' });
         document.querySelectorAll('[dj-cloak]').forEach(el => el.removeAttribute('dj-cloak'));
@@ -115,7 +115,7 @@ async function handleSlotFrame(transport, data, markMounted) {
     // they apply after the slot's context is left.
     const render = data.type === 'render';
     let held = false;
-    const applied = await withSlot(data.target_id, async () => {
+    const applied = await withSlot(data.target_id!, async () => {
         if (!render) return transport._handleMessageImpl(data, true);
         // The WebSocket holds a server-initiated frame while events are pending
         // (#560); the version it may consume is the slot's.
@@ -151,7 +151,7 @@ const _SERVER_TURN_SOURCES = ['tick', 'broadcast', 'async', 'push', 'notify'];
  * `event`: the request an HTTP answer settles ({eventName, trigger}); a socket
  * frame settles its own by `ref`.
  */
-async function applyRenderDom(transport, data, event) {
+async function applyRenderDom(transport: EventOwner, data: ServerFrame, event?: Params | null) {
     // An embedded child's HTML (#3104): its wrapper keeps its owner. Resolves
     // to whether it was applied (an HTTP lazy fill reads it).
     if (data.view_id !== undefined) return handleEmbeddedResponse(data, transport);
@@ -164,10 +164,10 @@ async function applyRenderDom(transport, data, event) {
 }
 
 /** After the DOM part: the effects, then what the WebSocket held back. */
-async function finishRenderFrame(transport, data) {
+async function finishRenderFrame(transport: EventOwner, data: ServerFrame) {
     // A refused or redirecting page mount navigates away: page actions held
     // for that mount must not then go out over HTTP (#4434).
-    if (Array.isArray(data.effects) && data.effects.some(e => e && e.kind === 'navigate')) {
+    if (Array.isArray(data.effects) && data.effects.some((e: Params) => e && e.kind === 'navigate')) {
         transport?._finishPageMount?.(false);
     }
     window.djust._localBindings?.answered(data, _pendingAsyncBatches.has(data.async_batch));
@@ -179,7 +179,7 @@ async function finishRenderFrame(transport, data) {
 }
 
 /** Apply one `render` frame: the DOM part, then the effects. */
-async function applyRenderFrame(transport, data, event) {
+async function applyRenderFrame(transport: EventOwner, data: ServerFrame, event?: Params) {
     const applied = await applyRenderDom(transport, data, event);
     await finishRenderFrame(transport, data);
     return applied;
@@ -191,7 +191,7 @@ async function applyRenderFrame(transport, data, event) {
  * Each effect is the object its handler takes (the 1.x side-channel frame,
  * with `type` renamed `kind`). A `switch`, never a lookup keyed on `kind`.
  */
-function applyEffects(effects) {
+function applyEffects(effects: any[]) {
     if (effects === undefined || effects === null) return;
     if (!Array.isArray(effects)) {
         if (globalThis.djustDebug) console.warn('[LiveView] render frame effects is not a list; ignored');
@@ -210,7 +210,7 @@ function applyEffects(effects) {
     }
 }
 
-function applyEffect(effect) {
+function applyEffect(effect: any) {
     const djust = window.djust;
     switch (effect.kind) {
         case 'push_event':
@@ -253,7 +253,7 @@ function applyEffect(effect) {
  * ``rate_limited``, end its loading state and apply what it held back.
  * Returns false when the frame names no request of this transport.
  */
-async function settleRateLimitedEvent(transport, data) {
+async function settleRateLimitedEvent(transport: EventOwner, data: ServerFrame) {
     if (data.ref == null || _pendingEventOwners.get(data.ref) !== transport) return false;
     cancelEventRequests(transport, data.ref, eventErrorOutcome({error: data.message, code: 'rate_limited'}));
     if (!hasPendingEventRequests(transport)) await flushServerUpdates(transport);
@@ -267,7 +267,7 @@ async function settleRateLimitedEvent(transport, data) {
  * @param {Object} transport  The receiving transport.
  * @param {Object} data       The inbound frame.
  */
-async function dispatchCommonFrame(transport, data) {
+async function dispatchCommonFrame(transport: EventOwner, data: Params) {
     switch (data.type) {
         case 'rate_limit_exceeded':
             // SSE (and any transport without its own case, #4322): a

@@ -26,9 +26,9 @@
 // tradeoff. If an element is removed from the DOM, the `isConnected` check
 // in `_checkStale` skips it — we don't leak observers, just map entries
 // that are cleared on the next `_snapshotAssets()` seed.
-let _djTrackStaticSnapshot = null;
+let _djTrackStaticSnapshot: any = null;
 
-function _urlOf(el) {
+function _urlOf(el: HTMLElement) {
     return el.getAttribute('src') || el.getAttribute('href') || '';
 }
 
@@ -50,9 +50,9 @@ function _checkStale() {
         _djTrackStaticSnapshot = _snapshotAssets();
         return null;
     }
-    const changed = [];
+    const changed: any[] = [];
     let shouldReload = false;
-    _djTrackStaticSnapshot.forEach(function (oldUrl, el) {
+    _djTrackStaticSnapshot.forEach(function (oldUrl: string, el: HTMLElement) {
         // If the tracked element is no longer in the document (VDOM
         // morphed it out entirely), we can't tell whether its
         // replacement carries a new URL or was simply removed. Treat
@@ -93,7 +93,7 @@ function _onWsReconnected() {
 // the list is capped like the server's.
 const _TRACK_STATIC_MAX = 64;
 
-function _sentUrl(url) {
+function _sentUrl(url: string) {
     try {
         const parsed = new URL(url, window.location.href);
         if (parsed.origin === window.location.origin) return parsed.pathname + parsed.search;
@@ -102,12 +102,12 @@ function _sentUrl(url) {
 }
 
 function _trackedUrls() {
-    const urls = [];
+    const urls: string[] = [];
     // Before the page-load snapshot is seeded (a transport connecting ahead
     // of this module's DOMContentLoaded listener) the live elements are the
     // page-load ones.
     const snap = _djTrackStaticSnapshot === null ? _snapshotAssets() : _djTrackStaticSnapshot;
-    snap.forEach(function (url) {
+    snap.forEach(function (url: string) {
         if (!url || urls.length >= _TRACK_STATIC_MAX) return;
         const sent = _sentUrl(url);
         if (urls.indexOf(sent) === -1) urls.push(sent);
@@ -117,7 +117,7 @@ function _trackedUrls() {
 
 // Fields to merge into a mount frame. Only a reconnect asks: a first mount
 // follows a page load, whose assets are current by construction.
-function _mountFields(isReconnect) {
+function _mountFields(isReconnect: boolean) {
     if (!isReconnect) return {};
     const urls = _trackedUrls();
     return urls.length ? { track_static: urls } : {};
@@ -131,7 +131,7 @@ function _mountFields(isReconnect) {
 const _TRACK_STATIC_URL_BUDGET = 4000;
 
 function _streamParams() {
-    const urls = [];
+    const urls: string[] = [];
     let used = 0;
     _trackedUrls().forEach(function (url) {
         const cost = encodeURIComponent(url).length + 21; // "&_djust_track_static="
@@ -144,12 +144,12 @@ function _streamParams() {
 
 // A mount reply's `stale_static`: reload when a stale asset was tracked with
 // dj-track-static="reload", otherwise dispatch djust:stale-assets.
-function _applyStaleStatic(stale) {
+function _applyStaleStatic(stale: any) {
     if (!Array.isArray(stale) || _djTrackStaticSnapshot === null) return;
     const reported = stale.filter(function (u) { return typeof u === 'string' && u; });
     if (!reported.length) return;
     let shouldReload = false;
-    _djTrackStaticSnapshot.forEach(function (url, el) {
+    _djTrackStaticSnapshot.forEach(function (url: string, el: HTMLElement) {
         if (reported.indexOf(_sentUrl(url)) !== -1 &&
             (el.getAttribute('dj-track-static') || '').trim() === 'reload') {
             shouldReload = true;

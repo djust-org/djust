@@ -51,7 +51,7 @@
     // Prefer the configured data-key attribute so heights survive
     // reorders; fall back to the index string for back-compat with lists
     // that don't mark items with a key.
-    function itemKey(state, node, idx) {
+    function itemKey(state: any, node: HTMLElement, idx: number) {
         if (state.keyAttr && node && node.nodeType === 1) {
             const k = node.getAttribute(state.keyAttr);
             if (k != null && k !== '') return 'k:' + k;
@@ -59,18 +59,18 @@
         return 'i:' + idx;
     }
 
-    function parseIntAttr(el, name, fallback) {
+    function parseIntAttr(el: HTMLElement, name: string, fallback: any) {
         const raw = el.getAttribute(name);
         if (raw == null || raw === '') return fallback;
         const n = parseInt(raw, 10);
         return Number.isFinite(n) && n >= 0 ? n : fallback;
     }
 
-    function hasBoolAttr(el, name) {
+    function hasBoolAttr(el: HTMLElement, name: string) {
         return el.hasAttribute(name);
     }
 
-    function setup(container) {
+    function setup(container: HTMLElement) {
         const fixedItemHeight = parseIntAttr(container, 'dj-virtual-item-height', 0);
         const variableMode = hasBoolAttr(container, 'dj-virtual-variable-height');
 
@@ -172,10 +172,10 @@
             visibleStart: 0,
             visibleEnd: 0,
             rafPending: false,
-            onScroll: null,
-            onResize: null,
-            resizeObserver: null,
-            itemObserver: null,                // variable mode: per-item RO
+            onScroll: null as any,
+            onResize: null as any,
+            resizeObserver: null as ResizeObserver | null,
+            itemObserver: null as ResizeObserver | null,                // variable mode: per-item RO
             nodeToIndex: new WeakMap(),        // variable mode: reverse lookup
         };
 
@@ -185,7 +185,7 @@
         container.addEventListener('scroll', state.onScroll, { passive: true });
         if (typeof ResizeObserver !== 'undefined') {
             state.resizeObserver = new ResizeObserver(state.onResize);
-            state.resizeObserver.observe(container);
+            state.resizeObserver!.observe(container);
 
             if (state.mode === 'variable') {
                 // Per-item observer: every item that scrolls into the window
@@ -207,7 +207,7 @@
                         }
                         if (!h) h = node.getBoundingClientRect().height;
                         h = Math.round(h);
-                        const cacheKey = itemKey(state, node, idx);
+                        const cacheKey = itemKey(state, node as HTMLElement, idx);
                         if (h > 0 && state.heights.get(cacheKey) !== h) {
                             state.heights.set(cacheKey, h);
                             dirty = true;
@@ -226,12 +226,12 @@
         render(state);
     }
 
-    function requestFrame(state) {
+    function requestFrame(state: any) {
         if (state.rafPending) return;
         state.rafPending = true;
         const raf = typeof requestAnimationFrame !== 'undefined'
             ? requestAnimationFrame
-            : (cb) => setTimeout(cb, 16);
+            : (cb: (...args: any[]) => any) => setTimeout(cb, 16);
         raf(() => {
             state.rafPending = false;
             render(state);
@@ -240,7 +240,7 @@
 
     // --- variable-mode geometry helpers --------------------------------------
 
-    function heightFor(state, idx) {
+    function heightFor(state: any, idx: number) {
         // eslint-disable-next-line security/detect-object-injection
         const node = state.items[idx];
         const cacheKey = itemKey(state, node, idx);
@@ -251,7 +251,7 @@
 
     // Build the prefix-sum offset array lazily. `offsets[i]` = sum of heights
     // for items [0..i). `offsets[total]` = virtual total height.
-    function ensureOffsets(state) {
+    function ensureOffsets(state: any) {
         if (state.offsets) return state.offsets;
         const total = state.items.length;
         const offsets = new Float64Array(total + 1);
@@ -268,7 +268,7 @@
     }
 
     // Binary search: first index whose offset + height > scrollTop.
-    function firstVisibleIndex(offsets, scrollTop, total) {
+    function firstVisibleIndex(offsets: number[], scrollTop: number, total: number) {
         if (scrollTop <= 0 || total === 0) return 0;
         let lo = 0;
         let hi = total;
@@ -280,7 +280,7 @@
         return Math.min(lo, Math.max(0, total - 1));
     }
 
-    function render(state) {
+    function render(state: any) {
         if (state.mode === 'variable') {
             renderVariable(state);
         } else {
@@ -288,7 +288,7 @@
         }
     }
 
-    function renderFixed(state) {
+    function renderFixed(state: any) {
         const { container, shell, spacer, itemHeight, overscan, items } = state;
         const total = items.length;
 
@@ -336,19 +336,19 @@
      * never taken out of the document: that would drop its focus, the text
      * being composed in it, and restart its iframe or video.
      */
-    function attachSlice(shell, rows) {
+    function attachSlice(shell: HTMLElement, rows: Node[]) {
         const wanted = new Set(rows);
         Array.from(shell.childNodes).forEach(node => {
             if (!wanted.has(node)) shell.removeChild(node);
         });
         let at = shell.firstChild;
-        rows.forEach(node => {
+        rows.forEach((node: Node) => {
             if (node === at) at = at.nextSibling;
             else shell.insertBefore(node, at);
         });
     }
 
-    function renderVariable(state) {
+    function renderVariable(state: any) {
         const { container, shell, spacer, overscan, items } = state;
         const total = items.length;
 
@@ -443,7 +443,7 @@
     // key (the container element) is unchanged across this, so the plain
     // "already tracked → skip" guard would leave it permanently
     // un-virtualized.
-    function structureIntact(container, state) {
+    function structureIntact(container: HTMLElement, state: any) {
         // #2033: a repurposed container (dj-virtual removed, its source-var
         // value changed, or the host view's dj-id changed across SPA nav) is
         // NEVER "intact" — the same-node reuse path must not treat it as still
@@ -470,7 +470,7 @@
     //     differs across an actual view swap).
     // getAttribute() returns null for a removed attribute, so the value/id
     // comparisons cover the "removed" case too.
-    function identityChanged(container, state) {
+    function identityChanged(container: HTMLElement, state: any) {
         return (
             container.getAttribute('dj-virtual') !== state.virtualValue ||
             container.getAttribute('dj-id') !== state.viewId
@@ -482,7 +482,7 @@
     // children with the authoritative list, so setup() can re-snapshot them
     // fresh. (teardownVirtualList, by contrast, restores the virtualized item
     // pool — that's the "dj-virtual attribute removed" case.)
-    function detachState(container, state) {
+    function detachState(container: HTMLElement, state: any) {
         container.removeEventListener('scroll', state.onScroll);
         if (state.resizeObserver) state.resizeObserver.disconnect();
         if (state.itemObserver) state.itemObserver.disconnect();
@@ -501,7 +501,7 @@
     // morph left as loose children (the new view) is preserved; if the
     // container still carries dj-virtual, the caller re-runs setup() to
     // re-virtualize the NEW content fresh.
-    function detachStaleState(container, state) {
+    function detachStaleState(container: HTMLElement, state: any) {
         detachState(container, state);
         if (state.shell && state.shell.parentNode === container) {
             container.removeChild(state.shell);
@@ -518,7 +518,7 @@
     // against what setup() captured. Containers that lost dj-virtual are NOT in
     // the [dj-virtual] selector reinitAfterDOMUpdate iterates, so this marker
     // scan is the ONLY path that reaps them.
-    function reapStaleVirtualLists(scope) {
+    function reapStaleVirtualLists(scope: Root) {
         if (!scope || !scope.querySelectorAll) return;
         scope.querySelectorAll('[data-dj-virtual-shell]').forEach((shell) => {
             const container = shell.parentNode;
@@ -527,8 +527,8 @@
             // Only reap containers we actually track whose shell is the one we
             // own (avoid touching a foreign/duplicated marker).
             if (!state || state.shell !== shell) return;
-            if (identityChanged(container, state)) {
-                detachStaleState(container, state);
+            if (identityChanged(container as HTMLElement, state)) {
+                detachStaleState(container as HTMLElement, state);
             }
         });
     }
@@ -542,7 +542,7 @@
     // mid-list server insert would land at the tail — strictly better than
     // leaking, and honestly noted in the guide). Returns whether anything was
     // absorbed.
-    function absorbLooseChildren(container, state) {
+    function absorbLooseChildren(container: HTMLElement, state: any) {
         // #2033: never merge content across an identity change. If the
         // container was repurposed for a different view/data-source, the
         // previous thread's rows and the new thread's rows must NOT land in one
@@ -576,7 +576,7 @@
         return true;
     }
 
-    function initVirtualLists(root) {
+    function initVirtualLists(root: Root) {
         const scope = root || document;
         // #2033: FIRST reap containers tracked in STATE that have lost
         // dj-virtual or changed view identity across SPA navigation. These are
@@ -588,11 +588,11 @@
         // re-virtualized fresh against the NEW content.
         reapStaleVirtualLists(scope);
         // Do not keep the lists of replaced pages alive.
-        TRACKED.forEach(container => { if (!container.isConnected) TRACKED.delete(container); });
+        TRACKED.forEach((container: any) => { if (!container.isConnected) TRACKED.delete(container); });
         const containers = scope.querySelectorAll
             ? scope.querySelectorAll('[dj-virtual]')
             : [];
-        containers.forEach(container => {
+        containers.forEach((container: HTMLElement) => {
             const state = STATE.get(container);
             if (!state) {
                 setup(container);
@@ -608,7 +608,7 @@
         });
     }
 
-    function refreshVirtualList(container) {
+    function refreshVirtualList(container: HTMLElement) {
         const state = STATE.get(container);
         if (!state) return;
 
@@ -678,7 +678,7 @@
         render(state);
     }
 
-    function teardownVirtualList(container) {
+    function teardownVirtualList(container: HTMLElement) {
         const state = STATE.get(container);
         if (!state) return;
         detachState(container, state);
@@ -725,7 +725,7 @@
      * @param {Element|null} [rootEl] - the root the patch resolved against
      * @returns {Element|null} the holding container, or null
      */
-    function findVirtualListHolding(djId, rootEl) {
+    function findVirtualListHolding(djId: string, rootEl: Element|null): Element|null {
         if (!djId) return null;
         const wanted = String(djId);
         const scope = rootEl || document;
@@ -733,7 +733,7 @@
         // querySelectorAll matches descendants only, so a root that IS the
         // virtual container would be missed (#2097 class).
         const containers =
-            scope !== document && scope.matches && scope.matches('[dj-virtual]')
+            scope !== document && (scope as HTMLElement).matches && (scope as HTMLElement).matches('[dj-virtual]')
                 ? [scope].concat(Array.prototype.slice.call(descendants))
                 : descendants;
         for (let ci = 0; ci < containers.length; ci++) {
@@ -747,7 +747,7 @@
                 // Only a DETACHED item explains a patch miss. An item still in
                 // the document was resolvable, so the miss has another cause
                 // and blaming dj-virtual would be a false positive.
-                if (!document.contains(node)) return container;
+                if (!document.contains(node)) return container as Element;
             }
         }
         return null;
@@ -759,7 +759,7 @@
      * tell "this target is virtualised" from "this is an ordinary element",
      * and for diagnosis (#2017).
      */
-    function virtualPoolSize(container) {
+    function virtualPoolSize(container: HTMLElement) {
         const state = container && STATE.get(container);
         return state && state.items ? state.items.length : null;
     }
@@ -777,7 +777,7 @@
      * @param {number} at - 0 to prepend, -1 (default) to append
      * @returns {boolean} true if handled (container is a virtual list)
      */
-    function virtualInsert(container, nodes, at) {
+    function virtualInsert(container: Element, nodes: Node[], at: number): boolean {
         const state = STATE.get(container);
         if (!state || !state.items) return false;
         if (at === 0) {
@@ -795,7 +795,7 @@
      *
      * @returns {boolean} true if handled
      */
-    function virtualPrune(container, limit, edge) {
+    function virtualPrune(container: HTMLElement, limit: number, edge: string): boolean {
         const state = STATE.get(container);
         if (!state || !state.items) return false;
         const keep = Math.max(0, limit);
@@ -840,7 +840,7 @@
      * reads, so both are checked. Missing either would make every keyed op
      * silently miss on a list that uses the other spelling.
      */
-    function patchKeyOf(state, node) {
+    function patchKeyOf(state: any, node: HTMLElement) {
         if (!node || node.nodeType !== 1) return null;
         return (
             node.getAttribute(state.keyAttr) ||
@@ -849,7 +849,7 @@
         );
     }
 
-    function indexOfKey(state, key) {
+    function indexOfKey(state: any, key: string) {
         if (key == null) return -1;
         // `.entries()` rather than an index loop: `state.items[i]` reads as an
         // object-injection sink to eslint even though `i` is a bounded loop
@@ -869,7 +869,7 @@
      * placed — so a miss means the anchor was legitimately dropped, not that
      * the position is unknown.
      */
-    function insertionIndex(state, beforeKey) {
+    function insertionIndex(state: any, beforeKey: string | null) {
         if (beforeKey == null) return state.items.length;
         const at = indexOfKey(state, beforeKey);
         if (at === -1) {
@@ -898,7 +898,7 @@
      * @returns {boolean} true if this container is a virtual list and the op
      *   was applied; false if the caller should fall back.
      */
-    function virtualKeyedOp(container, op, insertNode) {
+    function virtualKeyedOp(container: HTMLElement, op: any, insertNode: () => Node | null): boolean {
         const state = STATE.get(container);
         if (!state || !state.items) return false;
 
@@ -939,7 +939,7 @@
      * key, and mutating a detached node is fine, the change appears when it
      * scrolls back into the window.
      */
-    function virtualNodeForKey(container, key) {
+    function virtualNodeForKey(container: HTMLElement, key: string) {
         const state = STATE.get(container);
         if (!state || !state.items) return null;
         const at = indexOfKey(state, key);
@@ -965,7 +965,7 @@
      * (`*target = node.clone()`), so the two halves of the op disagreed and 26
      * green Rust binaries could not see it.
      */
-    function virtualReplaceByKey(container, key, newNode) {
+    function virtualReplaceByKey(container: HTMLElement, key: string, newNode: Node) {
         const state = STATE.get(container);
         if (!state || !state.items) return false;
         const at = indexOfKey(state, key);
@@ -990,7 +990,7 @@
         const touched = DIRTY.size;
         try {
             DIRTY.forEach(function (container) {
-                const state = STATE.get(container);
+                const state = STATE.get(container as HTMLElement);
                 if (state && state.items) render(state);
             });
         } finally {
@@ -1002,7 +1002,7 @@
     }
 
     /** Force the next render() to re-slice rather than reuse the window. */
-    function invalidateWindow(state) {
+    function invalidateWindow(state: any) {
         state.visibleStart = -1;
         state.visibleEnd = -1;
         if (state.mode === 'variable') {
@@ -1012,7 +1012,7 @@
 
     window.djust = window.djust || {};
     window.djust._virtualPoolSize = virtualPoolSize;
-    window.djust._virtualPoolItems = function (container) {
+    window.djust._virtualPoolItems = function (container: HTMLElement) {
         const state = STATE.get(container);
         return state && state.items ? state.items.slice() : null;
     };

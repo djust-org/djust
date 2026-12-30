@@ -17,7 +17,7 @@
 //     stylesheets or scripts, add them to the original layout's <head>.
 //   - Dispatches djust:layout-changed on document for app-level hooks.
 
-function _findRoot(scope) {
+function _findRoot(scope: Root) {
     // Sticky LiveViews (Phase B): exclude [dj-sticky-root] wrappers so
     // a sticky child embedded via {% live_render ... sticky=True %}
     // does not masquerade as the layout root. Sticky subtrees carry
@@ -29,7 +29,7 @@ function _findRoot(scope) {
     );
 }
 
-function _applyLayout(payload) {
+function _applyLayout(payload: Params) {
     const html = payload && payload.html;
     if (!html || typeof html !== 'string') {
         if (globalThis.djustDebug) console.warn('[djust:layout] empty html payload; ignoring');
@@ -55,7 +55,7 @@ function _applyLayout(payload) {
     // in place of the new layout's root-shaped placeholder. This
     // preserves every inner DOM node, including focused elements and
     // third-party-widget references.
-    newRoot.parentNode.replaceChild(currentRoot, newRoot);
+    newRoot.parentNode!.replaceChild(currentRoot, newRoot);
     // Swap the live body with the reconstructed body. document.body
     // adoption is automatic across DOMParser documents in modern
     // browsers.

@@ -22,7 +22,7 @@
     // LAST-scanned node wins so the map size matches DOM reality.
     const _activities = new Map();
 
-    function _isHidden(node) {
+    function _isHidden(node: HTMLElement) {
         // Treat explicit ``hidden`` attribute OR computed display:none as
         // hidden. The attribute is the primary signal (that's what the
         // template tag emits); the computed check is defensive for apps
@@ -30,7 +30,7 @@
         if (!node || node.nodeType !== 1) return false;
         if (node.hasAttribute('hidden')) return true;
         try {
-            const cs = node.ownerDocument.defaultView.getComputedStyle(node);
+            const cs = node.ownerDocument.defaultView!.getComputedStyle(node);
             if (cs && cs.display === 'none') return true;
         } catch (_) {
             // getComputedStyle can throw in exotic environments — fall
@@ -39,7 +39,7 @@
         return false;
     }
 
-    function _scan(root) {
+    function _scan(root: Root) {
         const scope = root || document;
         const nodes = scope.querySelectorAll
             ? scope.querySelectorAll('[data-djust-activity]')
@@ -63,7 +63,7 @@
         return _activities;
     }
 
-    function activityVisible(name) {
+    function activityVisible(name: string) {
         // Accept a falsy ``name`` as "no activity context" — behave
         // identically to an unknown name (defaults to visible so callers
         // don't suppress legitimate events against a typo).
@@ -73,7 +73,7 @@
         return entry.visible !== false;
     }
 
-    function _dispatchShown(name, node) {
+    function _dispatchShown(name: string, node: Node) {
         try {
             const ev = new CustomEvent('djust:activity-shown', {
                 bubbles: true,
@@ -93,7 +93,7 @@
     // flips on nodes carrying ``data-djust-activity``. attributeOldValue
     // lets us distinguish a hidden→visible flip (dispatch) from a
     // visible→hidden flip (state update only, no event).
-    let _observer = null;
+    let _observer: MutationObserver | null = null;
 
     function _installObserver() {
         if (_observer || typeof MutationObserver === 'undefined') return;
@@ -101,15 +101,15 @@
             for (const m of mutations) {
                 if (m.type !== 'attributes' || m.attributeName !== 'hidden') continue;
                 const node = m.target;
-                if (!node || !node.getAttribute) continue;
-                const name = node.getAttribute('data-djust-activity');
+                if (!node || !(node as HTMLElement).getAttribute) continue;
+                const name = (node as HTMLElement).getAttribute('data-djust-activity');
                 if (!name) continue;
                 const wasHidden = m.oldValue !== null; // oldValue === null iff attr was absent
-                const isHidden = node.hasAttribute('hidden');
+                const isHidden = (node as HTMLElement).hasAttribute('hidden');
                 const entry = _activities.get(name) || {
                     node: node,
                     visible: true,
-                    eager: node.getAttribute('data-djust-eager') === 'true',
+                    eager: (node as HTMLElement).getAttribute('data-djust-eager') === 'true',
                 };
                 entry.node = node;
                 entry.visible = !isHidden;

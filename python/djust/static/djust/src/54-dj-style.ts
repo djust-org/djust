@@ -56,12 +56,12 @@ const _DJ_STYLE_KIND = new Map([
     ['--dj-masonry-gap', _DJ_LEN],
 ]);
 
-function _djStyleOk(prop, value) {
+function _djStyleOk(prop: string, value: any) {
     const kind = _DJ_STYLE_KIND.get(prop);
     return !_DJ_STYLE_DENY.test(value) && (!kind || kind.test(value.trim()));
 }
 
-const _DJ_CSS_RULES = {
+const _DJ_CSS_RULES: Params = {
     skeleton: [
         '@keyframes djust-skeleton-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}',
         ':where(.djust-skeleton){display:inline-block;background:linear-gradient(90deg,#e5e7eb 25%,#f3f4f6 50%,#e5e7eb 75%);' +
@@ -74,9 +74,9 @@ const _DJ_CSS_RULES = {
     shimmer: ['@keyframes shimmer{0%{background-position:-100% 0}100%{background-position:100% 0}}'],
 };
 const _djCssDone = new Set();
-let _djCssSheet = null;
+let _djCssSheet: any = null;
 
-function _djCss(name) {
+function _djCss(name: string) {
     if (_djCssDone.has(name) || !Object.prototype.hasOwnProperty.call(_DJ_CSS_RULES, name)) return;
     _djCssDone.add(name);
     if (!_djCssSheet) {
@@ -89,7 +89,7 @@ function _djCss(name) {
         }
     }
     // eslint-disable-next-line security/detect-object-injection
-    _DJ_CSS_RULES[name].forEach(function (rule) {
+    _DJ_CSS_RULES[name].forEach(function (rule: any) {
         try { _djCssSheet.insertRule(rule, _djCssSheet.cssRules.length); } catch (_e) { /* unsupported rule */ }
     });
 }
@@ -98,7 +98,7 @@ function _djCss(name) {
 // `style` records are its own (anything else is handled).
 let _djWrote = new Set();
 
-function _djStyleSet(el, attr, onlyMissing) {
+function _djStyleSet(el: HTMLElement, attr: string, onlyMissing: boolean) {
     const prop = attr.slice(14);
     const value = el.getAttribute(attr);
     _djWrote.add(el);
@@ -106,7 +106,7 @@ function _djStyleSet(el, attr, onlyMissing) {
     else if (!onlyMissing || !el.style.getPropertyValue(prop)) el.style.setProperty(prop, value);
 }
 
-function _djStyleApply(el, onlyMissing) {
+function _djStyleApply(el: HTMLElement, onlyMissing: boolean) {
     const attrs = el.attributes;
     for (let i = 0; i < attrs.length; i++) {
         // eslint-disable-next-line security/detect-object-injection
@@ -114,10 +114,10 @@ function _djStyleApply(el, onlyMissing) {
     }
 }
 
-function _djStyleScan(root) {
+function _djStyleScan(root: Root) {
     if (root.nodeType !== 1) return;
     const found = Array.from(root.querySelectorAll(_DJ_STYLE_SEL));
-    if (root.matches(_DJ_STYLE_SEL)) found.push(root);
+    if ((root as HTMLElement).matches(_DJ_STYLE_SEL)) found.push(root as HTMLElement);
     found.forEach(function (el) {
         _djStyleApply(el, false);
         const css = el.getAttribute('data-dj-css');
@@ -125,11 +125,11 @@ function _djStyleScan(root) {
     });
 }
 
-function _djStyleHandle(mutations) {
+function _djStyleHandle(mutations: any) {
     // A record that adds many nodes (an `innerHTML` swap) is one scan of
     // its parent, not one per node.
     const parents = new Set();
-    mutations.forEach(function (m) {
+    mutations.forEach(function (m: any) {
         if (m.type === 'childList') {
             if (m.addedNodes.length > 8) parents.add(m.target);
             else m.addedNodes.forEach(_djStyleScan);
@@ -142,7 +142,7 @@ function _djStyleHandle(mutations) {
             _djStyleSet(m.target, m.attributeName, false);
         }
     });
-    parents.forEach(_djStyleScan);
+    parents.forEach(_djStyleScan as (root: any) => void);
 }
 
 function _installDjStyleObserver() {

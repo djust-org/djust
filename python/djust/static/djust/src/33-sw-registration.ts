@@ -133,7 +133,7 @@
     // Reconnection bridge client half
     // -----------------------------------------------------------------
 
-    function _waitForWs(callback, attempts) {
+    function _waitForWs(callback: (...args: any[]) => any, attempts?: number) {
         attempts = attempts == null ? 50 : attempts;
         const ws = globalThis.djust && globalThis.djust.ws;
         if (ws) {
@@ -159,7 +159,7 @@
         };
         globalThis.djust._reconnectBridge = bridge;
 
-        _waitForWs(function (ws) {
+        _waitForWs(function (ws: any) {
             // Monkey-patch sendMessage so that when the WS is not OPEN the
             // serialized payload is handed to the SW instead of dropped.
             // Skip the patch when the active transport is SSE: SSE's
@@ -172,7 +172,7 @@
             ws._djustBridgePatched = true;
 
             const originalSend = ws.sendMessage.bind(ws);
-            ws.sendMessage = function (data) {
+            ws.sendMessage = function (data: ServerFrame) {
                 const OPEN = (typeof WebSocket !== 'undefined') ? WebSocket.OPEN : 1;
                 const state = ws.ws && ws.ws.readyState;
                 if (state !== OPEN) {
@@ -180,7 +180,7 @@
                     // sendMessage, so a mount verb names the protocol here, as
                     // sendMessage would; without it the server answers the
                     // replay with a protocol reload (4409, #3658).
-                    if (data && _BRIDGE_PROTOCOL_VERBS.indexOf(data.type) !== -1) {
+                    if (data && _BRIDGE_PROTOCOL_VERBS.indexOf(data.type!) !== -1) {
                         data = Object.assign({}, data, { protocol: globalThis.djust.PROTOCOL });
                     }
                     let payload;
@@ -255,10 +255,10 @@
 
     // Map requestId -> resolve() function. Populated by lookupVdom /
     // lookupState; drained by the SW-message listener below.
-    const _pendingLookups = {};
+    const _pendingLookups: Params = {};
     let _requestIdCounter = 0;
 
-    function _nextRequestId(prefix) {
+    function _nextRequestId(prefix: string) {
         _requestIdCounter += 1;
         return (prefix || 'rq') + '-' + _requestIdCounter + '-' + Date.now().toString(36);
     }
@@ -273,7 +273,7 @@
     // share an entry. Origin and fragment are dropped. Every bridge function
     // below normalizes through here, so callers may pass a path, a
     // path+query or an absolute same-origin URL.
-    function cacheKey(url) {
+    function cacheKey(url: string) {
         if (typeof url !== 'string' || !url) return url;
         try {
             const parsed = new URL(url, window.location.href);
@@ -299,7 +299,7 @@
         return true;
     }
 
-    function syncIdentity(marker) {
+    function syncIdentity(marker: Comment) {
         const current = typeof marker === 'string' && marker ? marker : null;
         let stored;
         try {
@@ -326,7 +326,7 @@
     // identity marker is compared before anything from this mount is cached,
     // so a changed or vanished identity clears the previous identity's caches
     // first. Both transports call this for every frame.
-    function applyMountMetadata(data) {
+    function applyMountMetadata(data: ServerFrame) {
         if (!data || data.type !== 'mount') return;
         if (typeof data.state_snapshot_max_age === 'number' && data.state_snapshot_max_age > 0) {
             globalThis.djust._stateSnapshotMaxAge = data.state_snapshot_max_age;
@@ -396,7 +396,7 @@
         });
     }
 
-    function cacheVdom(url, html, version) {
+    function cacheVdom(url: string, html: string, version: number) {
         const ctrl = _swController();
         if (!ctrl) return;
         ctrl.postMessage({
@@ -408,7 +408,7 @@
         });
     }
 
-    function lookupVdom(url) {
+    function lookupVdom(url: string) {
         return new Promise(function (resolve) {
             const ctrl = _vdomReplies && _swController();
             if (!ctrl) {
@@ -417,7 +417,7 @@
             }
             const rid = _nextRequestId('vdom');
             // eslint-disable-next-line security/detect-object-injection
-            _pendingLookups[rid] = function (reply) { resolve(reply); };
+            _pendingLookups[rid] = function (reply: any) { resolve(reply); };
             ctrl.postMessage({
                 type: 'VDOM_CACHE_LOOKUP',
                 requestId: rid,
@@ -435,7 +435,7 @@
         });
     }
 
-    function captureState(url, viewSlug, stateJson) {
+    function captureState(url: string, viewSlug: string, stateJson: string) {
         const ctrl = _swController();
         if (!ctrl) return;
         // Clamp payload at 64 KB — defense-in-depth against accidental
@@ -456,12 +456,12 @@
         });
     }
 
-    function forgetState(url) {
+    function forgetState(url: string) {
         const ctrl = _swController();
         if (ctrl) ctrl.postMessage({ type: 'STATE_SNAPSHOT_FORGET', url: cacheKey(url) });
     }
 
-    function lookupState(url) {
+    function lookupState(url: string) {
         return new Promise(function (resolve) {
             const ctrl = _stateReplies && _swController();
             if (!ctrl) {
@@ -470,7 +470,7 @@
             }
             const rid = _nextRequestId('state');
             // eslint-disable-next-line security/detect-object-injection
-            _pendingLookups[rid] = function (reply) { resolve(reply); };
+            _pendingLookups[rid] = function (reply: any) { resolve(reply); };
             ctrl.postMessage({
                 type: 'STATE_SNAPSHOT_LOOKUP',
                 requestId: rid,
@@ -496,13 +496,13 @@
     // common init pattern (theme switch, settings toggle, dev-mode reload)
     // and without this guard each call adds another drain listener and
     // another sendMessage wrapper, causing buffered replays to double.
-    let _registerPromise = null;
+    let _registerPromise: Promise<any> | null = null;
     let _bridgeInitialized = false;
     let _shellInitialized = false;
     let _vdomCacheInitialized = false;
     let _stateSnapshotInitialized = false;
 
-    globalThis.djust.registerServiceWorker = function (options) {
+    globalThis.djust.registerServiceWorker = function (options: Params) {
         options = options || {};
         if (_registerPromise) {
             if (globalThis.djustDebug) {

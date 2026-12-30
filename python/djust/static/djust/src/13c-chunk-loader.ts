@@ -70,7 +70,7 @@
 // 'core' / 'full' by the time djustInit() runs. Undefined (src modules
 // concatenated by hand, as some tests do) behaves as the full bundle.
 
-const _DJUST_CHUNK_SELECTORS = {
+const _DJUST_CHUNK_SELECTORS: Params = {
     'uploads': '[dj-upload],[dj-upload-drop]',
     'virtual-list': '[dj-virtual]',
     'cursor-overlay': '[dj-hook="CursorOverlay"]',
@@ -112,7 +112,7 @@ function _djustSwControlled() {
 
 // Chunks a page needs for a reason other than an element: checked at every
 // scan (init, TurboNav swap, patch), whatever the scanned subtree.
-const _DJUST_CHUNK_PAGE_TRIGGERS = {
+const _DJUST_CHUNK_PAGE_TRIGGERS: Params = {
     'service-worker': _djustSwControlled,
     // The hover layer of 22-prefetch.js posts to the controlling worker.
     'prefetch': _djustSwControlled,
@@ -125,21 +125,21 @@ const _DJUST_CHUNK_PAGE_TRIGGERS = {
     },
 };
 
-function _djustIsChunkName(name) {
+function _djustIsChunkName(name: string) {
     return Object.prototype.hasOwnProperty.call(_DJUST_CHUNK_READY, name);
 }
 
 // Captured while this bundle executes; null when it was evaluated, not loaded.
 const _djustClientScript = document.currentScript || null;
-const _djustChunkLoaded = {};
-const _djustChunkPromises = {};
+const _djustChunkLoaded: Params = {};
+const _djustChunkPromises: Params = {};
 // A chunk that failed (error or timeout) is not requested again by the
 // page scans, and its failure is reported once.
-const _djustChunkFailed = {};
+const _djustChunkFailed: Params = {};
 // A request that neither loads nor errors must not hold back init for good.
 const _DJUST_CHUNK_TIMEOUT_MS = 10000;
 
-function _djustReportChunkFailure(name, err) {
+function _djustReportChunkFailure(name: string, err: any) {
     // eslint-disable-next-line security/detect-object-injection
     if (_djustChunkFailed[name]) return;
     // eslint-disable-next-line security/detect-object-injection
@@ -160,7 +160,7 @@ function _djustClientNonce() {
 // A chunk URL from data-djust-chunks loads only from the origin that served
 // the client script itself (static() may point at a CDN), over http(s).
 // Anything else resolves to null and the chunk is reported as unloadable.
-function _djustSameOriginScriptUrl(url, own) {
+function _djustSameOriginScriptUrl(url: string, own: any) {
     try {
         const base = own.src || window.location.href;
         const resolved = new URL(url, base);
@@ -175,7 +175,7 @@ function _djustSameOriginScriptUrl(url, own) {
     return null;
 }
 
-function _djustChunkUrl(name) {
+function _djustChunkUrl(name: string) {
     const own = _djustClientScript ||
         document.querySelector('script[src*="djust/client-core"]');
     if (!own) return null;
@@ -193,17 +193,17 @@ function _djustChunkUrl(name) {
             if (globalThis.djustDebug) console.log('[djust] unreadable data-djust-chunks', _e);
         }
     }
-    if (!own.src) return null;
-    const minified = /\.min\.[^/]*$/.test(new URL(own.src).pathname);
-    return new URL('chunks/' + name + (minified ? '.min.js' : '.js'), own.src).href;
+    if (!(own as HTMLScriptElement).src) return null;
+    const minified = /\.min\.[^/]*$/.test(new URL((own as HTMLScriptElement).src).pathname);
+    return new URL('chunks/' + name + (minified ? '.min.js' : '.js'), (own as HTMLScriptElement).src).href;
 }
 
 function _djustIsCoreBundle() {
     return window.djust._clientBundle === 'core';
 }
 
-function _djustLoadScript(url, name, kind) {
-    return new Promise(function (resolve, reject) {
+function _djustLoadScript(url: string, name: string, kind: string) {
+    return new Promise<void>(function (resolve, reject) {
         const timeoutMs = window.djust._chunkLoadTimeoutMs || _DJUST_CHUNK_TIMEOUT_MS;
         const script = document.createElement('script');
         const timer = setTimeout(function () {
@@ -227,7 +227,7 @@ function _djustLoadScript(url, name, kind) {
 
 // Resolve only configured static assets, from the trusted executing client
 // tag. The widget markup supplies a registry key, never a script URL.
-function _djustLoadWidgetAsset(name) {
+function _djustLoadWidgetAsset(name: string) {
     const own = _djustClientScript;
     const raw = own?.getAttribute('data-djust-widget-assets');
     let url = null;
@@ -249,7 +249,7 @@ function _djustLoadWidgetAsset(name) {
  * when it is already loaded or when the full bundle is running.
  * Public as `djust.loadClientChunk(name)`.
  */
-function loadClientChunk(name) {
+function loadClientChunk(name: string) {
     if (!_djustIsChunkName(name)) {
         return Promise.reject(new Error('[djust] unknown client chunk: ' + name));
     }
@@ -274,7 +274,7 @@ function loadClientChunk(name) {
 }
 
 /** Names of the chunks `root` needs that are not loaded yet (core bundle only). */
-function _djustNeededChunks(root, changes) {
+function _djustNeededChunks(root: Root, changes?: ChangeSet) {
     if (!_djustIsCoreBundle()) return [];
     const scope = root || document;
     const needed = [];
@@ -283,9 +283,9 @@ function _djustNeededChunks(root, changes) {
         return !_djustChunkLoaded[name] && !_djustChunkFailed[name];
     });
     // #4001: after a patch, only what it inserted or re-attributed.
-    const matches = function (selector) {
+    const matches = function (selector: string) {
         return changes ? _changedMatches(changes, selector).length > 0
-            : !!((scope.matches && scope.matches(selector)) ||
+            : !!(((scope as HTMLElement).matches && (scope as HTMLElement).matches(selector)) ||
                 (scope.querySelector && scope.querySelector(selector)));
     };
     // One pass over the scanned elements for every pending selector; only a
@@ -314,7 +314,7 @@ function _djustNeededChunks(root, changes) {
  * they load. A chunk that fails to load is reported and `fn` still runs, so
  * the rest of the page works.
  */
-function _djustWithChunks(root, fn) {
+function _djustWithChunks(root: Root, fn: (...args: any[]) => any) {
     const needed = _djustNeededChunks(root);
     if (needed.length === 0) {
         fn();
@@ -322,7 +322,7 @@ function _djustWithChunks(root, fn) {
     }
     if (globalThis.djustDebug) console.log('[djust] loading client chunks:', needed.join(', '));
     Promise.all(needed.map(function (name) {
-        return loadClientChunk(name).catch(function (err) {
+        return loadClientChunk(name).catch(function (err: any) {
             _djustReportChunkFailure(name, err);
         });
     })).then(function () {
@@ -338,11 +338,11 @@ function _djustWithChunks(root, fn) {
 // _chunkReady() replays what the stub recorded.
 // ---------------------------------------------------------------------------
 
-let _djustUploadConfigs;
+let _djustUploadConfigs: any;
 let _djustUploadsBindWanted = false;
-let _djustSwMountData = null;
+let _djustSwMountData: any = null;
 
-function _djustForwardAfterLoad(chunk, getTarget, method) {
+function _djustForwardAfterLoad(chunk: string, getTarget: () => any, method: string): (...args: any[]) => Promise<any> {
     return function () {
         const args = arguments;
         return loadClientChunk(chunk).then(function () {
@@ -358,8 +358,8 @@ function _djustForwardAfterLoad(chunk, getTarget, method) {
     };
 }
 
-function _djustBackgroundLoad(chunk) {
-    loadClientChunk(chunk).catch(function (err) {
+function _djustBackgroundLoad(chunk: string) {
+    loadClientChunk(chunk).catch(function (err: any) {
         _djustReportChunkFailure(chunk, err);
         _djustFlushHeldPushEvents(chunk);
     });
@@ -371,28 +371,28 @@ function _djustBackgroundLoad(chunk) {
  * rendered by a patch or live_redirect). Each chunk's ready handler then runs
  * its init over the document. Called from reinitAfterDOMUpdate().
  */
-function _djustLoadChunksFor(scope, changes) {
+function _djustLoadChunksFor(scope: Root, changes: ChangeSet) {
     for (const name of _djustNeededChunks(scope, changes)) _djustBackgroundLoad(name);
 }
 
 // Push events whose handler lives in a lazy chunk (uploads, djust:exec,
 // djust:draft-clear, djust:trigger-submit) are held while that chunk loads
 // and dispatched once it has run so its listener sees them.
-const _djustHeldPushEvents = {
+const _djustHeldPushEvents: Params = {
     'uploads': [],
     'js-commands': [],
     'drafts': [],
     'form-polish': [],
 };
 
-function _djustDispatchPushEventNow(event, payload) {
+function _djustDispatchPushEventNow(event: string, payload: Params) {
     window.dispatchEvent(new CustomEvent('djust:push_event', {
         detail: { event: event, payload: payload }
     }));
     dispatchPushEventToHooks(event, payload);
 }
 
-function _djustHeldChunkForPushEvent(event) {
+function _djustHeldChunkForPushEvent(event: string) {
     if (typeof event !== 'string') return null;
     if (event.indexOf('upload') !== -1 &&
         window.djust.uploads && window.djust.uploads._djustStub &&
@@ -412,7 +412,7 @@ function _djustHeldChunkForPushEvent(event) {
     return null;
 }
 
-function _djustDispatchPushEvent(event, payload) {
+function _djustDispatchPushEvent(event: string, payload: Params) {
     const chunk = _djustHeldChunkForPushEvent(event);
     if (chunk) {
         // eslint-disable-next-line security/detect-object-injection
@@ -423,7 +423,7 @@ function _djustDispatchPushEvent(event, payload) {
     _djustDispatchPushEventNow(event, payload);
 }
 
-function _djustFlushHeldPushEvents(chunk) {
+function _djustFlushHeldPushEvents(chunk: string) {
     if (!Object.prototype.hasOwnProperty.call(_djustHeldPushEvents, chunk)) return;
     // eslint-disable-next-line security/detect-object-injection
     const held = _djustHeldPushEvents[chunk].splice(0);
@@ -436,7 +436,7 @@ if (!window.djust.uploads) {
         _djustStub: true,
         // A mount that declares uploads needs the chunk even when its inputs
         // arrive later; the configs are replayed when it runs.
-        setConfigs: function (configs) {
+        setConfigs: function (configs: Params) {
             _djustUploadConfigs = configs;
             if (configs && Object.keys(configs).length > 0) _djustBackgroundLoad('uploads');
         },
@@ -462,7 +462,7 @@ if (!window.djust._sw) {
     // Core calls only applyMountMetadata unguarded; the rest it type-checks.
     window.djust._sw = {
         _djustStub: true,
-        applyMountMetadata: function (data) {
+        applyMountMetadata: function (data: ServerFrame) {
             if (data && data.type === 'mount') _djustSwMountData = data;
         },
     };
@@ -476,7 +476,7 @@ if (!window.djust.resetViewport) window.djust.resetViewport = function () {};
 if (!window.djust.teardownInfiniteScroll) window.djust.teardownInfiniteScroll = function () {};
 
 // #4519: lazy stubs for the remaining chunked modules.
-function _djustParseCommandValue(value) {
+function _djustParseCommandValue(value: any) {
     if (typeof value !== 'string') return null;
     const t = value.trim();
     if (!t.startsWith('[[')) return null;
@@ -486,32 +486,32 @@ function _djustParseCommandValue(value) {
     } catch (_e) { return null; }
 }
 
-const _djustPendingCommands = [];
+const _djustPendingCommands: any[] = [];
 if (!window.djust.js) {
-    const mkChain = function (ops) {
-        const add = function (op, args) { return mkChain(ops.concat([[op, args || {}]])); };
-        const target = function (op, sel, opt) {
+    const mkChain = function (ops: any[]) {
+        const add = function (op: any, args: Params): any { return mkChain(ops.concat([[op, args || {}]])); };
+        const target = function (op: any, sel: string, opt: Params) {
             const a = Object.assign({}, opt || {});
             if (sel) a.to = sel;
             return add(op, a);
         };
         return {
             ops: ops,
-            show: function (s, o) { return target('show', s, o); },
-            hide: function (s, o) { return target('hide', s, o); },
-            toggle: function (s, o) { return target('toggle', s, o); },
-            addClass: function (n, o) { return add('add_class', Object.assign({ names: n }, o || {})); },
-            removeClass: function (n, o) { return add('remove_class', Object.assign({ names: n }, o || {})); },
-            transition: function (n, o) { return add('transition', Object.assign({ names: n, time: 200 }, o || {})); },
-            setAttr: function (n, v, o) { return add('set_attr', Object.assign({ attr: [n, v] }, o || {})); },
-            removeAttr: function (n, o) { return add('remove_attr', Object.assign({ attr: n }, o || {})); },
-            focus: function (s, o) { return target('focus', s, o); },
-            dispatch: function (ev, o) { return add('dispatch', Object.assign({ event: ev, bubbles: true }, o || {})); },
-            push: function (ev, o) { return add('push', Object.assign({ event: ev }, o || {})); },
-            ext: function (n, o) { return add('ext.' + n, Object.assign({}, o || {})); },
-            setLocal: function (k, v, o) { return add('set_local', Object.assign({ key: k, value: v }, o || {})); },
-            toggleLocal: function (k, o) { return add('toggle_local', Object.assign({ key: k }, o || {})); },
-            exec: function (el) {
+            show: function (s: any, o: any) { return target('show', s, o); },
+            hide: function (s: any, o: any) { return target('hide', s, o); },
+            toggle: function (s: any, o: any) { return target('toggle', s, o); },
+            addClass: function (n: any, o: any) { return add('add_class', Object.assign({ names: n }, o || {})); },
+            removeClass: function (n: any, o: any) { return add('remove_class', Object.assign({ names: n }, o || {})); },
+            transition: function (n: any, o: any) { return add('transition', Object.assign({ names: n, time: 200 }, o || {})); },
+            setAttr: function (n: any, v: any, o: any) { return add('set_attr', Object.assign({ attr: [n, v] }, o || {})); },
+            removeAttr: function (n: any, o: any) { return add('remove_attr', Object.assign({ attr: n }, o || {})); },
+            focus: function (s: any, o: any) { return target('focus', s, o); },
+            dispatch: function (ev: string, o: any) { return add('dispatch', Object.assign({ event: ev, bubbles: true }, o || {})); },
+            push: function (ev: string, o: any) { return add('push', Object.assign({ event: ev }, o || {})); },
+            ext: function (n: any, o: any) { return add('ext.' + n, Object.assign({}, o || {})); },
+            setLocal: function (k: any, v: any, o: any) { return add('set_local', Object.assign({ key: k, value: v }, o || {})); },
+            toggleLocal: function (k: any, o: any) { return add('toggle_local', Object.assign({ key: k }, o || {})); },
+            exec: function (el: HTMLElement) {
                 return loadClientChunk('js-commands').then(function () {
                     return window.djust.js._executeOps(ops, el || document.body);
                 });
@@ -526,7 +526,7 @@ if (!window.djust.js) {
         chain: function () { return mkChain([]); },
         _parseCommandValue: _djustParseCommandValue,
         _executeOps: runOps,
-        _tryExecuteAttribute: function (val, el) {
+        _tryExecuteAttribute: function (val: any, el: HTMLElement) {
             const ops = _djustParseCommandValue(val);
             return ops ? runOps(ops, el).then(function () { return true; }) : Promise.resolve(false);
         },
@@ -539,27 +539,27 @@ if (!window.djust.js) {
 if (!window.djust.commands) {
     window.djust.commands = {
         _djustStub: true,
-        register: function (name, fn) {
+        register: function (name: string, fn: (...args: any[]) => any) {
             _djustPendingCommands.push([name, fn]);
             _djustBackgroundLoad('js-commands');
         },
     };
 }
 
-const _djustPendingWidgets = [];
+const _djustPendingWidgets: any[] = [];
 if (!window.djust.widgets) {
     window.djust.widgets = {
         _djustStub: true,
-        register: function (name, adapter) {
+        register: function (name: string, adapter: any) {
             _djustPendingWidgets.push([name, adapter]);
             _djustBackgroundLoad('widgets');
         },
     };
 }
 
-const _djustHeldStreamFrames = [];
+const _djustHeldStreamFrames: any[] = [];
 if (!window.djust.handleStreamMessage) {
-    const streamStub = function (data) {
+    const streamStub = function (data: ServerFrame) {
         _djustHeldStreamFrames.push(data);
         _djustBackgroundLoad('streaming');
     };
@@ -599,11 +599,11 @@ if (!window.djust.flash) {
     const fwdShow = _djustForwardAfterLoad('flash', getFlash, 'show');
     window.djust.flash = {
         _djustStub: true,
-        handleFlash: function (data) {
+        handleFlash: function (data: ServerFrame) {
             if (!document.getElementById('dj-flash-container')) return;
             return fwdHandle(data);
         },
-        show: function (level, msg) {
+        show: function (level: string, msg: string) {
             if (!document.getElementById('dj-flash-container')) return;
             return fwdShow(level, msg);
         },
@@ -626,13 +626,13 @@ if (!window.djust.djLayout) {
 // htmx can swap a lazy or previously hydrated view onto a page that had none.
 document.addEventListener('htmx:load', function (event) {
     if (!window.djustInitialized || !_djustIsCoreBundle() || window.djust.lazyHydration) return;
-    const elt = event && event.detail && event.detail.elt;
+    const elt = event && (event as CustomEvent).detail && (event as CustomEvent).detail.elt;
     if (!elt || typeof elt.querySelector !== 'function') return;
     const sel = '[dj-view][dj-lazy],[dj-view][data-live-hydrated]';
     if ((elt.matches && elt.matches(sel)) || elt.querySelector(sel)) {
         loadClientChunk('lazy-hydration').then(function () {
             window.djust.lazyHydration?.adopt(elt);
-        }).catch(function (err) { _djustReportChunkFailure('lazy-hydration', err); });
+        }).catch(function (err: any) { _djustReportChunkFailure('lazy-hydration', err); });
     }
 });
 
@@ -641,14 +641,14 @@ document.addEventListener('htmx:load', function (event) {
 // after a patch rendered the first modal, showModal() has already moved focus
 // into the dialog, so the opener is known only from here. 51-keyboard-nav.js
 // seeds its own tracker with it.
-let _djustOutsideFocus = null;
+let _djustOutsideFocus: Element | null = null;
 document.addEventListener('focusin', function (e) {
     const el = e.target;
-    if (el && el.closest && !el.closest('[role="dialog"], .dj-modal')) _djustOutsideFocus = el;
+    if (el && (el as HTMLElement).closest && !(el as HTMLElement).closest('[role="dialog"], .dj-modal')) _djustOutsideFocus = el as HTMLElement;
 }, true);
 
 // Called by each chunk after its code has run (see build-client.sh).
-const _DJUST_CHUNK_READY = {
+const _DJUST_CHUNK_READY: Params = {
     'uploads': function () {
         const uploads = window.djust.uploads;
         if (_djustUploadConfigs !== undefined) uploads.setConfigs(_djustUploadConfigs);
@@ -739,12 +739,12 @@ const _DJUST_CHUNK_READY = {
     'dj-layout': function () {},
 };
 
-window.djust._chunkShouldRun = function (name) {
+window.djust._chunkShouldRun = function (name: string) {
     // eslint-disable-next-line security/detect-object-injection
     return _djustIsCoreBundle() && !_djustChunkLoaded[name];
 };
 
-window.djust._chunkReady = function (name) {
+window.djust._chunkReady = function (name: string) {
     if (!Object.prototype.hasOwnProperty.call(_DJUST_CHUNK_READY, name)) return;
     // eslint-disable-next-line security/detect-object-injection
     _djustChunkLoaded[name] = true;

@@ -41,7 +41,7 @@
         return el;
     }
 
-    function showBackdrop(targetEl) {
+    function showBackdrop(targetEl: HTMLElement) {
         const backdrop = ensureBackdrop();
         backdrop.style.opacity = '1';
 
@@ -73,7 +73,7 @@
 
     // --- Arrow element ---
 
-    function ensureArrow(bubble) {
+    function ensureArrow(bubble: HTMLElement) {
         const existing = bubble.querySelector('.' + ARROW_CLASS);
         if (existing) return existing;
         const arrow = document.createElement('div');
@@ -84,7 +84,7 @@
         return arrow;
     }
 
-    function positionArrow(arrow, position) {
+    function positionArrow(arrow: any, position: string) {
         // Reset
         arrow.style.top = '';
         arrow.style.bottom = '';
@@ -117,7 +117,7 @@
 
     // --- Content update ---
 
-    function updateBubbleContent(bubble, detail) {
+    function updateBubbleContent(bubble: HTMLElement, detail: Params) {
         const text = (detail && detail.text) || '';
         const textEl = bubble.querySelector('.dj-tutorial-bubble__text');
         if (textEl) {
@@ -138,7 +138,7 @@
 
     // --- Smart positioning ---
 
-    function positionBubble(bubble, detail) {
+    function positionBubble(bubble: HTMLElement, detail: Params) {
         const targetSelector = detail && detail.target;
         const preferredPosition = (detail && detail.position) ||
             bubble.getAttribute('data-default-position') ||
@@ -235,18 +235,18 @@
 
     // --- Show/hide ---
 
-    function showBubble(bubble) {
+    function showBubble(bubble: HTMLElement) {
         bubble.setAttribute('data-visible', 'true');
     }
 
-    function hideBubble(bubble) {
+    function hideBubble(bubble: HTMLElement) {
         bubble.setAttribute('data-visible', 'false');
         hideBackdrop();
     }
 
     // --- Event handler ---
 
-    function handleNarrate(event) {
+    function handleNarrate(event: CustomEvent) {
         const bubble = getBubble();
         if (!bubble) return;
 
@@ -268,7 +268,7 @@
 
     // --- Listeners ---
 
-    document.addEventListener('tour:narrate', handleNarrate);
+    document.addEventListener('tour:narrate', handleNarrate as EventListener);
 
     document.addEventListener('tour:hide', function() {
         const bubble = getBubble();
@@ -278,13 +278,13 @@
     // The bubble's Skip / Close buttons end the tour. A delegated listener
     // rather than an inline onclick, so a strict CSP does not block them.
     document.addEventListener('click', function(e) {
-        const btn = e.target && e.target.closest &&
-            e.target.closest('.dj-tutorial-bubble__skip, .dj-tutorial-bubble__cancel');
+        const btn = e.target && (e.target as HTMLElement).closest &&
+            (e.target as HTMLElement).closest('.dj-tutorial-bubble__skip, .dj-tutorial-bubble__cancel');
         if (btn) document.dispatchEvent(new CustomEvent('tour:hide'));
     });
 
     // Expose for tests
-    if (!window.djust) window.djust = {};
+    if (!window.djust) window.djust = {} as DjustClient;
     window.djust._tutorialBubble = {
         handleNarrate: handleNarrate,
         getBubble: getBubble,

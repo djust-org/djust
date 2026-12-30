@@ -62,23 +62,23 @@
     const THEME_MODE_KEY = 'djust-theme-mode';
     const THEME_MODES = ['light', 'dark', 'system'];
 
-    function _closest(target, selector) {
+    function _closest(target: any, selector: string) {
         return target && target.closest ? target.closest(selector) : null;
     }
 
-    function _setRichSelectOpen(root, open) {
-        root.classList.toggle('rich-select--open', open);
+    function _setRichSelectOpen(root: Root, open: boolean) {
+        (root as HTMLElement).classList.toggle('rich-select--open', open);
         const trigger = root.querySelector('.rich-select-trigger');
         if (trigger) trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
 
-    function _closeRichSelects(except) {
+    function _closeRichSelects(except: any) {
         document.querySelectorAll('.rich-select--open').forEach(function (el) {
             if (el !== except) _setRichSelectOpen(el, false);
         });
     }
 
-    function _syncThemeToggles(mode) {
+    function _syncThemeToggles(mode: string) {
         document.querySelectorAll('.dj-theme-toggle').forEach(function (toggle) {
             toggle.setAttribute('data-current', mode);
             toggle.querySelectorAll('[data-theme-mode]').forEach(function (btn) {
@@ -89,7 +89,7 @@
         });
     }
 
-    function _setThemeMode(mode) {
+    function _setThemeMode(mode: string) {
         if (THEME_MODES.indexOf(mode) < 0) return;
         // djust.theming's theme.js switches the mode itself on any
         // [data-theme-mode] click; only stand in for it when it is absent.
@@ -105,35 +105,35 @@
     }
 
     // Mark `chosen` as the selected option among `options`.
-    function _markSelected(options, chosen, activeClass) {
-        options.forEach(function (opt) {
+    function _markSelected(options: Params, chosen: any, activeClass: string) {
+        options.forEach(function (opt: Params) {
             const on = opt === chosen;
             opt.setAttribute('aria-selected', on ? 'true' : 'false');
             opt.classList.toggle(activeClass, on);
         });
     }
 
-    function _comboboxOptions(box) {
+    function _comboboxOptions(box: HTMLElement) {
         return Array.prototype.slice.call(box.querySelectorAll('.combobox-option'));
     }
 
-    function _comboboxInput(box) {
+    function _comboboxInput(box: HTMLElement) {
         return box.querySelector('.combobox-input');
     }
 
-    function _comboboxVisibleOptions(box) {
+    function _comboboxVisibleOptions(box: HTMLElement) {
         return _comboboxOptions(box).filter(function (opt) {
             return opt.style.display !== 'none' && !opt.hidden;
         });
     }
 
-    function _comboboxActive(box) {
+    function _comboboxActive(box: HTMLElement) {
         const input = _comboboxInput(box);
         const id = input && input.getAttribute('aria-activedescendant');
         return id ? box.querySelector('[id="' + id.replace(/"/g, '') + '"]') : null;
     }
 
-    function _setComboboxActive(box, option) {
+    function _setComboboxActive(box: HTMLElement, option: HTMLElement | null) {
         const input = _comboboxInput(box);
         _comboboxOptions(box).forEach(function (opt) {
             opt.classList.toggle('combobox-option-active', opt === option);
@@ -147,7 +147,7 @@
         }
     }
 
-    function _setComboboxOpen(box, open) {
+    function _setComboboxOpen(box: HTMLElement, open: boolean) {
         box.classList.toggle('combobox--closed', !open);
         const input = _comboboxInput(box);
         if (input) {
@@ -161,11 +161,11 @@
     // to the input the user is leaving.
     let _comboboxRefocus = true;
 
-    function _comboboxSelectedLabel(box) {
+    function _comboboxSelectedLabel(box: HTMLElement) {
         const hidden = box.querySelector('.combobox-value');
         if (!hidden) return null;
         const current = _comboboxOptions(box).filter(function (opt) {
-            return opt.getAttribute('dj-value-value') === hidden.value;
+            return opt.getAttribute('dj-value-value') === (hidden as FormField).value;
         })[0];
         return current ? current.textContent.trim() : '';
     }
@@ -173,19 +173,19 @@
     // Commit an option the way a mouse pick does: press it, so its dj-click
     // event (value, field) reaches the server and the click handler records
     // the pick. An option already chosen is not sent again.
-    function _commitComboboxOption(box, option) {
+    function _commitComboboxOption(box: HTMLElement, option: HTMLElement) {
         const hidden = box.querySelector('.combobox-value');
         const input = _comboboxInput(box);
         const label = option.textContent.trim();
-        if (hidden && input && hidden.value === option.getAttribute('dj-value-value')) {
-            input.value = label;
+        if (hidden && input && (hidden as FormField).value === option.getAttribute('dj-value-value')) {
+            (input as FormField).value = label;
             _setComboboxOpen(box, false);
             return;
         }
         option.click();
     }
 
-    function _exactComboboxMatch(box, text) {
+    function _exactComboboxMatch(box: HTMLElement, text: string) {
         const wanted = text.trim().toLowerCase();
         if (!wanted) return null;
         return _comboboxOptions(box).filter(function (opt) {
@@ -193,18 +193,18 @@
         })[0] || null;
     }
 
-    function _pickComboboxOption(box, option) {
+    function _pickComboboxOption(box: HTMLElement, option: HTMLElement) {
         const hidden = box.querySelector('.combobox-value');
         const input = box.querySelector('.combobox-input');
         if (!hidden || !input) return;  // multiple mode: the server renders the tags
-        hidden.value = option.getAttribute('dj-value-value') || '';
-        input.value = option.textContent.trim();
+        (hidden as FormField).value = option.getAttribute('dj-value-value') || '';
+        (input as FormField).value = option.textContent.trim();
         _markSelected(_comboboxOptions(box), option, 'combobox-option-selected');
     }
 
-    function _pickRichSelectOption(root, option) {
+    function _pickRichSelectOption(root: Root, option: HTMLElement) {
         const hidden = root.querySelector('input[type=hidden]');
-        if (hidden) hidden.value = option.getAttribute('dj-value-value') || '';
+        if (hidden) (hidden as FormField).value = option.getAttribute('dj-value-value') || '';
         const trigger = root.querySelector('.rich-select-trigger');
         const chevron = trigger && trigger.querySelector('.rich-select-chevron');
         if (trigger && chevron) {
@@ -254,7 +254,7 @@
 
     document.addEventListener('keydown', function (e) {
         const input = e.target;
-        if (!input || !input.classList || !input.classList.contains('combobox-input')) return;
+        if (!input || !(input as HTMLElement).classList || !(input as HTMLElement).classList.contains('combobox-input')) return;
         const box = _closest(input, '.combobox');
         if (!box) return;
         const open = !box.classList.contains('combobox--closed');
@@ -274,7 +274,7 @@
             _setComboboxActive(box, visible[next]);
         } else if (e.key === 'Enter') {
             const activeOption = open ? _comboboxActive(box) : null;
-            const target = activeOption || _exactComboboxMatch(box, input.value);
+            const target = activeOption || _exactComboboxMatch(box, (input as FormField).value);
             const hidden = box.querySelector('.combobox-value');
             if (target && (activeOption || !hidden ||
                            hidden.value !== target.getAttribute('dj-value-value'))) {
@@ -283,7 +283,7 @@
             } else if (hidden) {
                 // Nothing to pick: settle the typed text (free text, or back
                 // to the chosen label) before the form submits.
-                _commitComboboxText(box, input);
+                _commitComboboxText(box, input as FormField);
             }
         }
     });
@@ -296,12 +296,12 @@
     // <dialog> closes itself on Escape through its `cancel` event, which is
     // cancelled below for the same key press. With the list closed Escape
     // passes through as before.
-    let _comboboxEscape = null;
+    let _comboboxEscape: any = null;
     document.addEventListener('keydown', function (e) {
         _comboboxEscape = null;
         if (e.key !== 'Escape') return;
         const input = e.target;
-        if (!input || !input.classList || !input.classList.contains('combobox-input')) return;
+        if (!input || !(input as HTMLElement).classList || !(input as HTMLElement).classList.contains('combobox-input')) return;
         const box = _closest(input, '.combobox');
         if (!box) return;
         if (box.classList.contains('combobox--closed') && !_comboboxActive(box)) return;
@@ -309,7 +309,7 @@
         e.stopPropagation();
         _comboboxEscape = input;
         const label = _comboboxSelectedLabel(box);
-        if (label !== null) input.value = label;
+        if (label !== null) (input as FormField).value = label;
         _comboboxOptions(box).forEach(function (opt) { opt.style.display = ''; });
         _setComboboxOpen(box, false);
     }, true);
@@ -319,8 +319,8 @@
     // `cancel` does not bubble; the capture phase still reaches document.
     document.addEventListener('cancel', function (e) {
         const dialog = e.target;
-        if (_comboboxEscape && dialog && typeof dialog.contains === 'function' &&
-            dialog.contains(_comboboxEscape)) {
+        if (_comboboxEscape && dialog && typeof (dialog as HTMLElement).contains === 'function' &&
+            (dialog as HTMLElement).contains(_comboboxEscape)) {
             e.preventDefault();
         }
     }, true);
@@ -344,11 +344,11 @@
 
     document.addEventListener('input', function (e) {
         const box = e.target;
-        if (!box || !box.classList || !box.classList.contains('rich-select-search-input')) return;
+        if (!box || !(box as HTMLElement).classList || !(box as HTMLElement).classList.contains('rich-select-search-input')) return;
         const list = _closest(box, '.rich-select-dropdown');
         if (!list) return;
-        const query = box.value.toLowerCase();
-        list.querySelectorAll('.rich-select-option').forEach(function (item) {
+        const query = (box as FormField).value.toLowerCase();
+        list.querySelectorAll('.rich-select-option').forEach(function (item: HTMLElement) {
             item.style.display = item.textContent.toLowerCase().indexOf(query) >= 0 ? '' : 'none';
         });
     });
@@ -359,9 +359,9 @@
         if (_closest(e.target, '.combobox-dropdown')) e.preventDefault();
     });
 
-    function _comboExpanded(e, expanded) {
+    function _comboExpanded(e: Event, expanded: boolean) {
         const input = e.target;
-        if (input && input.classList && input.classList.contains('combobox-input')) {
+        if (input && (input as HTMLElement).classList && (input as HTMLElement).classList.contains('combobox-input')) {
             const box = _closest(input, '.combobox');
             if (!expanded && box) {
                 // Leaving the input: the next focus opens the list again.
@@ -369,7 +369,7 @@
                 _setComboboxActive(box, null);
             }
             const closed = box && box.classList.contains('combobox--closed');
-            input.setAttribute('aria-expanded', expanded && !closed ? 'true' : 'false');
+            (input as HTMLElement).setAttribute('aria-expanded', expanded && !closed ? 'true' : 'false');
         }
     }
     document.addEventListener('focusin', function (e) { _comboExpanded(e, true); });
@@ -378,14 +378,14 @@
     // ---- popover / popconfirm -------------------------------------------
     const POPUPS = '.popover-wrapper, .dj-popconfirm-wrapper';
 
-    function _setPopupOpen(wrapper, open) {
+    function _setPopupOpen(wrapper: HTMLElement, open: boolean) {
         if (open) wrapper.setAttribute('data-open', '');
         else wrapper.removeAttribute('data-open');
         const trigger = wrapper.querySelector('.popover-trigger, .dj-popconfirm-trigger');
         if (trigger) trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
 
-    function _closePopups(except) {
+    function _closePopups(except: any) {
         document.querySelectorAll('.popover-wrapper[data-open], .dj-popconfirm-wrapper[data-open]')
             .forEach(function (w) { if (w !== except) _setPopupOpen(w, false); });
         document.querySelectorAll('.ctx-menu[data-open]').forEach(function (m) {
@@ -393,11 +393,11 @@
         });
     }
 
-    function _countText(n) {
+    function _countText(n: any) {
         return n ? n + ' file' + (n > 1 ? 's' : '') + ' selected' : '';
     }
 
-    function _showFileCount(zone, files) {
+    function _showFileCount(zone: HTMLElement, files: any) {
         const count = zone.querySelector('.dz-file-count');
         if (count) count.textContent = _countText(files.length);
         zone.classList.toggle('dropzone-has-file', files.length > 0);
@@ -456,26 +456,26 @@
 
     // ---- kanban: allowed columns, keyboard move --------------------------
     // The card being dragged: dataTransfer cannot be read during dragover.
-    let _kanbanDragged = null;
+    let _kanbanDragged: any = null;
     // A keyboard move in progress: {card, board, cols, index}.
-    let _kanbanGrab = null;
+    let _kanbanGrab: any = null;
     // The card a keyboard drop moved, to focus again after the re-render.
-    let _kanbanRefocus = null;
+    let _kanbanRefocus: any = null;
 
     // A card's data-targets lists the columns it may move to; without it, any.
-    function _kanbanAllows(card, col) {
+    function _kanbanAllows(card: HTMLElement, col: HTMLElement) {
         const targets = card.getAttribute('data-targets');
         if (targets === null) return true;
         return targets.split(/\s+/).indexOf(col.getAttribute('data-col-id') || '') !== -1;
     }
 
-    function _kanbanCols(board) {
+    function _kanbanCols(board: HTMLElement) {
         return Array.prototype.filter.call(board.querySelectorAll('.kanban-col'), function (col) {
             return _closest(col, '.kanban') === board;
         });
     }
 
-    function _kanbanMark(card, on) {
+    function _kanbanMark(card: HTMLElement, on: any) {
         const board = _closest(card, '.kanban');
         if (!board) return;
         _kanbanCols(board).forEach(function (col) {
@@ -484,17 +484,17 @@
         });
     }
 
-    function _kanbanTitle(card) {
+    function _kanbanTitle(card: HTMLElement) {
         const title = card.querySelector('.kanban-card-title');
         return ((title || card).textContent || '').trim();
     }
 
-    function _kanbanColTitle(col) {
+    function _kanbanColTitle(col: HTMLElement) {
         const title = col.querySelector('.kanban-col-title');
         return ((title || col).textContent || '').trim();
     }
 
-    function _announce(message) {
+    function _announce(message: string) {
         let live = document.getElementById('dj-component-live');
         if (!live) {
             live = document.createElement('div');
@@ -510,7 +510,7 @@
         live.textContent = live.textContent === message ? message + '\u00a0' : message;
     }
 
-    function _kanbanSend(board, card, to) {
+    function _kanbanSend(board: HTMLElement, card: HTMLElement, to: string) {
         const moveEvent = board.getAttribute('data-move-event');
         const from = card.dataset.colId || '';
         if (moveEvent && from !== to && globalThis.djust && globalThis.djust.handleEvent) {
@@ -519,17 +519,17 @@
         }
     }
 
-    function _kanbanEndGrab(message) {
+    function _kanbanEndGrab(message: string) {
         const grab = _kanbanGrab;
         if (!grab) return;
         _kanbanGrab = null;
         grab.card.classList.remove('kanban-card-grabbed');
-        grab.cols.forEach(function (col) { col.classList.remove('kanban-col-over'); });
+        grab.cols.forEach(function (col: HTMLElement) { col.classList.remove('kanban-col-over'); });
         _kanbanMark(grab.card, false);
         if (message) _announce(message);
     }
 
-    function _kanbanChoose(index) {
+    function _kanbanChoose(index: number) {
         const grab = _kanbanGrab;
         grab.cols.at(grab.index).classList.remove('kanban-col-over');
         grab.index = index;
@@ -541,7 +541,7 @@
     }
 
     document.addEventListener('keydown', function (e) {
-        const card = e.target && e.target.classList && e.target.classList.contains('kanban-card')
+        const card = e.target && (e.target as HTMLElement).classList && (e.target as HTMLElement).classList.contains('kanban-card')
             ? e.target : null;
         const grab = _kanbanGrab;
         if (grab && card !== grab.card) return;
@@ -550,16 +550,16 @@
             const board = _closest(card, '.kanban');
             if (!board || !board.getAttribute('data-move-event')) return;
             const cols = _kanbanCols(board).filter(function (col) {
-                return col.dataset.colId === card.dataset.colId || _kanbanAllows(card, col);
+                return col.dataset.colId === (card as HTMLElement).dataset.colId || _kanbanAllows(card as HTMLElement, col);
             });
-            const index = cols.findIndex(function (col) { return col.dataset.colId === card.dataset.colId; });
+            const index = cols.findIndex(function (col) { return col.dataset.colId === (card as HTMLElement).dataset.colId; });
             if (index === -1 || cols.length < 2) return;
             e.preventDefault();
             _kanbanGrab = { card: card, board: board, cols: cols, index: index };
-            card.classList.add('kanban-card-grabbed');
-            _kanbanMark(card, true);
+            (card as HTMLElement).classList.add('kanban-card-grabbed');
+            _kanbanMark(card as HTMLElement, true);
             cols.at(index).classList.add('kanban-col-over');
-            _announce(_kanbanTitle(card) + ' picked up. Left and right arrows choose a column, ' +
+            _announce(_kanbanTitle(card as HTMLElement) + ' picked up. Left and right arrows choose a column, ' +
                 'Enter drops, Escape cancels.');
             return;
         }
@@ -669,14 +669,14 @@
         const to = zone.dataset.colId;
         if (moveEvent && from !== to && globalThis.djust && globalThis.djust.handleEvent) {
             globalThis.djust.handleEvent(moveEvent,
-                { card_id: data.getData('card'), from_col: from, to_col: to });
+                { card_id: data!.getData('card'), from_col: from, to_col: to });
         }
     });
 
     // Typed combobox text, once committed: an exact (case-insensitive) label
     // match picks that option; empty text clears the value; other text is the
     // value only with data-allow-free-text, else the previous choice returns.
-    function _commitComboboxText(box, input) {
+    function _commitComboboxText(box: HTMLElement, input: FormField) {
         const hidden = box.querySelector('.combobox-value');
         if (!hidden) return;
         const text = input.value.trim();
@@ -688,14 +688,14 @@
             // An exact label commits like a pick, telling the server.
             _commitComboboxOption(box, match);
         } else if (!text) {
-            hidden.value = '';
+            (hidden as FormField).value = '';
             _markSelected(options, null, 'combobox-option-selected');
         } else if (box.hasAttribute('data-allow-free-text')) {
-            hidden.value = text;
+            (hidden as FormField).value = text;
             _markSelected(options, null, 'combobox-option-selected');
         } else {
             const current = options.filter(function (opt) {
-                return opt.getAttribute('dj-value-value') === hidden.value;
+                return opt.getAttribute('dj-value-value') === (hidden as FormField).value;
             })[0];
             input.value = current ? current.textContent.trim() : '';
         }
@@ -703,11 +703,11 @@
 
     document.addEventListener('change', function (e) {
         const input = e.target;
-        if (!input || !input.classList) return;
-        if (input.classList.contains('dropzone-input')) {
+        if (!input || !(input as HTMLElement).classList) return;
+        if ((input as HTMLElement).classList.contains('dropzone-input')) {
             const zone = _closest(input, '.dropzone');
-            if (zone) _showFileCount(zone, input.files || []);
-        } else if (input.classList.contains('combobox-input')) {
+            if (zone) _showFileCount(zone, (input as FormField).files || []);
+        } else if ((input as HTMLElement).classList.contains('combobox-input')) {
             const box = _closest(input, '.combobox');
             if (!box) return;
             // `change` fires as focus leaves the input (Tab, a click away):
@@ -715,7 +715,7 @@
             // close the list unfiltered for the next visit.
             _comboboxRefocus = false;
             try {
-                _commitComboboxText(box, input);
+                _commitComboboxText(box, input as FormField);
             } finally {
                 _comboboxRefocus = true;
             }
@@ -735,31 +735,31 @@
 
     document.addEventListener('input', function (e) {
         const field = e.target;
-        if (!field || !field.classList) return;
-        if (field.classList.contains('rte-editor')) {
+        if (!field || !(field as HTMLElement).classList) return;
+        if ((field as HTMLElement).classList.contains('rte-editor')) {
             const hidden = _closest(field, '.rte').querySelector('input[type=hidden]');
-            if (hidden) hidden.value = field.innerHTML;
-        } else if (field.classList.contains('combobox-input')) {
+            if (hidden) hidden.value = (field as HTMLElement).innerHTML;
+        } else if ((field as HTMLElement).classList.contains('combobox-input')) {
             const box = _closest(field, '.combobox');
             if (!box) return;
             // Typing reopens a list a pick or Escape closed.
             _setComboboxOpen(box, true);
             if (box.getAttribute('data-filter') !== 'client') return;
-            const query = field.value.trim().toLowerCase();
+            const query = (field as FormField).value.trim().toLowerCase();
             _comboboxOptions(box).forEach(function (opt) {
                 opt.style.display = opt.textContent.toLowerCase().indexOf(query) >= 0 ? '' : 'none';
             });
-        } else if (field.classList.contains('multi-select-search')) {
-            const query = field.value.toLowerCase();
+        } else if ((field as HTMLElement).classList.contains('multi-select-search')) {
+            const query = (field as FormField).value.toLowerCase();
             _closest(field, '.multi-select').querySelectorAll('.multi-select-option')
-                .forEach(function (item) {
+                .forEach(function (item: HTMLElement) {
                     item.style.display = item.textContent.toLowerCase().indexOf(query) >= 0 ? '' : 'none';
                 });
         }
     });
 
     // ---- split pane ---------------------------------------------------------
-    let _splitDrag = null;
+    let _splitDrag: any = null;
     document.addEventListener('mousedown', function (e) {
         const handle = _closest(e.target, '.sp-handle');
         const pane = handle && _closest(handle, '.split-pane');

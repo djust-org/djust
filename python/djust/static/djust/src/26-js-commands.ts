@@ -20,7 +20,7 @@
 // ============================================================================
 
 (function() {
-    if (!window.djust) window.djust = {};
+    if (!window.djust) window.djust = {} as DjustClient;
 
     // ------------------------------------------------------------------------
     // Target resolution
@@ -35,7 +35,7 @@
      *   closest=<selector>  walk up from originEl
      * (none of the above)   default to originEl itself
      */
-    function resolveTargets(args, originEl) {
+    function resolveTargets(args: Params, originEl: HTMLElement) {
         args = args || {};
         if (args.to) {
             try {
@@ -69,7 +69,7 @@
     // Individual command executors
     // ------------------------------------------------------------------------
 
-    function execShow(args, originEl) {
+    function execShow(args: Params, originEl: HTMLElement) {
         const targets = resolveTargets(args, originEl);
         const display = args.display || '';
         targets.forEach(el => {
@@ -80,7 +80,7 @@
         });
     }
 
-    function execHide(args, originEl) {
+    function execHide(args: Params, originEl: HTMLElement) {
         const targets = resolveTargets(args, originEl);
         targets.forEach(el => {
             el.style.display = 'none';
@@ -88,7 +88,7 @@
         });
     }
 
-    function execToggle(args, originEl) {
+    function execToggle(args: Params, originEl: HTMLElement) {
         const targets = resolveTargets(args, originEl);
         const display = args.display || '';
         targets.forEach(el => {
@@ -104,19 +104,19 @@
         });
     }
 
-    function execAddClass(args, originEl) {
+    function execAddClass(args: Params, originEl: HTMLElement) {
         const targets = resolveTargets(args, originEl);
         const classes = (args.names || '').split(/\s+/).filter(Boolean);
         targets.forEach(el => el.classList.add(...classes));
     }
 
-    function execRemoveClass(args, originEl) {
+    function execRemoveClass(args: Params, originEl: HTMLElement) {
         const targets = resolveTargets(args, originEl);
         const classes = (args.names || '').split(/\s+/).filter(Boolean);
         targets.forEach(el => el.classList.remove(...classes));
     }
 
-    function execTransition(args, originEl) {
+    function execTransition(args: Params, originEl: HTMLElement) {
         const targets = resolveTargets(args, originEl);
         const classes = (args.names || '').split(/\s+/).filter(Boolean);
         const time = Number(args.time) || 200;
@@ -128,7 +128,7 @@
         });
     }
 
-    function execSetAttr(args, originEl) {
+    function execSetAttr(args: Params, originEl: HTMLElement) {
         const targets = resolveTargets(args, originEl);
         // args.attr is a 2-tuple [name, value] (matches Phoenix/the Python helper)
         if (!Array.isArray(args.attr) || args.attr.length < 2) return;
@@ -136,14 +136,14 @@
         targets.forEach(el => el.setAttribute(name, value));
     }
 
-    function execRemoveAttr(args, originEl) {
+    function execRemoveAttr(args: Params, originEl: HTMLElement) {
         const targets = resolveTargets(args, originEl);
         const name = typeof args.attr === 'string' ? args.attr : (Array.isArray(args.attr) ? args.attr[0] : null);
         if (!name) return;
         targets.forEach(el => el.removeAttribute(name));
     }
 
-    function execFocus(args, originEl) {
+    function execFocus(args: Params, originEl: HTMLElement) {
         const targets = resolveTargets(args, originEl);
         if (targets.length) {
             try {
@@ -152,7 +152,7 @@
         }
     }
 
-    function execDispatch(args, originEl) {
+    function execDispatch(args: Params, originEl: HTMLElement) {
         const targets = resolveTargets(args, originEl);
         const name = args.event || 'djust:unnamed';
         const detail = args.detail || {};
@@ -162,7 +162,7 @@
         });
     }
 
-    async function execPush(args, originEl, guesses) {
+    async function execPush(args: Params, originEl: HTMLElement, guesses: any) {
         // push op: bridge a chain to a server event. Uses the existing
         // handleEvent() pipeline so debouncing, rate limiting, and the
         // HTTP/WebSocket fallback path all work identically.
@@ -191,12 +191,12 @@
         }
     }
 
-    function execLocal(args, originEl, guesses, toggle) {
+    function execLocal(args: Params, originEl: HTMLElement, guesses: any, toggle: boolean) {
         const guess = window.djust._localBindings?.write(originEl, args, toggle);
         if (guess) guesses.push(guess);
     }
 
-    const COMMAND_TABLE = {
+    const COMMAND_TABLE: Params = {
         show: execShow,
         hide: execHide,
         toggle: execToggle,
@@ -212,8 +212,8 @@
         focus: execFocus,
         dispatch: execDispatch,
         push: execPush,
-        set_local: (args, origin, guesses) => execLocal(args, origin, guesses, false),
-        toggle_local: (args, origin, guesses) => execLocal(args, origin, guesses, true),
+        set_local: (args: Params, origin: HTMLElement, guesses: any) => execLocal(args, origin, guesses, false),
+        toggle_local: (args: Params, origin: HTMLElement, guesses: any) => execLocal(args, origin, guesses, true),
     };
 
     // ------------------------------------------------------------------------
@@ -222,7 +222,7 @@
 
     const EXT_REGISTRY = new Map();
 
-    function registerCommand(name, fn) {
+    function registerCommand(name: string, fn: (...args: any[]) => any) {
         if (typeof name !== 'string' || !name) {
             throw new Error('[js-commands] register(): name must be a non-empty string');
         }
@@ -245,7 +245,7 @@
     }
 
     /** Smallest-edit-distance registered name within distance 2, or null. */
-    function _didYouMean(name) {
+    function _didYouMean(name: string) {
         let best = null;
         let bestD = 3;
         for (const cand of EXT_REGISTRY.keys()) {
@@ -255,7 +255,7 @@
         return best;
     }
 
-    function _editDistance(a, b) {
+    function _editDistance(a: any, b: any) {
         if (Math.abs(a.length - b.length) > 2) return 3; // early out, cap at 3
         const prev = new Array(b.length + 1);
         // eslint-disable-next-line security/detect-object-injection -- j is a bounded loop counter, not user-controlled data.
@@ -279,7 +279,7 @@
         return prev[b.length];
     }
 
-    function _reportUnknownExt(name) {
+    function _reportUnknownExt(name: string) {
         const suggestion = _didYouMean(name);
         const msg =
             `Unknown custom JS command "${name}" — no ` +
@@ -305,10 +305,10 @@
      * Execute a parsed op list against the event origin element.
      * ops: array of [opName, args] tuples.
      */
-    async function executeOps(ops, originEl) {
+    async function executeOps(ops: any[], originEl: HTMLElement) {
         if (!Array.isArray(ops)) return;
         // Optimistic local writes waiting for the chain's next push.
-        const guesses = [];
+        const guesses: any[] = [];
         for (const entry of ops) {
             if (!Array.isArray(entry) || entry.length < 1) continue;
             const [opName, args] = entry;
@@ -351,7 +351,7 @@
      * Parse an attribute value into an op list if it looks like a JSON array.
      * Returns null if the value is a plain event name (existing behavior).
      */
-    function parseCommandValue(value) {
+    function parseCommandValue(value: any) {
         if (typeof value !== 'string') return null;
         const trimmed = value.trim();
         if (!trimmed.startsWith('[')) return null;
@@ -372,7 +372,7 @@
      * Command chain (returning true) or bail out so the caller can fall
      * back to the legacy event-name behavior (returning false).
      */
-    async function tryExecuteAttribute(value, originEl) {
+    async function tryExecuteAttribute(value: any, originEl: HTMLElement) {
         const ops = parseCommandValue(value);
         if (!ops) return false;
         await executeOps(ops, originEl);
@@ -383,84 +383,84 @@
     // Fluent chain API (mirrors the Python djust.js.JS helper)
     // ------------------------------------------------------------------------
 
-    function JSChain(ops) {
+    function JSChain(this: JSChain, ops?: any[]) {
         this.ops = ops ? ops.slice() : [];
     }
 
-    function _chainAdd(chain, op, args) {
-        const next = new JSChain(chain.ops);
+    function _chainAdd(chain: any, op: any, args: Params) {
+        const next = new (JSChain as any)(chain.ops);
         next.ops.push([op, args || {}]);
         return next;
     }
 
-    JSChain.prototype.show = function(selector, options) {
+    JSChain.prototype.show = function(selector: string, options?: Params) {
         const args = Object.assign({}, options || {});
         if (selector) args.to = selector;
         return _chainAdd(this, 'show', args);
     };
 
-    JSChain.prototype.hide = function(selector, options) {
+    JSChain.prototype.hide = function(selector: string, options?: Params) {
         const args = Object.assign({}, options || {});
         if (selector) args.to = selector;
         return _chainAdd(this, 'hide', args);
     };
 
-    JSChain.prototype.toggle = function(selector, options) {
+    JSChain.prototype.toggle = function(selector: string, options?: Params) {
         const args = Object.assign({}, options || {});
         if (selector) args.to = selector;
         return _chainAdd(this, 'toggle', args);
     };
 
-    JSChain.prototype.addClass = function(names, options) {
+    JSChain.prototype.addClass = function(names: string | string[], options?: Params) {
         const args = Object.assign({ names: names }, options || {});
         return _chainAdd(this, 'add_class', args);
     };
 
-    JSChain.prototype.removeClass = function(names, options) {
+    JSChain.prototype.removeClass = function(names: string | string[], options?: Params) {
         const args = Object.assign({ names: names }, options || {});
         return _chainAdd(this, 'remove_class', args);
     };
 
-    JSChain.prototype.transition = function(names, options) {
+    JSChain.prototype.transition = function(names: string | string[], options?: Params) {
         const args = Object.assign({ names: names, time: 200 }, options || {});
         return _chainAdd(this, 'transition', args);
     };
 
-    JSChain.prototype.setAttr = function(name, value, options) {
+    JSChain.prototype.setAttr = function(name: string, value: any, options?: Params) {
         const args = Object.assign({ attr: [name, value] }, options || {});
         return _chainAdd(this, 'set_attr', args);
     };
 
-    JSChain.prototype.removeAttr = function(name, options) {
+    JSChain.prototype.removeAttr = function(name: string, options?: Params) {
         const args = Object.assign({ attr: name }, options || {});
         return _chainAdd(this, 'remove_attr', args);
     };
 
-    JSChain.prototype.focus = function(selector, options) {
+    JSChain.prototype.focus = function(selector: string, options?: Params) {
         const args = Object.assign({}, options || {});
         if (selector) args.to = selector;
         return _chainAdd(this, 'focus', args);
     };
 
-    JSChain.prototype.dispatch = function(event, options) {
+    JSChain.prototype.dispatch = function(event: string, options?: Params) {
         const args = Object.assign({ event: event, bubbles: true }, options || {});
         return _chainAdd(this, 'dispatch', args);
     };
 
-    JSChain.prototype.push = function(event, options) {
+    JSChain.prototype.push = function(event: string, options?: Params) {
         const args = Object.assign({ event: event }, options || {});
         return _chainAdd(this, 'push', args);
     };
 
-    JSChain.prototype.ext = function(name, options) {
+    JSChain.prototype.ext = function(name: string, options?: Params) {
         return _chainAdd(this, 'ext.' + name, Object.assign({}, options || {}));
     };
 
-    JSChain.prototype.setLocal = function(key, value, options) {
+    JSChain.prototype.setLocal = function(key: string, value: any, options?: Params) {
         return _chainAdd(this, 'set_local', Object.assign({ key, value }, options || {}));
     };
 
-    JSChain.prototype.toggleLocal = function(key, options) {
+    JSChain.prototype.toggleLocal = function(key: string, options?: Params) {
         return _chainAdd(this, 'toggle_local', Object.assign({ key }, options || {}));
     };
 
@@ -469,7 +469,7 @@
      * Returns a promise that resolves when every op is complete — relevant
      * because `push` round-trips to the server.
      */
-    JSChain.prototype.exec = async function(originEl) {
+    JSChain.prototype.exec = async function(originEl: HTMLElement) {
         return executeOps(this.ops, originEl || document.body);
     };
 
@@ -483,21 +483,21 @@
     // ------------------------------------------------------------------------
 
     const factory = {
-        chain: function() { return new JSChain(); },
-        show: function(selector, options) { return new JSChain().show(selector, options); },
-        hide: function(selector, options) { return new JSChain().hide(selector, options); },
-        toggle: function(selector, options) { return new JSChain().toggle(selector, options); },
-        addClass: function(names, options) { return new JSChain().addClass(names, options); },
-        removeClass: function(names, options) { return new JSChain().removeClass(names, options); },
-        transition: function(names, options) { return new JSChain().transition(names, options); },
-        setAttr: function(name, value, options) { return new JSChain().setAttr(name, value, options); },
-        removeAttr: function(name, options) { return new JSChain().removeAttr(name, options); },
-        focus: function(selector, options) { return new JSChain().focus(selector, options); },
-        dispatch: function(event, options) { return new JSChain().dispatch(event, options); },
-        push: function(event, options) { return new JSChain().push(event, options); },
-        setLocal: function(key, value, options) { return new JSChain().setLocal(key, value, options); },
-        toggleLocal: function(key, options) { return new JSChain().toggleLocal(key, options); },
-        ext: function(name, options) { return new JSChain().ext(name, options); },
+        chain: function() { return new (JSChain as any)(); },
+        show: function(selector: string, options?: Params) { return new (JSChain as any)().show(selector, options); },
+        hide: function(selector: string, options?: Params) { return new (JSChain as any)().hide(selector, options); },
+        toggle: function(selector: string, options?: Params) { return new (JSChain as any)().toggle(selector, options); },
+        addClass: function(names: string | string[], options?: Params) { return new (JSChain as any)().addClass(names, options); },
+        removeClass: function(names: string | string[], options?: Params) { return new (JSChain as any)().removeClass(names, options); },
+        transition: function(names: string | string[], options?: Params) { return new (JSChain as any)().transition(names, options); },
+        setAttr: function(name: string, value: any, options?: Params) { return new (JSChain as any)().setAttr(name, value, options); },
+        removeAttr: function(name: string, options?: Params) { return new (JSChain as any)().removeAttr(name, options); },
+        focus: function(selector: string, options?: Params) { return new (JSChain as any)().focus(selector, options); },
+        dispatch: function(event: string, options?: Params) { return new (JSChain as any)().dispatch(event, options); },
+        push: function(event: string, options?: Params) { return new (JSChain as any)().push(event, options); },
+        setLocal: function(key: string, value: any, options?: Params) { return new (JSChain as any)().setLocal(key, value, options); },
+        toggleLocal: function(key: string, options?: Params) { return new (JSChain as any)().toggleLocal(key, options); },
+        ext: function(name: string, options?: Params) { return new (JSChain as any)().ext(name, options); },
 
         // Internal hooks used by the event-binding layer:
         _executeOps: executeOps,

@@ -21,15 +21,15 @@ const _djStickyObservers = new WeakMap();
 // can round differently in some layouts).
 const _STICKY_TOLERANCE = 1;
 
-function _isAtBottom(el) {
+function _isAtBottom(el: HTMLElement) {
     return el.scrollTop + el.clientHeight >= el.scrollHeight - _STICKY_TOLERANCE;
 }
 
-function _scrollToBottom(el) {
+function _scrollToBottom(el: HTMLElement) {
     el.scrollTop = el.scrollHeight;
 }
 
-function _installDjStickyScrollFor(el) {
+function _installDjStickyScrollFor(el: HTMLElement) {
     if (_djStickyObservers.has(el)) return;
 
     // Seed: assume we start at bottom so the first append scrolls.
@@ -56,7 +56,7 @@ function _installDjStickyScrollFor(el) {
     _djStickyObservers.set(el, { observer: observer, onScroll: onScroll });
 }
 
-function _tearDownDjStickyScroll(el) {
+function _tearDownDjStickyScroll(el: HTMLElement) {
     const entry = _djStickyObservers.get(el);
     if (!entry) return;
     entry.observer.disconnect();
@@ -75,25 +75,25 @@ function _installDjStickyScrollObserver() {
             // don't leave a stale MutationObserver + scroll listener attached.
             if (m.type === 'attributes' && m.attributeName === 'dj-sticky-scroll') {
                 const target = m.target;
-                if (target && target.nodeType === 1 && !target.hasAttribute('dj-sticky-scroll')) {
-                    if (_djStickyObservers.has(target)) _tearDownDjStickyScroll(target);
+                if (target && target.nodeType === 1 && !(target as HTMLElement).hasAttribute('dj-sticky-scroll')) {
+                    if (_djStickyObservers.has(target)) _tearDownDjStickyScroll(target as HTMLElement);
                 }
                 return;
             }
             m.addedNodes.forEach(function (node) {
                 if (node.nodeType !== 1) return;
-                if (node.hasAttribute && node.hasAttribute('dj-sticky-scroll')) {
-                    _installDjStickyScrollFor(node);
+                if ((node as HTMLElement).hasAttribute && (node as HTMLElement).hasAttribute('dj-sticky-scroll')) {
+                    _installDjStickyScrollFor(node as HTMLElement);
                 }
-                if (node.querySelectorAll) {
-                    node.querySelectorAll('[dj-sticky-scroll]').forEach(_installDjStickyScrollFor);
+                if ((node as HTMLElement).querySelectorAll) {
+                    (node as HTMLElement).querySelectorAll('[dj-sticky-scroll]').forEach(_installDjStickyScrollFor);
                 }
             });
             m.removedNodes.forEach(function (node) {
                 if (node.nodeType !== 1) return;
-                if (_djStickyObservers.has(node)) _tearDownDjStickyScroll(node);
-                if (node.querySelectorAll) {
-                    node.querySelectorAll('[dj-sticky-scroll]').forEach(_tearDownDjStickyScroll);
+                if (_djStickyObservers.has(node)) _tearDownDjStickyScroll(node as HTMLElement);
+                if ((node as HTMLElement).querySelectorAll) {
+                    (node as HTMLElement).querySelectorAll('[dj-sticky-scroll]').forEach(_tearDownDjStickyScroll);
                 }
             });
         });

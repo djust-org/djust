@@ -6,7 +6,7 @@ let _djustHttpFallbackWarned = false;
 
 // Local operations share request bookkeeping with socket transports. Their
 // completion is owned by the awaited operation, never by a server-supplied ref.
-const _localEventTransport = {};
+const _localEventTransport: Params = {};
 let _httpPageGeneration = 0;
 const _pendingHttpControllers = new Set();
 // HTTP fallback events run one at a time, in dispatch order, like frames on
@@ -14,7 +14,7 @@ const _pendingHttpControllers = new Set();
 // in flight at once lose one's changes, and a stale response can overwrite
 // input typed since. Null when nothing is in flight, so an event sent alone
 // still goes out synchronously.
-let _httpEventChain = null;
+let _httpEventChain: Promise<any> | null = null;
 // #4108: the page-POST fallback answers with patches when the server can show
 // that this page displays the render it would diff against. The proof is a
 // token in two halves, "<digest>.<shape>". The digest is a keyed digest of
@@ -36,8 +36,8 @@ let _httpEventChain = null;
 // answers with the whole page, as it does when a token does not match. There
 // is no version counter on this path: a patch answer has no `version`, and a
 // whole-page answer re-bases the cursor (see handleEvent).
-let _httpRenderDigest = null;
-let _httpRenderShape = null;
+let _httpRenderDigest: any = null;
+let _httpRenderShape: any = null;
 // Whole-page answers in a row to requests that sent a token. A page whose
 // render differs on every request (a clock, a random id) never matches, and
 // each token costs the server a second render: after two misses it is
@@ -47,7 +47,7 @@ let _httpDigestHold = 0;
 const _HTTP_DIGEST_HOLD = 8;
 const _RENDER_DIGEST_META = 'meta[name="djust-render-digest"]';
 
-function _setRenderToken(token) {
+function _setRenderToken(token: string | null) {
     // A token that is not "<digest>.<shape>" leaves a shape no DOM has, so
     // nothing is sent for it.
     const parts = typeof token === 'string' ? token.split('.') : [];
@@ -95,7 +95,7 @@ function _mountRenderToken() {
     return { token, elements: at };
 }
 
-function _toBase62(number) {
+function _toBase62(number: number) {
     const digits = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
     let out = '';
     for (; number > 0; number = Math.floor(number / 62)) out = digits[number % 62] + out;
@@ -103,7 +103,7 @@ function _toBase62(number) {
 }
 
 // Record what a fallback answer says about the render now on the page.
-function _noteRenderDigest(data, sent) {
+function _noteRenderDigest(data: ServerFrame, sent: any) {
     const whole = typeof data.html === 'string';
     const changed = whole || (Array.isArray(data.patches) && data.patches.length > 0)
         || data.view_id !== undefined;
@@ -124,8 +124,8 @@ function _noteRenderDigest(data, sent) {
 // A strict (or invalid) page scope asks for an explicit contract clear when
 // the rendered tree no longer has one; a valid scope names the digest it holds,
 // so an unchanged manifest is answered with the digest alone (#4307).
-function _parameterContractHeader() {
-    const t = _localEventTransport, p = t.primaryViewPath;
+function _parameterContractHeader(): Record<string, string> {
+    const t: any = _localEventTransport, p = t.primaryViewPath;
     const d = t._parameterContractHeld?.get(p)?.digest;
     return d ? {'X-Djust-Parameter-Contracts': d}
         : (t._parameterContracts?.get(p) != null ? {'X-Djust-Parameter-Contracts': '1'} : {});
@@ -135,7 +135,7 @@ function _parameterContractHeader() {
 // same client-owned-flag strip as the WebSocket and SSE transports (#2829; the
 // HTTP fallback dispatches straight into handleServerResponse, so it needs its
 // own call), then the contract bookkeeping.
-function _receiveHttpAnswer(data) {
+function _receiveHttpAnswer(data: ServerFrame) {
     stripClientOwnedFrameFlags(data);
     _recordParameterContractFrame(_localEventTransport, data);
 }
@@ -178,7 +178,7 @@ async function _httpFallbackResync() {
 for (const event of ['djust:before-navigate', 'turbo:before-visit', 'pagehide']) {
     window.addEventListener(event, () => {
         _httpPageGeneration += 1;
-        for (const controller of _pendingHttpControllers) controller.abort();
+        for (const controller of (_pendingHttpControllers as Iterable<any>)) controller.abort();
         _pendingHttpControllers.clear();
     });
 }
@@ -218,7 +218,7 @@ function _installPageParameterContracts() {
 
 // The transport handleEvent() would send through right now.
 function _eventContractTransport() {
-    const socket = liveViewWS;
+    const socket: any = liveViewWS;
     if (socket && socket.enabled && socket.viewMounted &&
         (!socket.ws || (typeof WebSocket !== 'undefined' && socket.ws.readyState === WebSocket.OPEN))) {
         return socket;
@@ -228,7 +228,7 @@ function _eventContractTransport() {
 
 // A socket mount of the page's root also refreshes the page scope, so an HTTP
 // fallback after a socket live_redirect uses the current mount's contracts.
-function _mirrorPageParameterContracts(manifest, viewPath) {
+function _mirrorPageParameterContracts(manifest: Params, viewPath: string) {
     // The socket's mount render is on the page now, not the GET's (#4108).
     _setRenderToken(null);
     if (typeof viewPath !== 'string' || !viewPath) return;
@@ -253,8 +253,8 @@ function _mirrorPageParameterContracts(manifest, viewPath) {
 // `pageOwner` is for a binding the client sends without owner context
 // (dj-auto-recover): the server routes it to the page's view wherever the
 // element sits, so its contract is the page view's.
-function _resolveParameterContract(element, eventName, pageOwner = false) {
-    const transport = _eventContractTransport();
+function _resolveParameterContract(element: HTMLElement, eventName: string, pageOwner = false) {
+    const transport: any = _eventContractTransport();
     const container = (element && element.closest &&
         element.closest('[dj-view]:not([data-djust-embedded])')) || findPageViewContainer();
     const path = container ? container.getAttribute('dj-view') : null;
@@ -272,7 +272,7 @@ function _resolveParameterContract(element, eventName, pageOwner = false) {
 
 // Declared types each wire hint may produce (ADR-036 D3); a conflicting
 // explicit hint is rejected rather than converted twice. `json` fits any type.
-const _WIRE_HINT_TYPES = {int: 'int float Decimal', integer: 'int float Decimal',
+const _WIRE_HINT_TYPES: Params = {int: 'int float Decimal', integer: 'int float Decimal',
     float: 'float', number: 'float', bool: 'bool', boolean: 'bool', array: 'list', list: 'list'};
 
 // ADR-036 binder entry point, called before any lock, confirmation,
@@ -284,7 +284,7 @@ const _WIRE_HINT_TYPES = {int: 'int float Decimal', integer: 'int float Decimal'
 // arguments and positional arguments are sent. A rejected binding is reported
 // value-free (N1) and returns false: the caller must stop. `pageOwner`: see
 // _resolveParameterContract.
-function _strictBinding(element, eventName, generated = {}, positional = [], contextElement = null,
+function _strictBinding(element: HTMLElement, eventName: string, generated: Params = {}, positional = [], contextElement: any = null,
     pageOwner = false) {
     try {
         const resolved = _resolveParameterContract(element, eventName, pageOwner);
@@ -307,7 +307,7 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
         // #4285: keys the framework stamped (a component's identity `name`) are
         // sent only when the handler declares them, like generated values.
         const optional = new Set((element.getAttribute('data-djust-optional') || '').split(/\s+/).filter(Boolean));
-        const values = _collectStrictEventParams(element, sent, positional, (key, hint) => {
+        const values = _collectStrictEventParams(element, sent, positional, (key: string, hint: any) => {
             if (optional.has(key) && !named.has(key) && !open) return null;
             const type = (named.get(key) || open || {type: 'Any'}).type
                 .replace(/^Optional\[(.*)\]$/, '$1').replace(/^list\[.*/, 'list');
@@ -317,8 +317,8 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
                 (Object.hasOwn(_WIRE_HINT_TYPES, hint) && _WIRE_HINT_TYPES[hint].split(' ').includes(type)));
         });
         // A value supplied both positionally and by name is an error, not a choice.
-        if (parameters.filter(p => p.kind.startsWith('positional')).slice(0, positional.length)
-            .some(p => Object.hasOwn(values, p.name))) throw new Error();
+        if (parameters.filter((p: any) => p.kind.startsWith('positional')).slice(0, positional.length)
+            .some((p: any) => Object.hasOwn(values, p.name))) throw new Error();
         if (contextElement) addEventContext(values, contextElement);
         return values;
     } catch {
@@ -332,7 +332,7 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
 }
 
 /** The optimistic local writes claimed for `params` (55-local-bindings.js) are event `ref`'s to answer. */
-function _trackGuesses(params, ref) {
+function _trackGuesses(params: Params, ref: any) {
     if (!window.djust._localBindings?.track(params, ref)) return;
     // The send failed at once: its request is settled already.
     if (!_pendingEventRefs.has(ref)) window.djust._localBindings.settle(ref, 'disconnected');
@@ -348,7 +348,7 @@ const HOLD_EXPIRED = Symbol('expired');
 // re-defer its own timer's dispatch. It is a THIRD ARGUMENT rather than a
 // params key on purpose — anything written into `params` would have to be
 // stripped again before the payload is serialized to the server.
-async function handleEvent(eventName, params = {}, _rateBypass = false) {
+async function handleEvent(eventName: string, params = {}, _rateBypass = false) {
     const local = window.djust._localBindings;
     if (!local?.claimed(params)) return _handleEvent(eventName, params, _rateBypass);
     // The event carries optimistic local writes: undo them if it ends here
@@ -360,7 +360,7 @@ async function handleEvent(eventName, params = {}, _rateBypass = false) {
     }
 }
 
-async function _handleEvent(eventName, params, _rateBypass) {
+async function _handleEvent(eventName: string, params: Params, _rateBypass: boolean) {
     // Snapshot before any await: teardown's scope ends after synchronous dispatch.
     const teardown = teardownEventTransport;
     if (teardown && teardown.collecting) {
@@ -389,7 +389,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
         // it. Every wait goes through the same race, so held actions resume
         // in the order they were taken.
         const deadline = Date.now() + PAGE_MOUNT_HOLD_MS;
-        let expire;
+        let expire: any;
         const expired = new Promise(resolve => { expire = resolve; });
         let timer = null;
         try {
@@ -398,7 +398,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
             // mount, and an action sent over HTTP now would race it (#4434).
             while (pageMount) {
                 deliver = await Promise.race([pageMount, expired]);
-                if (!deliver || deliver === HOLD_EXPIRED) break;
+                if (!deliver || (deliver as unknown) === HOLD_EXPIRED) break;
                 pageMount = liveViewWS?.waitForPageMount?.();
                 if (pageMount && timer === null) {
                     timer = setTimeout(() => expire(HOLD_EXPIRED), Math.max(0, deadline - Date.now()));
@@ -467,7 +467,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
     }
 
     // Build clean server params (strip underscore-prefixed internal properties)
-    const serverParams = {};
+    const serverParams: Params = {};
     for (const key of Object.keys(params)) {
         if (key === '_targetElement' || key === '_slotId' || key === '_optimisticUpdateId' || key === '_skipLoading' || key === '_djTargetSelector' || key === '_onRequest') {
             continue;
@@ -662,7 +662,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
         && httpUrl === pageUrl() && httpGeneration === _httpPageGeneration;
     // Keepalive teardown sends are not queued: they must leave with the page.
     const previousHttpEvent = teardown ? null : _httpEventChain;
-    let releaseHttpEvent = null;
+    let releaseHttpEvent: ((value?: any) => void) | null = null;
     if (!teardown) {
         const settled = new Promise(resolve => { releaseHttpEvent = resolve; });
         _httpEventChain = settled;
@@ -699,7 +699,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
                 'X-Djust-Protocol': String(window.djust.PROTOCOL),
                 'X-Djust-Tab': djustTabId(),
                 ..._parameterContractHeader(),
-                ...(sentDigest ? {'X-Djust-Render-Digest': sentDigest} : {})
+                ...(sentDigest ? {'X-Djust-Render-Digest': sentDigest} : {}) as Record<string, string>
             },
             body: JSON.stringify(paramsToSend)
         });
@@ -708,7 +708,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
             // Report the failure like a socket error frame does (#1646
             // parity): the server's error body when it sent one.
             if (!teardown && ownsHttpResponse()) {
-                let detail = {error: `HTTP error! status: ${response.status}`, traceback: null};
+                let detail: Params = {error: `HTTP error! status: ${response.status}`, traceback: null};
                 try {
                     const body = await response.json();
                     // #3658: this page's bundle is older or newer than the server.
@@ -788,7 +788,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
         httpOutcome = {status: 'ok', reply: data};
         return applied;
 
-    } catch (error) {
+    } catch (error: any) {
         if (!httpController?.signal.aborted) {
             console.error('[LiveView] HTTP fallback failed:', error);
             // Not delivered (a network failure), or a broken answer.
@@ -800,7 +800,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
     } finally {
         if (httpController) _pendingHttpControllers.delete(httpController);
         if (httpRequest) cancelEventRequests(_localEventTransport, httpRequest.ref, httpOutcome);
-        if (releaseHttpEvent) releaseHttpEvent();
+        if (releaseHttpEvent) (releaseHttpEvent as () => void)();
     }
 }
 window.djust.handleEvent = handleEvent;

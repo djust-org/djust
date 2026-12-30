@@ -33,14 +33,14 @@
 
 const _djMutationObservers = new WeakMap();
 
-function _parseAttrList(raw) {
+function _parseAttrList(raw: string | null) {
     return (raw || '')
         .split(',')
         .map(function (s) { return s.trim(); })
         .filter(function (s) { return s.length > 0; });
 }
 
-function _installDjMutationFor(el) {
+function _installDjMutationFor(el: HTMLElement) {
     if (_djMutationObservers.has(el)) return;
     const handlerName = el.getAttribute('dj-mutation');
     if (!handlerName) return;
@@ -49,8 +49,8 @@ function _installDjMutationFor(el) {
     const rawDebounce = parseInt(el.getAttribute('dj-mutation-debounce') || '150', 10);
     const debounceMs = Number.isFinite(rawDebounce) && rawDebounce >= 0 ? rawDebounce : 150;
 
-    let timer = null;
-    let pending = null;
+    let timer: number | null = null;
+    let pending: any = null;
 
     function _dispatch() {
         const payload = pending;
@@ -80,7 +80,7 @@ function _installDjMutationFor(el) {
     }
 
     const observer = new MutationObserver(function (mutations) {
-        let attrsChanged = null;
+        let attrsChanged: any = null;
         let added = 0, removed = 0;
         mutations.forEach(function (m) {
             if (m.type === 'attributes') {
@@ -109,7 +109,7 @@ function _installDjMutationFor(el) {
     }});
 }
 
-function _tearDownDjMutation(el) {
+function _tearDownDjMutation(el: HTMLElement) {
     const entry = _djMutationObservers.get(el);
     if (entry) {
         entry.observer.disconnect();
@@ -130,25 +130,25 @@ function _installDjMutationObserver() {
             // leave a stale MutationObserver attached.
             if (m.type === 'attributes' && m.attributeName === 'dj-mutation') {
                 const target = m.target;
-                if (target && target.nodeType === 1 && !target.hasAttribute('dj-mutation')) {
-                    if (_djMutationObservers.has(target)) _tearDownDjMutation(target);
+                if (target && target.nodeType === 1 && !(target as HTMLElement).hasAttribute('dj-mutation')) {
+                    if (_djMutationObservers.has(target)) _tearDownDjMutation(target as HTMLElement);
                 }
                 return;
             }
             m.addedNodes.forEach(function (node) {
                 if (node.nodeType !== 1) return;
-                if (node.hasAttribute && node.hasAttribute('dj-mutation')) {
-                    _installDjMutationFor(node);
+                if ((node as HTMLElement).hasAttribute && (node as HTMLElement).hasAttribute('dj-mutation')) {
+                    _installDjMutationFor(node as HTMLElement);
                 }
-                if (node.querySelectorAll) {
-                    node.querySelectorAll('[dj-mutation]').forEach(_installDjMutationFor);
+                if ((node as HTMLElement).querySelectorAll) {
+                    (node as HTMLElement).querySelectorAll('[dj-mutation]').forEach(_installDjMutationFor);
                 }
             });
             m.removedNodes.forEach(function (node) {
                 if (node.nodeType !== 1) return;
-                if (_djMutationObservers.has(node)) _tearDownDjMutation(node);
-                if (node.querySelectorAll) {
-                    node.querySelectorAll('[dj-mutation]').forEach(_tearDownDjMutation);
+                if (_djMutationObservers.has(node)) _tearDownDjMutation(node as HTMLElement);
+                if ((node as HTMLElement).querySelectorAll) {
+                    (node as HTMLElement).querySelectorAll('[dj-mutation]').forEach(_tearDownDjMutation);
                 }
             });
         });

@@ -20,7 +20,7 @@
     // hx-boost swaps the page body, which can neither start nor end a page
     // view. A boosted link to or from a LiveView page loads the page instead.
     document.addEventListener('htmx:beforeRequest', function (event) {
-        const detail = event.detail || {};
+        const detail = (event as CustomEvent).detail || {};
         const config = detail.requestConfig || {};
         if (!config.boosted || config.verb !== 'get' || !detail.pathInfo) return;
         const url = new URL(detail.pathInfo.finalRequestPath, window.location.href);
@@ -32,7 +32,7 @@
     });
 
     /** Set a query parameter; a list becomes a repeated key, as Django reads it. */
-    function _setParam(searchParams, key, value) {
+    function _setParam(searchParams: URLSearchParams, key: string, value: any) {
         const values = (Array.isArray(value) ? value : [value])
             .filter((item) => item !== null && item !== undefined && item !== '');
         if (!values.length) return;
@@ -43,7 +43,7 @@
     let _pendingHash = '';
 
     /** Scroll to `hash`'s element. False when the page has none. */
-    function _scrollToHash(hash) {
+    function _scrollToHash(hash: any) {
         let id = hash.slice(1);
         try {
             id = decodeURIComponent(id);
@@ -66,7 +66,7 @@
      * Called when the server sends a { type: "navigation", ... } message
      * after a handler calls live_patch() or live_redirect().
      */
-    function handleNavigation(data) {
+    function handleNavigation(data: ServerFrame) {
         // data.action (sent alongside type:"navigation") distinguishes
         // live_patch from live_redirect.
         const action = data.action;
@@ -81,7 +81,7 @@
      * live_patch: Update URL without remounting the view.
      * Uses history.pushState/replaceState.
      */
-    function handleLivePatch(data) {
+    function handleLivePatch(data: ServerFrame) {
         const currentUrl = new URL(window.location.href);
         let newUrl;
 
@@ -138,7 +138,7 @@
      * live_redirect: Navigate to a different view over the same WebSocket.
      * Updates URL, then sends a mount message for the new view.
      */
-    function handleLiveRedirect(data) {
+    function handleLiveRedirect(data: ServerFrame) {
         // Start page loading bar for live_redirect navigation
         if (window.djust.pageLoading && window.djust.pageLoading.enabled) {
             window.djust.pageLoading.start();
@@ -300,7 +300,7 @@
         } catch (_e) { /* CustomEvent may fail in old environments */ }
 
         const urlParams = djustQueryParams(newUrl.search);
-        const outgoing = {
+        const outgoing: Params = {
             type: 'live_redirect_mount',
             view: viewPath,
             params: urlParams,
@@ -312,7 +312,7 @@
             outgoing.state_snapshot = window.djust._pendingStateSnapshot;
             window.djust._pendingStateSnapshot = null;
         }
-        liveViewWS.liveRedirectMount(outgoing); // #2705: the view-replacement boundary
+        liveViewWS!.liveRedirectMount(outgoing); // #2705: the view-replacement boundary
     }
 
     /**
@@ -337,7 +337,7 @@
      * fallback for the live_patch same-view case, which is WRONG for cross-view
      * navigation.
      */
-    function resolveLiveViewPath(pathname) {
+    function resolveLiveViewPath(pathname: string) {
         // As of #1733 the route map is auto-derived from the Django URLconf and
         // auto-emitted by {% djust_client_config %}; live_session() entries are
         // merged in as well.
@@ -377,7 +377,7 @@
         return null;
     }
 
-    function resolveViewPath(pathname) {
+    function resolveViewPath(pathname: string) {
         // Strict route-map resolution first.
         const fromRouteMap = resolveLiveViewPath(pathname);
         if (fromRouteMap) return fromRouteMap;
@@ -480,7 +480,7 @@
                             if (!fastContainer) fastContainer = document.querySelector('[dj-root]:not(html):not(head)');
                             if (fastContainer) {
                                 // codeql[js/xss] -- html is server-rendered; only reads from SW cache keyed by same-origin url
-                                replaceContainerHtml(fastContainer, vdomReply.html);
+                                replaceContainerHtml(fastContainer as HTMLElement, vdomReply.html);
                                 window.dispatchEvent(new CustomEvent('djust:vdom-cache-applied', {
                                     detail: { url: url.pathname, version: vdomReply.version },
                                 }));
@@ -503,7 +503,7 @@
                     }
                 } catch (_e) { stateSnapshot = null; }
 
-                const outgoing = {
+                const outgoing: Params = {
                     type: 'live_redirect_mount',
                     view: viewPath,
                     params: params,
@@ -532,7 +532,7 @@
      *
      * Called from bindLiveViewEvents() after DOM updates.
      */
-    function _executePatch(el, patchValue, selectValue) {
+    function _executePatch(el: HTMLElement, patchValue: any, selectValue?: any) {
         // Replace {value} placeholder with the actual value (for selects)
         if (selectValue !== undefined) {
             patchValue = patchValue.replace(/\{value\}/g, encodeURIComponent(selectValue));
@@ -588,7 +588,7 @@
             if (_djPatchChangeHandlerInstalled) return;
             _djPatchChangeHandlerInstalled = true;
             document.addEventListener('change', function (e) {
-                const el = e.target.closest('[dj-patch]');
+                const el: any = (e.target as HTMLElement).closest('[dj-patch]');
                 if (!el) return;
                 if (el.tagName === 'SELECT' || el.tagName === 'INPUT') {
                     _executePatch(el, el.getAttribute('dj-patch'), el.value);
@@ -620,24 +620,24 @@
      * primary one, or a modifier that means open-in-new-tab / new-window /
      * download. Intercepting these is how an SPA router breaks Cmd+click.
      */
-    function _isModifiedClick(e) {
+    function _isModifiedClick(e: MouseEvent) {
         return e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
     }
 
     // `changes` (#4001): a patch's change record; then only the elements it
     // inserted or re-attributed are bound (a bound one keeps its listener).
-    function bindNavigationDirectives(_scope, changes) {
-        const scan = (sel) => (changes ? _scanSet(sel, changes) : document.querySelectorAll(sel));
+    function bindNavigationDirectives(_scope: Root, changes: ChangeSet) {
+        const scan = (sel: string) => (changes ? _scanSet(sel, changes) : document.querySelectorAll(sel));
         // dj-patch: Update URL params without remount
         // Select/input elements are handled by the delegated document listener above.
-        scan('[dj-patch]').forEach(function (el) {
-            if (_patchBound.has(el)) return;
-            _patchBound.add(el);
+        scan('[dj-patch]').forEach(function (el: any) {
+            if (_patchBound.has(el as HTMLElement)) return;
+            _patchBound.add(el as HTMLElement);
 
             // Only bind click for non-select elements (links/buttons)
             if (el.tagName !== 'SELECT' && el.tagName !== 'INPUT') {
-                el.addEventListener('click', function (e) {
-                    if (_isModifiedClick(e)) return;
+                el.addEventListener('click', function (e: Event) {
+                    if (_isModifiedClick(e as MouseEvent)) return;
                     e.preventDefault();
                     // When dj-patch is used as a boolean attribute on <a> tags
                     // (e.g. <a href="?tab=docs" dj-patch>), the attribute value
@@ -647,24 +647,24 @@
                     if (!patchValue && el.tagName === 'A') {
                         patchValue = el.getAttribute('href') || '';
                     }
-                    _executePatch(el, patchValue);
+                    _executePatch(el as HTMLElement, patchValue);
                 });
             }
         });
 
         // dj-navigate: Navigate to a different view
-        scan('[dj-navigate]').forEach(function (el) {
-            if (_navigateBound.has(el)) return;
-            _navigateBound.add(el);
+        scan('[dj-navigate]').forEach(function (el: any) {
+            if (_navigateBound.has(el as HTMLElement)) return;
+            _navigateBound.add(el as HTMLElement);
 
-            el.addEventListener('click', function (e) {
+            el.addEventListener('click', function (e: Event) {
                 // A modified or middle click means "open this somewhere else",
                 // and the browser can only honour that if we leave the default
                 // alone. This used to call preventDefault() first and swallow
                 // it, so Cmd/Ctrl+click opened nothing. The delegated
                 // auto-navigate listener has always got this right; the
                 // directive now uses the same rule.
-                if (_isModifiedClick(e) || !el.getAttribute('dj-navigate')) return;
+                if (_isModifiedClick(e as MouseEvent) || !el.getAttribute('dj-navigate')) return;
                 e.preventDefault();
                 const path = el.getAttribute('dj-navigate');
                 handleLiveRedirect({ path: path, replace: false });
@@ -691,13 +691,13 @@
     // The path the last full sync ran for: while it holds, only links a patch
     // inserted or re-attributed can be out of sync (#4001).
     // `var`: a navigation handler above may run before this line has.
-    var _ariaSyncedPath = null; // eslint-disable-line no-var
-    function updateAriaCurrent(changes) {
+    var _ariaSyncedPath: any = null; // eslint-disable-line no-var
+    function updateAriaCurrent(changes?: ChangeSet) {
         const here = window.location.pathname;
         const links = changes && here === _ariaSyncedPath
             ? _scanSet('[dj-navigate]', changes) : document.querySelectorAll('[dj-navigate]');
         if (!changes || here !== _ariaSyncedPath) _ariaSyncedPath = here;
-        links.forEach(function (el) {
+        links.forEach(function (el: any) {
             // A link that carries ``data-dj-nav`` has its own active rule
             // (theme_nav_item: path PREFIX, not equality, and an ``active``
             // class) managed by the theme's components.js, when that script is
@@ -738,7 +738,7 @@
      * either breaks expected browser behavior (new-tab, downloads) or hijacks a
      * link that should reload. Returning early === "let the browser handle it".
      */
-    function _shouldSkipAutoNavigate(e, link) {
+    function _shouldSkipAutoNavigate(e: MouseEvent, link: HTMLAnchorElement) {
         // Another handler already took it (e.g. dj-navigate/dj-patch above).
         if (e.defaultPrevented) return true;
         // Only plain left-clicks; modified clicks mean new tab/window/download.
@@ -754,13 +754,13 @@
         return false;
     }
 
-    function _handleAutoNavigateClick(e) {
-        const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-        if (_shouldSkipAutoNavigate(e, link)) return;
+    function _handleAutoNavigateClick(e: Event) {
+        const link = e.target && (e.target as HTMLElement).closest ? (e.target as HTMLElement).closest('a[href]') : null;
+        if (_shouldSkipAutoNavigate(e as MouseEvent, link as HTMLAnchorElement)) return;
 
         let url;
         try {
-            url = new URL(link.getAttribute('href'), window.location.href);
+            url = new URL(link!.getAttribute('href')!, window.location.href);
         } catch (_e) {
             return; // unparseable href → let the browser deal with it
         }
@@ -788,7 +788,7 @@
             // link's EXACT query (replace, not dj-patch's param-merge — a full
             // <a href> is the complete intended target). Falls back to a normal
             // load if the view isn't mounted yet.
-            if (!liveViewWS.viewMounted) {
+            if (!liveViewWS!.viewMounted) {
                 // url is already same-origin http(s) (validated at the top of
                 // this handler), but route through the shared guard for
                 // consistency across all location.href sinks (finding #16).
@@ -802,7 +802,7 @@
             }
             window.history.pushState({ djust: true }, '', url.pathname + url.search + url.hash);
             _setRenderedPathname(url.pathname, url.search);
-            liveViewWS.sendMessage({
+            liveViewWS!.sendMessage({
                 type: 'url_change',
                 params: djustQueryParams(url.search),
                 uri: url.pathname + url.search,
@@ -841,7 +841,7 @@
             ? window.location.pathname + window.location.search
             : '';
 
-    function _setRenderedPathname(pathname, search) {
+    function _setRenderedPathname(pathname: string, search: string) {
         const moved = pathname !== _renderedPathname;
         _renderedPathname = pathname;
         _renderedCacheKey = pathname + (typeof search === 'string' ? search : '');

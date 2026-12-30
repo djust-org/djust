@@ -17,7 +17,7 @@
 //
 // Closes #1360.
 
-function _parseTimeMs(s) {
+function _parseTimeMs(s: any) {
     // CSS time tokens: "550ms", "0.55s", "0s". Returns 0 on parse failure.
     const t = (s || '').trim();
     if (!t) return 0;
@@ -26,7 +26,7 @@ function _parseTimeMs(s) {
     return 0;
 }
 
-function _computeTransitionTiming(el) {
+function _computeTransitionTiming(el: HTMLElement) {
     // Inspect `transition-property`, `transition-duration`, `transition-delay`
     // and return {maxMs, propsCount}. CSS spec: when *-duration / *-delay
     // have fewer comma-separated values than -property, they cycle. When

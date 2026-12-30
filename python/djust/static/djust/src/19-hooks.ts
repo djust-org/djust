@@ -51,9 +51,9 @@ function _getHookDefs() {
 // let would TDZ when _ensureHooksInit() is invoked from earlier modules.
 // The lazy-init pattern below relies on hoisted-undefined semantics.
 // eslint-disable-next-line no-var
-var _activeHooks;
+var _activeHooks: any;
 // eslint-disable-next-line no-var
-var _hookIdCounter;
+var _hookIdCounter: number;
 
 /**
  * Lazy-initialize hook state.  Called at the top of every public function
@@ -69,7 +69,7 @@ function _ensureHooksInit() {
 /**
  * Get a stable ID for an element, creating one if needed.
  */
-function _getHookElId(el) {
+function _getHookElId(el: HTMLElement) {
     _ensureHooksInit();
     if (!el._djustHookId) {
         el._djustHookId = `djust-hook-${++_hookIdCounter}`;
@@ -80,7 +80,7 @@ function _getHookElId(el) {
 /**
  * Create a hook instance with the standard API.
  */
-function _createHookInstance(hookDef, el) {
+function _createHookInstance(hookDef: any, el: HTMLElement) {
     const instance = Object.create(hookDef);
 
     instance.el = el;
@@ -102,7 +102,7 @@ function _createHookInstance(hookDef, el) {
     // applied. Never rejects. On a page that chose the HTTP transport the
     // event is a page POST, like a dj-click; a WebSocket or SSE page whose
     // connection is down does not fall back to POSTs (status disconnected).
-    instance.pushEvent = function(event, payload = {}, options = null) {
+    instance.pushEvent = function(event: Event, payload = {}, options: any = null) {
         const transport = window.djust.liveViewInstance;
         const slot = slotIdFor(el);
         let outcome;
@@ -113,7 +113,7 @@ function _createHookInstance(hookDef, el) {
                 // transport (no handler debounce on the socket path either).
                 window.djust.handleEvent(event, Object.assign({}, payload, {
                     _skipLoading: true,
-                    _onRequest: (settled) => settled.then(resolve),
+                    _onRequest: (settled: any) => settled.then(resolve),
                 }), true).then(done, done);
             });
         } else {
@@ -121,7 +121,7 @@ function _createHookInstance(hookDef, el) {
             // view, not the page view (#3252): its slot is named explicitly,
             // and the hook's element is not passed as the trigger, so it takes
             // no loading state from its own events.
-            let sent = false;
+            let sent: any = false;
             try {
                 sent = transport && typeof transport.sendEvent === 'function'
                     ? transport.sendEvent(event, payload, null, slot)
@@ -137,21 +137,21 @@ function _createHookInstance(hookDef, el) {
             } else if (!(options && options.outcome)) {
                 // The reply frame when the event succeeded, else null (a
                 // refusal acknowledges with a frame too), as over HTTP.
-                return sent.outcome ? sent.outcome.then((o) => (o.status === 'ok' ? o.reply : null)) : sent;
+                return sent.outcome ? sent.outcome.then((o: any) => (o.status === 'ok' ? o.reply : null)) : sent;
             } else {
                 // Settled once the frames received so far are applied, so the
                 // reply's DOM change and effects are in the page.
-                outcome = (sent.outcome || sent.then((reply) => ({
+                outcome = (sent.outcome || sent.then((reply: any) => ({
                     status: reply ? 'ok' : 'cancelled', reply: reply || null, error: null,
-                }))).then((o) => Promise.resolve(transport._inflight).then(() => o, () => o));
+                }))).then((o: any) => Promise.resolve(transport._inflight).then(() => o, () => o));
             }
         }
-        return options && options.outcome ? outcome : outcome.then((o) => (o.status === 'ok' ? o.reply : null));
+        return options && options.outcome ? outcome : outcome.then((o: any) => (o.status === 'ok' ? o.reply : null));
     };
 
     // handleEvent: register a callback for server-pushed events
     instance._eventHandlers = {};
-    instance.handleEvent = function(eventName, callback) {
+    instance.handleEvent = function(eventName: string, callback: (...args: any[]) => any) {
         // eslint-disable-next-line security/detect-object-injection
         if (!instance._eventHandlers[eventName]) {
             // eslint-disable-next-line security/detect-object-injection
@@ -178,7 +178,7 @@ function _createHookInstance(hookDef, el) {
     // element's CURRENT attribute, so after a server morph updates
     // attributes, updated() sees fresh values with no staleness machinery.
     // Read-only in v1 — write the attribute server-side instead.
-    function _valueAttrName(prop) {
+    function _valueAttrName(prop: string) {
         return 'dj-hook-value-' + prop.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
     }
     instance.values = new Proxy({}, {
@@ -205,14 +205,14 @@ function _createHookInstance(hookDef, el) {
 
     // Scoped targets (ADR-025): descendants marked dj-hook-target="name".
     // Live subtree queries; nested hooks are NOT excluded in v1 (documented).
-    function _targetSelector(name) {
+    function _targetSelector(name: string) {
         const esc = (window.CSS && window.CSS.escape) ? window.CSS.escape(name) : name;
         return `[dj-hook-target="${esc}"]`;
     }
-    instance.target = function(name) {
+    instance.target = function(name: string) {
         return el.querySelector(_targetSelector(name));
     };
-    instance.targets = function(name) {
+    instance.targets = function(name: string) {
         return Array.from(el.querySelectorAll(_targetSelector(name)));
     };
 
@@ -235,7 +235,7 @@ function _createHookInstance(hookDef, el) {
  * as before. Async hooks now have safe error reporting instead of
  * Unhandled Promise Rejection logs.
  */
-function _safeCallHook(fn, label, ...args) {
+function _safeCallHook(fn: (...args: any[]) => any, label: string, ...args: any[]) {
     // Use %s placeholders for ``label`` so the format string is constant
     // and ``label`` (which derives from a user-controlled ``dj-hook``
     // attribute) is passed as a parameter — silences CodeQL's tainted-
@@ -244,7 +244,7 @@ function _safeCallHook(fn, label, ...args) {
     try {
         const result = fn(...args);
         if (result && typeof result.then === 'function') {
-            result.catch((e) =>
+            result.catch((e: Event) =>
                 console.error('[dj-hook] Error in %s:', label, e),
             );
         }
@@ -305,13 +305,13 @@ function _deferMissingHookSweep() {
 
 // True between a lost connection and the next open one. `var` with no
 // initializer, as _activeHooks above: an earlier module may run first.
-var _hooksOffline; // eslint-disable-line no-var
+var _hooksOffline: boolean; // eslint-disable-line no-var
 // The hooks mounted by the updateHooks() pass in progress, nested passes
 // (a mounted() that re-enters updateHooks()) included: none of them gets
 // updated() in that update. Null outside a pass.
-var _hooksMountedInPass; // eslint-disable-line no-var
+var _hooksMountedInPass: any; // eslint-disable-line no-var
 
-function _callHook(entry, name) {
+function _callHook(entry: any, name: string) {
     // `name` is one of the fixed lifecycle names, never page input.
     // eslint-disable-next-line security/detect-object-injection
     const fn = entry.instance[name];
@@ -321,16 +321,16 @@ function _callHook(entry, name) {
 }
 
 /** `root` itself (when it carries dj-hook) and its dj-hook descendants, in document order. */
-function _hookElements(root) {
+function _hookElements(root: Root) {
     const els = Array.from(root.querySelectorAll('[dj-hook]'));
-    if (root.nodeType === 1 && root.hasAttribute('dj-hook')) els.unshift(root);
+    if (root.nodeType === 1 && (root as HTMLElement).hasAttribute('dj-hook')) els.unshift(root as HTMLElement);
     return els;
 }
 
-function _mountHookEl(el, hooks, deferMissing) {
+function _mountHookEl(el: HTMLElement, hooks: any, deferMissing: boolean) {
     const hookName = el.getAttribute('dj-hook');
     // eslint-disable-next-line security/detect-object-injection
-    const hookDef = hooks[hookName];
+    const hookDef = hooks[hookName!];
     if (!hookDef || (typeof hookDef !== 'object' && typeof hookDef !== 'function')) {
         if (!hookDef) _unmountedHooks().add(el);
         if (!hookDef && deferMissing && _deferMissingHookSweep()) return;
@@ -338,7 +338,7 @@ function _mountHookEl(el, hooks, deferMissing) {
         return;
     }
     _unmountedHooks().delete(el);
-    const entry = { hookName, instance: _createHookInstance(hookDef, el), el };
+    const entry: Params = { hookName, instance: _createHookInstance(hookDef, el), el };
     _activeHooks.set(_getHookElId(el), entry);
     if (_hooksMountedInPass) _hooksMountedInPass.add(entry);
     _callHook(entry, 'mounted');
@@ -349,7 +349,7 @@ function _mountHookEl(el, hooks, deferMissing) {
 }
 
 /** Visit the dj-hook elements under `root`; a throw for one does not stop the others. */
-function _eachHookEl(root, visit) {
+function _eachHookEl(root: Root, visit: (...args: any[]) => void) {
     _hookElements(root).forEach((el) => {
         try {
             visit(el);
@@ -359,7 +359,7 @@ function _eachHookEl(root, visit) {
     });
 }
 
-function _destroyHookEntry(elId, entry) {
+function _destroyHookEntry(elId: string, entry: any) {
     // Deleted first: destroyed() runs once even if it re-enters updateHooks().
     _activeHooks.delete(elId);
     _callHook(entry, 'destroyed');
@@ -369,7 +369,7 @@ function _destroyHookEntry(elId, entry) {
  * destroyed() for every hook whose element left the document, and for every
  * hook under `root` whose element dropped or changed its dj-hook.
  */
-function _destroyDetachedHooks(root) {
+function _destroyDetachedHooks(root?: Root) {
     _ensureHooksInit();
     root = root || document;
     for (const [elId, entry] of _activeHooks) {
@@ -384,11 +384,11 @@ function _destroyDetachedHooks(root) {
  * Mount the hooks under `root` that are not mounted yet. Called on init.
  * After a DOM update use updateHooks(), which also updates and destroys.
  */
-function mountHooks(root, options) {
+function mountHooks(root: Root, options?: Params) {
     _ensureHooksInit();
     const deferMissing = Boolean(options && options.deferMissing);
     const hooks = _getHookDefs();
-    _eachHookEl(root || document, (el) => {
+    _eachHookEl(root || document, (el: HTMLElement) => {
         if (!_activeHooks.has(_getHookElId(el))) _mountHookEl(el, hooks, deferMissing);
     });
 }
@@ -398,7 +398,7 @@ function mountHooks(root, options) {
  * Called BEFORE the first DOM change of an update (12-vdom-patch.js), for the
  * hooks whose element is inside the updated root.
  */
-function beforeUpdateHooks(root) {
+function beforeUpdateHooks(root: Root) {
     _ensureHooksInit();
     root = root || document;
     for (const [, entry] of _activeHooks) {
@@ -406,7 +406,7 @@ function beforeUpdateHooks(root) {
     }
 }
 
-function _updateHookEntry(entry) {
+function _updateHookEntry(entry: any) {
     const instance = entry.instance;
     if (typeof instance.updated !== 'function') return;
     if (typeof instance.shouldUpdate === 'function') {
@@ -440,31 +440,31 @@ function _updateHookEntry(entry) {
 // hook registered later (a dynamic import, after the #3992 retry) is mounted by
 // the next update, as the page-wide sweep did, without a page-wide sweep.
 // `var`, filled on first use: the init sweep can run before this module (#1370).
-var _unmountedHookEls; // eslint-disable-line no-var
+var _unmountedHookEls: any; // eslint-disable-line no-var
 function _unmountedHooks() {
     return _unmountedHookEls || (_unmountedHookEls = new Set());
 }
 
-function _changedHookElements(changes) {
+function _changedHookElements(changes: ChangeSet) {
     const els = new Set(_changedMatches(changes, '[dj-hook]'));
     const waiting = _unmountedHooks();
     if (waiting.size) {
         const hooks = _getHookDefs();
-        waiting.forEach((el) => {
+        waiting.forEach((el: HTMLElement) => {
             if (!el.isConnected) waiting.delete(el);
-            else if (hooks[el.getAttribute('dj-hook')]) els.add(el);
+            else if (hooks[el.getAttribute('dj-hook')!]) els.add(el);
         });
     }
-    changes.touched.forEach((node) => {
-        for (let el = node; el && el.nodeType === 1; el = el.parentNode) {
-            const entry = el._djustHookId && _activeHooks.get(el._djustHookId);
+    changes.touched.forEach((node: Node) => {
+        for (let el: any = node; el && el.nodeType === 1; el = el.parentNode) {
+            const entry = (el as HTMLElement)._djustHookId && _activeHooks.get((el as HTMLElement)._djustHookId);
             if (entry && entry.el === el) els.add(el);
         }
     });
     for (const [, entry] of _activeHooks) {
         if (entry.instance.updateOn === 'render' && entry.el.isConnected) els.add(entry.el);
     }
-    return Array.from(els).sort((a, b) =>
+    return Array.from(els).sort((a: any, b) =>
         (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 }
 
@@ -479,7 +479,7 @@ function _changedHookElements(changes) {
  * record (mount, morph, navigation, child or sticky updates) every hook under
  * `root` is visited and updated, as before.
  */
-function updateHooks(root, changes) {
+function updateHooks(root: Root | undefined, changes: ChangeSet) {
     _ensureHooksInit();
     root = root || document;
     const hooks = _getHookDefs();
@@ -487,7 +487,7 @@ function updateHooks(root, changes) {
     if (outermost) _hooksMountedInPass = new Set();
     try {
         _destroyDetachedHooks(root);
-        const visit = (el) => {
+        const visit = (el: HTMLElement) => {
             const elId = _getHookElId(el);
             const entry = _activeHooks.get(elId);
             if (entry && entry.el === el) {
@@ -503,10 +503,10 @@ function updateHooks(root, changes) {
             _eachHookEl(root, visit);
             return;
         }
-        _changedHookElements(changes).forEach((el) => {
+        _changedHookElements(changes).forEach((el: any) => {
             if (!el.isConnected) return;
             try {
-                visit(el);
+                visit(el as HTMLElement);
             } catch (e) {
                 console.error('[dj-hook] Error in %s:', el.getAttribute('dj-hook'), e);
             }
@@ -545,13 +545,13 @@ function notifyHooksReconnected() {
 /**
  * Dispatch a push_event to hooks that registered handleEvent listeners.
  */
-function dispatchPushEventToHooks(eventName, payload) {
+function dispatchPushEventToHooks(eventName: string, payload: Params) {
     _ensureHooksInit();
     for (const [, entry] of _activeHooks) {
         // eslint-disable-next-line security/detect-object-injection
         const handlers = entry.instance._eventHandlers[eventName];
         if (handlers) {
-            handlers.forEach((cb) => {
+            handlers.forEach((cb: (...args: any[]) => any) => {
                 _safeCallHook(
                     () => cb(payload),
                     `${entry.hookName}.handleEvent("${eventName}")`,
@@ -575,7 +575,7 @@ function destroyAllHooks() {
  * element with no mounted hook, including one whose hook was destroyed.
  * The instance is the same `this` the hook's callbacks receive.
  */
-function getHook(el) {
+function getHook(el: HTMLElement | null) {
     _ensureHooksInit();
     if (typeof el === 'string') el = document.querySelector(el);
     if (!el || !el._djustHookId) return null;

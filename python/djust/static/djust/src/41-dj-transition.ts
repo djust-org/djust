@@ -64,7 +64,7 @@ const _FALLBACK_MS_DEFAULT = 600;
 // `_parseTimeMs` and `_computeTransitionTiming` live in
 // `40a-transition-helpers.js` (shared with `42-dj-remove.js`).
 
-function _parseSpec(raw) {
+function _parseSpec(raw: string | null) {
     const input = (raw || '').trim();
     // Reject comma, paren, or bracket separators. `classList.add` throws
     // InvalidCharacterError on tokens containing these characters — catch
@@ -94,14 +94,14 @@ function _parseSpec(raw) {
     return { start: parts[0], active: parts[1], end: parts[2] };
 }
 
-function _runTransition(el, spec) {
+function _runTransition(el: HTMLElement, spec: any) {
     // Cancel any previous sequence on the same element.
     const prev = _djTransitionState.get(el);
     if (prev && prev.fallback) clearTimeout(prev.fallback);
     if (prev && prev.onEnd) el.removeEventListener('transitionend', prev.onEnd);
 
     const _raf = globalThis.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); };
-    const state = {};
+    const state: Params = {};
     _djTransitionState.set(el, state);
 
     // 1-token short form: apply the single class on the next frame and
@@ -128,7 +128,7 @@ function _runTransition(el, spec) {
                 _djTransitionState.delete(el);
             }
 
-            function onEnd(ev) {
+            function onEnd(ev: Event) {
                 if (ev.target !== el) return;
                 remainingEvents--;
                 if (remainingEvents <= 0) cleanup();
@@ -172,7 +172,7 @@ function _runTransition(el, spec) {
             _djTransitionState.delete(el);
         }
 
-        function onEnd(ev) {
+        function onEnd(ev: Event) {
             // Only react to transitions on THIS element, not bubbled
             // transitions from children. Decrement the expected event
             // count and only cleanup once all properties have finished —
@@ -191,7 +191,7 @@ function _runTransition(el, spec) {
     });
 }
 
-function _installDjTransitionFor(el) {
+function _installDjTransitionFor(el: HTMLElement) {
     const raw = el.getAttribute('dj-transition');
     const spec = _parseSpec(raw);
     if (!spec) return;
@@ -206,15 +206,15 @@ function _installDjTransitionObserver() {
             if (m.type === 'attributes' && m.attributeName === 'dj-transition') {
                 // Attribute changed (including re-asserted with same value) —
                 // re-run the sequence so authors can retrigger from JS.
-                _installDjTransitionFor(m.target);
+                _installDjTransitionFor(m.target as HTMLElement);
             } else if (m.type === 'childList') {
                 m.addedNodes.forEach(function (node) {
                     if (node.nodeType !== 1) return;
-                    if (node.hasAttribute && node.hasAttribute('dj-transition')) {
-                        _installDjTransitionFor(node);
+                    if ((node as HTMLElement).hasAttribute && (node as HTMLElement).hasAttribute('dj-transition')) {
+                        _installDjTransitionFor(node as HTMLElement);
                     }
-                    if (node.querySelectorAll) {
-                        node.querySelectorAll('[dj-transition]').forEach(_installDjTransitionFor);
+                    if ((node as HTMLElement).querySelectorAll) {
+                        (node as HTMLElement).querySelectorAll('[dj-transition]').forEach(_installDjTransitionFor);
                     }
                 });
             }

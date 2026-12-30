@@ -24,7 +24,7 @@
     const OVERLAY_ID = 'djust-error-overlay';
     const STYLE_ID = 'djust-error-overlay-style';
 
-    function _escape(s) {
+    function _escape(s: any) {
         if (s == null) return '';
         return String(s)
             .replace(/&/g, '&amp;')
@@ -103,7 +103,7 @@
         document.head.appendChild(style);
     }
 
-    function _render(detail) {
+    function _render(detail: Params) {
         _injectStyles();
         const errorText = detail.error || 'Server error';
         const eventName = detail.event || null;
@@ -157,19 +157,19 @@
 
         const dismiss = () => overlay.remove();
         overlay.addEventListener('click', dismiss);
-        panel.querySelector('.djust-eo-close').addEventListener('click', dismiss);
+        panel.querySelector('.djust-eo-close')!.addEventListener('click', dismiss);
 
         document.body.appendChild(overlay);
         return overlay;
     }
 
-    function _onKeyDown(e) {
+    function _onKeyDown(e: KeyboardEvent) {
         if (e.key !== 'Escape') return;
         const overlay = document.getElementById(OVERLAY_ID);
         if (overlay) overlay.remove();
     }
 
-    function _onError(e) {
+    function _onError(e: CustomEvent) {
         const detail = (e && e.detail) || {};
         // #4164: a reconnect that restored an older state than the page
         // showed, and changes not saved yet, are notices of the same kind.
@@ -180,11 +180,11 @@
     }
 
     if (typeof window !== 'undefined') {
-        window.addEventListener('djust:error', _onError);
+        window.addEventListener('djust:error', _onError as EventListener);
         window.addEventListener('keydown', _onKeyDown);
         // Expose for tests and for manual triggering from devtools.
         window.djustErrorOverlay = {
-            show: (detail) => _render(detail || {}),
+            show: (detail: Params) => _render(detail || {}),
             dismiss: () => {
                 const o = document.getElementById(OVERLAY_ID);
                 if (o) o.remove();

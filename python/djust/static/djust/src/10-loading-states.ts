@@ -10,7 +10,7 @@ const globalLoadingManager = {
     // inheriting work queued on the removed component.
     pendingScopes: new Map(),
 
-    scopeFor(element) {
+    scopeFor(element: HTMLElement | null) {
         if (!element) return null;
         // live_render also stamps data-djust-embedded on individual controls
         // as routing hints. Those hints disappear on a child morph; they are
@@ -22,7 +22,7 @@ const globalLoadingManager = {
     syncPending() {
         this.pendingEvents.clear();
         this.pendingScopes.forEach((scopes, eventName) => {
-            scopes.forEach((triggers, owner) => {
+            scopes.forEach((triggers: any, owner: any) => {
                 if (!triggers.size || (owner && !owner.isConnected)) scopes.delete(owner);
             });
             if (scopes.size) this.pendingEvents.add(eventName);
@@ -32,9 +32,9 @@ const globalLoadingManager = {
     },
 
     // Register an element with dj-loading attributes
-    register(element, eventName) {
+    register(element: FormField, eventName: string) {
         const modifiers = [];
-        const originalState = {};
+        const originalState: Params = {};
 
         // Shorthand form: ``dj-loading="event_name"`` (v0.5.1). Treat as an
         // implicit ``.show`` modifier — the element is hidden by default and
@@ -92,7 +92,7 @@ const globalLoadingManager = {
     // Scan and register all elements with dj-loading attributes
     // `changes` (#4001): after a patch, only the elements it inserted or
     // re-attributed; one it left alone is registered already.
-    scanAndRegister(changes) {
+    scanAndRegister(changes?: ChangeSet) {
         this.syncPending();
         // Clean up entries for elements no longer in the DOM (e.g. after morphdom/patches)
         this.registeredElements.forEach((_config, element) => {
@@ -112,7 +112,7 @@ const globalLoadingManager = {
         ].join(',');
 
         const loadingElements = _scanSet(selectors, changes);
-        loadingElements.forEach(element => {
+        loadingElements.forEach((element: any) => {
             // Skip elements already registered — preserves originalState captured
             // before loading started (client-side loading modifies DOM styles,
             // and re-registering would capture the loading state as "original")
@@ -123,19 +123,19 @@ const globalLoadingManager = {
             // 3. Implicit: from the element's own dj-click, dj-submit, etc.
             let eventName = element.getAttribute('dj-loading') || element.getAttribute('dj-loading.for');
             if (!eventName) {
-                const eventAttr = Array.from(element.attributes).find(
-                    attr => attr.name.startsWith('dj-') && !attr.name.startsWith('dj-loading')
+                const eventAttr: any = Array.from(element.attributes).find(
+                    (attr: any) => attr.name.startsWith('dj-') && !attr.name.startsWith('dj-loading')
                 );
                 eventName = eventAttr ? eventAttr.value : null;
             }
             if (eventName) {
-                this.register(element, eventName);
+                this.register(element as FormField, eventName);
             }
         });
         this.registeredElements.forEach((config, element) => {
             if (this.pendingScopes.get(config.eventName)?.has(this.scopeFor(element))) {
                 this.applyLoadingState(element, config);
-            } else if (config.modifiers.some(modifier => modifier.type === 'show')) {
+            } else if (config.modifiers.some((modifier: any) => modifier.type === 'show')) {
                 // The server's HTML knows nothing of the inline style that
                 // hides an idle indicator, so an update can take it away.
                 this.hideIdle(element, config);
@@ -146,7 +146,7 @@ const globalLoadingManager = {
         }
     },
 
-    startLoading(eventName, triggerElement) {
+    startLoading(eventName: string, triggerElement: FormField | null) {
         const owner = this.scopeFor(triggerElement);
         let scopes = this.pendingScopes.get(eventName);
         if (!scopes) this.pendingScopes.set(eventName, scopes = new Map());
@@ -182,7 +182,7 @@ const globalLoadingManager = {
         }
     },
 
-    stopLoading(eventName, triggerElement) {
+    stopLoading(eventName: string, triggerElement: FormField | null) {
         // Each completion ends its own action's entry: the trigger it started
         // with, or none. A trigger-less completion must not wait on, or
         // clear, a pending action that named a trigger (#4438).
@@ -198,7 +198,7 @@ const globalLoadingManager = {
         }
         const scopes = this.pendingScopes.get(eventName);
         if (!scopes) return;
-        let owner;
+        let owner: any;
         if (triggerElement) {
             // The reply can remove its trigger during morphing. Resolve from
             // the original pending record, not the trigger's current ancestry.
@@ -240,8 +240,8 @@ const globalLoadingManager = {
         }
     },
 
-    applyLoadingState(element, config) {
-        config.modifiers.forEach(modifier => {
+    applyLoadingState(element: FormField, config: Params) {
+        config.modifiers.forEach((modifier: any) => {
             if (modifier.type === 'disable') {
                 element.disabled = true;
             } else if (modifier.type === 'show') {
@@ -255,13 +255,13 @@ const globalLoadingManager = {
         });
     },
 
-    hideIdle(element, config) {
+    hideIdle(element: HTMLElement, config: Params) {
         const idle = config.originalState.display || 'none';
         if (element.style.display !== idle) element.style.display = idle;
     },
 
-    removeLoadingState(element, config) {
-        config.modifiers.forEach(modifier => {
+    removeLoadingState(element: FormField, config: Params) {
+        config.modifiers.forEach((modifier: any) => {
             if (modifier.type === 'disable') {
                 element.disabled = config.originalState.disabled || false;
             } else if (modifier.type === 'show') {

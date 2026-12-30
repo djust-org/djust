@@ -20,7 +20,7 @@ const _TEXT_INPUT_TYPES = new Set([
     'text', 'search', 'email', 'url', 'tel', 'password', 'number'
 ]);
 
-function _isEnterKey(event) {
+function _isEnterKey(event: KeyboardEvent) {
     // IME composition: CJK users press Enter to confirm an IME candidate —
     // that keypress MUST NOT be treated as a form-submit trigger. Browsers
     // signal this via ``event.isComposing`` (keydown fired during composition)
@@ -29,7 +29,7 @@ function _isEnterKey(event) {
     return event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
 }
 
-function _isEligibleEnterTarget(target) {
+function _isEligibleEnterTarget(target: any) {
     if (!target || target.tagName !== 'INPUT') return false;
     const type = (target.type || 'text').toLowerCase();
     return _TEXT_INPUT_TYPES.has(type);
@@ -41,11 +41,11 @@ function _installFormPolishListeners() {
         if (!_isEnterKey(e)) return;
         const target = e.target;
         if (!_isEligibleEnterTarget(target)) return;
-        const form = target.closest('form[dj-no-submit]');
+        const form = (target as HTMLElement).closest('form[dj-no-submit]');
         if (!form) return;
         const modes = (form.getAttribute('dj-no-submit') || '')
             .split(/[,\s]+/)
-            .map(s => s.trim())
+            .map((s: any) => s.trim())
             .filter(Boolean);
         if (modes.length === 0 || modes.includes('enter')) {
             e.preventDefault();
@@ -58,7 +58,7 @@ function _installFormPolishListeners() {
     // dj-trigger-action — native POST bridge. Listen for a push event from
     // the server carrying ``{"selector": "..."}`` (or "form_id"). Find the
     // form, ensure it carries ``dj-trigger-action``, and submit it natively.
-    const handleTriggerAction = function (detail) {
+    const handleTriggerAction = function (detail: Params) {
         if (!detail) return;
         const selector = detail.selector || (detail.form_id ? '#' + detail.form_id : null);
         if (!selector) return;
@@ -98,8 +98,8 @@ function _installFormPolishListeners() {
     // ``window`` with ``detail = {event, payload}``. Filter to the
     // ``djust:trigger-submit`` subtype and forward the payload.
     window.addEventListener('djust:push_event', function (e) {
-        if (!e || !e.detail || e.detail.event !== 'djust:trigger-submit') return;
-        handleTriggerAction(e.detail.payload);
+        if (!e || !(e as CustomEvent).detail || (e as CustomEvent).detail.event !== 'djust:trigger-submit') return;
+        handleTriggerAction((e as CustomEvent).detail.payload);
     });
 }
 

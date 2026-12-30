@@ -9,8 +9,8 @@
  * @param {HTMLElement} element - Starting element
  * @returns {string|null} - Component ID or null if not found
  */
-function getComponentId(element) {
-    let currentElement = element;
+function getComponentId(element: HTMLElement): string|null {
+    let currentElement: HTMLElement | null = element;
     while (currentElement && currentElement !== document.body) {
         if (currentElement.dataset.componentId) {
             return currentElement.dataset.componentId;
@@ -26,8 +26,8 @@ function getComponentId(element) {
  * @param {HTMLElement} element - Starting element
  * @returns {string|null} - Embedded view ID or null if not found
  */
-function getEmbeddedViewId(element) {
-    let currentElement = element;
+function getEmbeddedViewId(element: HTMLElement): string|null {
+    let currentElement: HTMLElement | null = element;
     while (currentElement && currentElement !== document.body) {
         if (currentElement.dataset.djustEmbedded) {
             return currentElement.dataset.djustEmbedded;
@@ -134,7 +134,7 @@ function reinitLiveViewForTurboNav() {
 
     // Clean up scoped (window/document) listeners before re-binding
     for (const el of _scopedListenerElements) {
-        _cleanupScopedListeners(el);
+        _cleanupScopedListeners(el as HTMLElement);
     }
 
     // Re-bind events and hooks

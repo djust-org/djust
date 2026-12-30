@@ -7,6 +7,10 @@
 const DRAFT_FORMAT = 2;
 
 class DraftManager {
+    declare saveTimers: Map<any, any>;
+    declare pendingData: Map<any, any>;
+    declare saveDelay: number;
+
     constructor() {
         this.saveTimers = new Map();
         // Latest data handed to saveDraft() whose debounced write has not run
@@ -16,7 +20,7 @@ class DraftManager {
         this.saveDelay = 500;
     }
 
-    saveDraft(draftKey, data) {
+    saveDraft(draftKey: string, data: ServerFrame) {
         if (this.saveTimers.has(draftKey)) {
             clearTimeout(this.saveTimers.get(draftKey));
         }
@@ -44,7 +48,7 @@ class DraftManager {
         this.saveTimers.set(draftKey, timerId);
     }
 
-    loadDraft(draftKey) {
+    loadDraft(draftKey: string) {
         try {
             const stored = localStorage.getItem(`djust_draft_${draftKey}`);
             if (!stored) {
@@ -69,7 +73,7 @@ class DraftManager {
         }
     }
 
-    clearDraft(draftKey) {
+    clearDraft(draftKey: string) {
         if (this.saveTimers.has(draftKey)) {
             clearTimeout(this.saveTimers.get(draftKey));
             this.saveTimers.delete(draftKey);
@@ -141,20 +145,20 @@ let _draftListenersInstalled = false;
  * from that root alone), else, for a marker placed away from its fields, the
  * page's first draft root with every field in the document.
  */
-function _draftTargetFor(field) {
+function _draftTargetFor(field: FormField) {
     const own = field.closest('[data-draft-enabled]');
     if (own) return { root: own, scope: own };
     const first = document.querySelector('[data-draft-enabled]');
     return first ? { root: first, scope: document } : null;
 }
 
-function _collectDraftData(scope) {
+function _collectDraftData(scope: Root) {
     // A file input has no value a draft could put back (setting one throws).
     // A checkbox group / <select multiple> is saved as a list and a radio group
     // as the checked value, not flattened to one box (#3978); `_readControls`
     // also refuses the prototype-polluting names.
     return _readControls(
-        Array.from(scope.querySelectorAll('[data-draft="true"]')).filter(f => f.type !== 'file')
+        Array.from(scope.querySelectorAll('[data-draft="true"]')).filter(f => (f as FormField).type !== 'file')
     );
 }
 
@@ -164,9 +168,9 @@ function _collectDraftData(scope) {
  * page does not hold at the moment, such as a wizard's earlier step, keeps its
  * saved value until `clear_draft()` removes the draft.
  */
-function _mergeDraftData(draftKey, current) {
+function _mergeDraftData(draftKey: string, current: Params) {
     const previous = globalDraftManager.pendingData.get(draftKey) || globalDraftManager.loadDraft(draftKey);
-    const merged = {};
+    const merged: Params = {};
     if (previous && typeof previous === 'object') {
         Object.keys(previous).forEach(name => {
             // eslint-disable-next-line security/detect-object-injection
@@ -180,10 +184,10 @@ function _mergeDraftData(draftKey, current) {
     return merged;
 }
 
-function _onDraftFieldChange(event) {
+function _onDraftFieldChange(event: Event) {
     const target = event.target;
-    if (!target || typeof target.closest !== 'function') return;
-    const field = target.closest('[data-draft="true"]');
+    if (!target || typeof (target as HTMLElement).closest !== 'function') return;
+    const field: any = (target as HTMLElement).closest('[data-draft="true"]');
     if (!field) return;
     const place = _draftTargetFor(field);
     if (!place) return;
@@ -210,14 +214,14 @@ function _installDraftListeners() {
  * counts as restored, so a saved value cannot land on it later). `atInit`
  * restores every field, as the page-load restore always did.
  */
-function syncDraftFields(atInit, changes) {
+function syncDraftFields(atInit: boolean, changes?: ChangeSet) {
     // #4001: after a patch, only the fields it inserted or re-attributed (a
     // rename makes a new field); a field it left alone was synced before.
     const fields = changes ? _scanSet('[data-draft="true"]', changes) : null;
     if (fields ? fields.length === 0 : !document.querySelector('[data-draft-enabled]')) return;
     _installDraftListeners();
     const savedByKey = new Map();
-    (fields || document.querySelectorAll('[data-draft="true"]')).forEach(field => {
+    (fields || document.querySelectorAll('[data-draft="true"]')).forEach((field: any) => {
         if (_draftRestored.get(field) === field.name) return;
         // Renamed since it was last seen: a new field, so what the user typed
         // under the old name says nothing about this one.
@@ -254,12 +258,12 @@ function syncDraftFields(atInit, changes) {
  * revert a value the server has set since). A field the user has already typed
  * in or is focused in keeps its value.
  */
-function restoreDraftFields(scope) {
+function restoreDraftFields(scope: Root) {
     if (!scope || typeof scope.querySelectorAll !== 'function') return;
     if (!document.querySelector('[data-draft-enabled]')) return;
     const fields = scope.querySelectorAll('[data-draft="true"]');
     if (fields.length === 0) return;
-    fields.forEach(field => _draftRestored.delete(field));
+    fields.forEach((field: FormField) => _draftRestored.delete(field));
     syncDraftFields(false);
 }
 
@@ -301,17 +305,17 @@ function initDraftMode() {
 // the page must not wipe a draft the user started after the submit.
 const _draftClearApplied = new WeakSet();
 
-function applyDraftClearFlag(changes) {
+function applyDraftClearFlag(changes: ChangeSet) {
     // #4001: data-draft-clear comes and goes with a patch, which inserts the
     // draft root or changes its attributes: a change record names it.
-    _scanSet('[data-draft-enabled]', changes).forEach(function (root) {
-        if (!root.hasAttribute('data-draft-clear')) {
+    _scanSet('[data-draft-enabled]', changes).forEach(function (root: any) {
+        if (!(root as HTMLElement).hasAttribute('data-draft-clear')) {
             _draftClearApplied.delete(root);
             return;
         }
         if (_draftClearApplied.has(root)) return;
         _draftClearApplied.add(root);
-        const key = root.getAttribute('data-draft-key');
+        const key = (root as HTMLElement).getAttribute('data-draft-key');
         if (key) globalDraftManager.clearDraft(key);
     });
 }
@@ -320,8 +324,8 @@ function applyDraftClearFlag(changes) {
 // (#2971), which reaches the page even when the render carries no patch.
 if (typeof window !== 'undefined') {
     window.addEventListener('djust:push_event', function (e) {
-        if (!e || !e.detail || e.detail.event !== 'djust:draft-clear') return;
-        const payload = e.detail.payload || {};
+        if (!e || !(e as CustomEvent).detail || (e as CustomEvent).detail.event !== 'djust:draft-clear') return;
+        const payload = (e as CustomEvent).detail.payload || {};
         if (typeof payload.key === 'string' && payload.key) {
             globalDraftManager.clearDraft(payload.key);
         }
@@ -332,7 +336,7 @@ if (typeof window !== 'undefined') {
             sync: syncDraftFields,
             restore: restoreDraftFields,
             applyClearFlag: applyDraftClearFlag,
-            clearDraft: function (key) { globalDraftManager.clearDraft(key); },
+            clearDraft: function (key: string) { globalDraftManager.clearDraft(key); },
         };
     }
 }

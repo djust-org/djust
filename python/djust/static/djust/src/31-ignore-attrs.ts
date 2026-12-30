@@ -26,7 +26,7 @@
      * @param {string} attrName - attribute key to check
      * @returns {boolean}
      */
-    globalThis.djust.isIgnoredAttr = function(el, attrName) {
+    globalThis.djust.isIgnoredAttr = function(el: Element|null, attrName: string): boolean {
         if (!el || typeof el.getAttribute !== 'function') return false;
         const raw = el.getAttribute('dj-ignore-attrs');
         if (!raw) return false;

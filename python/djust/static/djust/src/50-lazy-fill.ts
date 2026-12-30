@@ -24,7 +24,7 @@
 (function () {
 
 
-  if (!window.djust) window.djust = {};
+  if (!window.djust) window.djust = {} as DjustClient;
 
   // Re-bind dj-* events on a freshly-inserted subtree. djust's
   // standard post-mutation reinit hook lives at window.djustReinit
@@ -43,13 +43,13 @@
   // (see the module docblock above), and cloneNode() does not change that —
   // a <script> inside a lazy-render chunk is silently dead exactly like
   // #1848. Loud DEBUG-mode warning.
-  function _warnDeadScriptsInClone(node) {
+  function _warnDeadScriptsInClone(node: Node) {
     if (window.djust && typeof window.djust._warnDeadScripts === 'function') {
       window.djust._warnDeadScripts(node);
     }
   }
 
-  function _replaceSlot(slot, tpl, status) {
+  function _replaceSlot(slot: any, tpl: any, status: string) {
     if (status === 'ok') {
       // tpl.content is a DocumentFragment; cloneNode keeps the template
       // intact for double-fire idempotency.
@@ -80,7 +80,7 @@
    * fill chunk, AND by the auto-scan on DOMContentLoaded for templates
    * that arrived before this module loaded.
    */
-  window.djust.lazyFill = function lazyFill(slotId) {
+  window.djust.lazyFill = function lazyFill(slotId: string) {
     const tpl = document.getElementById('djl-fill-' + slotId);
     if (!tpl || tpl.tagName !== 'TEMPLATE') {
       // Already filled (template removed) OR the template arrived

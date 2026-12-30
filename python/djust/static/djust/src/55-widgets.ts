@@ -6,7 +6,7 @@
     const namePattern = /^[a-z][a-z0-9_-]{0,63}$/;
     const handlerPattern = /^[a-z][a-z0-9_]{0,63}$/;
 
-    function register(name, adapter) {
+    function register(name: string, adapter: any) {
         if (typeof name !== 'string' || !namePattern.test(name) ||
             typeof adapter?.mount !== 'function') {
             throw new TypeError('[djust widget] register requires a name and a mount method.');
@@ -15,20 +15,20 @@
         registry.set(name, adapter);
     }
 
-    function isRecord(value) {
+    function isRecord(value: any) {
         return value !== null && typeof value === 'object' && !Array.isArray(value);
     }
 
-    function outcome(status) {
+    function outcome(status: string) {
         return { status, reply: null, error: null };
     }
 
-    function setStatus(hook, status) {
+    function setStatus(hook: any, status: string) {
         const attribute = 'data-dj-widget-status';
         if (hook.el.getAttribute(attribute) !== status) hook.el.setAttribute(attribute, status);
     }
 
-    function dispose(hook) {
+    function dispose(hook: any) {
         hook.widgetPending = null;
         const current = hook.widgetInstance;
         if (!current) return;
@@ -37,20 +37,20 @@
         current.renderer.destroy();
     }
 
-    function reportFailure(hook, element) {
+    function reportFailure(hook: any, element: HTMLElement) {
         setStatus(hook, 'error');
         if (element?.parentElement === hook.el && element.getAttribute('dj-update') === 'ignore') {
             element.textContent = 'This widget is unavailable.';
         }
     }
 
-    function waitForAdapter(hook, name, element) {
+    function waitForAdapter(hook: any, name: string, element: HTMLElement) {
         const previous = hook.widgetPending;
         if (previous?.name === name && previous.element === element) {
             setStatus(hook, previous.failed ? 'error' : 'loading');
             return;
         }
-        const pending = { name, element };
+        const pending: Params = { name, element };
         hook.widgetPending = pending;
         setStatus(hook, 'loading');
         if (!loads.has(name)) {
@@ -71,7 +71,7 @@
         });
     }
 
-    function sync() {
+    function sync(this: any) {
         const name = this.values.widget;
         const element = this.target('mount');
         const current = this.widgetInstance;
@@ -106,8 +106,8 @@
         }
 
         this.widgetPending = null;
-        const instance = { name, element, rawProps, active: true };
-        const emit = async (action, payload = {}) => {
+        const instance: Params = { name, element, rawProps, active: true };
+        const emit = async (action: any, payload = {}) => {
             if (!instance.active || !this.el.isConnected) return outcome('cancelled');
             const events = this.values.events;
             if (typeof action !== 'string' || !isRecord(events) || !isRecord(payload) ||
@@ -134,5 +134,5 @@
 
     window.djust.widgets = Object.freeze({ register });
     window.djust.hooks ||= {};
-    window.djust.hooks.DjustWidget = { mounted: sync, updated: sync, destroyed() { dispose(this); } };
+    window.djust.hooks.DjustWidget = { mounted: sync, updated: sync, destroyed(this: any) { dispose(this); } };
 })();

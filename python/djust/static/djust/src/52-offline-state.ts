@@ -30,21 +30,21 @@
 
     // Never toggle the class the indicator is found by, or a state switch
     // could drop it and the indicator would stop updating.
-    function _classList(value) {
-        return (value || '').split(/\s+/).filter(function (c) {
+    function _classList(value: any) {
+        return (value || '').split(/\s+/).filter(function (c: any) {
             return c && c !== 'djust-offline-indicator';
         });
     }
 
-    function _syncIndicator(el) {
+    function _syncIndicator(el: HTMLElement) {
         const onClasses = _classList(el.getAttribute('data-online-class'));
         const offClasses = _classList(el.getAttribute('data-offline-class'));
         // Remove the other state's classes first, then add this state's, so a
         // class named in both lists stays on.
         const remove = _online ? offClasses : onClasses;
         const add = _online ? onClasses : offClasses;
-        remove.forEach(function (c) { el.classList.remove(c); });
-        add.forEach(function (c) { el.classList.add(c); });
+        remove.forEach(function (c: any) { el.classList.remove(c); });
+        add.forEach(function (c: any) { el.classList.add(c); });
 
         const attr = _online ? 'data-online-text' : 'data-offline-text';
         const text = el.querySelector('.djust-indicator-text');
@@ -54,11 +54,11 @@
         }
     }
 
-    function _syncIndicators(scope) {
+    function _syncIndicators(scope: Root) {
         const root = scope || document;
         if (!root || typeof root.querySelectorAll !== 'function') return;
-        if (root.classList && root.classList.contains('djust-offline-indicator')) {
-            _syncIndicator(root);
+        if ((root as HTMLElement).classList && (root as HTMLElement).classList.contains('djust-offline-indicator')) {
+            _syncIndicator(root as HTMLElement);
         }
         root.querySelectorAll('.djust-offline-indicator').forEach(_syncIndicator);
     }
@@ -71,7 +71,7 @@
         _syncIndicators(document);
     }
 
-    function _set(online) {
+    function _set(online: boolean) {
         _online = online;
         _apply();
     }

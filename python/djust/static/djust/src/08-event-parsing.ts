@@ -3,7 +3,7 @@
 // Click-fired widgets (radio/checkbox/select) commit one value per user
 // interaction, so there's no event stream to batch — 'passthrough' skips
 // the rate-limit wrapper entirely.
-const DEFAULT_RATE_LIMITS = {
+const DEFAULT_RATE_LIMITS: Params = {
     'range': { type: 'throttle', ms: 150 },      // Sliders
     'number': { type: 'throttle', ms: 100 },     // Number spinners
     'color': { type: 'throttle', ms: 150 },      // Color pickers
@@ -34,7 +34,7 @@ const DEFAULT_RATE_LIMITS = {
  * @param {string} handlerString - The handler attribute value
  * @returns {Object} - { name: string, args: any[] }
  */
-function parseEventHandler(handlerString) {
+function parseEventHandler(handlerString: string): Params {
     const str = handlerString.trim();
     const parenIndex = str.indexOf('(');
 
@@ -75,7 +75,7 @@ function parseEventHandler(handlerString) {
  * @param {string} argsStr - Arguments string (e.g., "'hello', 123, true")
  * @returns {any[]} - Array of parsed argument values
  */
-function parseArguments(argsStr) {
+function parseArguments(argsStr: string): any[] {
     const args = [];
     let current = '';
     let inString = false;
@@ -136,7 +136,7 @@ function parseArguments(argsStr) {
  * @param {string} value - Single argument value string
  * @returns {any} - Parsed value (string, number, boolean, or null)
  */
-function parseSingleArgument(value) {
+function parseSingleArgument(value: string): any {
     if (!value) return undefined;
 
     // Quoted string - remove quotes and handle escapes
@@ -201,7 +201,7 @@ window.djust.parseEventHandler = parseEventHandler;
  * @param {HTMLElement} element - Element to extract dj-value-* from
  * @returns {Object} - Collected params with coerced types
  */
-function collectDjValues(element) {
+function collectDjValues(element: HTMLElement): Params {
     const values = Object.create(null);
 
     for (const attr of element.attributes) {
@@ -226,7 +226,7 @@ function collectDjValues(element) {
         // Prevent prototype pollution
         if (UNSAFE_KEYS.includes(key)) continue;
 
-        let value = attr.value;
+        let value: any = attr.value;
 
         // Apply type coercion
         if (typeHint) {
@@ -260,7 +260,7 @@ function collectDjValues(element) {
                     catch { /* keep as string */ }
                     break;
                 case 'list':
-                    value = value ? value.split(',').map(v => v.trim()).filter(v => v) : [];
+                    value = value ? value.split(',').map((v: string) => v.trim()).filter((v: string) => v) : [];
                     break;
                 default:
                     break;
@@ -278,7 +278,7 @@ function collectDjValues(element) {
 // a previous mount's contracts when a response omits this field. Wire v2
 // (#4307): distinct contracts and handler tables are listed once, and each
 // owner row names its table; owners share the (read-only) table Maps.
-function _installParameterContracts(transport, manifest, viewPath, resetPrimary = true, receiptOrder = 0) {
+function _installParameterContracts(transport: EventOwner, manifest: Params, viewPath: string, resetPrimary = true, receiptOrder = 0) {
     if (!transport._parameterContracts || (resetPrimary && viewPath === transport.primaryViewPath)) {
         transport._parameterContracts = new Map();
         transport._parameterContractApplied = new Map();
@@ -292,15 +292,15 @@ function _installParameterContracts(transport, manifest, viewPath, resetPrimary 
     // Keep invalid metadata distinguishable from a tree with no handlers.
     transport._parameterContracts.set(viewPath, false);
     if (typeof viewPath !== 'string' || !viewPath) reject();
-    const n = Number.isInteger, ok = id => id === null || (typeof id === 'string' && id.length > 0);
+    const n = Number.isInteger, ok = (id: string) => id === null || (typeof id === 'string' && id.length > 0);
     if (manifest.version !== 2 || typeof manifest.digest !== 'string' || !Array.isArray(manifest.contracts) ||
         !Array.isArray(manifest.handlers) || !Array.isArray(manifest.owners) || manifest.contracts.length > 1024 ||
         manifest.handlers.length > 1024 || manifest.owners.length > 10000 ||
         JSON.stringify([manifest.contracts, manifest.handlers]).length > 65536) reject();
-    const contracts = manifest.contracts.map(contract => {
+    const contracts = manifest.contracts.map((contract: any) => {
         if (!contract || typeof contract.coerce_types !== 'boolean' || !Array.isArray(contract.parameters) || contract.parameters.length > 1024) reject();
         const seen = new Set();
-        const parameters = contract.parameters.map(parameter => {
+        const parameters = contract.parameters.map((parameter: any) => {
             if (!parameter || typeof parameter.name !== 'string' || seen.has(parameter.name) || typeof parameter.type !== 'string' ||
                 !['positional_only', 'positional_or_keyword', 'keyword_only', 'var_positional', 'var_keyword'].includes(parameter.kind) ||
                 typeof parameter.required !== 'boolean' || typeof parameter.reduced_checking !== 'boolean') reject();
@@ -311,12 +311,12 @@ function _installParameterContracts(transport, manifest, viewPath, resetPrimary 
         return Object.freeze({coerce_types: contract.coerce_types, parameters: Object.freeze(parameters)});
     });
     let count = 0;
-    const tables = manifest.handlers.map(table => {
+    const tables = manifest.handlers.map((table: any) => {
         if (!table || typeof table !== 'object' || Array.isArray(table)) reject();
         const handlers = new Map();
         for (const [name, index] of Object.entries(table)) {
             // An integer index into the frozen contracts array; any index out of range is undefined and rejected.
-            const contract = n(index) ? contracts[index] : undefined; // eslint-disable-line security/detect-object-injection
+            const contract = n(index) ? contracts[index as number] : undefined; // eslint-disable-line security/detect-object-injection
             if (++count > 10000 || !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name) || !contract) reject();
             handlers.set(name, contract);
         }
@@ -337,7 +337,7 @@ function _installParameterContracts(transport, manifest, viewPath, resetPrimary 
 
 // Content-addressed: a frame may name a manifest this transport already
 // received (#4307). The server elides only against the last digest it sent.
-function _cacheParameterManifest(transport, manifest) {
+function _cacheParameterManifest(transport: EventOwner, manifest: Params) {
     if (!manifest || typeof manifest.digest !== 'string') return;
     const cache = transport._parameterManifests ??= new Map();
     cache.delete(manifest.digest);
@@ -347,7 +347,7 @@ function _cacheParameterManifest(transport, manifest) {
 
 // Receipt order is client-owned, not a wire field or the VDOM version (child
 // replies have no parent VDOM version). Weak keys cannot retain consumed frames.
-function _recordParameterContractFrame(transport, data) {
+function _recordParameterContractFrame(transport: EventOwner, data: ServerFrame) {
     if (!data || typeof data !== 'object') return;
     // An unchanged manifest arrives as its digest (#4307). Resolve it here, at
     // receipt and before any buffering: frames are FIFO, so the full manifest
@@ -371,27 +371,27 @@ function _recordParameterContractFrame(transport, data) {
 
 // The mount whose contracts a render frame refreshes: the page view's, or the
 // slot's while a slot's frame is applied (#3252).
-function _contractScopePath(transport) {
+function _contractScopePath(transport: EventOwner) {
     return _activeSlot ? _activeSlot.viewPath : transport?.primaryViewPath;
 }
 
 // A failed/partial DOM application cannot keep advertising the last successful
 // strict snapshot. Invalidate only this transport's primary scope, never peers.
-function _invalidateRenderParameterContracts(transport, data) {
-    const path = _contractScopePath(transport);
+function _invalidateRenderParameterContracts(transport: EventOwner | null, data: ServerFrame) {
+    const path = _contractScopePath(transport!);
     const mounts = transport?._parameterContracts;
     if (mounts?.has(path) && (mounts.get(path) !== null || Object.hasOwn(data, 'parameter_contracts'))) {
         mounts.set(path, false);
-        transport._parameterContractHeld?.delete(path);
-        const order = transport._parameterContractFrames?.get(data);
-        if (order !== undefined) transport._parameterContractApplied.set(path,
-            Math.max(order, transport._parameterContractApplied.get(path) || 0));
+        transport!._parameterContractHeld?.delete(path);
+        const order = transport!._parameterContractFrames?.get(data);
+        if (order !== undefined) transport!._parameterContractApplied.set(path,
+            Math.max(order, transport!._parameterContractApplied.get(path) || 0));
     }
 }
 
 // Called after DOM application (including empty patches), before dj-mounted
 // or other bindings can run. Omission is safe only for a scope whose tree declares no handlers.
-function _refreshRenderParameterContracts(transport, data) {
+function _refreshRenderParameterContracts(transport: EventOwner | null, data: ServerFrame) {
     const supplied = Object.hasOwn(data, 'parameter_contracts');
     if (!transport) {
         if (supplied && globalThis.djustDebug) console.warn('[LiveView] Missing parameter contract transport');
@@ -429,7 +429,7 @@ function _refreshRenderParameterContracts(transport, data) {
     }
 }
 
-function _lookupParameterContract(transport, viewPath, viewId, componentId, eventName) {
+function _lookupParameterContract(transport: EventOwner, viewPath: string, viewId: string, componentId: string, eventName: string) {
     const mounts = transport._parameterContracts;
     if (!mounts || !mounts.has(viewPath)) throw new Error('Unknown parameter contract mount');
     const owners = mounts.get(viewPath);
@@ -445,7 +445,7 @@ function _lookupParameterContract(transport, viewPath, viewId, componentId, even
 // routing context is attached afterwards, never collected from markup here.
 // `accept(key, hint)` lets the binder veto a dj-value-* argument (contract checks);
 // it returns null to skip one silently (a framework-marked optional key, #4285).
-function _collectStrictEventParams(element, generated = {}, positional = [], accept = () => true) {
+function _collectStrictEventParams(element: HTMLElement, generated = {}, positional = [], accept: (key: string, hint?: string) => unknown = () => true) {
     const reject = () => { throw new Error('Invalid strict event arguments'); };
     const values = Object.create(null);
     // Routing names; every "_" name (_args, client bookkeeping) fails the
@@ -454,16 +454,16 @@ function _collectStrictEventParams(element, generated = {}, positional = [], acc
     let nodes = 0;
     let textSize = 0;
     const active = new Set();
-    const plainObject = value => {
+    const plainObject = (value: any) => {
         const proto = Object.getPrototypeOf(value);
         return proto === null || Object.getPrototypeOf(proto) === null;
     };
-    const ownValue = (object, key) => {
+    const ownValue = (object: any, key: string) => {
         const descriptor = Object.getOwnPropertyDescriptor(object, key);
         if (!descriptor || !Object.hasOwn(descriptor, 'value')) reject();
-        return descriptor.value;
+        return descriptor!.value;
     };
-    const visit = (value, depth = 0) => {
+    const visit = (value: any, depth = 0) => {
         if (++nodes > 10000 || depth > 32) reject();
         if (typeof value === 'string') {
             textSize += value.length;
@@ -484,7 +484,7 @@ function _collectStrictEventParams(element, generated = {}, positional = [], acc
                     snapshot.push(visit(ownValue(value, String(i)), depth + 1));
                 }
             } else {
-                for (const key of keys) {
+                for (const key of keys!) {
                     visit(key, depth + 1);
                     // eslint-disable-next-line security/detect-object-injection
                     snapshot[key] = visit(ownValue(value, key), depth + 1);
@@ -495,7 +495,7 @@ function _collectStrictEventParams(element, generated = {}, positional = [], acc
         } else if (value !== null && typeof value !== 'boolean') reject();
         return value;
     };
-    const put = (key, value) => {
+    const put = (key: string, value: any) => {
         // "_" names are framework-reserved on the server too (ADR-036 D5).
         if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(key) || reserved.has(key) || Object.hasOwn(values, key)) reject();
         // eslint-disable-next-line security/detect-object-injection
@@ -515,7 +515,7 @@ function _collectStrictEventParams(element, generated = {}, positional = [], acc
         const verdict = accept(key, hint);
         if (verdict === null) continue;
         if (!verdict) reject();
-        let value = attr.value;
+        let value: any = attr.value;
         const text = value.replace(/^[ \t\n\r\v\f]+|[ \t\n\r\v\f]+$/g, '');
         if (hint) {
             switch (hint) {

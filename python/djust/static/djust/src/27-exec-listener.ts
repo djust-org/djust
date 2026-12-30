@@ -21,9 +21,9 @@
 // ============================================================================
 
 (function() {
-    if (!window.djust) window.djust = {};
+    if (!window.djust) window.djust = {} as DjustClient;
 
-    function handleDjustExec(event) {
+    function handleDjustExec(event: CustomEvent) {
         const detail = event.detail || {};
         const eventName = detail.event;
         const payload = detail.payload;
@@ -66,7 +66,7 @@
     // Register the listener once. The CustomEvent is fired on `window` by the
     // WebSocket consumer in 03-websocket.js — matches existing push_event
     // delivery semantics used by dj-hook's handleEvent() registrations.
-    window.addEventListener('djust:push_event', handleDjustExec);
+    window.addEventListener('djust:push_event', handleDjustExec as EventListener);
 
     // Expose the handler for tests and for debug-panel inspection.
     window.djust._execListener = { handleDjustExec: handleDjustExec };

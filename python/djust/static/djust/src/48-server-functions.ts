@@ -13,7 +13,7 @@
         return window.djust.csrfToken();
     }
 
-    async function call(viewSlug, funcName, params) {
+    async function call(viewSlug: string, funcName: string, params: Params) {
         if (!viewSlug || !funcName) {
             throw new Error('djust.call requires (viewSlug, funcName)');
         }
@@ -34,10 +34,10 @@
             },
             body: JSON.stringify({ params: params || {} }),
         });
-        let data = {};
+        let data: Params = {};
         try { data = await resp.json(); } catch (_) { /* empty / non-json */ }
         if (!resp.ok) {
-            const err = new Error(data.message || ('djust.call failed: ' + resp.status));
+            const err: any = new Error(data.message || ('djust.call failed: ' + resp.status));
             err.code = data.error || 'http_error';
             err.status = resp.status;
             err.details = data.details;

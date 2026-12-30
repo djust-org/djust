@@ -33,10 +33,10 @@ const handlerRateConfig = new Map();
 let handlerMountConfigured = false;
 // Active element wrappers only; settled/cancelled timers release DOM references.
 const pendingElementRateLimits = new Set();
-let teardownEventTransport = null;
+let teardownEventTransport: any = null;
 
 function cancelPendingRateLimits() {
-    pendingElementRateLimits.forEach(wrapper => wrapper.cancel());
+    pendingElementRateLimits.forEach((wrapper: any) => wrapper.cancel());
     cancelModelUpdates();
     const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
     debounceTimers.forEach(state => clearTimeout(state.timerId));
@@ -56,10 +56,10 @@ function flushPendingRateLimits() {
         // it (same event, same source) instead of issuing racing HTTP
         // requests for both.
         flushHandlerRateLimit();
-        Array.from(pendingElementRateLimits).forEach(wrapper => wrapper.flush());
+        Array.from(pendingElementRateLimits).forEach((wrapper: any) => wrapper.flush());
         flushModelUpdates();
         teardownEventTransport.collecting = false;
-        teardownEventTransport.pending.forEach(([eventName, params]) => {
+        teardownEventTransport.pending.forEach(([eventName, params]: [string, Params]) => {
             window.djust.handleEvent(eventName, params, true);
         });
     } finally {
@@ -68,9 +68,9 @@ function flushPendingRateLimits() {
 }
 
 /** Keep one event per source for the teardown send; a newer one replaces it. */
-function collectTeardownEvent(eventName, params) {
+function collectTeardownEvent(eventName: string, params: Params) {
     const pending = teardownEventTransport.pending;
-    const at = pending.findIndex(([name, held]) => name === eventName
+    const at = pending.findIndex(([name, held]: any) => name === eventName
         && held?._targetElement === params?._targetElement && held?.field === params?.field);
     if (at !== -1) pending.splice(at, 1);
     pending.push([eventName, params]);
@@ -89,7 +89,7 @@ window.addEventListener('pagehide', flushPendingRateLimits);
 // view's @debounce/@throttle/@cache config and its optimistic rules, silently
 // turning the decorators into no-ops. Sibling mounts take
 // `installAdditionalMountEventConfig` instead.
-function installMountEventConfig(data) {
+function installMountEventConfig(data: ServerFrame) {
     cancelPendingRateLimits();
     handlerRateConfig.clear();
     cacheConfig.clear();
@@ -106,7 +106,7 @@ function installMountEventConfig(data) {
 // An ADDITIONAL view mounting onto the page the primary view already owns
 // (lazy hydration / mount_batch fallback). Its config is ADDITIVE: it adds
 // its own handlers and cache rules and must not disturb any sibling's.
-function installAdditionalMountEventConfig(data) {
+function installAdditionalMountEventConfig(data: ServerFrame) {
     handlerMountConfigured = true;
     setHandlerConfig(data.handler_config);
     setCacheConfig(data.cache_config);
@@ -121,7 +121,7 @@ function installAdditionalMountEventConfig(data) {
  *
  * @param {Object} config - Map of handler name -> `_djust_decorators` dict.
  */
-function setHandlerConfig(config) {
+function setHandlerConfig(config: Params) {
     if (!config) return;
     Object.entries(config).forEach(([handlerName, handlerCfg]) => {
         handlerRateConfig.set(handlerName, handlerCfg || {});
@@ -144,7 +144,7 @@ window.djust.setHandlerConfig = setHandlerConfig;
  * @param {string} eventName
  * @returns {Object|null}
  */
-function _configFor(eventName) {
+function _configFor(eventName: string): Params|null {
     if (handlerRateConfig.has(eventName)) {
         return handlerRateConfig.get(eventName);
     }
@@ -170,7 +170,7 @@ function _configFor(eventName) {
  *
  * @returns {boolean} true when the event was deferred (caller must stop).
  */
-function _handlerDebounceGate(eventName, params, dispatch, cfg) {
+function _handlerDebounceGate(eventName: string, params: Params, dispatch: (...args: any[]) => any, cfg: Params): boolean {
     const waitMs = Math.max(0, (typeof cfg.wait === 'number' ? cfg.wait : 0.3) * 1000);
     const maxWaitMs =
         typeof cfg.max_wait === 'number' ? Math.max(0, cfg.max_wait * 1000) : null;
@@ -209,7 +209,7 @@ function _handlerDebounceGate(eventName, params, dispatch, cfg) {
  * @param {number} intervalMs
  * @param {number} delay - ms until the current window closes
  */
-function _scheduleThrottleTrailing(eventName, dispatch, intervalMs, delay) {
+function _scheduleThrottleTrailing(eventName: string, dispatch: (...args: any[]) => any, intervalMs: number, delay: number) {
     const state = throttleState.get(eventName);
     if (!state) return;
     state.timeoutId = setTimeout(() => {
@@ -241,7 +241,7 @@ function _scheduleThrottleTrailing(eventName, dispatch, intervalMs, delay) {
  *
  * @returns {boolean} true when the event was deferred or dropped.
  */
-function _handlerThrottleGate(eventName, params, dispatch, cfg) {
+function _handlerThrottleGate(eventName: string, params: Params, dispatch: (...args: any[]) => any, cfg: Params): boolean {
     const intervalMs = Math.max(
         0,
         (typeof cfg.interval === 'number' ? cfg.interval : 0.1) * 1000
@@ -297,7 +297,7 @@ function _handlerThrottleGate(eventName, params, dispatch, cfg) {
  * @param {Function} dispatch - re-entry point, called as (name, params, true)
  * @returns {boolean} true when the caller must STOP (deferred or dropped).
  */
-function applyHandlerRateLimit(eventName, params, dispatch) {
+function applyHandlerRateLimit(eventName: string, params: Params, dispatch: (...args: any[]) => any): boolean {
     const cfg = _configFor(eventName);
     if (!cfg) return false;
     if (cfg.debounce) _sendOtherSource(eventName, params, dispatch);
@@ -314,7 +314,7 @@ function applyHandlerRateLimit(eventName, params, dispatch) {
  * same handler (the next row's field, another field of an autosave form), the
  * waiting call is a different edit: send it now rather than replace it.
  */
-function _sendOtherSource(eventName, params, dispatch) {
+function _sendOtherSource(eventName: string, params: Params, dispatch: (...args: any[]) => any) {
     const state = debounceTimers.get(eventName);
     const held = state?.pendingData?._targetElement;
     if (!held || !params?._targetElement || held === params._targetElement) return;
@@ -323,16 +323,16 @@ function _sendOtherSource(eventName, params, dispatch) {
     dispatch(eventName, state.pendingData, true);
 }
 
-function _heldParams(eventName) {
+function _heldParams(eventName: string) {
     return debounceTimers.get(eventName)?.pendingData || throttleState.get(eventName)?.pendingData;
 }
 
 /** True while the gate holds exactly this payload for a later send. */
-function isRateLimitPending(eventName, params) {
+function isRateLimitPending(eventName: string, params: Params) {
     return _heldParams(eventName) === params;
 }
 
-function _applyRateGate(eventName, params, dispatch, cfg) {
+function _applyRateGate(eventName: string, params: Params, dispatch: (...args: any[]) => any, cfg: Params) {
     if (cfg.debounce) {
         return _handlerDebounceGate(eventName, params, dispatch, cfg.debounce);
     }
@@ -368,14 +368,14 @@ function flushHandlerRateLimit(debounceOnly = false) {
 
     // Snapshot first: dispatching re-enters handleEvent, which may write to
     // these maps (a throttled handler opens a fresh window).
-    const debouncePending = [];
+    const debouncePending: any[] = [];
     debounceTimers.forEach((state, eventName) => {
         if (state.timerId) clearTimeout(state.timerId);
         if (state.pendingData) debouncePending.push([eventName, state.pendingData]);
     });
     debounceTimers.clear();
 
-    const throttlePending = [];
+    const throttlePending: any[] = [];
     if (!debounceOnly) {
         throttleState.forEach((state, eventName) => {
             if (state.timeoutId) clearTimeout(state.timeoutId);

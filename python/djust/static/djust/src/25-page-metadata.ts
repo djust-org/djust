@@ -12,8 +12,8 @@
     // instance of CSS". Matches `03-websocket.js` and `45-child-view.js`, which
     // both already call it as a method — this module was the odd one out.
     const cssEscape = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
-        ? function (s) { return CSS.escape(s); }
-        : function (s) { return String(s).replace(/([^\w-])/g, '\\$1'); };
+        ? function (s: any) { return CSS.escape(s); }
+        : function (s: any) { return String(s).replace(/([^\w-])/g, '\\$1'); };
 
     /**
      * Handle a page metadata command from the server.
@@ -21,7 +21,7 @@
      * data.action === 'title': update document.title
      * data.action === 'meta':  update or create a <meta> tag
      */
-    function handlePageMetadata(data) {
+    function handlePageMetadata(data: ServerFrame) {
         if (globalThis.djustDebug) console.log('[LiveView] page_metadata: %o', data);
 
         if (data.action === 'title') {

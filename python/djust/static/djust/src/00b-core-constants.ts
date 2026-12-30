@@ -38,8 +38,8 @@ function djustTabId() {
 // handle_params() (``_http_url_params``), so every mount, live_redirect and
 // url_change frame sends this shape. `Object.fromEntries` kept only the last
 // value of a repeated key.
-function djustQueryParams(search) {
-    const params = {};
+function djustQueryParams(search: string) {
+    const params: Params = {};
     for (const [key, value] of new URLSearchParams(search)) {
         if (!Object.prototype.hasOwnProperty.call(params, key)) {
             params[key] = value; // eslint-disable-line security/detect-object-injection

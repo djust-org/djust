@@ -79,7 +79,7 @@ window.djust._autoStampRootAttributes = autoStampRootAttributes;
 
 // #4236: a page whose root is marked data-djust-transport="http" (a @live_view
 // function view: no class a socket can mount) uses the HTTP fallback directly.
-function _pageUsesHttpTransport(containers) {
+function _pageUsesHttpTransport(containers: NodeListOf<Element> | Element[]) {
     for (const container of containers) {
         if (container.getAttribute('data-djust-transport') === 'http') return true;
     }
@@ -97,7 +97,7 @@ function _startHttpOnlyTransport() {
 
 // Start the page's transport for its eager containers; false when there are none.
 // Shared by the first load and a TurboNav load (#4236).
-function _startPageTransport(eagerContainers) {
+function _startPageTransport(eagerContainers: NodeListOf<Element> | Element[]) {
     if (eagerContainers.length === 0) return false;
     const wsEnabled = window.DJUST_USE_WEBSOCKET !== false;
     const sseAvailable = typeof window.djust.LiveViewSSE !== 'undefined' && typeof EventSource !== 'undefined';

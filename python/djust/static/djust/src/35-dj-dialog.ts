@@ -43,10 +43,10 @@
 // dialogs are GC'd.
 const _dialogsWithCloseListener = new WeakMap();
 
-function _installCloseListenerOnce(el) {
+function _installCloseListenerOnce(el: HTMLElement) {
     if (_dialogsWithCloseListener.has(el)) return;
     _dialogsWithCloseListener.set(el, true);
-    el.addEventListener('cancel', function (e) {
+    el.addEventListener('cancel', function (e: Event) {
         // Read at fire time: a morph may add or drop the marker (#4134).
         if (el.hasAttribute('dj-dialog-no-close')) e.preventDefault();
     });
@@ -54,7 +54,7 @@ function _installCloseListenerOnce(el) {
         // Read at fire time so morph attribute updates take effect.
         const eventName = el.getAttribute('dj-dialog-close-event');
         if (!eventName) {
-            _reopenIfStillOpen(el);
+            _reopenIfStillOpen(el as HTMLDialogElement);
             return;
         }
         // #1706: read the published alias, NOT the bare `handleEvent` symbol.
@@ -81,7 +81,7 @@ function _installCloseListenerOnce(el) {
 
 // A dialog without a close control that closed anyway, while the server still
 // says it is open: show it again, since nothing told the server (#4134).
-function _reopenIfStillOpen(el) {
+function _reopenIfStillOpen(el: HTMLDialogElement) {
     if (!el.hasAttribute('dj-dialog-no-close') || !el.isConnected || el.open) return;
     const state = (el.getAttribute('dj-dialog') || '').trim().toLowerCase();
     if (state !== 'open') return;
@@ -89,7 +89,7 @@ function _reopenIfStillOpen(el) {
     catch (_e) { el.setAttribute('open', ''); }
 }
 
-function _syncDialogState(el) {
+function _syncDialogState(el: HTMLElement) {
     if (!(el instanceof HTMLDialogElement)) return;
     // Install native `close` listener on first encounter (idempotent).
     // Closes #1267.
@@ -110,7 +110,7 @@ function _syncDialogState(el) {
     }
 }
 
-function _syncAllDialogs(root) {
+function _syncAllDialogs(root?: Root) {
     const scope = root || document;
     const dialogs = scope.querySelectorAll('dialog[dj-dialog]');
     dialogs.forEach(_syncDialogState);
@@ -134,8 +134,8 @@ function _installDjDialogObserver() {
                     if (node.nodeType === 1) {
                         if (node instanceof HTMLDialogElement && node.hasAttribute('dj-dialog')) {
                             _syncDialogState(node);
-                        } else if (node.querySelectorAll) {
-                            _syncAllDialogs(node);
+                        } else if ((node as HTMLElement).querySelectorAll) {
+                            _syncAllDialogs(node as HTMLElement);
                         }
                     }
                 });

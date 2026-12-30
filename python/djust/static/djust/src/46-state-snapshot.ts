@@ -21,7 +21,7 @@
         return globalThis.djust && globalThis.djust._sw;
     }
 
-    function _currentViewSlug(fromUrl) {
+    function _currentViewSlug(fromUrl: string) {
         // The route map has pathname -> view-slug entries. When a caller
         // passes ``fromUrl`` (the source URL captured at dispatch time —
         // see Fix #9), prefer that over ``location.pathname`` since
@@ -49,7 +49,7 @@
         return '';
     }
 
-    function _serializeCurrentState(slug) {
+    function _serializeCurrentState(slug: string) {
         // Finding #4 (CWE-345 → CWE-915): the canonical record on
         // `window.djust._clientState[slug]` is now the OPAQUE
         // server-signed snapshot blob (`state_snapshot_signed`), populated
@@ -66,7 +66,7 @@
         return signed;
     }
 
-    function _captureBeforeNavigate(event) {
+    function _captureBeforeNavigate(event: CustomEvent) {
         const bridge = _swBridge();
         if (!bridge || typeof bridge.captureState !== 'function') return;
         // Fix #9: prefer the explicit ``fromUrl`` in the CustomEvent
@@ -79,7 +79,7 @@
                 : '/');
         const slug = _currentViewSlug(fromUrl);
         if (!slug) return;
-        const json = _serializeCurrentState(slug);
+        const json = _serializeCurrentState(slug as string);
         try {
             if (json) {
                 bridge.captureState(fromUrl, slug, json);
@@ -97,13 +97,13 @@
     // Fix #2: kept for backwards-compat — prewarm the pending slot via
     // an async lookup. Does NOT gate popstate send (the popstate handler
     // in 18-navigation.js now awaits ``lookupStateForUrl`` directly).
-    function _popstateLookup(_popstateEvent) {
+    function _popstateLookup(_popstateEvent: Event) {
         const bridge = _swBridge();
         if (!bridge || typeof bridge.lookupState !== 'function') return;
         const url = (typeof window !== 'undefined' && window.location)
             ? window.location.pathname + window.location.search
             : '/';
-        bridge.lookupState(url).then(function (reply) {
+        bridge.lookupState(url).then(function (reply: any) {
             if (!reply || !reply.hit) {
                 globalThis.djust._pendingStateSnapshot = null;
                 return;
@@ -125,12 +125,12 @@
     // #2). Resolves to ``{view_slug, state_json, ts}`` on hit, or
     // ``null`` on miss / unavailable bridge. Does NOT mutate
     // ``_pendingStateSnapshot`` — the caller owns that slot.
-    function lookupStateForUrl(url) {
+    function lookupStateForUrl(url: string) {
         const bridge = _swBridge();
         if (!bridge || typeof bridge.lookupState !== 'function') {
             return Promise.resolve(null);
         }
-        return bridge.lookupState(url).then(function (reply) {
+        return bridge.lookupState(url).then(function (reply: any) {
             if (!reply || !reply.hit) return null;
             return {
                 view_slug: reply.view_slug,
@@ -144,7 +144,7 @@
         // before-navigate — fired by 18-navigation.js on live_redirect /
         // dj-navigate / popstate-cross-view. Capture BEFORE the WS frame
         // goes out so the cache entry for the CURRENT URL is fresh.
-        window.addEventListener('djust:before-navigate', _captureBeforeNavigate);
+        window.addEventListener('djust:before-navigate', _captureBeforeNavigate as EventListener);
         // popstate — lookup the cached snapshot for the destination URL
         // so 18-navigation.js can attach it to the outbound
         // live_redirect_mount frame.

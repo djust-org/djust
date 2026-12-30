@@ -19,6 +19,31 @@
 // ============================================================================
 
 class LiveViewSSE {
+    declare sessionId: string | null;
+    declare eventSource: EventSource | null;
+    declare sseBaseUrl: string | null;
+    declare enabled: boolean;
+    declare transportName: string;
+    declare viewMounted: boolean;
+    declare primaryViewPath: string | null;
+    declare _hasConnectedBefore: boolean;
+    declare lastEventName: string | null;
+    declare lastTriggerElement: Element | null;
+    declare stats: TransportStats;
+    declare _streamAcked: boolean | undefined;
+    declare _connectParams: Params;
+    declare _pendingViewPath: string | null;
+    declare _pendingMountParams: Params | null;
+    declare _replacingView: boolean | undefined;
+    declare _reconnectView: any;
+    declare _freshIdRetried: boolean | undefined;
+    declare _parameterContracts: Map<any, any>;
+    declare _parameterContractApplied: Map<any, any>;
+    declare _parameterContractHeld: Map<any, any>;
+    declare _parameterContractFrames: WeakMap<any, any>;
+    declare _parameterContractSequence: number;
+    declare _inflight: any;
+
     constructor() {
         this.sessionId = null;
         this.eventSource = null;
@@ -42,7 +67,7 @@ class LiveViewSSE {
      * @param {string} viewPath  Dotted Python path to the LiveView class
      * @param {Object} params    URL query params forwarded to mount()
      */
-    connect(viewPath, params = {}) {
+    connect(viewPath: string, params: Params = {}) {
         if (!this.enabled) return;
         this.primaryViewPath = viewPath;
         if (globalThis.djustDebug) console.log('[SSE] Connecting, view:', viewPath);
@@ -82,7 +107,7 @@ class LiveViewSSE {
         // tracked asset URLs ride it (a POSTed mount frame would be a no-op).
         const trackStatic = globalThis.djust.djTrackStatic;
         if (trackStatic) {
-            trackStatic.streamParams().forEach((url) => {
+            trackStatic.streamParams().forEach((url: string) => {
                 urlParams.append('_djust_track_static', url);
             });
         }
@@ -166,7 +191,7 @@ class LiveViewSSE {
                 // disconnect() drops held actions: they belong to the page
                 // the user left (#4434).
                 this.disconnect({status: 'disconnected'});
-                this.connect(this.primaryViewPath, djustQueryParams(window.location.search));
+                this.connect(this.primaryViewPath!, djustQueryParams(window.location.search));
                 return;
             }
             // #4434: a stream failure before the page mount sends held actions
@@ -191,7 +216,7 @@ class LiveViewSSE {
                 const retryParams = this._connectParams || {};
                 this.disconnect({status: 'disconnected'}); // resets the flag; set it for this retry
                 this._freshIdRetried = true;
-                this.connect(this.primaryViewPath, retryParams);
+                this.connect(this.primaryViewPath!, retryParams);
                 return;
             }
             // EventSource auto-reconnects; we only disable on persistent failure.
@@ -216,7 +241,7 @@ class LiveViewSSE {
      *   for an intentional close ('cancelled'); the stream-drop paths pass
      *   {status: 'disconnected'}.
      */
-    disconnect(why = null) {
+    disconnect(why: Params|null = null) {
         this._parameterContracts = new Map();
         this._parameterContractApplied = new Map();
         this._parameterContractHeld = new Map();
@@ -253,7 +278,7 @@ class LiveViewSSE {
      * inbound SSE frames cannot interleave their internal awaits. Same
      * shape as `LiveViewWebSocket.handleMessage`. Closes #1098.
      */
-    handleMessage(data) {
+    handleMessage(data: ServerFrame) {
         // Strip inbound copies of client-owned frame flags (#2829). SSE never
         // buffers, so its version check would otherwise be suppressible by a
         // wire-supplied ``_deferred`` — the flag is client-owned and only the
@@ -263,7 +288,7 @@ class LiveViewSSE {
         const prev = this._inflight || Promise.resolve();
         const next = prev
             .then(() => this._handleMessageImpl(data))
-            .catch((err) => {
+            .catch((err: any) => {
                 console.error('[SSE] handleMessage threw:', err);
             });
         this._inflight = next;
@@ -276,7 +301,7 @@ class LiveViewSSE {
      * 02-response-handler.js and all other message-handling modules work
      * without modification.
      */
-    async _handleMessageImpl(data, inSlot = false) {
+    async _handleMessageImpl(data: ServerFrame, inSlot = false) {
         // `inSlot`: the frame was already received; this is its application in
         // the context of the view it is addressed to (`_handleSlotFrame`).
         if (!inSlot) {
@@ -298,7 +323,7 @@ class LiveViewSSE {
                 this.viewMounted = true;
                 this._freshIdRetried = false; // #3164: a new mount re-arms the retry
                 if (typeof data.view === 'string') this.primaryViewPath = data.view;
-                _installParameterContracts(this, data.parameter_contracts, data.view, true,
+                _installParameterContracts(this, data.parameter_contracts, data.view!, true,
                     this._parameterContractFrames.get(data));
                 if (data.view === this.primaryViewPath) {
                     globalThis.djust._mirrorPageParameterContracts?.(data.parameter_contracts, data.view);
@@ -334,17 +359,17 @@ class LiveViewSSE {
                     if (!container) container = document.querySelector('[dj-root]:not(html):not(head)');
                     if (container) {
                         if (typeof data.view === 'string') container.setAttribute('dj-view', data.view);
-                        applyRootPoll(container, data.root_poll);
+                        applyRootPoll(container as HTMLElement, data.root_poll);
                         const hasDataDjAttrs = data.has_ids === true;
                         if (hasDataDjAttrs && (!this._replacingView || data.view === this._reconnectView)) {
                             // The page was prerendered over HTTP: morph it
                             // against the mount HTML, as the WebSocket mount
                             // does (#1610), so mount-time state such as
                             // ADR-034 component identities reaches the DOM.
-                            _morphPrerenderedMount(container, data.html, formRecoverySnapshot, undefined, data.owned_children);
+                            _morphPrerenderedMount(container as HTMLElement, data.html, formRecoverySnapshot, undefined, data.owned_children);
                         } else {
                             // codeql[js/xss] -- html is server-rendered by the trusted Django/Rust template engine
-                            replaceContainerHtml(container, data.html);
+                            replaceContainerHtml(container as HTMLElement, data.html);
                             if (formRecoverySnapshot) window.djust._restoreFormRecovery(formRecoverySnapshot);
                             // #2058: the SSE mount path never calls
                             // _runInsertedScripts() (WS-only fix) — a classic
@@ -413,7 +438,7 @@ class LiveViewSSE {
                     cancelEventRequests(this, data.ref ?? null, eventErrorOutcome(data));
                 }
                 if (data.source !== 'async' && data.ref == null && this.lastEventName) {
-                    globalLoadingManager.stopLoading(this.lastEventName, this.lastTriggerElement);
+                    globalLoadingManager.stopLoading(this.lastEventName, this.lastTriggerElement as FormField | null);
                     this.lastEventName = null;
                     this.lastTriggerElement = null;
                 }
@@ -429,7 +454,7 @@ class LiveViewSSE {
     }
 
     /** Mount a replacement page over the existing owner-bound stream. */
-    liveRedirectMount(outgoing) {
+    liveRedirectMount(outgoing: Params) {
         if (!this.enabled || !this.viewMounted) return false;
         cancelPendingRateLimits();
         // The server tears down every view of the session, the ones hydrated
@@ -471,18 +496,18 @@ class LiveViewSSE {
      * @param {string|null}  slotId        Container address of the view the event
      *                                     belongs to (#3252); null for the page view
      */
-    sendEvent(eventName, params = {}, triggerElement = null, slotId = null) {
+    sendEvent(eventName: string, params: Params = {}, triggerElement: Element|null = null, slotId: string|null = null) {
         if (!this.enabled || !this.viewMounted) {
             return false;
         }
 
-        const request = registerEventRequest(this, eventName, triggerElement);
+        const request = registerEventRequest(this, eventName, triggerElement as HTMLElement | null);
         try {
             // An event from inside a view mounted beside the page view runs on
             // that view (#3252); the page view's carries no address.
             if (!this.sendMessage({
                 type: 'event', event: eventName, params, ref: request.ref,
-                ...slotFrameFields(slotId || slotIdFor(triggerElement)),
+                ...slotFrameFields(slotId || slotIdFor(triggerElement as HTMLElement)!),
             })) {
                 cancelEventRequests(this, request.ref, {status: 'disconnected'});
             }
@@ -494,7 +519,7 @@ class LiveViewSSE {
     }
 
     /** A frame addressed to a view mounted beside the page view (#3252); see handleSlotFrame. */
-    async _handleSlotFrame(data) {
+    async _handleSlotFrame(data: ServerFrame) {
         return handleSlotFrame(this, data, false);
     }
 
@@ -508,7 +533,7 @@ class LiveViewSSE {
      * @param {Object} options   ``{targetId}`` the container's address,
      *                           ``{hasPrerendered}`` whether it holds server HTML.
      */
-    mount(viewPath, params = {}, options = {}) {
+    mount(viewPath: string, params: Params = {}, options: Params = {}) {
         if (!this.enabled || !this.viewMounted || !options.targetId) return false;
         let clientTimezone = null;
         try { clientTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* noop */ }
@@ -546,14 +571,14 @@ class LiveViewSSE {
      * Tell the server a view hydrated beside the page view is gone (its
      * container was removed). The page view and the other views stay live.
      */
-    unmountView(targetId) {
+    unmountView(targetId: string) {
         if (!_mountedSlots.has(targetId)) return false;
         forgetSlot(targetId);
         if (!this.enabled || !this.viewMounted) return false;
         return this.sendMessage({ type: 'unmount', target_id: targetId });
     }
 
-    sendTeardownEvent(eventName, params, _triggerElement) {
+    sendTeardownEvent(eventName: string, params: Params, _triggerElement: HTMLElement | null) {
         // The outgoing page cannot await a stream reply. Preserve the existing
         // keepalive dispatch contract without retaining an orphaned request.
         if (!this.enabled || !this.viewMounted) return false;
@@ -575,7 +600,7 @@ class LiveViewSSE {
      *
      * @param {Object} data  Wire message; must include ``type``.
      */
-    sendMessage(data, keepalive = false) {
+    sendMessage(data: Params, keepalive = false) {
         if (!this.enabled) return false;
 
         if (_PROTOCOL_VERBS.has(data.type)) data = { ...data, protocol: window.djust.PROTOCOL };
@@ -614,7 +639,7 @@ class LiveViewSSE {
                         ? eventErrorOutcome({error: err.message, code: err.status === 429 ? 'rate_limited' : null})
                         : {status: 'disconnected'});
                 } else if (eventName) {
-                    globalLoadingManager.stopLoading(eventName, triggerElement);
+                    globalLoadingManager.stopLoading(eventName, triggerElement as FormField | null);
                     this.lastEventName = null;
                     this.lastTriggerElement = null;
                 }
@@ -632,11 +657,11 @@ class LiveViewSSE {
      * kwargs (pk, slug, ...) from the actual page URL — fixing the bug
      * where SSE-mounted views with path params received empty kwargs.
      */
-    _sendMountFrame(viewPath, params = {}) {
+    _sendMountFrame(viewPath: string, params = {}) {
         let tz = null;
         try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* noop */ }
         // dj-track-static URLs ride the stream GET, not this frame (#2966).
-        const frame = {
+        const frame: Params = {
             type: 'mount',
             view: viewPath,
             params,

@@ -30,7 +30,7 @@ const lazyHydrationManager = {
     hydratedElements: new Set(),
 
     // IntersectionObserver instance for viewport-based hydration
-    viewportObserver: null,
+    viewportObserver: null as IntersectionObserver | null,
 
     // The container each address was hydrated into. An address is free again
     // once its container has left the page.
@@ -40,10 +40,10 @@ const lazyHydrationManager = {
     known: new WeakSet(),
 
     // Queue of elements waiting for WebSocket connection
-    pendingMounts: [],
+    pendingMounts: [] as { element: HTMLElement; viewPath: string }[],
 
     // Elements inside the page view waiting for its mount
-    awaitingPage: [],
+    awaitingPage: [] as { element: HTMLElement; viewPath: string }[],
 
     // Initialize lazy hydration
     init() {
@@ -76,18 +76,18 @@ const lazyHydrationManager = {
     },
 
     // Handle viewport intersection
-    handleIntersection(entries) {
-        entries.forEach(entry => {
+    handleIntersection(entries: any[]) {
+        entries.forEach((entry: any) => {
             if (entry.isIntersecting) {
                 const element = entry.target;
                 this.hydrateElement(element);
-                this.viewportObserver.unobserve(element);
+                this.viewportObserver!.unobserve(element);
             }
         });
     },
 
     // Register an element for lazy hydration
-    register(element) {
+    register(element: HTMLElement) {
         this.known.add(element);
         const lazyMode = element.getAttribute('dj-lazy') || 'viewport';
 
@@ -131,7 +131,7 @@ const lazyHydrationManager = {
     // The address a view hydrated into `element` has on the socket (#3252): the
     // container's `data-djust-target`, else its id, else a generated one. The
     // server addresses every frame of that view with it.
-    targetIdFor(element) {
+    targetIdFor(element: HTMLElement) {
         let targetId = element.getAttribute('data-djust-target') || element.id;
         if (!targetId) {
             targetId = 'dj-target-' + Math.random().toString(36).slice(2, 10);
@@ -143,7 +143,7 @@ const lazyHydrationManager = {
     },
 
     // Hydrate a single element
-    hydrateElement(element) {
+    hydrateElement(element: HTMLElement) {
         // Two lazy views of one class are two views: key by the container.
         const elementId = this.targetIdFor(element);
 
@@ -238,10 +238,10 @@ const lazyHydrationManager = {
     },
 
     // Register the lazy views an update inserted into the page.
-    registerNew(scope, changes) {
+    registerNew(scope: Root, changes: ChangeSet) {
         const selector = '[dj-view][dj-lazy]:not(html):not(head)';
         const found = changes ? _scanSet(selector, changes) : (scope || document).querySelectorAll(selector);
-        found.forEach((element) => {
+        found.forEach((element: any) => {
             if (!this.known.has(element)) this.register(element);
         });
     },
@@ -271,7 +271,7 @@ const lazyHydrationManager = {
             && isWSConnected()
         );
         if (useBatch) {
-            const viewEntries = [];
+            const viewEntries: any[] = [];
             const urlParams = djustQueryParams(window.location.search);
             mounts.forEach(({ element, viewPath }) => {
                 const targetId = this.targetIdFor(element);
@@ -292,7 +292,7 @@ const lazyHydrationManager = {
             try {
                 clientTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
             } catch (_e) { /* tz detect failure — omit */ }
-            liveViewWS.sendMessage({
+            liveViewWS!.sendMessage({
                 type: 'mount_batch',
                 views: viewEntries,
                 client_timezone: clientTimezone,
@@ -306,7 +306,7 @@ const lazyHydrationManager = {
     },
 
     // Mount a specific element
-    mountElement(element, viewPath) {
+    mountElement(element: HTMLElement, viewPath: string) {
         // Check if content was already pre-rendered
         const hasContent = element.innerHTML && element.innerHTML.trim().length > 0;
 
@@ -325,7 +325,7 @@ const lazyHydrationManager = {
 
         // Pass URL query params
         const urlParams = djustQueryParams(window.location.search);
-        liveViewWS.mount(viewPath, urlParams, { targetId: targetId, hasPrerendered: !!hasContent });
+        liveViewWS!.mount(viewPath, urlParams, { targetId: targetId, hasPrerendered: !!hasContent });
 
         // Remove lazy attribute to indicate hydration complete
         element.removeAttribute('dj-lazy');
@@ -339,11 +339,11 @@ const lazyHydrationManager = {
     // Take over the lazy views in HTML another library put in the page. One
     // that was live before (htmx restores its saved copy of a page on Back)
     // shows old content and has no view behind it, so it mounts right away.
-    adopt(root) {
+    adopt(root: Root) {
         if (!root || typeof root.querySelectorAll !== 'function') return;
         const selector = '[dj-view][dj-lazy], [dj-view][data-live-hydrated]';
         const found = Array.from(root.querySelectorAll(selector));
-        if (root.matches && root.matches(selector)) found.unshift(root);
+        if ((root as HTMLElement).matches && (root as HTMLElement).matches(selector)) found.unshift(root as HTMLElement);
         found.forEach((element) => {
             if (this.known.has(element)) return;
             element.setAttribute('dj-root', '');
@@ -354,7 +354,7 @@ const lazyHydrationManager = {
     },
 
     // Check if an element is lazily loaded
-    isLazy(element) {
+    isLazy(element: HTMLElement) {
         return element.hasAttribute('dj-lazy');
     },
 
@@ -372,5 +372,5 @@ window.djust.lazyHydration = lazyHydrationManager;
 // htmx fires this for the HTML it swaps in, and for the page it restores on
 // Back. Before djust has started, its own init finds the views.
 document.addEventListener('htmx:load', (event) => {
-    if (window.djustInitialized) lazyHydrationManager.adopt(event.detail && event.detail.elt);
+    if (window.djustInitialized) lazyHydrationManager.adopt((event as CustomEvent).detail && (event as CustomEvent).detail.elt);
 });

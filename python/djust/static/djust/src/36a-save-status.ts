@@ -15,14 +15,14 @@
     const STATUS_ID = 'djust-save-status';
     const saving = new Map();
 
-    function _owner(detail) {
+    function _owner(detail: Params) {
         return JSON.stringify([
             typeof detail.view === 'string' ? detail.view : null,
             typeof detail.target_id === 'string' ? detail.target_id : null,
         ]);
     }
 
-    function _clearSaving(detail) {
+    function _clearSaving(detail: Params) {
         const key = _owner(detail);
         const entry = saving.get(key);
         if (!entry) return;
@@ -31,7 +31,7 @@
         if (!saving.size) document.getElementById(STATUS_ID)?.remove();
     }
 
-    function _showSaving(detail) {
+    function _showSaving(detail: Params) {
         let status = document.getElementById(STATUS_ID);
         if (!status) {
             status = document.createElement('div');
@@ -54,7 +54,7 @@
         entry.textContent = typeof detail.error === 'string' ? detail.error : 'Saving your change…';
     }
 
-    function _onError(e) {
+    function _onError(e: CustomEvent) {
         const detail = (e && e.detail) || {};
         const notice = detail.code === 'state_error' || detail.code === 'state_not_restored';
         if (notice && detail.transient === true) _showSaving(detail);
@@ -62,8 +62,8 @@
     }
 
     if (typeof window !== 'undefined') {
-        window.addEventListener('djust:error', _onError);
-        window.addEventListener('djust:rendered', e => _clearSaving(e.detail || {}));
+        window.addEventListener('djust:error', _onError as EventListener);
+        window.addEventListener('djust:rendered', e => _clearSaving((e as CustomEvent).detail || {}));
         for (const event of ['djust:before-navigate', 'pagehide']) {
             window.addEventListener(event, () => {
                 saving.clear();

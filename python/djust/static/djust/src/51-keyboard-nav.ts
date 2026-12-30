@@ -42,7 +42,7 @@
 
     // Stack of the dialogs in the page (top = most recently added). A closed one
     // that is only hidden is on it too: _topDialog() skips it. Each entry: { el: <dialog element>, returnFocus: <element|null> }.
-    const _dialogStack = [];
+    const _dialogStack: any[] = [];
 
     // The last element focused outside any dialog. A native <dialog> may
     // already hold focus when the presence observer sees it (showModal()
@@ -51,19 +51,19 @@
     // chunk after a patch rendered the first modal, this module starts after
     // the opener lost focus to the dialog. (No `x ? y : z` here: the chunk
     // build reads `name :` as an object key and would not rewrite it.)
-    let _lastOutsideFocus = null;
-    if (typeof _djustOutsideFocus !== 'undefined') _lastOutsideFocus = _djustOutsideFocus;
+    let _lastOutsideFocus: HTMLElement | null = null;
+    if (typeof _djustOutsideFocus !== 'undefined') _lastOutsideFocus = _djustOutsideFocus as HTMLElement | null;
 
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 
     // An open native <dialog> shown with showModal(): the browser owns Escape.
-    function _isNativeModal(el) {
-        return !!el && el.tagName === 'DIALOG' && el.open === true;
+    function _isNativeModal(el: HTMLElement) {
+        return !!el && el.tagName === 'DIALOG' && (el as HTMLDialogElement).open === true;
     }
 
-    function _isDialog(el) {
+    function _isDialog(el: HTMLElement) {
         if (!el || el.nodeType !== 1) return false;
         return el.getAttribute('role') === 'dialog' ||
             (el.classList && el.classList.contains('dj-modal'));
@@ -73,7 +73,7 @@
     // jsdom has no layout engine, so we deliberately do NOT filter on
     // `offsetParent` / computed visibility — that would be unreliable in
     // tests and is a best-effort filter at most in real browsers.
-    function _focusable(container) {
+    function _focusable(container: HTMLElement) {
         return Array.prototype.slice.call(
             container.querySelectorAll(FOCUSABLE_SELECTOR)
         );
@@ -89,7 +89,7 @@
     // block, so the bare reference is out of scope even unminified and throws
     // ReferenceError under terser-minified bundles. Same class as #1676 /
     // #1688.
-    function _dispatchFrom(el) {
+    function _dispatchFrom(el: HTMLElement) {
         if (!el) return false;
         const name = el.getAttribute('dj-click');
         if (!name) return false;
@@ -103,21 +103,21 @@
 
     // Whether `el` is displayed. Many dialogs stay in the page while closed: a
     // theme modal under a `hidden` backdrop, a popover with `visibility: hidden`.
-    function _isShown(el) {
+    function _isShown(el: HTMLElement) {
         if (typeof el.checkVisibility === 'function') {
             return el.checkVisibility({ visibilityProperty: true });
         }
         const view = el.ownerDocument.defaultView;
-        if (view.getComputedStyle(el).visibility === 'hidden') return false;
-        for (let node = el; node; node = node.parentElement) {
-            if (view.getComputedStyle(node).display === 'none') return false;
+        if (view!.getComputedStyle(el).visibility === 'hidden') return false;
+        for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+            if (view!.getComputedStyle(node).display === 'none') return false;
         }
         return true;
     }
 
     // The dialog that gets a key pressed on `target`: the top-most open one, or
     // null. A non-modal dialog (a popover) gets only keys pressed inside it.
-    function _topDialog(target) {
+    function _topDialog(target: any) {
         for (let i = _dialogStack.length - 1; i >= 0; i--) {
             const el = _at(_dialogStack, i).el;
             const modal = el.getAttribute('aria-modal') === 'true' ||
@@ -129,21 +129,21 @@
 
     // Wrap-around index arithmetic. Covers index 0, mid, len-1 and the
     // out-of-range cases at both ends (CLAUDE.md #1199).
-    function _wrapIndex(i, len) {
+    function _wrapIndex(i: number, len: number) {
         if (len <= 0) return 0;
         return ((i % len) + len) % len;
     }
 
     // First / last element of a list.
-    function _firstOf(list) {
+    function _firstOf(list: any) {
         return list.length ? list[0] : null;
     }
-    function _lastOf(list) {
+    function _lastOf(list: any) {
         return list.length ? list[list.length - 1] : null;
     }
 
     // Element at wrapped index `i` of `list`.
-    function _at(list, i) {
+    function _at(list: any, i: number) {
         return list[_wrapIndex(i, list.length)];
     }
 
@@ -151,7 +151,7 @@
     // Focus trap — modal / role="dialog"
     // -----------------------------------------------------------------------
 
-    function _trapFocus(dialog, e) {
+    function _trapFocus(dialog: HTMLDialogElement, e: KeyboardEvent) {
         const focusables = _focusable(dialog);
         if (focusables.length === 0) {
             // No focusable children: trap focus on the container itself.
@@ -184,7 +184,7 @@
     // is whatever control happens to come first (a Delete or Confirm button,
     // or a Next button that needs its value) and fired it on Escape.
     let _warnedNoCloser = false;
-    function _closeModal(dialog) {
+    function _closeModal(dialog: HTMLDialogElement) {
         const closer = dialog.querySelector('.dj-modal__close[dj-click]') ||
             dialog.querySelector('[data-dj-close][dj-click]');
         if (closer) {
@@ -215,7 +215,7 @@
     // Move focus among `elements` based on the pressed key. `rove` controls
     // whether tabindex is juggled (tablist) or focus is moved only
     // (accordion / dropdown menu). Returns true if the key was handled.
-    function _moveFocus(elements, current, key, forwardKeys, backKeys, rove) {
+    function _moveFocus(elements: any, current: HTMLElement, key: string, forwardKeys: string[], backKeys: string[], rove: any) {
         if (elements.length === 0) return false;
         const idx = elements.indexOf(current);
         let target = null;
@@ -231,7 +231,7 @@
         if (!target) return false;
         if (rove) {
             // Exactly one element in the tab order at a time.
-            elements.forEach(function (el) {
+            elements.forEach(function (el: HTMLElement) {
                 el.setAttribute('tabindex', el === target ? '0' : '-1');
             });
         }
@@ -245,13 +245,13 @@
 
     const autoTablistSelector = '[role="tablist"][data-dj-tab-activation="auto"]';
 
-    function _tabsOf(tablist) {
+    function _tabsOf(tablist: HTMLElement) {
         return Array.from(tablist.querySelectorAll('[role="tab"]')).filter(
             (tab) => tab.closest('[role="tablist"]') === tablist
         );
     }
 
-    function _handleTablist(tablist, target, e) {
+    function _handleTablist(tablist: HTMLElement, target: any, e: KeyboardEvent) {
         const tabs = _tabsOf(tablist);
         const current = target.closest('[role="tab"]');
         if (!current) return false;
@@ -272,17 +272,17 @@
     // leaves the list, give the stop back to the selected tab, so Tab and
     // Shift+Tab into the list find it again. A list with no selected tab keeps
     // whatever stop it has.
-    function _onTablistFocusOut(e) {
-        const tab = e.target && e.target.closest && e.target.closest('[role="tab"]');
+    function _onTablistFocusOut(e: FocusEvent) {
+        const tab = e.target && (e.target as HTMLElement).closest && (e.target as HTMLElement).closest('[role="tab"]');
         if (!tab) return;
         const tablist = tab.closest('[role="tablist"]');
         if (!tablist) return;
         const next = e.relatedTarget;
-        if (next && tablist.contains(next)) return;
+        if (next && tablist.contains(next as Node)) return;
         _syncTabStops(tablist);
     }
 
-    function _syncTabStops(tablist) {
+    function _syncTabStops(tablist: HTMLElement) {
         const tabs = _tabsOf(tablist);
         const selected = tabs.find(function (el) {
             return el.getAttribute('aria-selected') === 'true';
@@ -294,7 +294,7 @@
         });
     }
 
-    function _handleAccordion(accordion, target, e) {
+    function _handleAccordion(accordion: HTMLElement, target: any, e: KeyboardEvent) {
         const triggers = Array.prototype.slice.call(
             accordion.querySelectorAll('.dj-accordion__trigger')
         );
@@ -314,7 +314,7 @@
     // emits a bare `data-open` attribute when open
     // (djust_components.py:368/386); `hasAttribute` also matches the
     // `data-open="true"` form used by other component variants.
-    function _dropdownOpen(dropdown) {
+    function _dropdownOpen(dropdown: HTMLElement) {
         return !!dropdown && dropdown.hasAttribute('data-open');
     }
 
@@ -327,7 +327,7 @@
 
     // Type-ahead: a printable key moves to the next item whose label starts
     // with it, wrapping, starting after the current item.
-    function _typeAhead(menuitems, current, key) {
+    function _typeAhead(menuitems: HTMLElement[], current: HTMLElement, key: string) {
         if (key.length !== 1 || !/\S/.test(key)) return null;
         const ch = key.toLowerCase();
         const start = menuitems.indexOf(current);
@@ -338,12 +338,12 @@
         return null;
     }
 
-    function _handleDropdown(dropdown, target, e) {
+    function _handleDropdown(dropdown: HTMLElement, target: any, e: KeyboardEvent) {
         const menu = dropdown.querySelector('[role="menu"]');
         const trigger = dropdown.querySelector('.dj-dropdown__trigger, .dj-dropdown-menu__trigger');
         if (e.key === 'Escape') {
             e.preventDefault();
-            _dispatchFrom(trigger);
+            _dispatchFrom(trigger!);
             if (trigger) trigger.focus();
             return true;
         }
@@ -387,12 +387,12 @@
     // Delegated keydown dispatcher
     // -----------------------------------------------------------------------
 
-    function _handleKeydown(e) {
+    function _handleKeydown(e: KeyboardEvent) {
         const target = e.target;
-        if (!target || typeof target.closest !== 'function') return;
+        if (!target || typeof (target as HTMLElement).closest !== 'function') return;
 
         // 1. Modal / dialog — most specific. Focus trap + Esc-to-close.
-        const dialog = target.closest('[role="dialog"], .dj-modal');
+        const dialog = (target as HTMLElement).closest('[role="dialog"], .dj-modal');
         if (dialog && _isDialog(dialog)) {
             // With nested dialogs the trap always acts on the TOP open dialog.
             const top = _topDialog(target) || dialog;
@@ -400,7 +400,7 @@
             // and Esc-to-close (#1533). `closest` matches a dropdown that is
             // a descendant of the dialog; `dialog.contains` makes the intent
             // explicit (and guards a dropdown outside the dialog subtree).
-            const innerDropdown = target.closest(_DROPDOWN_SELECTOR);
+            const innerDropdown = (target as HTMLElement).closest(_DROPDOWN_SELECTOR);
             const dropdownInDialog =
                 innerDropdown && dialog.contains(innerDropdown);
             // A handler closer to the target already took Tab or Escape (a
@@ -441,15 +441,15 @@
         }
 
         // 2. Dropdown — Arrow roving + Esc.
-        const dropdown = target.closest(_DROPDOWN_SELECTOR);
+        const dropdown = (target as HTMLElement).closest(_DROPDOWN_SELECTOR);
         if (dropdown && _handleDropdown(dropdown, target, e)) return;
 
         // 3. Tablist — Arrow roving.
-        const tablist = target.closest('[role="tablist"]');
+        const tablist = (target as HTMLElement).closest('[role="tablist"]');
         if (tablist && _handleTablist(tablist, target, e)) return;
 
         // 4. Accordion — Arrow focus movement.
-        const accordion = target.closest('.dj-accordion');
+        const accordion = (target as HTMLElement).closest('.dj-accordion');
         if (accordion && _handleAccordion(accordion, target, e)) return;
     }
 
@@ -457,7 +457,7 @@
     // Modal presence observer — focus-in on open, focus-restore on close
     // -----------------------------------------------------------------------
 
-    function _onDialogAdded(dialog) {
+    function _onDialogAdded(dialog: HTMLDialogElement) {
         const tracked = _dialogStack.some(function (entry) {
             return entry.el === dialog;
         });
@@ -477,7 +477,7 @@
         }
     }
 
-    function _onDialogRemoved(dialog) {
+    function _onDialogRemoved(dialog: HTMLDialogElement) {
         let idx = -1;
         for (let i = _dialogStack.length - 1; i >= 0; i--) {
             // eslint-disable-next-line security/detect-object-injection
@@ -503,7 +503,7 @@
         }
     }
 
-    function _scanForDialogs(node, onFound) {
+    function _scanForDialogs(node: HTMLElement, onFound: (...args: any[]) => void) {
         if (node.nodeType !== 1) return;
         if (_isDialog(node)) onFound(node);
         if (typeof node.querySelectorAll === 'function') {
@@ -519,26 +519,26 @@
         // Initial pass — dialogs present at page load.
         const initial = doc.querySelectorAll('[role="dialog"], .dj-modal');
         initial.forEach(function (el) {
-            if (_isDialog(el)) _onDialogAdded(el);
+            if (_isDialog(el)) _onDialogAdded(el as HTMLDialogElement);
         });
         doc.querySelectorAll(autoTablistSelector).forEach(_syncTabStops);
 
         const observer = new MutationObserver(function (mutations) {
             const tablists = new Set();
             mutations.forEach(function (m) {
-                const list = m.target.closest?.('[role="tablist"]');
+                const list = (m.target as HTMLElement).closest?.('[role="tablist"]');
                 if (list?.matches(autoTablistSelector)) tablists.add(list);
                 if (m.type !== 'childList') return;
                 m.addedNodes.forEach(function (n) {
-                    _scanForDialogs(n, _onDialogAdded);
-                    if (n.matches?.(autoTablistSelector)) tablists.add(n);
-                    n.querySelectorAll?.(autoTablistSelector).forEach((el) => tablists.add(el));
+                    _scanForDialogs(n as HTMLElement, _onDialogAdded);
+                    if ((n as HTMLElement).matches?.(autoTablistSelector)) tablists.add(n);
+                    (n as HTMLElement).querySelectorAll?.(autoTablistSelector).forEach((el: HTMLElement) => tablists.add(el));
                 });
                 m.removedNodes.forEach(function (n) {
-                    _scanForDialogs(n, _onDialogRemoved);
+                    _scanForDialogs(n as HTMLElement, _onDialogRemoved);
                 });
             });
-            tablists.forEach(_syncTabStops);
+            tablists.forEach(_syncTabStops as (list: any) => void);
         });
         observer.observe(doc.documentElement, {
             childList: true,
@@ -552,8 +552,8 @@
         document.addEventListener('focusout', _onTablistFocusOut, false);
         document.addEventListener('focusin', function (e) {
             const el = e.target;
-            if (el && el.closest && !el.closest('[role="dialog"], .dj-modal')) {
-                _lastOutsideFocus = el;
+            if (el && (el as HTMLElement).closest && !(el as HTMLElement).closest('[role="dialog"], .dj-modal')) {
+                _lastOutsideFocus = el as HTMLElement;
             }
         }, true);
         _installObserver();

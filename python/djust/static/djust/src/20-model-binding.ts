@@ -46,7 +46,7 @@ function cancelModelUpdates() {
  * "field_name" → { field: "field_name", lazy: false, debounce: 0 }
  * With attribute dj-model.lazy="field_name" → { field: "field_name", lazy: true }
  */
-function _parseModelAttr(el) {
+function _parseModelAttr(el: HTMLElement) {
     // Check for dj-model.lazy and dj-model.debounce-N
     const attrs = el.attributes;
     let field = null;
@@ -81,7 +81,7 @@ function _parseModelAttr(el) {
 /**
  * Get the current value from a form element.
  */
-function _isContentEditable(el) {
+function _isContentEditable(el: HTMLElement) {
     // A control inside an editable container reports isContentEditable too, but
     // its value is its own.
     if (el.matches('input, textarea, select')) return false;
@@ -90,7 +90,7 @@ function _isContentEditable(el) {
     return attr !== null && attr.toLowerCase() !== 'false';
 }
 
-function _getElementValue(el, field) {
+function _getElementValue(el: FormField, field: string) {
     if (_isContentEditable(el)) {
         // innerText keeps the line breaks the user typed; jsdom has none.
         return typeof el.innerText === 'string' ? el.innerText : el.textContent;
@@ -102,8 +102,8 @@ function _getElementValue(el, field) {
         if (el.name && field) {
             const scope = el.closest('form') || document;
             const group = Array.from(scope.querySelectorAll('input[type="checkbox"]')).filter(
-                box => box.name === el.name && _parseModelAttr(box).field === field);
-            if (group.length > 1) return group.filter(box => box.checked).map(box => box.value);
+                box => (box as FormField).name === el.name && _parseModelAttr(box).field === field);
+            if (group.length > 1) return group.filter(box => (box as FormField).checked).map(box => (box as FormField).value);
         }
         return el.checked;
     }
@@ -111,10 +111,10 @@ function _getElementValue(el, field) {
         // For radio buttons, find the checked one in the same group
         const form = el.closest('form') || document;
         const checked = form.querySelector(`input[name="${el.name}"]:checked`);
-        return checked ? checked.value : null;
+        return checked ? (checked as FormField).value : null;
     }
     if (el.tagName === 'SELECT' && el.multiple) {
-        return Array.from(el.selectedOptions).map(o => o.value);
+        return Array.from(el.selectedOptions!).map(o => o.value);
     }
     return el.value;
 }
@@ -124,7 +124,7 @@ function _getElementValue(el, field) {
  * Tries direct WebSocket first (synchronous, no loading states needed for model
  * binding), then falls back to handleEvent for HTTP-only scenarios.
  */
-function _sendModelUpdate(field, value, el) {
+function _sendModelUpdate(field: string, value: any, el: HTMLElement) {
     // Fast path: send directly via WebSocket (synchronous)
     const inst = window.djust.liveViewInstance;
     // The element addresses the event to the view it lives in (#3252).
@@ -143,7 +143,7 @@ function _sendModelUpdate(field, value, el) {
  * match (a changed value, a renamed or removed attribute, an attribute added)
  * falls through to _bindModel, which rebuilds the handler (#2858).
  */
-function _modelUnchanged(el) {
+function _modelUnchanged(el: HTMLElement) {
     const source = el._djustModelSource;
     return el._djustModelBound === true
         && typeof source === 'string'
@@ -154,7 +154,7 @@ function _modelUnchanged(el) {
 /**
  * Bind dj-model to a single element.
  */
-function _bindModel(el) {
+function _bindModel(el: FormField) {
     const { field, lazy, debounce, source } = _parseModelAttr(el);
 
     // #2858 — the handler closure captures field / lazy / debounce parsed
@@ -236,15 +236,15 @@ const _MODEL_NUMBERED_CANDIDATES = ['input', 'textarea', 'select', '[contentedit
  * of already-bound inputs costs the native selector matches and a few property
  * reads per element, not an attribute walk (#3355).
  */
-function bindModelElements(root, changes) {
+function bindModelElements(root?: Root, changes?: ChangeSet) {
     if (changes && changes.scoped) {
         // #4001: after a patch batch, only what it inserted or re-attributed
         // can hold a new or changed binding.
-        changes.inserted.forEach(el => {
+        changes.inserted.forEach((el: HTMLElement) => {
             _bindModelCandidate(el);
             _bindModelIn(el);
         });
-        changes.attrs.forEach((_names, el) => {
+        changes.attrs.forEach((_names: string[], el: HTMLElement) => {
             if (el.isConnected) _bindModelCandidate(el);
         });
         return;
@@ -257,7 +257,7 @@ function bindModelElements(root, changes) {
  * any element for the spellings a selector names, and for dj-model.debounce-N
  * only the elements the full scan considers (_MODEL_NUMBERED_CANDIDATES).
  */
-function _bindModelCandidate(el) {
+function _bindModelCandidate(el: HTMLElement) {
     if (_modelUnchanged(el)) return;
     if (!_MODEL_EXACT.some(sel => el.matches(sel)) &&
         !_MODEL_NUMBERED_CANDIDATES.some(sel => el.matches(sel))) return;
@@ -272,16 +272,16 @@ function _bindModelCandidate(el) {
 }
 
 /** The dj-model elements under `root` (descendants; not `root` itself). */
-function _bindModelIn(root) {
+function _bindModelIn(root: Root) {
     _MODEL_EXACT.forEach(selector => {
-        root.querySelectorAll(selector).forEach(el => {
+        root.querySelectorAll(selector).forEach((el: HTMLElement) => {
             if (!_modelUnchanged(el)) _bindModel(el);
         });
     });
 
     // dj-model.debounce-N on a control (or contenteditable element)
     _MODEL_NUMBERED_CANDIDATES.forEach(selector => {
-        root.querySelectorAll(selector).forEach(el => {
+        root.querySelectorAll(selector).forEach((el: HTMLElement) => {
             if (_modelUnchanged(el)) return;
             const names = el.getAttributeNames();
             for (let i = 0; i < names.length; i++) {

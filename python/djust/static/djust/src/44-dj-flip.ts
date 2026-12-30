@@ -79,7 +79,7 @@
         }
     }
 
-    function _parseDuration(parent) {
+    function _parseDuration(parent: HTMLElement) {
         const raw = parent.getAttribute && parent.getAttribute(_DURATION_ATTR);
         if (raw === null || raw === undefined || raw === "") return _DEFAULT_DURATION;
         // Use Number() rather than parseInt(raw, 10) — parseInt accepts
@@ -95,7 +95,7 @@
         return n;
     }
 
-    function _parseEasing(parent) {
+    function _parseEasing(parent: HTMLElement) {
         const raw = parent.getAttribute && parent.getAttribute(_EASING_ATTR);
         if (!raw) return _DEFAULT_EASING;
         // Light validation: reject anything with a semicolon or quote —
@@ -106,7 +106,7 @@
         return raw;
     }
 
-    function _snapshotRects(parent) {
+    function _snapshotRects(parent: HTMLElement) {
         // Read rects for every direct child and cache them. Called once
         // on install and again after each animation cycle so the "First"
         // rects for the NEXT reorder are fresh.
@@ -123,14 +123,14 @@
         }
     }
 
-    function _requestAnimationFrame(fn) {
+    function _requestAnimationFrame(fn: (...args: any[]) => any) {
         if (typeof globalThis.requestAnimationFrame === "function") {
             return globalThis.requestAnimationFrame(fn);
         }
         return setTimeout(fn, 16);
     }
 
-    function _animateReorder(parent) {
+    function _animateReorder(parent: HTMLElement) {
         // Called when the MutationObserver on `parent` sees a childList
         // mutation. Read the new rects, diff against cache, inverse-
         // translate the movers, then kick off the transition on the
@@ -145,7 +145,7 @@
         const duration = _parseDuration(parent);
         const easing = _parseEasing(parent);
         const children = Array.prototype.slice.call(parent.children);
-        const movers = [];
+        const movers: any[] = [];
 
         // Pass 1 — READ. Collect new rects for every child with a cached
         // prior rect. Doing all reads before any writes avoids layout
@@ -233,7 +233,7 @@
         }, cleanupDelay);
     }
 
-    function _install(parent) {
+    function _install(parent: HTMLElement) {
         if (!parent || parent.nodeType !== 1) return;
         if (_installedParents.has(parent)) return;
         _snapshotRects(parent);
@@ -257,7 +257,7 @@
         _installedParents.set(parent, { observer: observer });
     }
 
-    function _uninstall(parent) {
+    function _uninstall(parent: HTMLElement) {
         if (!parent || parent.nodeType !== 1) return;
         const entry = _installedParents.get(parent);
         if (!entry) return;
@@ -282,28 +282,28 @@
                 // eslint-disable-next-line security/detect-object-injection
                 const m = mutations[i];
                 if (m.type === "attributes" && m.attributeName === _FLIP_ATTR) {
-                    if (m.target.hasAttribute(_FLIP_ATTR)) {
-                        _install(m.target);
+                    if ((m.target as HTMLElement).hasAttribute(_FLIP_ATTR)) {
+                        _install(m.target as HTMLElement);
                     } else {
-                        _uninstall(m.target);
+                        _uninstall(m.target as HTMLElement);
                     }
                 } else if (m.type === "childList") {
                     m.addedNodes.forEach(function (node) {
                         if (node.nodeType !== 1) return;
-                        if (node.hasAttribute && node.hasAttribute(_FLIP_ATTR)) {
-                            _install(node);
+                        if ((node as HTMLElement).hasAttribute && (node as HTMLElement).hasAttribute(_FLIP_ATTR)) {
+                            _install(node as HTMLElement);
                         }
-                        if (node.querySelectorAll) {
-                            node.querySelectorAll("[" + _FLIP_ATTR + "]").forEach(_install);
+                        if ((node as HTMLElement).querySelectorAll) {
+                            (node as HTMLElement).querySelectorAll("[" + _FLIP_ATTR + "]").forEach(_install);
                         }
                     });
                     m.removedNodes.forEach(function (node) {
                         if (node.nodeType !== 1) return;
-                        if (node.hasAttribute && node.hasAttribute(_FLIP_ATTR)) {
-                            _uninstall(node);
+                        if ((node as HTMLElement).hasAttribute && (node as HTMLElement).hasAttribute(_FLIP_ATTR)) {
+                            _uninstall(node as HTMLElement);
                         }
-                        if (node.querySelectorAll) {
-                            node.querySelectorAll("[" + _FLIP_ATTR + "]").forEach(_uninstall);
+                        if ((node as HTMLElement).querySelectorAll) {
+                            (node as HTMLElement).querySelectorAll("[" + _FLIP_ATTR + "]").forEach(_uninstall);
                         }
                     });
                 }

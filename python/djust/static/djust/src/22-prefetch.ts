@@ -8,7 +8,7 @@
 (function () {
     const _prefetched = new Set();
 
-    function _shouldPrefetch(link) {
+    function _shouldPrefetch(link: HTMLAnchorElement) {
         // No SW controller available
         if (!navigator.serviceWorker || !navigator.serviceWorker.controller) {
             return false;
@@ -53,7 +53,7 @@
         }
         _prefetched.add(link.href);
         if (globalThis.djustDebug) console.log('[djust] Prefetching:', link.href);
-        navigator.serviceWorker.controller.postMessage({
+        navigator.serviceWorker.controller!.postMessage({
             type: 'PREFETCH',
             url: link.href
         });
@@ -100,7 +100,7 @@
     }
     const _canUseLinkRel = _supportsLinkPrefetch();
 
-    function _shouldIntentPrefetch(link) {
+    function _shouldIntentPrefetch(link: HTMLAnchorElement) {
         if (!link || !link.hasAttribute || !link.hasAttribute('dj-prefetch')) return false;
         const v = link.getAttribute('dj-prefetch');
         if (v === 'false') return false;
@@ -114,7 +114,7 @@
         return true;
     }
 
-    function _doPrefetch(link) {
+    function _doPrefetch(link: HTMLAnchorElement) {
         _intentPrefetched.add(link.href);
         if (globalThis.djustDebug) console.log('[djust] Intent prefetch:', link.href);
         if (_canUseLinkRel) {
@@ -136,19 +136,19 @@
         return { cancel: function () { ctrl.abort(); } };
     }
 
-    function _onEnter(event) {
+    function _onEnter(event: Event) {
         if (!(event.target instanceof Element)) return;
         const link = event.target.closest && event.target.closest('a[dj-prefetch]');
-        if (!link || !_shouldIntentPrefetch(link)) return;
+        if (!link || !_shouldIntentPrefetch(link as HTMLAnchorElement)) return;
         if (_pending.has(link)) return;
         const timer = setTimeout(function () {
             _pending.delete(link);
-            _doPrefetch(link);
+            _doPrefetch(link as HTMLAnchorElement);
         }, HOVER_DEBOUNCE_MS);
         _pending.set(link, { timer: timer, controller: null });
     }
 
-    function _onLeave(event) {
+    function _onLeave(event: Event) {
         if (!(event.target instanceof Element)) return;
         const link = event.target.closest && event.target.closest('a[dj-prefetch]');
         if (!link) return;
@@ -158,11 +158,11 @@
         _pending.delete(link);
     }
 
-    function _onTouch(event) {
+    function _onTouch(event: Event) {
         if (!(event.target instanceof Element)) return;
         const link = event.target.closest && event.target.closest('a[dj-prefetch]');
-        if (!link || !_shouldIntentPrefetch(link)) return;
-        _doPrefetch(link); // no debounce on explicit touch
+        if (!link || !_shouldIntentPrefetch(link as HTMLAnchorElement)) return;
+        _doPrefetch(link as HTMLAnchorElement); // no debounce on explicit touch
     }
 
     document.addEventListener('mouseenter', _onEnter, true);

@@ -80,7 +80,7 @@ window.djust.hooks.CursorOverlay = {
         this.textarea.addEventListener('scroll', this._onScroll);
 
         // Listen for server push events with cursor positions
-        this.handleEvent('cursor_positions', function(payload) {
+        this.handleEvent('cursor_positions', function(payload: Params) {
             self._lastCursors = payload.cursors || {};
             self._renderCursors(self._lastCursors);
         });
@@ -119,7 +119,7 @@ window.djust.hooks.CursorOverlay = {
         ];
         for (let i = 0; i < props.length; i++) {
             // eslint-disable-next-line security/detect-object-injection
-            this.mirror.style[props[i]] = cs[props[i]];
+            (this.mirror.style as any)[props[i]] = (cs as any)[props[i]];
         }
         // Use content-box width matching the textarea's actual text area
         // (clientWidth excludes scrollbar and border; subtract padding for content)
@@ -129,7 +129,7 @@ window.djust.hooks.CursorOverlay = {
         this.mirror.style.width = (this.textarea.clientWidth - padL - padR) + 'px';
     },
 
-    _measureCursorPosition: function(charIndex) {
+    _measureCursorPosition: function(charIndex: number) {
         // Mirror-div technique: fill mirror with text up to cursor, measure marker offset
         const text = this.textarea.value.substring(0, charIndex);
         this.mirror.textContent = '';
@@ -148,8 +148,8 @@ window.djust.hooks.CursorOverlay = {
         };
     },
 
-    _renderCursors: function(cursors) {
-        const activeIds = {};
+    _renderCursors: function(cursors: any) {
+        const activeIds: Params = {};
 
         for (const uid in cursors) {
             // eslint-disable-next-line security/detect-object-injection

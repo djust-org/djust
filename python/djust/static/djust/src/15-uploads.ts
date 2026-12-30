@@ -34,7 +34,7 @@
     const activeUploads = new Map();
 
     // Upload configs from server mount response
-    let uploadConfigs = {};
+    let uploadConfigs: Params = {};
 
     // ========================================================================
     // Resumable upload persistence (ADR-010, #821)
@@ -55,7 +55,7 @@
     const RESUMABLE_DB_NAME = 'djust_uploads';
     const RESUMABLE_STORE_NAME = 'pending';
     const RESUMABLE_DB_VERSION = 1;
-    let _resumableDbPromise = null;
+    let _resumableDbPromise: any = null;
 
     function _hasIndexedDB() {
         try {
@@ -83,12 +83,12 @@
                 return;
             }
             req.onupgradeneeded = (ev) => {
-                const db = ev.target.result;
+                const db = (ev.target as IDBOpenDBRequest).result;
                 if (!db.objectStoreNames.contains(RESUMABLE_STORE_NAME)) {
                     db.createObjectStore(RESUMABLE_STORE_NAME, { keyPath: 'fileHint' });
                 }
             };
-            req.onsuccess = (ev) => resolve(ev.target.result);
+            req.onsuccess = (ev) => resolve((ev.target as IDBOpenDBRequest).result);
             req.onerror = () => resolve(null);
             req.onblocked = () => resolve(null);
         });
@@ -100,7 +100,7 @@
      * best-effort fingerprint. Good enough to spot "is this the same
      * file the user selected last session?" without reading bytes.
      */
-    function fileHintKey(file) {
+    function fileHintKey(file: File) {
         if (!file) return null;
         const name = file.name || '';
         const size = Number(file.size || 0);
@@ -108,7 +108,7 @@
         return `${name}|${size}|${lm}`;
     }
 
-    async function saveResumableRecord(record) {
+    async function saveResumableRecord(record: any) {
         const db = await openResumableDb();
         if (!db) return false;
         return new Promise((resolve) => {
@@ -124,7 +124,7 @@
         });
     }
 
-    async function loadResumableRecord(fileHint) {
+    async function loadResumableRecord(fileHint: any) {
         const db = await openResumableDb();
         if (!db) return null;
         return new Promise((resolve) => {
@@ -139,7 +139,7 @@
         });
     }
 
-    async function deleteResumableRecord(fileHint) {
+    async function deleteResumableRecord(fileHint: any) {
         const db = await openResumableDb();
         if (!db) return false;
         return new Promise((resolve) => {
@@ -173,7 +173,7 @@
      * Initialize upload configs from server mount data.
      * Called when mount response includes upload configuration.
      */
-    function setUploadConfigs(configs) {
+    function setUploadConfigs(configs: Params) {
         uploadConfigs = configs || {};
         if (globalThis.djustDebug) console.log('[Upload] Configs loaded:', Object.keys(uploadConfigs));
     }
@@ -192,7 +192,7 @@
     /**
      * Convert UUID bytes to string format.
      */
-    function uuidToString(bytes) {
+    function uuidToString(bytes: Uint8Array) {
         const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
         return [
             hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16),
@@ -208,13 +208,13 @@
      * @param {number} chunkIndex - Chunk index (for FRAME_CHUNK)
      * @returns {ArrayBuffer}
      */
-    function buildFrame(frameType, refBytes, payload, chunkIndex) {
+    function buildFrame(frameType: number, refBytes: Uint8Array, payload?: ArrayBuffer|null, chunkIndex?: number): ArrayBuffer {
         if (frameType === FRAME_CHUNK && payload) {
             const header = new Uint8Array(FRAME_HEADER_BYTES); // 1 + 16 + 4
             header[0] = frameType;
             header.set(refBytes, 1);
             const view = new DataView(header.buffer);
-            view.setUint32(17, chunkIndex, false); // big-endian
+            view.setUint32(17, chunkIndex!, false); // big-endian
             const frame = new Uint8Array(FRAME_HEADER_BYTES + payload.byteLength);
             frame.set(header);
             frame.set(new Uint8Array(payload), FRAME_HEADER_BYTES);
@@ -233,7 +233,7 @@
      * Used when resuming an upload — we have the ref string but need
      * the bytes for binary frames.
      */
-    function uuidStringToBytes(s) {
+    function uuidStringToBytes(s: any) {
         const hex = String(s || '').replace(/-/g, '');
         if (hex.length !== 32) return null;
         const bytes = new Uint8Array(16);
@@ -250,7 +250,7 @@
     const frameBudgets = new WeakMap();
 
     /** Take one upload frame from the socket's budget; else the ms until there is one. */
-    function frameDelay(ws, socket) {
+    function frameDelay(ws: any, socket: WebSocket) {
         const limits = ws.uploadLimits || {};
         const rate = (typeof limits.rate === 'number' ? limits.rate : 200) * 0.9;
         const burst = Math.max(1, (typeof limits.burst === 'number' ? limits.burst : 400) / 2);
@@ -284,7 +284,7 @@
      *     view; the binary chunk, complete and cancel frames carry the upload's
      *     ref, which the server resolves to the view that registered it.
      */
-    async function uploadFile(ws, uploadName, file, config, opts) {
+    async function uploadFile(ws: any, uploadName: string, file: File, config: Params, opts: Params) {
         opts = opts || {};
         const chunkSize = (config && config.chunk_size) || DEFAULT_CHUNK_SIZE;
         const isResumable = !!(opts.resumable || (config && config.resumable));
@@ -296,8 +296,8 @@
         };
         requireSocket();
 
-        let refBytes;
-        let ref;
+        let refBytes: Uint8Array;
+        let ref: string;
         let startOffset = 0;
         let startChunkIndex = 0;
 
@@ -313,7 +313,7 @@
 
         // Resumable path: try to resume first.
         if (opts.resumeRef) {
-            const resumePayload = await sendResumeAndWait(ws, ref, slotFields);
+            const resumePayload: any = await sendResumeAndWait(ws, ref, slotFields);
             requireSocket();
             if (resumePayload && resumePayload.status === 'resumed') {
                 startOffset = Number(resumePayload.bytes_received || 0);
@@ -368,7 +368,7 @@
             // Read file and send chunks
             const reader = new FileReader();
             reader.onload = function() {
-                const buffer = reader.result;
+                const buffer: any = reader.result;
                 let offset = startOffset;
                 let chunkIndex = startChunkIndex;
 
@@ -381,15 +381,15 @@
                         setTimeout(sendNextChunk, delay);
                         return;
                     }
-                    if (offset >= buffer.byteLength) {
+                    if (offset >= buffer!.byteLength) {
                         // All chunks sent — send complete frame
                         const completeFrame = buildFrame(FRAME_COMPLETE, refBytes);
                         socket.send(completeFrame);
                         return;
                     }
 
-                    const end = Math.min(offset + chunkSize, buffer.byteLength);
-                    const chunk = buffer.slice(offset, end);
+                    const end = Math.min(offset + chunkSize, buffer!.byteLength);
+                    const chunk = buffer!.slice(offset, end);
                     const frame = buildFrame(FRAME_CHUNK, refBytes, chunk, chunkIndex);
                     socket.send(frame);
 
@@ -433,7 +433,7 @@
      * server's `upload_resumed` payload. Times out after 5 s so a
      * silent server doesn't stall the upload forever.
      */
-    function sendResumeAndWait(ws, ref, slotFields) {
+    function sendResumeAndWait(ws: any, ref: any, slotFields: any) {
         return new Promise((resolve) => {
             let done = false;
             const timer = setTimeout(() => {
@@ -442,7 +442,7 @@
                 pendingResumes.delete(ref);
                 resolve(null);
             }, 5000);
-            pendingResumes.set(ref, (payload) => {
+            pendingResumes.set(ref, (payload: Params) => {
                 if (done) return;
                 done = true;
                 clearTimeout(timer);
@@ -476,7 +476,7 @@
      * This prevents a malicious server from steering `pending(data)`
      * into an unintended dispatch.
      */
-    function handleUploadResumed(data) {
+    function handleUploadResumed(data: ServerFrame) {
         if (!data || typeof data.ref !== 'string' || data.ref.length === 0) {
             return;
         }
@@ -500,7 +500,7 @@
      * @param {Object} hooks - { onProgress(percent), onComplete(result), onError(err) }
      * @returns {Promise<{ key: string, status: number }>}
      */
-    function uploadFilePresigned(spec, file, hooks) {
+    function uploadFilePresigned(spec: Params, file: File, hooks: Params): Promise<{ key: string; status: number; }> {
         return new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest();
             xhr.open('PUT', spec.url, true);
@@ -564,7 +564,7 @@
     /**
      * Cancel an active upload.
      */
-    function cancelUpload(ws, ref) {
+    function cancelUpload(ws: any, ref: any) {
         const upload = activeUploads.get(ref);
         if (upload) {
             const cancelFrame = buildFrame(FRAME_CANCEL, upload.refBytes);
@@ -598,7 +598,7 @@
 
     // Slot names and refs reach a selector from the DOM / the wire; escape them
     // so a quote or backslash can't break (or widen) the attribute selector.
-    function cssEscape(value) {
+    function cssEscape(value: any) {
         const str = String(value);
         if (typeof CSS !== 'undefined' && CSS && typeof CSS.escape === 'function') {
             return CSS.escape(str);
@@ -606,7 +606,7 @@
         return str.replace(/["\\]/g, '\\$&');
     }
 
-    function hasProgressBar(container) {
+    function hasProgressBar(container: HTMLElement) {
         // A bare <progress dj-upload-progress> (or a bar element carrying the
         // directive itself) is the bar.
         if (container.matches(PROGRESS_BAR_SELECTOR)) return true;
@@ -617,7 +617,7 @@
         return false;
     }
 
-    function progressBars(host) {
+    function progressBars(host: HTMLElement) {
         const bars = Array.from(host.querySelectorAll(PROGRESS_BAR_SELECTOR));
         if (host.matches(PROGRESS_BAR_SELECTOR)) bars.unshift(host);
         return bars;
@@ -628,8 +628,8 @@
      * `*progress-indeterminate` class. Once a real percentage arrives, drop the
      * class and add the fill (`<prefix>progress-bar`) the determinate markup has.
      */
-    function leaveIndeterminate(track) {
-        const cls = Array.from(track.classList).find(c => c.endsWith(INDETERMINATE_SUFFIX));
+    function leaveIndeterminate(track: any) {
+        const cls: any = Array.from(track.classList).find((c: any) => c.endsWith(INDETERMINATE_SUFFIX));
         if (!cls) return;
         track.classList.remove(cls);
         if (!track.firstElementChild) {
@@ -639,10 +639,10 @@
         }
     }
 
-    function setProgressValue(host, progress, initial) {
+    function setProgressValue(host: HTMLElement, progress: any, initial?: boolean) {
         progressBars(host).forEach(el => {
             if (el.tagName === 'PROGRESS') {
-                el.value = progress;
+                (el as FormField).value = progress;
                 return;
             }
             const isTrack = el.getAttribute('role') === 'progressbar';
@@ -661,13 +661,13 @@
                        && !el.querySelector('.upload-progress-bar')) {
                 // Themed markup: the track carries role=progressbar, its
                 // first child is the fill.
-                el.firstElementChild.style.width = progress + '%';
+                (el.firstElementChild as HTMLElement).style.width = progress + '%';
             }
             if (isTrack || isBar) {
                 el.setAttribute('aria-valuenow', progress);
             }
         });
-        host.querySelectorAll('.upload-progress-text').forEach(el => {
+        host.querySelectorAll('.upload-progress-text').forEach((el: HTMLElement) => {
             el.textContent = progress + '%';
         });
     }
@@ -678,7 +678,7 @@
      * `data-upload-ref` marker (or the generated item), so progress messages
      * re-attach before updating.
      */
-    function attachProgressUI(uploadName, ref, file) {
+    function attachProgressUI(uploadName: string, ref: any, file: File) {
         const containers = document.querySelectorAll(
             `[dj-upload-progress="${cssEscape(uploadName)}"]`);
         const refSel = `[data-upload-ref="${cssEscape(ref)}"]`;
@@ -719,7 +719,7 @@
     }
 
     /** Drop the per-file items rendered for a previous selection. */
-    function clearProgressUI(uploadName) {
+    function clearProgressUI(uploadName: string) {
         document.querySelectorAll(
             `[dj-upload-progress="${cssEscape(uploadName)}"] [data-upload-generated]`)
             .forEach(item => item.remove());
@@ -730,7 +730,7 @@
     const RECONNECT_WAIT_MS = 30000;
 
     /** Tell the page that `file` was not uploaded. */
-    function reportUploadError(file, error, detail) {
+    function reportUploadError(file: File, error: any, detail?: Params) {
         window.dispatchEvent(new CustomEvent('djust:upload:error', {
             detail: { file: file.name, error, ...detail }
         }));
@@ -741,7 +741,7 @@
      * it: end each one, so its caller is told and the next file can go. A page
      * that is being left (`leaving`) cancels them instead.
      */
-    function connectionLost(ws, leaving) {
+    function connectionLost(ws: any, leaving: boolean) {
         for (const [ref, upload] of Array.from(activeUploads)) {
             if (upload.ws !== ws) continue;
             // The resume record outlives the connection.
@@ -753,7 +753,7 @@
     }
 
     /** Resolves to whether `ws` can carry an upload, waiting while it reconnects. */
-    async function uploadsReady(ws) {
+    async function uploadsReady(ws: any) {
         const deadline = Date.now() + RECONNECT_WAIT_MS;
         while (liveViewWS === ws && ws && ws.enabled && ws.transportName !== 'sse') {
             if (isWSConnected() && ws.viewMounted) return true;
@@ -764,7 +764,7 @@
     }
 
     /** Upload the files picked, dropped or pasted on `element`, one after another. */
-    async function uploadFiles(files, uploadName, config, element) {
+    async function uploadFiles(files: any, uploadName: string, config: Params, element: HTMLElement) {
         const ws = liveViewWS;
         for (const file of files) {
             // Validate client-side
@@ -792,7 +792,7 @@
     /**
      * Handle upload progress message from server.
      */
-    function handleUploadProgress(data) {
+    function handleUploadProgress(data: ServerFrame) {
         const { ref, progress, status } = data;
         // The server's reason for an error or a cancel (#4118): an
         // UploadError refusal's message, a timeout, a cancel by the view.
@@ -837,14 +837,14 @@
      * Generate image preview for a file.
      * @returns {Promise<string>} Data URL
      */
-    function generatePreview(file) {
+    function generatePreview(file: File): Promise<string> {
         return new Promise((resolve, reject) => {
             if (!file.type.startsWith('image/')) {
                 reject(new Error('Not an image'));
                 return;
             }
             const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
+            reader.onload = () => resolve(reader.result as string);
             reader.onerror = () => reject(reader.error);
             reader.readAsDataURL(file);
         });
@@ -853,7 +853,7 @@
     /**
      * Show previews in a dj-upload-preview container.
      */
-    async function showPreviews(uploadName, files) {
+    async function showPreviews(uploadName: string, files: any) {
         const containers = document.querySelectorAll(`[dj-upload-preview="${cssEscape(uploadName)}"]`);
         if (containers.length === 0) return;
 
@@ -892,7 +892,7 @@
         }
     }
 
-    function formatSize(bytes) {
+    function formatSize(bytes: number) {
         if (bytes < 1024) return bytes + ' B';
         if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
         return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
@@ -901,12 +901,12 @@
     /**
      * Handle file selection from dj-upload input.
      */
-    async function handleFileSelect(input, uploadName) {
-        const files = Array.from(input.files);
+    async function handleFileSelect(input: FormField, uploadName: string) {
+        const files = Array.from(input.files!);
         if (files.length === 0) return;
 
         // eslint-disable-next-line security/detect-object-injection
-        const config = uploadConfigs[uploadName];
+        const config = uploadConfigs[uploadName!];
 
         // Show previews
         clearProgressUI(uploadName);
@@ -924,11 +924,11 @@
      */
     // `changes` (#4001): a patch's change record; then only the elements it
     // inserted or re-attributed are visited (window.djust._scanSet).
-    function bindUploadHandlers(_scope, changes) {
-        const scan = (sel) => (changes && window.djust._scanSet
+    function bindUploadHandlers(_scope: Root, changes: ChangeSet) {
+        const scan = (sel: string) => (changes && window.djust._scanSet
             ? window.djust._scanSet(sel, changes) : document.querySelectorAll(sel));
         // File inputs with dj-upload
-        scan('[dj-upload]').forEach(input => {
+        scan('[dj-upload]').forEach((input: FormField) => {
             const uploadName = input.getAttribute('dj-upload');
 
             // #2858 — the change closure captures `uploadName` at bind time,
@@ -948,7 +948,7 @@
 
             // Set accept attribute from config
             // eslint-disable-next-line security/detect-object-injection
-            const config = uploadConfigs[uploadName];
+            const config = uploadConfigs[uploadName!];
             if (config && config.accept && !input.getAttribute('accept')) {
                 input.setAttribute('accept', config.accept);
             }
@@ -956,13 +956,13 @@
                 input.setAttribute('multiple', '');
             }
 
-            const changeHandler = () => handleFileSelect(input, uploadName);
+            const changeHandler = () => handleFileSelect(input, uploadName!);
             input._djUploadChangeHandler = changeHandler;
             input.addEventListener('change', changeHandler);
         });
 
         // Drop zones with dj-upload-drop
-        scan('[dj-upload-drop]').forEach(zone => {
+        scan('[dj-upload-drop]').forEach((zone: HTMLElement) => {
             const uploadName = zone.getAttribute('dj-upload-drop');
 
             // #2858 — same rebuild-or-skip rule as the [dj-upload] loop
@@ -980,38 +980,38 @@
             zone._djDropBound = true;
             zone._djDropBoundKey = uploadName;
 
-            const handlers = [];
-            const on = (eventType, handler) => {
+            const handlers: any[] = [];
+            const on = (eventType: string, handler: (...args: any[]) => any) => {
                 zone.addEventListener(eventType, handler);
                 handlers.push([eventType, handler]);
             };
 
-            on('dragover', (e) => {
+            on('dragover', (e: Event) => {
                 e.preventDefault();
                 e.stopPropagation();
                 zone.classList.add('upload-dragover');
             });
 
-            on('dragleave', (e) => {
+            on('dragleave', (e: Event) => {
                 e.preventDefault();
                 e.stopPropagation();
                 zone.classList.remove('upload-dragover');
             });
 
-            on('drop', async (e) => {
+            on('drop', async (e: DragEvent) => {
                 e.preventDefault();
                 e.stopPropagation();
                 zone.classList.remove('upload-dragover');
 
-                const files = Array.from(e.dataTransfer.files);
+                const files = Array.from(e.dataTransfer!.files);
                 if (files.length === 0) return;
 
                 // eslint-disable-next-line security/detect-object-injection
-                const config = uploadConfigs[uploadName];
-                clearProgressUI(uploadName);
-                await showPreviews(uploadName, files);
+                const config = uploadConfigs[uploadName!];
+                clearProgressUI(uploadName!);
+                await showPreviews(uploadName!, files);
 
-                await uploadFiles(files, uploadName, config, zone);
+                await uploadFiles(files, uploadName!, config, zone);
             });
             zone._djDropHandlers = handlers;
         });
@@ -1032,13 +1032,13 @@
      * uploaded (or rejected client-side). Errors for individual files
      * are dispatched as `djust:upload:error` events; they do not throw.
      */
-    async function queueClipboardFiles(element, fileList) {
+    async function queueClipboardFiles(element: HTMLElement, fileList: FileList | File[]) {
         if (!fileList || fileList.length === 0) return;
         const uploadName = element && element.getAttribute && element.getAttribute('dj-upload');
         if (!uploadName) return;
 
         // eslint-disable-next-line security/detect-object-injection
-        const config = uploadConfigs[uploadName];
+        const config = uploadConfigs[uploadName!];
         const files = Array.from(fileList);
 
         clearProgressUI(uploadName);
@@ -1050,7 +1050,7 @@
     // An upload_progress decided inside a turn (the view's cancel_upload(),
     // #4118) arrives as a push event at the turn's end.
     window.addEventListener('djust:push_event', (event) => {
-        const detail = event.detail || {};
+        const detail = (event as CustomEvent).detail || {};
         if (detail.event === 'djust:upload_progress' && detail.payload && detail.payload.ref) {
             handleUploadProgress(detail.payload);
         }
@@ -1061,7 +1061,7 @@
         handleProgress: handleUploadProgress,
         connectionLost: connectionLost,
         bindHandlers: bindUploadHandlers,
-        cancelUpload: (ref) => cancelUpload(liveViewWS, ref),
+        cancelUpload: (ref: any) => cancelUpload(liveViewWS, ref),
         activeUploads: activeUploads,
         queueClipboardFiles: queueClipboardFiles,
         // v0.5.7 (#820) — pre-signed S3 PUT: client-direct upload to
@@ -1077,9 +1077,9 @@
         listResumableRecords,
         fileHintKey,
         uuidStringToBytes,
-        uploadFile: (file, uploadName, opts) => {
+        uploadFile: (file: File, uploadName: string, opts: Params) => {
             // eslint-disable-next-line security/detect-object-injection
-            const cfg = uploadConfigs[uploadName];
+            const cfg = uploadConfigs[uploadName!];
             return uploadFile(liveViewWS, uploadName, file, cfg, opts || {});
         },
     };

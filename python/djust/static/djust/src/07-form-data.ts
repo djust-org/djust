@@ -8,7 +8,7 @@
  * `_formRecoveryFields` call it. A live `dj-input` / `dj-change` event and a
  * `dj-submit` still send the value the user typed, as a native post would.
  */
-function _isSecretControl(field) {
+function _isSecretControl(field: FormField) {
     if (field.type === 'password') return true;
     const autocomplete = (field.getAttribute('autocomplete') || '').toLowerCase();
     return /(^|\s)(new|current)-password(\s|$)/.test(autocomplete);
@@ -27,16 +27,16 @@ function _isSecretControl(field) {
  * Shared by the draft manager, `_collectFormData` and the `dj-auto-recover`
  * envelope, so they read a group the same way.
  */
-function _readControls(fields) {
-    const data = {};
+function _readControls(fields: any) {
+    const data: Params = {};
     const checkboxCount = new Map();
-    fields = fields.filter(field => !_isSecretControl(field));
-    fields.forEach(field => {
+    fields = fields.filter((field: FormField) => !_isSecretControl(field));
+    fields.forEach((field: FormField) => {
         if (field.type === 'checkbox' && field.name) {
             checkboxCount.set(field.name, (checkboxCount.get(field.name) || 0) + 1);
         }
     });
-    fields.forEach(field => {
+    fields.forEach((field: FormField) => {
         const name = field.name;
         if (!name || UNSAFE_KEYS.includes(name)) return;
         if (field.type === 'checkbox') {
@@ -54,7 +54,7 @@ function _readControls(fields) {
             if (field.checked) data[name] = field.value;
         } else if (field.tagName === 'SELECT' && field.multiple) {
             // eslint-disable-next-line security/detect-object-injection
-            data[name] = Array.from(field.selectedOptions, option => option.value);
+            data[name] = Array.from(field.selectedOptions!, option => option.value);
         } else {
             // eslint-disable-next-line security/detect-object-injection
             data[name] = field.value;
@@ -70,24 +70,24 @@ function _readControls(fields) {
  * boolean (a lone checkbox, or a group saved before #3978) sets `checked`; a
  * radio is checked when its value is the saved one.
  */
-function _writeControl(field, value) {
+function _writeControl(field: FormField, value: any) {
     if (_isSecretControl(field)) return;
     if (field.type === 'checkbox') {
         field.checked = Array.isArray(value) ? value.includes(field.value) : !!value;
     } else if (field.type === 'radio') {
         if (value !== null && value !== undefined) field.checked = String(value) === field.value;
     } else if (field.tagName === 'SELECT' && field.multiple && Array.isArray(value)) {
-        for (const option of field.options) option.selected = value.includes(option.value);
+        for (const option of field.options!) option.selected = value.includes(option.value);
     } else {
         field.value = value;
     }
 }
 
-function _collectFormData(container) {
+function _collectFormData(container: HTMLElement) {
     const data = _readControls(Array.from(container.querySelectorAll('input, textarea, select')));
 
     const editables = container.querySelectorAll('[contenteditable="true"]');
-    editables.forEach(editable => {
+    editables.forEach((editable: HTMLElement) => {
         const name = editable.getAttribute('name') || editable.id;
         // Prevent prototype pollution attacks
         if (name && !UNSAFE_KEYS.includes(name)) {
@@ -99,16 +99,16 @@ function _collectFormData(container) {
     return data;
 }
 
-function _restoreFormData(container, data) {
+function _restoreFormData(container: HTMLElement, data: ServerFrame) {
     if (!data) return;
-    const has = name => Object.prototype.hasOwnProperty.call(data, name) && !UNSAFE_KEYS.includes(name);
+    const has = (name: string) => Object.prototype.hasOwnProperty.call(data, name) && !UNSAFE_KEYS.includes(name);
 
     // Every control of a group, not only the first one with the name.
-    container.querySelectorAll('input, textarea, select').forEach(field => {
+    container.querySelectorAll('input, textarea, select').forEach((field: FormField) => {
         if (field.name && has(field.name)) _writeControl(field, data[field.name]);
     });
 
-    container.querySelectorAll('[contenteditable="true"]').forEach(editable => {
+    container.querySelectorAll('[contenteditable="true"]').forEach((editable: HTMLElement) => {
         const name = editable.getAttribute('name') || editable.id;
         // eslint-disable-next-line security/detect-object-injection
         if (name && has(name)) editable.innerHTML = data[name];

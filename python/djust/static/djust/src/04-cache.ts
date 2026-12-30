@@ -6,13 +6,13 @@
 // handlers, response handler). ESLint's per-file scope misses cross-file
 // mutation; auto-fix would break runtime (#1351).
 // eslint-disable-next-line prefer-const
-let clientVdomVersion = null;
+let clientVdomVersion: number | null = null;
 
 // Views mounted beside the page view (#3252; the logic is in 13b-view-slots.js).
 // The slot whose frame is being applied: {id, root, viewPath}, else null.
 // `let` (NOT const) — reassigned by withSlot() in 13b-view-slots.js (#1351).
 // eslint-disable-next-line prefer-const
-let _activeSlot = null;
+let _activeSlot: any = null;
 // target_id -> the client's VDOM version for that slot's container.
 const _slotVersions = new Map();
 // target_id -> {viewPath}: the slots the server has mounted for this socket.
@@ -30,14 +30,14 @@ const _pendingEventResolvers = new Map(); // ref -> resolve() for Promise-based 
 const _pendingEventOwners = new Map();   // ref -> transport instance
 const _pendingEventOutcomes = new Map(); // ref -> settle(outcome) for pushEvent's outcome (#4322)
 const _pendingAsyncBatches = new Map();  // opaque server batch -> originating control
-const _tickBuffer = [];                  // server-initiated render frames held during pending events
+const _tickBuffer: any[] = [];                  // server-initiated render frames held during pending events
 const _tickBufferOwners = new WeakMap();
 
-function hasPendingEventRequests(transport) {
+function hasPendingEventRequests(transport: EventOwner) {
     return [..._pendingEventOwners.values()].some(owner => owner === transport);
 }
 
-function bufferServerUpdate(transport, data, received = data) {
+function bufferServerUpdate(transport: EventOwner, data: ServerFrame, received = data) {
     const order = transport?._parameterContractFrames?.get(received);
     if (order !== undefined) transport._parameterContractFrames.set(data, order);
     _tickBufferOwners.set(data, transport);
@@ -45,11 +45,11 @@ function bufferServerUpdate(transport, data, received = data) {
 }
 
 /** True while this transport holds server frames not yet applied (#560, #3658). */
-function hasHeldServerUpdates(transport) {
+function hasHeldServerUpdates(transport: EventOwner) {
     return _tickBuffer.some(frame => _tickBufferOwners.get(frame) === transport);
 }
 
-function takeServerUpdates(transport, limit = Infinity) {
+function takeServerUpdates(transport: EventOwner, limit = Infinity) {
     const owned = [];
     for (let index = 0; index < _tickBuffer.length && owned.length < limit;) {
         // index is a bounded local array cursor, never a wire-provided key.
@@ -64,7 +64,7 @@ function takeServerUpdates(transport, limit = Infinity) {
     return owned;
 }
 
-async function flushServerUpdates(transport) {
+async function flushServerUpdates(transport: EventOwner) {
     // Leave unprocessed frames owned by the queue across application awaits.
     // Disconnect can discard them, and a newly started event can defer them.
     while (!hasPendingEventRequests(transport)) {
@@ -83,7 +83,7 @@ async function flushServerUpdates(transport) {
 }
 
 /** Register before sending: even an immediate reply must find its request. */
-function registerEventRequest(transport, eventName, triggerElement) {
+function registerEventRequest(transport: EventOwner, eventName: string, triggerElement: HTMLElement | null) {
     const ref = ++_eventRefCounter;
     _pendingEventRefs.add(ref);
     _pendingEventNames.set(ref, eventName);
@@ -91,7 +91,7 @@ function registerEventRequest(transport, eventName, triggerElement) {
     _pendingEventOwners.set(ref, transport);
     transport.lastEventName = eventName;
     transport.lastTriggerElement = triggerElement;
-    const promise = new Promise(resolve => _pendingEventResolvers.set(ref, resolve));
+    const promise: any = new Promise(resolve => _pendingEventResolvers.set(ref, resolve));
     // #4322: how the request ended, for a hook's pushEvent(..., {outcome: true}):
     // {status, reply, error}. Rides on the promise, so every transport's
     // sendEvent hands it out unchanged.
@@ -105,7 +105,7 @@ function registerEventRequest(transport, eventName, triggerElement) {
  * The outcome (#4322) of a request settled by an error frame: rejected by the
  * handler's parameter contract, rate limited, or any other server error.
  */
-function eventErrorOutcome(data) {
+function eventErrorOutcome(data: ServerFrame) {
     const error = {
         message: typeof data.error === 'string' ? data.error : null,
         code: typeof data.code === 'string' ? data.code : null,
@@ -117,7 +117,7 @@ function eventErrorOutcome(data) {
 }
 
 /** Every async_pending carries its batch token (#4309); false when none is held. */
-function rememberAsyncBatch(transport, data, eventName, trigger) {
+function rememberAsyncBatch(transport: EventOwner, data: ServerFrame, eventName: string, trigger: Element | null) {
     if (typeof data.async_batch === 'string' &&
         data.async_batch.length > 0 && data.async_batch.length <= 128 &&
         !_pendingAsyncBatches.has(data.async_batch)) {
@@ -128,7 +128,7 @@ function rememberAsyncBatch(transport, data, eventName, trigger) {
 }
 
 /** Completion is a separate control message, not a foreground acknowledgement. */
-function completeAsyncBatch(transport, token, status = 'ok') {
+function completeAsyncBatch(transport: EventOwner, token: string | null, status = 'ok') {
     const batch = _pendingAsyncBatches.get(token);
     if (!batch || batch.transport !== transport) return;
     _pendingAsyncBatches.delete(token);
@@ -144,8 +144,8 @@ function completeAsyncBatch(transport, token, status = 'ok') {
  * answering an event carries one (#4309): a frame without it (or with a ref
  * already settled) settles nothing here and is still applied by the caller.
  */
-function acknowledgeEventRequest(transport, data) {
-    if (['async', 'tick', 'broadcast'].includes(data.source)) return null;
+function acknowledgeEventRequest(transport: EventOwner, data: ServerFrame) {
+    if (['async', 'tick', 'broadcast'].includes(data.source!)) return null;
     const ref = data.ref;
     if (ref == null) return null;
     if (!_pendingEventRefs.has(ref) || _pendingEventOwners.get(ref) !== transport) return null;
@@ -185,7 +185,7 @@ function acknowledgeEventRequest(transport, data) {
  * `why` (#4322) is the outcome they settle with: {status, error, reply};
  * `cancelled` when omitted.
  */
-function cancelEventRequests(transport, ref = null, why = null) {
+function cancelEventRequests(transport: EventOwner, ref: any = null, why: any = null) {
     const refs = ref == null
         ? [..._pendingEventOwners].filter(([, owner]) => owner === transport).map(([key]) => key)
         : [ref];
@@ -222,7 +222,7 @@ const cacheConfig = new Map();
  * @param {string} cacheKey - Cache key
  * @param {Object} value - Value to cache {patches, expiresAt}
  */
-function addToCache(cacheKey, value) {
+function addToCache(cacheKey: string, value: Params) {
     // If key exists, delete it first to update insertion order (for LRU)
     if (resultCache.has(cacheKey)) {
         resultCache.delete(cacheKey);
@@ -244,7 +244,7 @@ function addToCache(cacheKey, value) {
  * Set cache configuration for handlers (called during mount)
  * @param {Object} config - Map of handler names to cache config {ttl, key_params}
  */
-function setCacheConfig(config) {
+function setCacheConfig(config: Params) {
     if (!config) return;
 
     Object.entries(config).forEach(([handlerName, handlerConfig]) => {
@@ -277,9 +277,9 @@ window.djust.setCacheConfig = setCacheConfig;
  * @param {Array<string>} keyParams - Which params to include in key (if specified)
  * @returns {string} Cache key in format "eventName:param1=value1:param2=value2"
  */
-function buildCacheKey(eventName, params, keyParams = null) {
+function buildCacheKey(eventName: string, params: Params, keyParams: string[] | null = null): string {
     // Filter out internal params (starting with _)
-    const cacheParams = {};
+    const cacheParams: Params = {};
     let usedKeyParams = false;
 
     if (keyParams && keyParams.length > 0) {
@@ -319,7 +319,7 @@ function buildCacheKey(eventName, params, keyParams = null) {
  * @param {string} cacheKey - The cache key to check
  * @returns {Object|null} Cached data if valid, null otherwise
  */
-function getCachedResult(cacheKey) {
+function getCachedResult(cacheKey: string): Params|null {
     const cached = resultCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
         return cached;
@@ -356,7 +356,7 @@ function clearCache() {
  * // Invalidate using regex pattern
  * window.djust.invalidateCache(/^user_/);
  */
-function invalidateCache(pattern) {
+function invalidateCache(pattern: string|RegExp): number {
     let count = 0;
     const isRegex = pattern instanceof RegExp;
 
@@ -393,6 +393,6 @@ window.djust._getEventSeqState = function() {
         eventRefCounter: _eventRefCounter,
     };
 };
-window.djust._pushTickBuffer = function(data, transport) {
+window.djust._pushTickBuffer = function(data: ServerFrame, transport: EventOwner) {
     bufferServerUpdate(transport || _pendingEventOwners.values().next().value || liveViewWS, data);
 };

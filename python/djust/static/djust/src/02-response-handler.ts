@@ -22,7 +22,7 @@
  * @param {object} data - Parsed inbound frame (mutated in place)
  * @returns {object} the same frame
  */
-function stripClientOwnedFrameFlags(data) {
+function stripClientOwnedFrameFlags(data: Params): Params {
     if (data && typeof data === 'object') {
         delete data._deferred;
         delete data._versionConsumed;
@@ -49,7 +49,7 @@ function clearOptimisticPending() {
 }
 
 /** Morph a server-rendered child subtree without replacing its owner wrapper. */
-function applyEmbeddedUpdate(data, transport) {
+function applyEmbeddedUpdate(data: ServerFrame, transport?: EventOwner) {
     if (typeof data.view_id !== 'string' || !data.view_id || typeof data.html !== 'string') {
         if (globalThis.djustDebug) console.warn('[LiveView] Invalid embedded update');
         return false;
@@ -64,13 +64,13 @@ function applyEmbeddedUpdate(data, transport) {
     incoming.innerHTML = data.html;
     morphChildren(container, incoming);
     _warnDeadScripts(container);
-    _refreshRenderParameterContracts(transport, data);
+    _refreshRenderParameterContracts(transport!, data);
     reinitAfterDOMUpdate();
     return true;
 }
 
 /** A `render` frame's embedded-child part (`view_id`), on every wire; background frames cannot acknowledge an event. */
-async function handleEmbeddedResponse(data, transport) {
+async function handleEmbeddedResponse(data: ServerFrame, transport: EventOwner) {
     // Capture ownership before morphing: the response may remove its trigger.
     const tracked = data.ref != null && _pendingEventOwners.get(data.ref) === transport;
     if (tracked && !data.async_pending) _releaseControls();
@@ -122,14 +122,14 @@ async function handleEmbeddedResponse(data, transport) {
  * @param {Object} data the frame
  * @param {Element|null} triggerElement element that sent the event
  */
-function applyFormReset(data, triggerElement) {
+function applyFormReset(data: Params, triggerElement: Element|null) {
     if (!data || !data.reset_form) return;
-    const form = formToReset(triggerElement, _activeSlot ? _activeSlot.root : null);
+    const form = formToReset(triggerElement as HTMLElement | null, _activeSlot ? _activeSlot.root : null);
     if (globalThis.djustDebug) console.log('[LiveView] Resetting form', form);
     if (form) form.reset();
 }
 
-function formToReset(triggerElement, root) {
+function formToReset(triggerElement: HTMLElement | null, root: Root) {
     if (triggerElement && triggerElement.isConnected && triggerElement.closest) {
         const own = triggerElement.closest('form');
         if (own) return own;
@@ -148,7 +148,7 @@ function _unlockLockedElements() {
         el.removeAttribute('data-djust-locked');
         if (el.tagName === 'BUTTON' || el.tagName === 'INPUT' ||
             el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') {
-            el.disabled = false;
+            (el as FormField).disabled = false;
         } else {
             el.classList.remove('djust-locked');
         }
@@ -167,13 +167,13 @@ function _releaseControls() {
         el.removeAttribute('data-djust-original-text');
         // Only what the submit itself disabled: a button that was
         // already disabled stays so.
-        if (!el.hasAttribute('data-djust-was-disabled')) el.disabled = false;
+        if (!el.hasAttribute('data-djust-was-disabled')) (el as FormField).disabled = false;
         el.removeAttribute('data-djust-was-disabled');
     });
     _unlockLockedElements();
 }
 
-async function handleServerResponse(data, eventName, triggerElement, transport = null) {
+async function handleServerResponse(data: ServerFrame, eventName: string | null, triggerElement: HTMLElement | null, transport: any = null) {
     try {
         // Handle cache storage (from @cache decorator)
         if (data.cache_request_id && pendingCacheRequests.has(data.cache_request_id)) {
@@ -220,16 +220,16 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
                     console.warn(`  Expected v${clientVdomVersion + 1}, got v${data.version}`);
                 }
 
-                clearOptimisticState(eventName);
+                clearOptimisticState(eventName!);
 
                 // Request full HTML for recovery morph
                 if (isWSConnected()) {
-                    liveViewWS.sendMessage({ type: 'request_html', ...slotFrameFields(_activeSlot && _activeSlot.id) });
+                    liveViewWS!.sendMessage({ type: 'request_html', ...slotFrameFields(_activeSlot && _activeSlot.id) });
                 } else {
                     window.location.reload();
                 }
 
-                globalLoadingManager.stopLoading(eventName, triggerElement);
+                globalLoadingManager.stopLoading(eventName!, triggerElement);
                 return true;
             } else {
                 // Normal in-order frame: advance the cursor.
@@ -246,7 +246,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
         if (!data.async_pending) _releaseControls();
 
         // Clear optimistic state BEFORE applying changes
-        clearOptimisticState(eventName);
+        clearOptimisticState(eventName!);
 
         // Global cleanup of lingering optimistic-pending classes
         clearOptimisticPending();
@@ -314,7 +314,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
                 if (data.version !== undefined) clientVdomVersion = data.version - 1;
 
                 if (isWSConnected()) {
-                    liveViewWS.sendMessage({ type: 'request_html', ...slotFrameFields(_activeSlot && _activeSlot.id) });
+                    liveViewWS!.sendMessage({ type: 'request_html', ...slotFrameFields(_activeSlot && _activeSlot.id) });
                 } else if (transport && transport === _localEventTransport) {
                     // Page-POST fallback (#4108): fetch the page and morph it in.
                     await _httpFallbackResync();
@@ -323,7 +323,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
                     window.location.reload();
                 }
 
-                globalLoadingManager.stopLoading(eventName, triggerElement);
+                globalLoadingManager.stopLoading(eventName!, triggerElement);
                 return true;
             }
 
@@ -344,7 +344,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
             _isBroadcastUpdate = !!data.broadcast;
             const liveviewRoot = getLiveViewRoot();
             if (!liveviewRoot) {
-                globalLoadingManager.stopLoading(eventName, triggerElement);
+                globalLoadingManager.stopLoading(eventName!, triggerElement);
                 window.location.reload();
                 return false;
             }
@@ -362,7 +362,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
             // preserves JS state (canvas contexts, event listeners, hook
             // properties) better than innerHTML replacement.
             _withOwnedChildMount(data.owned_children,
-                () => applyDjUpdateElements(liveviewRoot, newRoot));
+                () => applyDjUpdateElements(liveviewRoot, newRoot as HTMLElement));
 
             clearOptimisticPending();
 
@@ -424,7 +424,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
     } catch (error) {
         _invalidateRenderParameterContracts(transport, data);
         if (globalThis.djustDebug) console.error('[LiveView] Error in handleServerResponse:', error);
-        globalLoadingManager.stopLoading(eventName, triggerElement);
+        globalLoadingManager.stopLoading(eventName!, triggerElement);
         return false;
     }
 }
