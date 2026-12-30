@@ -190,8 +190,8 @@ The same change measured on the Python heap alone (`tracemalloc`, five open page
 | Python: change-detection fingerprints | 1,361 | 1,361 | 1,661 | 7,544 | 3,417 |
 | Python: recovery HTML | 0 | 0 | 0 | 1,992 | 0 |
 | Python: view and consumer, everything else | 29,281 | 29,313 | 39,383 | 31,104 | 27,776 |
-| Rust: everything else | 4,827 | 4,827 | 4,827 | 7,065 | 4,827 |
-| **Total** | **51 KB** | **0.12 MB** | **1.89 MB** | **96 KB** | **62 KB** |
+| Rust: everything else | 3,961 | 3,961 | 3,961 | 6,199 | 3,961 |
+| **Total** | **50 KB** | **0.12 MB** | **1.89 MB** | **95 KB** | **61 KB** |
 
 The table's rows each hold a nested `{% for %}` over their tags. Since #4325 the per-item loop store keeps such a row's HTML whole, and the loop nested in it no longer fills the content cache with one entry per tag. Since #4527 dynamic fragment strings also trim excess capacity, cutting the per-node HTML cache of the 1,000-row table from 131 KB to 69 KB.
 

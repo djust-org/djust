@@ -613,8 +613,6 @@ pub struct RustLiveViewBackend {
     render_env: Option<RenderEnv>,
 }
 
-#[cfg(test)]
-use arena_ops::TextNodeIndex;
 use arena_ops::{
     apply_text_region_edits_arena as apply_text_region_edits,
     build_fragment_text_map_arena as build_fragment_text_map,
@@ -10042,10 +10040,11 @@ mod text_region_in_place_4325 {
     //! #4325 C1: the text-region fast paths decide against the borrowed tree
     //! and the caller applies their plan to `last_vdom` in place, instead of
     //! patching a clone. Output-identical by construction; these pin it.
+    use super::arena_ops::TextNodeIndex;
     use super::{
         apply_text_region_edits, build_text_node_index, try_multi_text_region_fast_path,
-        try_text_region_fast_path, RustLiveViewBackend, TextNodeIndex, TextRegionEdit,
-        FAST_PATH_NONE, FAST_PATH_TEXT_REGION,
+        try_text_region_fast_path, RustLiveViewBackend, TextRegionEdit, FAST_PATH_NONE,
+        FAST_PATH_TEXT_REGION,
     };
     use djust_core::{ObjectKey, Value};
     use indexmap::IndexMap;
