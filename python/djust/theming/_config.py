@@ -52,6 +52,10 @@ DEFAULT_CONFIG = {
     # the ``{{ theme_head }}`` context variable follows it. djust_theming.W004 reports a
     # project that installs djust.components without stating either value.
     "component_catalog_css": False,
+    # Scope for the ``djust_theming.W001`` contrast check (#1005, #4516):
+    # ``"active"`` checks only the configured preset; ``"all"`` sweeps every
+    # registered preset (for theme-pack authors).
+    "contrast_check_scope": "active",
 }
 
 

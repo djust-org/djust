@@ -47,6 +47,9 @@ REMOVED_FLAT_SETTINGS: dict[str, str] = {
         "STRICT_MODE becomes TENANT_STRICT_MODE, and so on for RESOLVER, AUDIT_BACKEND, "
         "AUDIT_CALLBACK, SECURITY_HEADERS and CSP_DEFAULT"
     ),
+    "DJUST_THEMING": (
+        "DJUST_CONFIG['theme'] (for example DJUST_CONFIG['theme']['contrast_check_scope'] = 'all')"
+    ),
     "DJUST_PWA_NAME": "DJUST_CONFIG['PWA_NAME']",
     "DJUST_PWA_SHORT_NAME": "DJUST_CONFIG['PWA_SHORT_NAME']",
     "DJUST_PWA_DESCRIPTION": "DJUST_CONFIG['PWA_DESCRIPTION']",
@@ -665,13 +668,18 @@ def reject_removed_view_attributes(view: Any) -> None:
 
 def removed_settings_in_use(settings: Any) -> list[str]:
     """One line per removed setting or key that ``settings`` still sets, and per unknown key."""
-    from ._config_keys import unknown_key_problems
+    from ._config_keys import (
+        misplaced_config_key,
+        misplaced_or_misspelled_top_level_problems,
+        unknown_key_problems,
+    )
 
     problems = [
         "settings.%s was removed in djust 2.0; use %s." % (name, replacement)
         for name, replacement in REMOVED_FLAT_SETTINGS.items()
         if hasattr(settings, name)
     ]
+    problems.extend(misplaced_or_misspelled_top_level_problems(settings))
     templates = getattr(settings, "TEMPLATES", None)
     if isinstance(templates, (list, tuple)):
         for i, entry in enumerate(templates):
@@ -703,13 +711,21 @@ def removed_settings_in_use(settings: Any) -> list[str]:
             for key, behaviour in REMOVED_CONFIG_KEYS.items()
             if key in cfg
         )
-        problems.extend(
-            "%s[%r] is not read: it is the top-level setting %s (True or False), or the "
-            "class attribute automatic_state on a view. Move it out of %s."
-            % (setting, key, MISPLACED_CONFIG_KEYS[key.lower()], setting)
-            for key in cfg
-            if isinstance(key, str) and key.lower() in MISPLACED_CONFIG_KEYS
-        )
+        for key in cfg:
+            top_level = misplaced_config_key(key)
+            if top_level is None:
+                continue
+            if top_level == "DJUST_AUTOMATIC_STATE":
+                problems.append(
+                    "%s[%r] is not read: it is the top-level setting %s (True or False), or the "
+                    "class attribute automatic_state on a view. Move it out of %s."
+                    % (setting, key, top_level, setting)
+                )
+            else:
+                problems.append(
+                    "%s[%r] is not read: it is the top-level setting %s. Move it out of %s."
+                    % (setting, key, top_level, setting)
+                )
         for key in REMOVED_CONFIG_VALUES:
             if key in cfg:
                 problem = _removed_value_problem(setting, key, cfg[key])
