@@ -259,7 +259,6 @@ def test_the_mount_scans_decorators_once(monkeypatch):
     monkeypatch.setattr(runtime, "_public_decorator_metadata", counting)
     with override_settings(LIVEVIEW_ALLOWED_MODULES=[frame_tests.MOD], DEBUG=False):
         frame = frame_tests._run()
-    assert frame.get("cache_config", {}).get("cached_only")
     assert set(frame["handler_config"]) == {"search", "on_scroll"}
     assert scans == ["RateLimited2656"]
 

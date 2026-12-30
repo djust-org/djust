@@ -314,13 +314,11 @@ def test_decorator_config_survives_a_raising_property():
     view = cls()
     runtime = _runtime()
     handler_config = runtime._extract_handler_config(view)
-    cache_config = runtime._extract_cache_config(view)
     assert handler_config == {
         "search": {"debounce": {"wait": 0.5, "max_wait": None}},
         "scroll": {"throttle": {"interval": 0.25, "leading": True, "trailing": True}},
         "static_handler": {"debounce": {"wait": 0.1, "max_wait": None}},
     }
-    assert cache_config == {"lookup": {"ttl": 30, "key_params": []}}
     assert cls.reads == []
     assert "report" not in vars(view)
 
@@ -344,7 +342,6 @@ def test_decorator_config_does_not_fingerprint_the_state(monkeypatch):
     monkeypatch.setattr(LiveView, "_dirty_fingerprint", counting)
     runtime = _runtime()
     runtime._extract_handler_config(view)
-    runtime._extract_cache_config(view)
     assert calls[0] == 0
 
 

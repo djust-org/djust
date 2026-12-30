@@ -35,7 +35,7 @@ class CacheDemoView(LiveView):
     Features:
     - Combines @debounce (500ms) with @cache (5 min TTL)
     - Shows cache hits vs server calls
-    - Demonstrates client-side caching for repeat searches
+    - Demonstrates reusing the result of a repeated search
     - Uses key_params to cache based on search query only
     """
 
@@ -51,7 +51,7 @@ class CacheDemoView(LiveView):
                 <div class="card">
                     <div class="card-header bg-success text-white">
                         <h3 class="mb-0">Cache Demo (@cache + @debounce)</h3>
-                        <p class="mb-0 small">Search products - repeat searches are cached client-side</p>
+                        <p class="mb-0 small">Search products - repeat searches reuse their result</p>
                     </div>
                     <div class="card-body">
                         <!-- Search Input -->
@@ -131,11 +131,9 @@ class CacheDemoView(LiveView):
                         <div class="alert alert-info">
                             <h5 class="alert-heading">How to test caching:</h5>
                             <ol class="mb-0">
-                                <li>Open browser console and run: <code>window.djustDebug = true</code></li>
                                 <li>Search for "laptop" - notice "Server Calls" increments</li>
                                 <li>Clear the search and search for "laptop" again</li>
-                                <li>Watch console - you'll see <code>[ResponseCache] Cache hit</code></li>
-                                <li>Notice "Server Calls" does NOT increment (cache hit!)</li>
+                                <li>Notice "Server Calls" does NOT increment (the result is reused)</li>
                                 <li>Try different searches: "mouse", "keyboard", then repeat</li>
                                 <li>Watch "Cache Efficiency" improve with repeat searches</li>
                             </ol>
@@ -153,10 +151,10 @@ def search(self, query: str = "", **kwargs):
     self.server_calls += 1</code></pre>
                             <ul>
                                 <li><code>@debounce(0.5)</code> - Waits 500ms after typing stops</li>
-                                <li><code>@cache(ttl=300)</code> - Caches response for 5 minutes</li>
+                                <li><code>@cache(ttl=300)</code> - Keeps the result for 5 minutes</li>
                                 <li><code>key_params=["query"]</code> - Cache key based on query only</li>
                                 <li><strong>First search:</strong> ~500ms (debounce) + DB query</li>
-                                <li><strong>Repeat search:</strong> &lt;1ms (instant cache hit)</li>
+                                <li><strong>Repeat search:</strong> ~500ms (debounce), no DB query</li>
                                 <li><strong>Efficiency:</strong> 87% fewer server calls with typical use</li>
                             </ul>
                         </div>
@@ -166,9 +164,9 @@ def search(self, query: str = "", **kwargs):
                             <h5>Cache Behavior:</h5>
                             <ul>
                                 <li><strong>TTL Expiration:</strong> Cached entries expire after 5 minutes</li>
-                                <li><strong>LRU Eviction:</strong> Oldest entries removed when cache is full (100 entries max)</li>
+                                <li><strong>LRU Eviction:</strong> Oldest entries removed when cache is full (50 results max)</li>
                                 <li><strong>Key Generation:</strong> Only <code>query</code> param is used for cache key</li>
-                                <li><strong>Client-Side:</strong> Cache is stored in browser memory (no server storage)</li>
+                                <li><strong>Server-Side:</strong> Results are kept with the mounted view, never shared between users</li>
                                 <li><strong>Per-View:</strong> Each handler has its own cache namespace</li>
                             </ul>
                         </div>
@@ -209,10 +207,10 @@ def search(self, query: str = "", **kwargs):
         Search products with debouncing and caching.
 
         - Debouncing: Waits 500ms after user stops typing
-        - Caching: Client caches response for 5 minutes
+        - Caching: The server keeps the result for 5 minutes
         - Key params: Only 'query' is used for cache key
 
-        Cache hits are instant (<1ms), cache misses query the "database".
+        A repeated search does not run this method.
         """
         self.query = query
         self.total_searches += 1

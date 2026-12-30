@@ -20,7 +20,7 @@
                         <div class="p-4 border-b" style="border-color: var(--color-border); background: rgba(59, 130, 246, 0.03);">
                             <h3 class="text-xl font-bold m-0" style="color: var(--color-text);">Live Demo</h3>
                             <p class="text-sm m-0 mt-2" style="color: var(--color-text-muted);">
-                                Search products - repeat searches are cached client-side for 5 minutes
+                                Search products - repeat searches reuse their result for 5 minutes
                             </p>
                         </div>
                         <div class="p-6" style="background: var(--color-bg-elevated);">
@@ -95,11 +95,9 @@
                             <div style="background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: var(--radius-md); padding: 1rem;">
                                 <h5 style="color: var(--color-text); margin-bottom: 0.75rem;">How to test caching:</h5>
                                 <ol style="color: var(--color-text-muted); margin-bottom: 0;">
-                                    <li>Open browser console and run: <code style="background: var(--color-bg); padding: 0.2rem 0.4rem; border-radius: 4px; color: var(--color-text);">window.djustDebug = true</code></li>
                                     <li>Search for "laptop" - notice "Server Calls" increments</li>
                                     <li>Clear the search and search for "laptop" again</li>
-                                    <li>Watch console - you'll see <code style="background: var(--color-bg); padding: 0.2rem 0.4rem; border-radius: 4px; color: var(--color-text);">[ResponseCache] Cache hit</code></li>
-                                    <li>Notice "Server Calls" does NOT increment (cache hit!)</li>
+                                    <li>Notice "Server Calls" does NOT increment (the result is reused)</li>
                                     <li>Try different searches: "mouse", "keyboard", then repeat</li>
                                     <li>Watch "Cache Efficiency" improve with repeat searches</li>
                                 </ol>
