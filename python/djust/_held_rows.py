@@ -1282,6 +1282,9 @@ def read_set(view: Any, rows: bool = True, *, islands: bool = True) -> Tuple[Fro
 
 
 def _mark(view: Any, tables: Optional[FrozenSet[str]]) -> None:
+    from ._handler_cache import forget
+
+    forget(view)  # its ``@cache`` results may hold the rows from before the write
     key = id(view)
     with _lock:
         _generation[0] += 1
