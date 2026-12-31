@@ -33,7 +33,8 @@ setting, and there is no supported way to do it.
 ``list_item_deltas``        A list the handler changed in a few rows, in
                             place, is sent to Rust as those rows
                             (``update_state_items``), not converted and sent
-                            whole (#4325).
+                            whole (#4325). So is a run of rows it inserted or
+                            removed (``apply_list_deltas``, #4528).
 ``loop_item_render``        Rust's ``{% for %}`` reuses an item's output
                             from the previous render when the item at that
                             index hashes the same and nothing else the body

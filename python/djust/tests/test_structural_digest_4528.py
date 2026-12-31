@@ -29,7 +29,6 @@ from django.utils.safestring import mark_safe
 from djust import _per_turn, _rust
 from djust.change_detection import (
     DEFAULT_BUDGET,
-    _identity_serial,
     content_digest,
     deep_fingerprint,
     native_digest,

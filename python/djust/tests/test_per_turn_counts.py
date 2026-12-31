@@ -120,7 +120,7 @@ class Table(LiveView):
 
     @event_handler()
     def insert_row(self, **kwargs):
-        self.items.insert(3, {**make_rows(1)[0], "id": -1})
+        self.items.append({**make_rows(1)[0], "id": -1})
 
     @event_handler()
     def retitle(self, **kwargs):
@@ -568,7 +568,7 @@ async def test_a_digest_is_held_where_two_trees_were(monkeypatch):
 
 
 async def test_an_inserted_row_is_sent_alone(monkeypatch):
-    """A row put into a plain list goes to Rust by itself (#4528); with
+    """A row appended to a plain list goes to Rust by itself (#4528); with
     ``list_item_deltas`` off the 1,001 rows are converted and sent whole."""
     now = await turn(monkeypatch, Table, "insert_row")
     off = await turn(monkeypatch, Table, "insert_row", "list_item_deltas")

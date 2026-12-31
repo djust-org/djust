@@ -2183,6 +2183,20 @@ async def test_a_shortcut_that_served_a_stale_value_fails_the_oracle(monkeypatch
     assert as_bytes(honest) != as_bytes(broken), f"breaking {shortcut} changed no frame"
 
 
+async def test_an_incomplete_row_delta_fails_the_oracle(monkeypatch):
+    """``list_item_deltas`` also sends inserted and removed rows (#4528): one of
+    several left out must show in a frame of the ``edited_table`` case."""
+    from django.test import override_settings
+
+    run = lambda: run_ws(EditedTable, EDITED_TABLE_SCRIPT)  # noqa: E731
+    with harness.shortcuts(monkeypatch), override_settings(DJUST_STATE_SAVE_INTERVAL=0):
+        honest = await observe(run)
+        with monkeypatch.context() as patch:
+            _break_list_structural_delta(patch)
+            broken = await observe(run)
+    assert as_bytes(honest) != as_bytes(broken), "a lost row changed no frame"
+
+
 async def test_a_nested_body_stored_without_its_read_check_fails_the_oracle(monkeypatch):
     """``loop_item_nested`` rests on two checks: the row's value hash (its
     sabotage above) and the scoped read check of the body (#4325 WP4). Broken
