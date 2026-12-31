@@ -93,6 +93,103 @@
         });
     }
 
+    // ------------------------------------------------------------------
+    // Images: the sandbox loads none by URL, but shows data: ones
+    // ------------------------------------------------------------------
+    // The client never sees the site's URLs. What it is given is rewritten
+    // first, so the page asks the chat client's own origin for nothing.
+    const images = new Map(); // a static file's URL -> its data: URI, or null
+    const isStatic = (url) => !!config.staticUrl && url.startsWith(config.staticUrl);
+    const isPath = (url) => url.startsWith('/') && !url.startsWith('//');
+
+    function imageUrl(url, wanted) {
+        if (!isPath(url)) return url;
+        if (isStatic(url)) {
+            if (images.get(url)) return images.get(url);
+            if (!images.has(url)) wanted.add(url);
+        }
+        // Loaded from the site, where the app's `csp` allows it.
+        return config.origin + url;
+    }
+
+    function imageAttribute(name, value, wanted) {
+        if (name === 'src' || name === 'poster') return imageUrl(value.trim(), wanted);
+        if (name === 'srcset') {
+            return value.replace(/(^|,)(\s*)([^\s,][^\s]*)/g, function (_all, comma, space, url) {
+                return comma + space + imageUrl(url, wanted);
+            });
+        }
+        return value.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, function (all, _quote, url) {
+            const found = imageUrl(url.trim(), wanted);
+            return found === url.trim() ? all : 'url("' + found + '")';
+        });
+    }
+
+    const IMAGE_ATTRIBUTES = ['src', 'poster', 'srcset', 'style'];
+
+    function rewriteHtml(html, wanted) {
+        const holder = document.createElement('template'); // inert: loads nothing
+        holder.innerHTML = html;
+        let changed = false;
+        for (const element of holder.content.querySelectorAll('[src], [poster], [srcset], [style]')) {
+            for (const name of IMAGE_ATTRIBUTES) {
+                const value = element.getAttribute(name);
+                const found = value && imageAttribute(name, value, wanted);
+                if (found && found !== value) {
+                    element.setAttribute(name, found);
+                    changed = true;
+                }
+            }
+        }
+        return changed ? holder.innerHTML : html;
+    }
+
+    /** Rewrite, in place, every place a frame puts an image on the page. */
+    function rewriteFrame(value, wanted) {
+        if (!value || typeof value !== 'object') return;
+        if (typeof value.html === 'string') value.html = rewriteHtml(value.html, wanted);
+        if (value.type === 'SetAttr' && IMAGE_ATTRIBUTES.includes(value.key) && typeof value.value === 'string') {
+            value.value = imageAttribute(value.key, value.value, wanted);
+        }
+        if (value.tag && value.attrs) {
+            for (const name of IMAGE_ATTRIBUTES) {
+                if (typeof value.attrs[name] === 'string') {
+                    value.attrs[name] = imageAttribute(name, value.attrs[name], wanted);
+                }
+            }
+        }
+        for (const child of Object.values(value)) rewriteFrame(child, wanted);
+    }
+
+    const NAMES_AN_IMAGE = /(src|poster|srcset|style|url\()/i;
+
+    /** The frame as the client is to get it; a promise when files must be fetched first. */
+    function prepare(text, connection) {
+        if (!NAMES_AN_IMAGE.test(text)) return text;
+        const wanted = new Set();
+        const rewritten = function () {
+            const frame = JSON.parse(text);
+            rewriteFrame(frame, wanted);
+            return JSON.stringify(frame);
+        };
+        const first = rewritten();
+        return wanted.size ? fetchImages(Array.from(wanted), connection).then(rewritten) : first;
+    }
+
+    function fetchImages(urls, connection) {
+        return callSocketTool({ connection: connection, assets: urls }).then(function (reply) {
+            const answered = urls.filter(function (url) { return url in reply.assets; });
+            for (const url of answered) images.set(url, reply.assets[url]);
+            const rest = urls.filter(function (url) { return !images.has(url); });
+            // A reply holds as much as fits; none at all: the view is closed.
+            if (rest.length && answered.length) return fetchImages(rest, connection);
+        }).catch(function (error) {
+            // A page without its images is better than none.
+            console.error('[djust] Images could not be loaded:', error);
+            for (const url of urls) if (!images.has(url)) images.set(url, null);
+        });
+    }
+
     // How updates nobody clicked for arrive: one tool call stays open until the
     // server has something to say. A click must then travel in a second call.
     // Not every host runs two at once, so waits start short, and get long once
@@ -120,6 +217,7 @@
             this._latest = null;
             this._opened = false;
             this._resend = false;
+            this._fetching = null; // while the images of a frame are on their way
             sockets.add(this);
             toolArguments.then((args) => this._send({ arguments: args }));
         }
@@ -219,10 +317,27 @@
             while (this.readyState === OPEN && this._early.has(this._next)) {
                 const frame = this._early.get(this._next);
                 this._early.delete(this._next++);
-                if (this.onmessage) this.onmessage({ type: 'message', data: frame });
+                this._deliver(prepare(frame, this._connection));
             }
-            if (reply.closed !== null) this._closed(reply.closed, reply.closed !== 1006);
-            else this._continue(reply);
+            const next = () => {
+                if (this.readyState === CLOSED) return;
+                if (reply.closed !== null) this._closed(reply.closed, reply.closed !== 1006);
+                else this._continue(reply);
+            };
+            if (this._fetching) this._fetching.then(next);
+            else next();
+        }
+
+        /** Hand the client a frame, or the promise of one; in order either way. */
+        _deliver(frame) {
+            const give = (data) => {
+                if (this.readyState === OPEN && this.onmessage) this.onmessage({ type: 'message', data: data });
+            };
+            if (!this._fetching && typeof frame === 'string') return give(frame);
+            const turn = (this._fetching || Promise.resolve()).then(() => frame).then(give).then(() => {
+                if (this._fetching === turn) this._fetching = null;
+            });
+            this._fetching = turn;
         }
 
         /** What comes after a reply: the frames that wait, or the next look for updates. */

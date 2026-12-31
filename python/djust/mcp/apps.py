@@ -60,6 +60,7 @@ from asgiref.sync import sync_to_async
 
 from djust._internal.exposure.diagnostics import log_failure
 from djust._internal.transport.protocol import PROTOCOL_VERSION
+from ._app_assets import data_uris, inline_css_images, read_static, static_prefix
 from ._app_sessions import AppRecord, Call, answer, ask_holder
 
 logger = logging.getLogger(__name__)
@@ -390,14 +391,11 @@ def _default_host() -> str:
 
 
 def _static_text(name: str) -> str:
-    """The text of a static file, found as ``collectstatic`` finds it."""
-    from django.contrib.staticfiles import finders
-
-    path = finders.find(name)
-    if not path:
+    """The text of a static file."""
+    content = read_static(name)
+    if content is None:
         raise ValueError("static file %r not found" % name)
-    with open(path, encoding="utf-8") as handle:
-        return handle.read()
+    return content.decode("utf-8")
 
 
 def _inline_script(source: str) -> str:
@@ -806,6 +804,13 @@ class _App:
         current = self._connections.get(key)
         return current is not None and current.channel == record.holder
 
+    async def assets(self, context: Any, connection: str, urls: Sequence[str]) -> Dict[str, Any]:
+        """The static files an open view's page is about to show."""
+        record = await self._record(connection)
+        if record is None or record.owner != _owner_of(await self._user(context)):
+            return {"assets": {}}
+        return {"assets": await sync_to_async(data_uris)(urls)}
+
     async def _open(self, context: Any, arguments: Mapping[str, Any]) -> str:
         opened = await self.connect(context, arguments)
         key = secrets.token_urlsafe(24)
@@ -905,14 +910,19 @@ class _App:
         """The app's page: no data in it, so a host may fetch and cache it."""
         from django.utils.html import escape, json_script
 
-        styles = "\n".join(_static_text(name) for name in self.stylesheets)
+        styles = "\n".join(inline_css_images(_static_text(name), name) for name in self.stylesheets)
+        config = {
+            "socketTool": self.socket_tool,
+            "staticUrl": static_prefix(),
+            "origin": "https://" + self.host,
+        }
         return "".join(
             [
                 '<!DOCTYPE html>\n<html><head><meta charset="utf-8">',
                 '<meta name="viewport" content="width=device-width, initial-scale=1">',
                 "<title>%s</title>" % escape(self.title),
                 "<style>%s</style>" % _inline_style(styles) if styles else "",
-                json_script({"socketTool": self.socket_tool}, "djust-mcp-app"),
+                json_script(config, "djust-mcp-app"),
                 "<script>",
                 _inline_script(_static_text("djust/mcp-app-bridge.js")),
                 '</script></head><body><div dj-view="%s"></div>' % escape(self.view_path),
@@ -1064,7 +1074,10 @@ def add_live_view(
         seen: Sequence[int] = (),
         resend: bool = False,
         wait: int = 0,
+        assets: Sequence[str] = (),
     ) -> str:
+        if assets:
+            return json.dumps(await app.assets(mcp_context, connection, assets))
         call = Call(list(frames), close, list(seen), resend, wait)
         try:
             reply = await app.socket(mcp_context, connection, call, arguments or {})
@@ -1081,6 +1094,7 @@ def add_live_view(
         "seen": List[int],
         "resend": bool,
         "wait": int,
+        "assets": List[str],
         "return": str,
     }
 
