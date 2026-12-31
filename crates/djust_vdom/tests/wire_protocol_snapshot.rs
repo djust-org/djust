@@ -1,7 +1,7 @@
 //! Wire-protocol JSON snapshot tests for `Patch` variants (#1419).
 //!
 //! Patch JSON is a contract with the client
-//! (`python/djust/static/djust/src/12-vdom-patch.js`). Existing tests
+//! (`python/djust/static/djust/src/12-vdom-patch.ts`). Existing tests
 //! verify patch-level *semantics* (this diff produces this patch
 //! sequence) but don't pin the *JSON shape*. A field rename
 //! (e.g., `d` → `parent_d`) or a default-value change wouldn't fail any
@@ -45,7 +45,7 @@ fn snapshot_vnode_minimal() {
     // skipped via `Option::is_none` defaults from serde.
     assert_eq!(
         json, r#"{"tag":"div","attrs":{},"children":[],"text":null,"key":null}"#,
-        "VNode wire shape changed — coordinate with client (12-vdom-patch.js) before bumping"
+        "VNode wire shape changed — coordinate with client (12-vdom-patch.ts) before bumping"
     );
 }
 

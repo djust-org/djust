@@ -49,7 +49,7 @@ The chain is serialized as a JSON-safe list of `[op_name, args]` pairs. It piggy
 
 ### Client side — the `djust:exec` auto-executor
 
-Every djust page automatically runs a small listener (`src/27-exec-listener.js`) that watches for `djust:exec` push events and interprets them via `window.djust.js._executeOps(ops, document.body)` — the same function that runs inline `dj-click="[[...]]"` JSON chains and fluent-API `.exec()` calls from hook code.
+Every djust page automatically runs a small listener (`src/27-exec-listener.ts`) that watches for `djust:exec` push events and interprets them via `window.djust.js._executeOps(ops, document.body)` — the same function that runs inline `dj-click="[[...]]"` JSON chains and fluent-API `.exec()` calls from hook code.
 
 You don't write a `dj-hook`, you don't import anything in your templates, you don't configure the auto-executor. It ships with `client.js` and is bound once at load time.
 
@@ -61,8 +61,8 @@ You don't write a `dj-hook`, you don't import anything in your templates, you do
 3. Server: chain queued in self._pending_push_events
 4. Server: normal event response is sent (VDOM patches, etc.)
 5. Server: flushes push-event queue → WebSocket type:'push_event'
-6. Client: 03-websocket.js dispatches djust:push_event CustomEvent on window
-7. Client: 27-exec-listener.js catches it, filters for event === 'djust:exec'
+6. Client: 03-websocket.ts dispatches djust:push_event CustomEvent on window
+7. Client: 27-exec-listener.ts catches it, filters for event === 'djust:exec'
 8. Client: calls window.djust.js._executeOps(payload.ops, document.body)
 9. Client: each op runs against the DOM (add_class, focus, transition, etc.)
 ```

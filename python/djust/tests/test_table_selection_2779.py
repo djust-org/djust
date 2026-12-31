@@ -17,7 +17,7 @@ a ``selected_rows`` list moves between the two tables unchanged.
 
 The reproducers build the event the way the client does from the RENDERED
 control, over a real ``WebsocketCommunicator``. For a ``dj-change`` that is
-``buildFormEventParams`` (``09-event-binding.js:525``): ``value`` = the
+``buildFormEventParams`` (``09-event-binding.ts:525``): ``value`` = the
 checkbox's toggled ``checked``, ``component_id`` from ``data-component-id``,
 and the element's ``dj-value-*`` — and NOTHING from any other ``data-*``. The
 first cut of this file forwarded every ``data-*`` as a param (the ``dj-click``
@@ -114,7 +114,7 @@ def _header_checkbox(html: str) -> str:
 
 def _client_change_params(tag: str) -> Dict[str, Any]:
     """The params the client sends for a ``dj-change`` on ``tag`` —
-    ``buildFormEventParams`` (``09-event-binding.js:525``) faithfully: ``value``
+    ``buildFormEventParams`` (``09-event-binding.ts:525``) faithfully: ``value``
     = the checkbox's toggled ``checked`` (``e.target.type === 'checkbox' ?
     e.target.checked : e.target.value``), ``component_id`` from
     ``data-component-id`` (ONLY if present, via ``addEventContext``), and every

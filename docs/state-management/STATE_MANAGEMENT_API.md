@@ -1,7 +1,7 @@
 # State Management API Reference
 
 > **`@debounce`, `@throttle` and `@cache` are wired end-to-end.** The client
-> gate for the first two is `static/djust/src/05-handler-rate-limit.js`,
+> gate for the first two is `static/djust/src/05-handler-rate-limit.ts`,
 > configured from the mount frame's `handler_config` (#2656). `@cache` keeps
 > the handler's result on the server (#4501).
 >
@@ -168,7 +168,7 @@ class ContactFormView(DraftModeMixin, FormMixin, LiveView):
 
 | Decorator | Client Overhead | Server Impact | Network Impact |
 |-----------|----------------|---------------|----------------|
-| `@debounce` | ~0.6 KB gz — one gate module (`05-handler-rate-limit.js`) shared with `@throttle`, plus one timer per pending handler | ⬇️ Reduces calls | ⬇️ Fewer requests |
+| `@debounce` | ~0.6 KB gz — one gate module (`05-handler-rate-limit.ts`) shared with `@throttle`, plus one timer per pending handler | ⬇️ Reduces calls | ⬇️ Fewer requests |
 | `@throttle` | ~0.6 KB gz — the same shared gate module, plus one timer per open window | ⬇️ Reduces calls | ⬇️ Fewer requests |
 | `@cache` | None | ⬇️⬇️ The handler does not run again | ➡️ Same |
 | `DraftModeMixin` | ~3ms | ⬆️ Adds save calls (optional) | ➡️ Small localStorage writes |

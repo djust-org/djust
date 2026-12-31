@@ -474,6 +474,11 @@ class LiveView(
     # table name or a list of them to name the tables instead. Needs
     # ``DJUST_CONFIG["live_queries"] = True``. See ``docs/website/guides/live-queries.md``.
     live_queries: Any = False
+    # Optional scope column(s) for multi-tenant / partitioned live-query invalidation:
+    # ``"tenant_id"``, ``("tenant_id",)``, ``[(Order, "tenant_id")]``, or a
+    # ``{Model: ("tenant_id",)}`` mapping. Only views with matching scope values wake;
+    # unscoped raw/bulk writes fall back to table-wide broadcast.
+    live_queries_scope: Any = None
     # Seconds between two such refreshes of one page.
     live_queries_interval: float = 0.5
     # ``True``: the page is the same for every viewer in the same state, so a push

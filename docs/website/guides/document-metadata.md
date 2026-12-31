@@ -181,7 +181,7 @@ def save(self):
 1. Setting `self.page_title` or `self.page_meta` queues metadata commands on an internal `_pending_page_metadata` list
 2. After each WebSocket/SSE response, the consumer calls `_drain_page_metadata()` to collect pending commands
 3. Each command is sent as a `{"type": "page_metadata", ...}` message over the transport
-4. The client JS (`25-page-metadata.js`) receives the message and updates `document.title` or `<meta>` tags directly in the DOM
+4. The client JS (`25-page-metadata.ts`) receives the message and updates `document.title` or `<meta>` tags directly in the DOM
 
 This uses the same side-channel pattern as [flash messages](flash-messages.md) -- metadata updates are flushed after the main response, avoiding VDOM overhead.
 

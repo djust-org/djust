@@ -85,7 +85,7 @@ of this change (a manifest that can silently drift is decorative, #1859):
 
 - **`TestJSCommandTriParity`** — extracts the chain-method names from the
   `const factory = {...}` object literal in
-  `static/djust/src/26-js-commands.js` (`window.djust.js`), and asserts
+  `static/djust/src/26-js-commands.ts` (`window.djust.js`), and asserts
   `client == djust.js.JS == manifest["js_commands"]`. Catches: a command
   added to the client without a Python mirror, or either added without the
   manifest picking it up (structurally impossible today since the manifest
@@ -129,5 +129,5 @@ silently passing against an empty set.
   forget this step.
 - New JS Command: add the method to both `djust.js.JSChain`/`_JSFactory`
   (Python) and the client `factory` object in
-  `static/djust/src/26-js-commands.js`. Nothing else to update — the
+  `static/djust/src/26-js-commands.ts`. Nothing else to update — the
   manifest and the canary both derive from introspection.

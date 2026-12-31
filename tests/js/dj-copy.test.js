@@ -1,5 +1,5 @@
 /**
- * Tests for dj-copy — client-side clipboard copy binding (src/09-event-binding.js)
+ * Tests for dj-copy — client-side clipboard copy binding (src/09-event-binding.ts)
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

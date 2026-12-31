@@ -16,7 +16,7 @@ the issue enumerates, in the order it enumerates them:
 Why a browser (#1849): the #2780 WebSocket tests asserted ``selected_rows``
 and were green, because they built the event from the rendered control under
 the ``dj-click`` model (every ``data-*`` becomes a param). The REAL client's
-form-event path (``buildFormEventParams``, 09-event-binding.js) sends only
+form-event path (``buildFormEventParams``, 09-event-binding.ts) sends only
 ``value`` / ``field`` / ``component_id`` / ``dj-value-*`` — so the rendered
 ``data-row-id`` never left the browser and ``toggle_row`` ran as
 ``row_id=""``. Only the real client builds the real frame; this test asserts

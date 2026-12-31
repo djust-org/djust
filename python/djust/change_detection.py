@@ -841,6 +841,7 @@ CHANGE_DETECTION_IGNORED: frozenset = frozenset(
         "view_is_async",
         "tick_every",
         "live_queries",
+        "live_queries_scope",
         "live_queries_interval",
         "shared_render",
         "_djust_shared_needs",

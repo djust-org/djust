@@ -257,7 +257,7 @@ def with_live_session(target: T, user: Any = _UNSET) -> T:
 
 #: The page's render digest (``mixins/request.py``), echoed by the fallback client.
 _DIGEST_META = re.compile(r'<meta name="djust-render-digest" content="([^"]*)">')
-#: Where the page tells its client the CSRF cookie's name and the token (00-namespace.js).
+#: Where the page tells its client the CSRF cookie's name and the token (00-namespace.ts).
 _CSRF_COOKIE_META = re.compile(r'<meta name="djust-csrf-cookie" content="([^"]*)">')
 _CSRF_TOKEN_META = re.compile(r'<meta name="djust-csrf-token" content="([^"]*)">')
 _CSRF_INPUT = re.compile(r"""<[^>]*\bname=["']?csrfmiddlewaretoken["']?[^>]*>""", re.IGNORECASE)
@@ -266,7 +266,7 @@ _VALUE_ATTR = re.compile(r"""\bvalue=(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
 _WS_PATH_META = re.compile(r'<meta name="djust-ws-path" content="([^"]*)">')
 _SSE_PREFIX_META = re.compile(r'<meta name="djust-sse-prefix" content="([^"]*)">')
 #: How many whole-page answers in a row make the client stop sending its
-#: digest, and for how many requests (``11-event-handler.js``).
+#: digest, and for how many requests (``11-event-handler.ts``).
 _DIGEST_HOLD = 8
 _SSE_ROUTING_HINT = (
     "Route them in the project's URLconf, as the browser's client expects them "
@@ -466,7 +466,7 @@ class LivePage:
         return self.render_digest
 
     def _note_answer(self, answer: Dict[str, Any], sent: Optional[str]) -> None:
-        """The client's digest bookkeeping after an answer (``11-event-handler.js``)."""
+        """The client's digest bookkeeping after an answer (``11-event-handler.ts``)."""
         whole = isinstance(answer.get("html"), str)
         changed = whole or bool(answer.get("patches"))
         if answer.get("render_digest"):

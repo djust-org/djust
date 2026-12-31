@@ -1,6 +1,6 @@
 /**
  * Tests for auto_navigate — opt-in Turbo-Drive-style link interception
- * (#1734, ADR-021 Stage 2) in src/18-navigation.js.
+ * (#1734, ADR-021 Stage 2) in src/18-navigation.ts.
  *
  * The opt-out matrix is correctness-critical: a wrong skip either breaks
  * expected browser behavior (new-tab, downloads, external) or hijacks a link
@@ -10,17 +10,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
-const navSource = fs.readFileSync(
-    './python/djust/static/djust/src/18-navigation.js',
-    'utf-8'
+const navSource = readClientSource(
+    './python/djust/static/djust/src/18-navigation.ts'
 );
-// #4125: 18-navigation.js reads the query through the bundle-wide
-// djustQueryParams() (00-namespace.js); load the real one.
-const namespaceSource = fs.readFileSync('./python/djust/static/djust/src/00-namespace.js', 'utf-8');
-const queryParamsStart = namespaceSource.indexOf('function djustQueryParams(');
-const queryParamsSource = namespaceSource.slice(
-    queryParamsStart, namespaceSource.indexOf('\n}\n', queryParamsStart) + 3,
+// #4125: 18-navigation.ts reads the query through the bundle-wide
+// djustQueryParams() (00b-core-constants.ts); load the real one.
+const constantsSource = readClientSource('./python/djust/static/djust/src/00b-core-constants.ts');
+const queryParamsStart = constantsSource.indexOf('function djustQueryParams(');
+const queryParamsSource = constantsSource.slice(
+    queryParamsStart, constantsSource.indexOf('\n}\n', queryParamsStart) + 3,
 );
 
 function createEnv({ routeMap = {}, ws = null, autoNav = true } = {}) {
@@ -37,8 +37,8 @@ function createEnv({ routeMap = {}, ws = null, autoNav = true } = {}) {
     // Globals the nav IIFE references as free variables.
     window.eval('window.djust = { _routeMap: ' + JSON.stringify(routeMap) + ' };');
     window.eval('function isWSConnected(){ return true; }');
-    // 18-navigation.js is evaluated standalone here; shim the bundle-wide
-    // page-container helper it calls (defined in 03-websocket.js, #2632).
+    // 18-navigation.ts is evaluated standalone here; shim the bundle-wide
+    // page-container helper it calls (defined in 03-websocket.ts, #2632).
     window.eval('function findPageViewContainer(){ return document.querySelector("[dj-view]:not([dj-sticky-root]):not([data-djust-embedded])"); }');
     window.liveViewWS_mock = ws;
     window.eval('var liveViewWS = window.liveViewWS_mock;');

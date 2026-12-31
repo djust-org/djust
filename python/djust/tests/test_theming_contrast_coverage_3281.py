@@ -136,7 +136,6 @@ class TestW001SeesThemNow:
         from unittest.mock import patch
 
         settings.DJUST_CONFIG = {"theme": {"preset": "user_weak_input"}}
-        settings.DJUST_THEMING = {}
         preset = self._bad_preset()
         with patch("djust.theming.checks.get_registry") as registry:
             registry.return_value.list_presets.return_value = {"user_weak_input": preset}
@@ -147,7 +146,7 @@ class TestW001SeesThemNow:
         assert isinstance(warnings[0], Warning)
 
     def test_the_shipped_presets_stay_warning_clean(self, settings):
-        settings.DJUST_THEMING = {"contrast_check_scope": "all"}
+        settings.DJUST_CONFIG = {"theme": {"contrast_check_scope": "all"}}
         assert check_preset_contrast(app_configs=None) == []
 
 
