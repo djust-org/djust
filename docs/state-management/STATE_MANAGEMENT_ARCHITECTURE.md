@@ -343,7 +343,7 @@ def throttle(interval: float = 0.3, leading: bool = True, trailing: bool = True)
     return decorator
 
 def cache(ttl: int = 60, key_params: Optional[List[str]] = None):
-    """Cache handler responses client-side."""
+    """Keep a handler's result on the server."""
     def decorator(func: Callable) -> Callable:
         @wraps(func)
         def wrapper(*args, **kwargs):
@@ -1010,35 +1010,16 @@ const throttleState = new Map();
 - `trailing=false`: Skip last call
 - Both false: No calls (invalid)
 
-#### 3. Response Cache
+#### 3. Handler Results (`@cache`)
 
-**File**: `client.js` (checkCache, cacheResponse)
-**Responsibility**: Cache handler responses to avoid redundant server requests
+**File**: `_handler_cache.py`, on the server
+**Responsibility**: Answer a repeated call without running the handler
 
-**State:**
-```javascript
-const responseCache = new Map();
-// Map<cacheKey, {response: object, expires: timestamp}>
-```
-
-**Algorithm:**
-1. Before send: Check cache with key
-2. If hit and not expired: Return cached response
-3. After server response: Store in cache with TTL
-4. On expiry: Remove from cache
-
-**Cache Key Generation:**
-```javascript
-// @cache(ttl=60, key_params=["query", "page"])
-// Event: search(query="laptop", page=2)
-// Key: "search:laptop:2"
-
-function buildCacheKey(eventName, eventData, keyParams) {
-  if (keyParams.length === 0) return eventName;
-  const values = keyParams.map(p => eventData[p] || '').join(':');
-  return `${eventName}:${values}`;
-}
-```
+The client has no part in it: it sends every event. The server keeps the
+attributes a handler assigned, per mounted view, and puts them back for a call
+with the same key. The page is then rendered and patched as after any event.
+Client code for `@cache` elsewhere on this page describes the design used until
+2.0.0rc10, which replayed the first answer's patches (#4501).
 
 #### 5. DraftMode
 

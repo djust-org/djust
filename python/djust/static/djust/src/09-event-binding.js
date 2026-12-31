@@ -2443,10 +2443,10 @@ function reinitAfterDOMUpdate(scope, changes) {
     if (!scoped) window.djust._localBindings?.sync(scope);
     bindLiveViewEvents(scope, scoped);
     // A clear_draft() from an event handler arrives in a patch (#2971).
-    applyDraftClearFlag(scoped);
+    window.djust._drafts?.applyClearFlag(scoped);
     // A data-draft field this update inserted is restored and saved from its
     // first render, not only the ones present at init (#3351).
-    syncDraftFields(false, scoped);
+    window.djust._drafts?.sync(false, scoped);
     // Extract any new colocated hook definitions (<script type="djust/hook">)
     // from the freshly-patched DOM BEFORE we mount/update hooks so definitions
     // are visible to updateHooks().

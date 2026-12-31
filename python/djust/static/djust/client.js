@@ -318,6 +318,7 @@ window.djustInitialized = false;
 
 // Track pending turbo:load reinit
 let pendingTurboReinit = false;
+let _djustTurboSwapping = false;
 
 window.addEventListener('turbo:load', function(_event) {
     if (globalThis.djustDebug) console.log('[LiveView:TurboNav] turbo:load event received!');
@@ -331,7 +332,9 @@ window.addEventListener('turbo:load', function(_event) {
     }
 
     // #4007: the new page's client chunks load before it is bound.
+    _djustTurboSwapping = true;
     _djustWithChunks(document, function () {
+        _djustTurboSwapping = false;
         try {
             reinitLiveViewForTurboNav();
         } catch (error) {
@@ -365,7 +368,7 @@ function reinitLiveViewForTurboNav() {
     clearSlots();
 
     // Clear lazy hydration state
-    lazyHydrationManager.init();
+    window.djust.lazyHydration?.init();
 
     // Auto-stamp root attributes on new content before querying containers
     autoStampRootAttributes();
@@ -380,7 +383,7 @@ function reinitLiveViewForTurboNav() {
 
     // Register lazy containers with the lazy hydration manager
     lazyContainers.forEach(container => {
-        lazyHydrationManager.register(container);
+        window.djust.lazyHydration?.register(container);
     });
 
     // The page's transport, chosen as on the first load: the HTTP marker
@@ -1719,7 +1722,7 @@ function _morphPrerenderedMount(container, html, formRecoverySnapshot, restoreDr
     // whether it mounted before); without one, the page view's own flag, which
     // is set for exactly the page mount a reconnect makes.
     if (restoreDraft === undefined ? !window.djust._isReconnect : restoreDraft) {
-        restoreDraftFields(container);
+        window.djust._drafts?.restore(container);
     }
     if (formRecoverySnapshot) window.djust._restoreFormRecovery(formRecoverySnapshot);
     // #1813 (a): embedded-view wrappers carry NO `id`, so morphChildren can
@@ -2295,7 +2298,7 @@ class LiveViewWebSocket {
                     if (data.unchanged === true) {
                         // The mount rendered what the page GET did. The DOM is
                         // that render, with its dj-ids (_mountRenderToken).
-                        restoreDraftFields(getLiveViewRoot());
+                        window.djust._drafts?.restore(getLiveViewRoot());
                     } else if (hasDataDjAttrs && data.html) {
                         const _morphContainer = findPageViewContainer()
                                             || document.querySelector('[dj-root]:not(html):not(head)');
@@ -5092,6 +5095,15 @@ if (typeof window !== 'undefined') {
             globalDraftManager.clearDraft(payload.key);
         }
     });
+    if (window.djust) {
+        window.djust._drafts = {
+            init: initDraftMode,
+            sync: syncDraftFields,
+            restore: restoreDraftFields,
+            applyClearFlag: applyDraftClearFlag,
+            clearDraft: function (key) { globalDraftManager.clearDraft(key); },
+        };
+    }
 }
 
 /**
@@ -8232,10 +8244,10 @@ function reinitAfterDOMUpdate(scope, changes) {
     if (!scoped) window.djust._localBindings?.sync(scope);
     bindLiveViewEvents(scope, scoped);
     // A clear_draft() from an event handler arrives in a patch (#2971).
-    applyDraftClearFlag(scoped);
+    window.djust._drafts?.applyClearFlag(scoped);
     // A data-draft field this update inserted is restored and saved from its
     // first render, not only the ones present at init (#3351).
-    syncDraftFields(false, scoped);
+    window.djust._drafts?.sync(false, scoped);
     // Extract any new colocated hook definitions (<script type="djust/hook">)
     // from the freshly-patched DOM BEFORE we mount/update hooks so definitions
     // are visible to updateHooks().
@@ -14226,12 +14238,13 @@ window.djust.viewSlots = {
 //   cursor-overlay       [dj-hook="CursorOverlay"]
 //   tutorial             #dj-tutorial-bubble ({% tutorial_bubble %})
 //   service-worker       a service worker controls the page, or the app calls
-//                        djust.registerServiceWorker()
+//                        djust.registerServiceWorker() (includes state-snapshot)
 //   component-behaviors  a djust.components widget (.rich-select, .combobox,
 //                        .kanban, ...: see 53-component-behaviors.js)
 //   keyboard-nav         [role="dialog"], [role="tablist"], .dj-modal,
 //                        .dj-accordion, .dj-dropdown, .dj-dropdown-menu
 //   error-overlay        window.DEBUG_MODE (Django DEBUG); never in production
+//                        (includes HVR dev toast)
 //   dj-style             <meta name="djust-styles" content="attrs"> in the
 //                        head (DJUST_CONFIG csp_strict)
 //   flip                 [dj-flip]
@@ -14240,6 +14253,29 @@ window.djust.viewSlots = {
 //   prefetch             a[dj-prefetch], or a service worker controls the page
 //   track-static         [dj-track-static]
 //   dialog               dialog[dj-dialog]
+//   js-commands          [dj-click^="[["], [dj-submit^="[["], djust.js.* chain, djust.commands,
+//                        or a server-pushed djust:exec event
+//   local-bindings       [data-dj-local], [data-dj-local-bind], or a command
+//                        chain with an optimistic_* op
+//   lazy-hydration       [dj-view][dj-lazy] (or htmx:load of a lazy view)
+//   drafts               [data-draft-enabled], [data-draft="true"],
+//                        [data-draft-clear], or djust:draft-clear push event
+//   widgets              [dj-hook="DjustWidget"] or djust.widgets.register()
+//   streaming            [dj-stream] or a server stream frame
+//   child-view           [data-djust-embedded], [dj-sticky-view],
+//                        [dj-sticky-slot], or a child/sticky update frame
+//   dj-mutation          [dj-mutation]
+//   form-polish          form[dj-no-submit], form[dj-trigger-action], or
+//                        djust:trigger-submit push event
+//   activity             [data-djust-activity]
+//   lazy-fill            dj-lazy-slot, template[id^="djl-fill-"], or
+//                        djust.lazyFill()
+//   colocated-hooks      script[type="djust/hook"]
+//   audio                [dj-audio]
+//   sticky-scroll        [dj-sticky-scroll]
+//   flash                #dj-flash-container
+//   server-functions     djust.call()
+//   dj-layout            a server layout frame (LayoutMixin.set_layout)
 //
 // The SSE transport (03b-sse.js) stays in core: see
 // docs/website/guides/client-bundle.md, "What stays in core".
@@ -14277,6 +14313,23 @@ const _DJUST_CHUNK_SELECTORS = {
     'prefetch': 'a[dj-prefetch]',
     'track-static': '[dj-track-static]',
     'dialog': 'dialog[dj-dialog]',
+    // #4519: remaining optional feature modules trimmed from client-core.
+    'js-commands': '[dj-click^="[["],[dj-submit^="[["]',
+    'local-bindings': '[data-dj-local],[data-dj-local-bind],' +
+        '[dj-click^="[["][dj-click*="optimistic_"],[dj-submit^="[["][dj-submit*="optimistic_"]',
+    'lazy-hydration': '[dj-view][dj-lazy]',
+    'drafts': '[data-draft-enabled],[data-draft="true"],[data-draft-clear]',
+    'widgets': '[dj-hook="DjustWidget"]',
+    'streaming': '[dj-stream]',
+    'child-view': '[data-djust-embedded],[dj-sticky-view],[dj-sticky-slot]',
+    'dj-mutation': '[dj-mutation]',
+    'form-polish': 'form[dj-no-submit],form[dj-trigger-action]',
+    'activity': '[data-djust-activity]',
+    'lazy-fill': 'dj-lazy-slot,template[id^="djl-fill-"]',
+    'colocated-hooks': 'script[type="djust/hook"]',
+    'audio': '[dj-audio]',
+    'sticky-scroll': '[dj-sticky-scroll]',
+    'flash': '#dj-flash-container',
 };
 
 function _djustSwControlled() {
@@ -14300,8 +14353,7 @@ const _DJUST_CHUNK_PAGE_TRIGGERS = {
 };
 
 function _djustIsChunkName(name) {
-    return Object.prototype.hasOwnProperty.call(_DJUST_CHUNK_SELECTORS, name) ||
-        Object.prototype.hasOwnProperty.call(_DJUST_CHUNK_PAGE_TRIGGERS, name);
+    return Object.prototype.hasOwnProperty.call(_DJUST_CHUNK_READY, name);
 }
 
 // Captured while this bundle executes; null when it was evaluated, not loaded.
@@ -14536,7 +14588,7 @@ function _djustForwardAfterLoad(chunk, getTarget, method) {
 function _djustBackgroundLoad(chunk) {
     loadClientChunk(chunk).catch(function (err) {
         _djustReportChunkFailure(chunk, err);
-        if (chunk === 'uploads') _djustFlushUploadPushEvents();
+        _djustFlushHeldPushEvents(chunk);
     });
 }
 
@@ -14550,34 +14602,59 @@ function _djustLoadChunksFor(scope, changes) {
     for (const name of _djustNeededChunks(scope, changes)) _djustBackgroundLoad(name);
 }
 
-// Upload push events (e.g. ``djust:upload_progress`` from the view's
-// cancel_upload()) that arrive while the uploads chunk is loading are held,
-// listeners and hooks alike, and dispatched once it has run, so the chunk's
-// own listener sees them. Any push event whose name mentions "upload" is
-// held, so a listener the module adds later is covered without a change here.
-const _djustHeldUploadPushEvents = [];
+// Push events whose handler lives in a lazy chunk (uploads, djust:exec,
+// djust:draft-clear, djust:trigger-submit) are held while that chunk loads
+// and dispatched once it has run so its listener sees them.
+const _djustHeldPushEvents = {
+    'uploads': [],
+    'js-commands': [],
+    'drafts': [],
+    'form-polish': [],
+};
 
-function _djustDispatchPushEvent(event, payload) {
-    if (typeof event === 'string' && event.indexOf('upload') !== -1 &&
-        window.djust.uploads && window.djust.uploads._djustStub &&
-        _djustChunkPromises['uploads']) {
-        _djustHeldUploadPushEvents.push([event, payload]);
-        return;
-    }
+function _djustDispatchPushEventNow(event, payload) {
     window.dispatchEvent(new CustomEvent('djust:push_event', {
         detail: { event: event, payload: payload }
     }));
     dispatchPushEventToHooks(event, payload);
 }
 
-function _djustFlushUploadPushEvents() {
-    const held = _djustHeldUploadPushEvents.splice(0);
-    for (const entry of held) {
-        window.dispatchEvent(new CustomEvent('djust:push_event', {
-            detail: { event: entry[0], payload: entry[1] }
-        }));
-        dispatchPushEventToHooks(entry[0], entry[1]);
+function _djustHeldChunkForPushEvent(event) {
+    if (typeof event !== 'string') return null;
+    if (event.indexOf('upload') !== -1 &&
+        window.djust.uploads && window.djust.uploads._djustStub &&
+        _djustChunkPromises['uploads']) {
+        return 'uploads';
     }
+    if (!_djustIsCoreBundle()) return null;
+    if (event === 'djust:exec' && window.djust.js && window.djust.js._djustStub && !_djustChunkFailed['js-commands']) {
+        return 'js-commands';
+    }
+    if (event === 'djust:draft-clear' && !window.djust._drafts && !_djustChunkFailed['drafts']) {
+        return 'drafts';
+    }
+    if (event === 'djust:trigger-submit' && !window.djust.formPolish && !_djustChunkFailed['form-polish']) {
+        return 'form-polish';
+    }
+    return null;
+}
+
+function _djustDispatchPushEvent(event, payload) {
+    const chunk = _djustHeldChunkForPushEvent(event);
+    if (chunk) {
+        // eslint-disable-next-line security/detect-object-injection
+        _djustHeldPushEvents[chunk].push([event, payload]);
+        if (chunk !== 'uploads') _djustBackgroundLoad(chunk);
+        return;
+    }
+    _djustDispatchPushEventNow(event, payload);
+}
+
+function _djustFlushHeldPushEvents(chunk) {
+    if (!Object.prototype.hasOwnProperty.call(_djustHeldPushEvents, chunk)) return;
+    // eslint-disable-next-line security/detect-object-injection
+    const held = _djustHeldPushEvents[chunk].splice(0);
+    for (const entry of held) _djustDispatchPushEventNow(entry[0], entry[1]);
 }
 
 if (!window.djust.uploads) {
@@ -14625,6 +14702,170 @@ if (!window.djust._sw) {
 if (!window.djust.resetViewport) window.djust.resetViewport = function () {};
 if (!window.djust.teardownInfiniteScroll) window.djust.teardownInfiniteScroll = function () {};
 
+// #4519: lazy stubs for the remaining chunked modules.
+function _djustParseCommandValue(value) {
+    if (typeof value !== 'string') return null;
+    const t = value.trim();
+    if (!t.startsWith('[[')) return null;
+    try {
+        const p = JSON.parse(t);
+        return Array.isArray(p) && p.length > 0 && Array.isArray(p[0]) ? p : null;
+    } catch (_e) { return null; }
+}
+
+const _djustPendingCommands = [];
+if (!window.djust.js) {
+    const mkChain = function (ops) {
+        const add = function (op, args) { return mkChain(ops.concat([[op, args || {}]])); };
+        const target = function (op, sel, opt) {
+            const a = Object.assign({}, opt || {});
+            if (sel) a.to = sel;
+            return add(op, a);
+        };
+        return {
+            ops: ops,
+            show: function (s, o) { return target('show', s, o); },
+            hide: function (s, o) { return target('hide', s, o); },
+            toggle: function (s, o) { return target('toggle', s, o); },
+            addClass: function (n, o) { return add('add_class', Object.assign({ names: n }, o || {})); },
+            removeClass: function (n, o) { return add('remove_class', Object.assign({ names: n }, o || {})); },
+            transition: function (n, o) { return add('transition', Object.assign({ names: n, time: 200 }, o || {})); },
+            setAttr: function (n, v, o) { return add('set_attr', Object.assign({ attr: [n, v] }, o || {})); },
+            removeAttr: function (n, o) { return add('remove_attr', Object.assign({ attr: n }, o || {})); },
+            focus: function (s, o) { return target('focus', s, o); },
+            dispatch: function (ev, o) { return add('dispatch', Object.assign({ event: ev, bubbles: true }, o || {})); },
+            push: function (ev, o) { return add('push', Object.assign({ event: ev }, o || {})); },
+            ext: function (n, o) { return add('ext.' + n, Object.assign({}, o || {})); },
+            setLocal: function (k, v, o) { return add('set_local', Object.assign({ key: k, value: v }, o || {})); },
+            optimisticAppend: function (s, o) { return target('optimistic_append', s, o); },
+            optimisticPrepend: function (s, o) { return target('optimistic_prepend', s, o); },
+            optimisticRemove: function (s, o) { return target('optimistic_remove', s, o); },
+            toggleLocal: function (k, o) { return add('toggle_local', Object.assign({ key: k }, o || {})); },
+            exec: function (el) {
+                return loadClientChunk('js-commands').then(function () {
+                    return window.djust.js._executeOps(ops, el || document.body);
+                });
+            },
+            toString: function () { return JSON.stringify(ops); },
+        };
+    };
+    const runOps = _djustForwardAfterLoad('js-commands', function () { return window.djust.js; }, '_executeOps');
+    const empty = mkChain([]);
+    window.djust.js = Object.assign({
+        _djustStub: true,
+        chain: function () { return mkChain([]); },
+        _parseCommandValue: _djustParseCommandValue,
+        _executeOps: runOps,
+        _tryExecuteAttribute: function (val, el, ctx) {
+            const ops = _djustParseCommandValue(val);
+            return ops ? runOps(ops, el, ctx).then(function () { return true; }) : Promise.resolve(false);
+        },
+    }, empty);
+    delete window.djust.js.ops;
+    delete window.djust.js.exec;
+    delete window.djust.js.toString;
+}
+
+if (!window.djust.commands) {
+    window.djust.commands = {
+        _djustStub: true,
+        register: function (name, fn) {
+            _djustPendingCommands.push([name, fn]);
+            _djustBackgroundLoad('js-commands');
+        },
+    };
+}
+
+const _djustPendingWidgets = [];
+if (!window.djust.widgets) {
+    window.djust.widgets = {
+        _djustStub: true,
+        register: function (name, adapter) {
+            _djustPendingWidgets.push([name, adapter]);
+            _djustBackgroundLoad('widgets');
+        },
+    };
+}
+
+const _djustHeldStreamFrames = [];
+if (!window.djust.handleStreamMessage) {
+    const streamStub = function (data) {
+        _djustHeldStreamFrames.push(data);
+        _djustBackgroundLoad('streaming');
+    };
+    streamStub._djustStub = true;
+    window.djust.handleStreamMessage = streamStub;
+}
+
+if (!window.djust.childView) {
+    window.djust.childView = {
+        _djustStub: true,
+        handleChildUpdate: _djustForwardAfterLoad('child-view', function () { return window.djust.childView; }, 'handleChildUpdate'),
+    };
+}
+
+if (!window.djust.stickyPreserve) {
+    window.djust.stickyPreserve = {
+        _djustStub: true,
+        handleStickyUpdate: _djustForwardAfterLoad('child-view', function () { return window.djust.stickyPreserve; }, 'handleStickyUpdate'),
+        stashStickySubtrees: function () {},
+        reconcileStickyHold: function () {},
+        reattachStickyAfterMount: function () {},
+        clearStash: function () {},
+    };
+}
+
+if (!window.djust.activityVisible) window.djust.activityVisible = function () { return true; };
+
+if (!window.djust.lazyFill) {
+    const lazyFillStub = function () { _djustBackgroundLoad('lazy-fill'); };
+    lazyFillStub._djustStub = true;
+    window.djust.lazyFill = lazyFillStub;
+}
+
+if (!window.djust.flash) {
+    const getFlash = function () { return window.djust.flash; };
+    const fwdHandle = _djustForwardAfterLoad('flash', getFlash, 'handleFlash');
+    const fwdShow = _djustForwardAfterLoad('flash', getFlash, 'show');
+    window.djust.flash = {
+        _djustStub: true,
+        handleFlash: function (data) {
+            if (!document.getElementById('dj-flash-container')) return;
+            return fwdHandle(data);
+        },
+        show: function (level, msg) {
+            if (!document.getElementById('dj-flash-container')) return;
+            return fwdShow(level, msg);
+        },
+        clear: function () {},
+        dismiss: function () {},
+    };
+}
+
+if (!window.djust.call) {
+    window.djust.call = _djustForwardAfterLoad('server-functions', function () { return window.djust; }, 'call');
+}
+
+if (!window.djust.djLayout) {
+    window.djust.djLayout = {
+        _djustStub: true,
+        applyLayout: _djustForwardAfterLoad('dj-layout', function () { return window.djust.djLayout; }, 'applyLayout'),
+    };
+}
+
+// htmx can swap a lazy or previously hydrated view onto a page that had none.
+document.addEventListener('htmx:load', function (event) {
+    if (!window.djustInitialized || !_djustIsCoreBundle() || window.djust.lazyHydration) return;
+    const elt = event && event.detail && event.detail.elt;
+    if (!elt || typeof elt.querySelector !== 'function') return;
+    const sel = '[dj-view][dj-lazy],[dj-view][data-live-hydrated]';
+    if ((elt.matches && elt.matches(sel)) || elt.querySelector(sel)) {
+        loadClientChunk('lazy-hydration').then(function () {
+            window.djust.lazyHydration?.adopt(elt);
+        }).catch(function (err) { _djustReportChunkFailure('lazy-hydration', err); });
+    }
+});
+
 // The last element focused outside any dialog, tracked from the start (#4320).
 // keyboard-nav returns focus there when a modal closes; when that chunk loads
 // after a patch rendered the first modal, showModal() has already moved focus
@@ -14642,7 +14883,7 @@ const _DJUST_CHUNK_READY = {
         const uploads = window.djust.uploads;
         if (_djustUploadConfigs !== undefined) uploads.setConfigs(_djustUploadConfigs);
         if (_djustUploadsBindWanted || window.djustInitialized) uploads.bindHandlers(document);
-        _djustFlushUploadPushEvents();
+        _djustFlushHeldPushEvents('uploads');
     },
     'virtual-list': function () {
         if (window.djustInitialized) window.djust.initVirtualLists(document);
@@ -14672,6 +14913,60 @@ const _DJUST_CHUNK_READY = {
     'infinite-scroll': function () {
         if (window.djustInitialized) window.djust.initInfiniteScroll(document);
     },
+    // #4519
+    'js-commands': function () {
+        for (const entry of _djustPendingCommands.splice(0)) {
+            window.djust.commands.register(entry[0], entry[1]);
+        }
+        _djustFlushHeldPushEvents('js-commands');
+    },
+    'local-bindings': function () {
+        if (window.djustInitialized && window.djust._localBindings) {
+            window.djust._localBindings.sync(document);
+        }
+    },
+    'lazy-hydration': function () {
+        if (window.djustInitialized && !_djustTurboSwapping && window.djust.lazyHydration) {
+            window.djust.lazyHydration.init();
+            window.djust.lazyHydration.registerNew(document, null);
+        }
+    },
+    'drafts': function () {
+        if (window.djustInitialized && !_djustTurboSwapping && window.djust._drafts) {
+            window.djust._drafts.applyClearFlag(null);
+            window.djust._drafts.sync(false, null);
+        }
+        _djustFlushHeldPushEvents('drafts');
+    },
+    'widgets': function () {
+        for (const entry of _djustPendingWidgets.splice(0)) {
+            window.djust.widgets.register(entry[0], entry[1]);
+        }
+        if (window.djustInitialized) mountHooks(document);
+    },
+    'streaming': function () {
+        for (const frame of _djustHeldStreamFrames.splice(0)) {
+            window.djust.handleStreamMessage(frame);
+        }
+    },
+    'child-view': function () {},
+    'dj-mutation': function () {},
+    'form-polish': function () {
+        _djustFlushHeldPushEvents('form-polish');
+    },
+    'activity': function () {},
+    'lazy-fill': function () {},
+    'colocated-hooks': function () {
+        if (window.djustInitialized) {
+            window.djust.extractColocatedHooks(document);
+            mountHooks(document);
+        }
+    },
+    'audio': function () {},
+    'sticky-scroll': function () {},
+    'flash': function () {},
+    'server-functions': function () {},
+    'dj-layout': function () {},
 };
 
 window.djust._chunkShouldRun = function (name) {
@@ -14705,11 +15000,28 @@ window.djust._chunkReady = function (name) {
 function _djustExposeChunkScope() {
     window.djust._chunkScope = Object.freeze({
         get liveViewWS() { return liveViewWS; },
+        set liveViewWS(v) { liveViewWS = v; },
         isWSConnected: isWSConnected,
         slotIdFor: slotIdFor,
         slotFrameFields: slotFrameFields,
         _destroyDetachedHooks: _destroyDetachedHooks,
         get _djustOutsideFocus() { return _djustOutsideFocus; },
+        // #4519: bindings read by the trimmed chunks.
+        LiveViewWebSocket: LiveViewWebSocket,
+        UNSAFE_KEYS: UNSAFE_KEYS,
+        _readControls: _readControls,
+        _scanSet: _scanSet,
+        _startHttpOnlyTransport: _startHttpOnlyTransport,
+        _warnDeadScripts: _warnDeadScripts,
+        _writeControl: _writeControl,
+        djLog: window.djLog,
+        djustQueryParams: djustQueryParams,
+        findPageViewContainer: findPageViewContainer,
+        handleEvent: handleEvent,
+        installSlotListeners: installSlotListeners,
+        registerSlot: registerSlot,
+        reinitAfterDOMUpdate: reinitAfterDOMUpdate,
+        teardownPollsIn: teardownPollsIn,
     });
 }
 
@@ -14856,7 +15168,7 @@ function _djustInitNow() {
     if (globalThis.djustDebug) console.log('[LiveView] Initializing...');
 
     // Initialize lazy hydration manager
-    lazyHydrationManager.init();
+    window.djust.lazyHydration?.init();
 
     // Auto-stamp root attributes on all [dj-view] elements
     const allContainers = autoStampRootAttributes();
@@ -14878,7 +15190,7 @@ function _djustInitNow() {
 
     // Register lazy containers with the lazy hydration manager
     lazyContainers.forEach(container => {
-        lazyHydrationManager.register(container);
+        window.djust.lazyHydration?.register(container);
     });
 
     if (!_startPageTransport(eagerContainers) && lazyContainers.length > 0) {
@@ -14905,7 +15217,7 @@ function _djustInitNow() {
     bindModelElements();
 
     // Initialize Draft Mode
-    initDraftMode();
+    window.djust._drafts?.init();
 
     // Scan and register dj-loading attributes
     globalLoadingManager.scanAndRegister();
@@ -14922,7 +15234,11 @@ function _djustInitNow() {
     if (pendingTurboReinit) {
         if (globalThis.djustDebug) console.log('[LiveView] Processing pending turbo:load reinit');
         pendingTurboReinit = false;
-        _djustWithChunks(document, reinitLiveViewForTurboNav);
+        _djustTurboSwapping = true;
+        _djustWithChunks(document, function () {
+            _djustTurboSwapping = false;
+            reinitLiveViewForTurboNav();
+        });
     }
 }
 
@@ -19044,7 +19360,9 @@ window.djust.bindModelElements = bindModelElements;
         if (guess) guesses.push(guess);
     }
 
-    const execListOp = (args, originEl, guesses, pos) => {
+    const execListOp = async (args, originEl, guesses, pos) => {
+        // A chain built in code: no attribute told the page to load the module.
+        if (!window.djust._localBindings) await window.djust.loadClientChunk?.('local-bindings');
         const lb = window.djust._localBindings;
         const targets = resolveTargets(args, originEl);
         const created = pos ? lb?.optimisticInsert(targets, args, originEl, pos) : lb?.optimisticRemove(targets, args);
@@ -24887,9 +25205,14 @@ globalThis.djust.djTransitionGroup = {
     let styled = false;
     const ownerDocument = document;
     // Capture the executing framework script, never a selector-controlled URL.
+    // When loaded as a lazy chunk (chunks/audio[.min].js), resolve sibling
+    // audio.js / audio.css against the core client directory (one level up).
     const clientSource = document.currentScript && document.currentScript.src;
-    const audioSource = clientSource ? new URL('audio.js', clientSource).href : null;
-    const audioStyle = clientSource ? new URL('audio.css', clientSource).href : null;
+    const baseDir = clientSource
+        ? (/\/chunks\/[^/]+$/.test(new URL(clientSource).pathname) ? '../' : '')
+        : '';
+    const audioSource = clientSource ? new URL(baseDir + 'audio.js', clientSource).href : null;
+    const audioStyle = clientSource ? new URL(baseDir + 'audio.css', clientSource).href : null;
     function syncAudio() {
         if (!window.document || !ownerDocument.body || !ownerDocument.defaultView) return;
         const marker = document.querySelector('[dj-audio]');

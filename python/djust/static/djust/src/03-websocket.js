@@ -391,7 +391,7 @@ function _morphPrerenderedMount(container, html, formRecoverySnapshot, restoreDr
     // whether it mounted before); without one, the page view's own flag, which
     // is set for exactly the page mount a reconnect makes.
     if (restoreDraft === undefined ? !window.djust._isReconnect : restoreDraft) {
-        restoreDraftFields(container);
+        window.djust._drafts?.restore(container);
     }
     if (formRecoverySnapshot) window.djust._restoreFormRecovery(formRecoverySnapshot);
     // #1813 (a): embedded-view wrappers carry NO `id`, so morphChildren can
@@ -967,7 +967,7 @@ class LiveViewWebSocket {
                     if (data.unchanged === true) {
                         // The mount rendered what the page GET did. The DOM is
                         // that render, with its dj-ids (_mountRenderToken).
-                        restoreDraftFields(getLiveViewRoot());
+                        window.djust._drafts?.restore(getLiveViewRoot());
                     } else if (hasDataDjAttrs && data.html) {
                         const _morphContainer = findPageViewContainer()
                                             || document.querySelector('[dj-root]:not(html):not(head)');

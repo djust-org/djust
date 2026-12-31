@@ -210,7 +210,9 @@
         if (guess) guesses.push(guess);
     }
 
-    const execListOp = (args, originEl, guesses, pos) => {
+    const execListOp = async (args, originEl, guesses, pos) => {
+        // A chain built in code: no attribute told the page to load the module.
+        if (!window.djust._localBindings) await window.djust.loadClientChunk?.('local-bindings');
         const lb = window.djust._localBindings;
         const targets = resolveTargets(args, originEl);
         const created = pos ? lb?.optimisticInsert(targets, args, originEl, pos) : lb?.optimisticRemove(targets, args);
