@@ -1,0 +1,1 @@
+- **Uploads in MCP Apps.** `allow_upload()` works in a LiveView shown in an AI chat (`djust.mcp.apps`), with its limits, progress, previews and hooks. The page sends the file in tool calls of under 1 MB.

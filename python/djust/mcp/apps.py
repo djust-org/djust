@@ -33,6 +33,7 @@ Experimental: names and behaviour may change in any release. See
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextvars
 import inspect
 import json
@@ -72,10 +73,12 @@ __all__ = ["add_live_view"]
 #: The MIME type that marks an HTML resource as an MCP App.
 APP_MIME_TYPE = "text/html;profile=mcp-app"
 
-#: Client frames the bridge may carry as they are. ``mount_batch`` and uploads
-#: are left out; navigation has frames of its own (:meth:`_App._navigate`),
-#: because the page has no URL.
-_ALLOWED_FRAMES = frozenset({"mount", "event", "request_html", "ping"})
+#: Client frames the bridge may carry as they are. ``mount_batch`` is left out;
+#: navigation has frames of its own (:meth:`_App._navigate`), because the page
+#: has no URL, and so do the chunks of an upload (:func:`_upload_chunk`).
+_ALLOWED_FRAMES = frozenset(
+    {"mount", "event", "request_html", "ping", "upload_register", "upload_resume"}
+)
 
 #: How long one tool call waits for the replies to the frames it carried. A
 #: slower handler's reply is collected by the polls that follow.
@@ -125,6 +128,24 @@ def _to_bridge(action: str, **fields: Any) -> str:
 
 def _absolute(found: Union[Page, str], host: str) -> str:
     return found if isinstance(found, str) else "https://" + host + found.uri
+
+
+def _upload_chunk(frame: Dict[str, Any]) -> Optional[bytes]:
+    """The binary frame an ``upload_frame`` carries as Base64; ``None`` for
+    anything but an upload's chunk, end or cancel.
+
+    Other binary data must not pass: the consumer reads it as a message, and a
+    mount in it would have escaped :meth:`_App._frame`.
+    """
+    from ..uploads import FRAME_CANCEL, FRAME_CHUNK, FRAME_COMPLETE, FRAME_HEADER_SIZE
+
+    try:
+        data = base64.b64decode(frame.get("data") or "", validate=True)
+    except (TypeError, ValueError):
+        return None
+    if len(data) < FRAME_HEADER_SIZE:
+        return None
+    return data if data[0] in (FRAME_CHUNK, FRAME_COMPLETE, FRAME_CANCEL) else None
 
 
 class _Gone(Exception):
@@ -188,7 +209,7 @@ class _Connection:
         # A context of its own, as a server gives each socket: nothing bound
         # for the MCP request that opened it leaks into the view.
         self._task = asyncio.get_running_loop().create_task(
-            app(self.scope, self._inbox.get, self._send), context=contextvars.Context()
+            app(self.scope, self._receive, self._send), context=contextvars.Context()
         )
         self._task.add_done_callback(self._ended)
         await self._wait(lambda: self._accepted)
@@ -200,6 +221,12 @@ class _Connection:
         if self.closed is None:
             self.closed = _ABNORMAL_CLOSE
         self._changed.set()
+
+    async def _receive(self) -> Dict[str, Any]:
+        """The consumer's next message. It asks once it has handled the last."""
+        if self._inbox.empty() and self._awaiting.pop("upload", None) is not None:
+            self._changed.set()
+        return await self._inbox.get()
 
     async def _send(self, message: Dict[str, Any]) -> None:
         kind = message["type"]
@@ -293,7 +320,13 @@ class _Connection:
                 del self._awaiting[key]
         for frame in frames:
             kind = frame["type"]
-            if kind == "live_redirect_mount":
+            if kind.startswith("upload_"):
+                # Not every one is answered: wait until all are handled.
+                self._awaiting["upload"] = now
+                if kind == "upload_frame":
+                    self._inbox.put_nowait({"type": "websocket.receive", "bytes": frame["data"]})
+                    continue
+            elif kind == "live_redirect_mount":
                 self._awaiting["mount"] = now
                 self._moving = True
             elif kind != "event":
@@ -392,7 +425,9 @@ class _Connection:
 
     @property
     def busy(self) -> bool:
-        return bool(self._awaiting or self._batches)
+        # Of a view that handles its events side by side: turns still to run.
+        lane = getattr(self._consumer, "_lane", None)
+        return bool(self._awaiting or self._batches or (lane is not None and lane.busy()))
 
     def close(self) -> None:
         """Disconnect as a closed browser tab does: the view's cleanup runs."""
@@ -810,6 +845,10 @@ class _App:
         kind = frame.get("type")
         if kind == "navigate":
             return self._navigate(frame, connection, tell)
+        if kind == "upload_frame":
+            data = _upload_chunk(frame)
+            if data is not None:
+                return {"type": kind, "data": data}
         moving = kind == "live_redirect_mount" and connection.next_page is not None
         if not (moving or kind in _ALLOWED_FRAMES) or frame.get("target_id") is not None:
             # Refused as the consumer refuses a message, not by failing the call:

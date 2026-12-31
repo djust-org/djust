@@ -132,6 +132,22 @@ The sandbox lets the page load nothing by URL. djust brings what is needed:
 Only images, audio and video from your static files are given out, and only to
 a page whose view is open.
 
+## Uploads
+
+[Uploads](uploads.md) work as on a web page: `allow_upload()` with its limits,
+progress, previews and the upload hooks. The page sends a file as Base64 in tool
+calls of at most about 700 KB each, so it is slower than on your site and passes
+through the chat client. Keep `max_file_size` modest.
+
+- A server or proxy in front of the MCP server must accept requests of 1 MB.
+- With [several processes](#several-server-processes), uploads need the shared
+  channel layer. An upload that is running when its process stops fails, and the
+  page says so.
+- An upload does not resume after the page was closed.
+- A browser upload straight to a store (`uploadFilePresigned`) needs the store's
+  origin in `csp`, as `connectDomains`, and a store that accepts the origin
+  `null`.
+
 ## Links and navigation
 
 The page has no address bar, so djust keeps the view's URL on the server.
@@ -203,7 +219,7 @@ next call.
 Without a shared channel layer the view moves with every call that reaches
 another process. That gives the right result, but `mount()` runs each time, and
 background work that is running when the view moves is lost. Use Redis if your
-views start background work or show live updates.
+views start background work, take uploads or show live updates.
 
 If a process takes a call and stops before it answers, the call fails and the
 page mounts the view again from the start. djust does not repeat the call,
@@ -228,7 +244,6 @@ its CSS variables (`--color-text-primary` and others) are set there too.
 
 ## What does not work yet
 
-- **Uploads.**
 - **Web fonts.** The sandbox refuses them unless you allow their origin with
   `csp`. The page falls back to the next font in your `font-family`.
 - **List arguments.** Each tool argument must be a single value.

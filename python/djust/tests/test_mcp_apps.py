@@ -1,8 +1,10 @@
 """A LiveView served as an MCP App (``djust.mcp.apps``), over a real MCP client session."""
 
 import asyncio
+import base64
 import json
 import time
+import uuid
 from contextlib import asynccontextmanager
 
 import pytest
@@ -22,6 +24,7 @@ from djust.mcp import _app_assets, _app_sessions, apps  # noqa: E402
 from djust.mcp._sdk import load_sdk  # noqa: E402
 from djust.mcp.apps import add_live_view  # noqa: E402
 from djust.push import apush_to_view  # noqa: E402
+from djust.uploads import UploadMixin  # noqa: E402
 
 try:
     from mcp import Client  # version 2 of the mcp package
@@ -67,6 +70,25 @@ class CounterApp(LiveView):
 
     def disconnected(self):
         DISCONNECTED.append(self.who)
+
+
+class FilesApp(UploadMixin, LiveView):
+    template = """<div dj-root><p>{{ names }}</p><p>{{ clicks }}</p>
+      <input type="file" dj-upload="papers"></div>"""
+
+    names = state("")
+    clicks = state(0)
+
+    def mount(self, request, **kwargs):
+        self.allow_upload("papers", accept=".txt", max_file_size=200_000)
+
+    def handle_upload_finished(self, name, entry):
+        with entry.file as content:
+            self.names += "%s:%d " % (entry.client_name, len(content.read()))
+
+    @event_handler()
+    def click(self):
+        self.clicks += 1
 
 
 class ListApp(LiveView):
@@ -615,6 +637,100 @@ class TestNavigation:
         assert self._told(reply) == [{"do": "open", "url": "https://shop.example/accounts/login/"}]
         assert "navigate" not in json.dumps(reply["frames"])
         assert reply["closed"] == 1006
+
+
+class TestUploads:
+    REF = uuid.UUID(int=7)
+
+    def _register(self, size, name="a.txt"):
+        return json.dumps(
+            {
+                "type": "upload_register",
+                "upload_name": "papers",
+                "ref": str(self.REF),
+                "client_name": name,
+                "client_type": "text/plain",
+                "client_size": size,
+            }
+        )
+
+    @staticmethod
+    def _binary(data):
+        return json.dumps({"type": "upload_frame", "data": base64.b64encode(data).decode()})
+
+    def _chunk(self, index, data):
+        return self._binary(b"\x01" + self.REF.bytes + index.to_bytes(4, "big") + data)
+
+    def _end(self):
+        return self._binary(b"\x02" + self.REF.bytes)
+
+    @staticmethod
+    def _progress(reply):
+        return [f["status"] for f in reply["frames"] if f["type"] == "upload_progress"]
+
+    async def test_a_file_arrives_and_its_hook_renders(self):
+        async with _client(_server(FilesApp)) as client:
+            connection, _ = await _open(client)
+            one = await _socket(
+                client,
+                connection=connection,
+                frames=[self._register(120_000), self._chunk(0, b"x" * 60_000)],
+            )
+            assert "upload_registered" in [frame["type"] for frame in one["frames"]]
+            two = await _socket(
+                client, connection=connection, frames=[self._chunk(1, b"y" * 60_000), self._end()]
+            )
+        assert self._progress(two)[-1] == "complete"
+        assert "a.txt:120000" in " ".join(_texts(two))
+        # Nothing is left to wait for, also for frames that got no answer.
+        assert two["poll"] is None
+
+    async def test_a_chunk_without_an_answer_ends_its_call(self):
+        async with _client(_server(FilesApp)) as client:
+            connection, _ = await _open(client)
+            start = time.monotonic()
+            await _socket(client, connection=connection, frames=[self._register(100_000)])
+            reply = await _socket(client, connection=connection, frames=[self._chunk(0, b"x")])
+        assert reply["poll"] is None and time.monotonic() - start < 2
+
+    async def test_the_slot_s_rules_hold(self):
+        async with _client(_server(FilesApp)) as client:
+            connection, _ = await _open(client)
+            for size, name in ((10, "a.exe"), (300_000, "a.txt")):
+                reply = await _socket(
+                    client, connection=connection, frames=[self._register(size, name)]
+                )
+                assert "upload_registered" not in [frame["type"] for frame in reply["frames"]]
+                assert reply["frames"]
+
+    async def test_only_upload_frames_may_be_binary(self):
+        msgpack = pytest.importorskip("msgpack")
+        mount = msgpack.packb(
+            {"type": "mount", "view": "%s.MembersApp" % __name__, "protocol": PROTOCOL_VERSION}
+        )
+        async with _client(_server(FilesApp)) as client:
+            connection, _ = await _open(client)
+            frames = [self._binary(data) for data in (mount, b"\x01short", b"")]
+            frames.append('{"type": "upload_frame", "data": "no base64!"}')
+            frames.append('{"type": "upload_frame", "data": 5}')
+            reply = await _socket(client, connection=connection, frames=frames)
+        assert [f.get("code") for f in reply["frames"]] == ["mcp_app_unavailable"] * 5
+
+    async def test_an_upload_does_not_survive_a_move_but_the_page_hears_it(self):
+        async with _client(_server(FilesApp)) as one, _client(_server(FilesApp)) as two:
+            connection, _ = await _open(one)
+            await _socket(
+                one,
+                connection=connection,
+                frames=[self._register(120_000), self._chunk(0, b"x" * 60_000)],
+            )
+            reply = await _socket(
+                two, connection=connection, frames=[self._chunk(1, b"y" * 60_000), self._end()]
+            )
+            clicked = await _socket(two, connection=connection, frames=[_event("click", 1)])
+        assert self._progress(reply)[0] == "error"
+        assert "a.txt" not in json.dumps(reply["frames"])
+        assert "1" in _texts(clicked)
 
 
 class TestLiveUpdates:
