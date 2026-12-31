@@ -699,6 +699,16 @@ DIRECTIVES: List[Dict[str, Any]] = [
         "example": '<form dj-submit="save" dj-no-submit="enter">...</form>',
     },
     {
+        "name": "dj-offline-queue",
+        "category": "recovery",
+        "description": "Mark a LiveView root or control as participating in the "
+        "IndexedDB offline mutation queue (OfflineQueueMixin). While offline, "
+        "@offline_safe mutations are persisted locally and replayed FIFO on reconnect "
+        "with version conflict checks and optimistic rollback.",
+        "value": "(no value needed)",
+        "example": "<div dj-root dj-offline-queue>...</div>",
+    },
+    {
         "name": "dj-trigger-action",
         "category": "modifier",
         "description": "Native POST bridge: marks a form the server may submit natively (full "

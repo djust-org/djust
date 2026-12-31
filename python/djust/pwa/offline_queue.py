@@ -36,6 +36,7 @@ from collections import OrderedDict
 from enum import Enum
 from typing import Any, Callable, Dict, FrozenSet, Optional, Sequence, Tuple, TypeVar, Union
 
+from .._class_snapshot import namespace
 from .._exposure import ProviderContract
 from .._exposure_providers import provide_context
 from ..decorators import event_handler
@@ -151,6 +152,20 @@ class OfflineQueueMixin:
     offline_max_dedup: int = 256
 
     _djust_context_providers = (OFFLINE_QUEUE_PROVIDER,)
+    _djust_offline_safe_decorated: FrozenSet[str] = frozenset()
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        # Precompute decorated handler names at class-definition time so
+        # request-path calls never iterate ``cls.__dict__`` (PEP 703 / 3.14t).
+        found = set()
+        for base in cls.__mro__:
+            if base is object:
+                continue
+            for attr_name, attr_val in namespace(base).items():
+                if not attr_name.startswith("_") and is_offline_safe(attr_val):
+                    found.add(attr_name)
+        cls._djust_offline_safe_decorated = frozenset(found)
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -160,20 +175,12 @@ class OfflineQueueMixin:
 
     def get_offline_safe_events(self) -> FrozenSet[str]:
         """Return the set of handler names permitted for offline queueing and replay."""
-        allowed = {
+        explicit = {
             str(name)
             for name in (self.offline_safe_events or ())
             if isinstance(name, str) and name and not name.startswith("_")
         }
-        for cls in type(self).__mro__:
-            if cls is object:
-                continue
-            for attr_name, attr_val in cls.__dict__.items():
-                if attr_name.startswith("_"):
-                    continue
-                if is_offline_safe(attr_val):
-                    allowed.add(attr_name)
-        return frozenset(allowed)
+        return self._djust_offline_safe_decorated | frozenset(explicit)
 
     def get_offline_version(self) -> Any:
         """Return a JSON-serializable version token for optimistic conflict detection.

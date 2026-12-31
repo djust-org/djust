@@ -173,6 +173,7 @@ NON_EVENT_ATTRIBUTES = frozenset(
         "dj-paste-suppress",
         "dj-patch",
         "dj-patch-reload",
+        "dj-offline-queue",
         "dj-poll-interval",
         "dj-prefetch",
         "dj-remove",

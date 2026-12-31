@@ -12,7 +12,7 @@
         return { promise, resolve, reject };
     };
     const genId = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
-        ? crypto.randomUUID() : 'dj-mut-' + Date.now().toString(36) + '-' + (++seqFb).toString(36);
+        ? crypto.randomUUID() : 'mut-' + Date.now().toString(36) + '-' + (++seqFb).toString(36);
     const pageUrl = () => (typeof window !== 'undefined' && window.location)
         ? (window.location.pathname || '/') + (window.location.search || '') : '/';
     const isOffline = () => forceOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
