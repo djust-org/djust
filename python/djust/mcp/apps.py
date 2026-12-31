@@ -660,8 +660,10 @@ def _view_supports_push(view_class: type) -> bool:
             return True
     except ImportError:
         pass
+    from .._class_snapshot import namespace
+
     for cls in view_class.__mro__:
-        for attr in vars(cls).values():
+        for attr in namespace(cls).values():
             if getattr(attr, "_is_live_task", False):
                 return True
     return False
@@ -674,9 +676,11 @@ def _discover_agent_actions(
     """Discover ``@agent_action`` handlers on ``view_class`` (ADR-002 / ADR-005)."""
     if agent_actions is False:
         return {}
+    from .._class_snapshot import namespace
+
     found: Dict[str, AgentActionMeta] = {}
     for cls in reversed(view_class.__mro__):
-        for name, raw in vars(cls).items():
+        for name, raw in namespace(cls).items():
             if name.startswith("_"):
                 continue
             fn = raw
