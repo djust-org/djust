@@ -1,7 +1,7 @@
 """Randomized pages and edits for the incremental DOM shape (#4001).
 
 The client keeps each element's piece of the shape and combines the pieces
-(``domShape`` in ``12-vdom-patch.js``), so after an edit it rehashes only what
+(``domShape`` in ``12-vdom-patch.ts``), so after an edit it rehashes only what
 the edit touched. The value must stay byte-identical to the server's
 (:func:`djust._render_digest.dom_shape`), which hashes the whole text in one
 pass. ``tests/js/fixtures/dom_shape_random_4001.json`` holds seeded random

@@ -154,7 +154,7 @@ async def _sse(message_query: str = "", expect_error: bool = False) -> list[tupl
     _sse_sessions.pop(sid, None)
     stream = RequestFactory().get(
         "/djust/sse/%s/" % sid,
-        # The client's stream URL: the pathname plus the page query (03b-sse.js).
+        # The client's stream URL: the pathname plus the page query (03b-sse.ts).
         {"view": VIEW, "_djust_url": PATH, "_djust_tab": tab, "tenant": "other"},
         HTTP_ORIGIN=ORIGIN,
         HTTP_HOST="testserver",

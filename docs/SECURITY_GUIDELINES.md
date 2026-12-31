@@ -200,9 +200,9 @@ browser.
 The protections it described are applied by the client bundle itself, at the
 sinks rather than through a helper a caller must remember to use: prototype-
 pollution keys are refused where untrusted keys are actually written
-(`UNSAFE_KEYS` in `static/djust/src/00-namespace.js`, plus guards in
-`08-event-parsing.js`, `07-form-data.js`, `06-draft-manager.js` and
-`12-vdom-patch.js`), and DOM content arrives as VDOM patches rather than
+(`UNSAFE_KEYS` in `static/djust/src/00-namespace.ts`, plus guards in
+`08-event-parsing.ts`, `07-form-data.ts`, `06-draft-manager.ts` and
+`12-vdom-patch.ts`), and DOM content arrives as VDOM patches rather than
 `innerHTML` of a server string.
 
 If you are writing your own inline JS against untrusted input, use the

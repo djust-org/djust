@@ -1,20 +1,21 @@
 import { readScript } from './coverage-support/instrument.js';
 /**
- * Tests for navigation — URL state management (src/18-navigation.js)
+ * Tests for navigation — URL state management (src/18-navigation.ts)
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const clientCode = fs.readFileSync('./python/djust/static/djust/client.js', 'utf-8');
-const navSourceCode = readScript('./python/djust/static/djust/src/18-navigation.js');
-// #4125: 18-navigation.js reads the query through the bundle-wide
-// djustQueryParams() (00-namespace.js); load the real one.
-const namespaceSource = fs.readFileSync('./python/djust/static/djust/src/00-namespace.js', 'utf-8');
-const queryParamsStart = namespaceSource.indexOf('function djustQueryParams(');
-const queryParamsSource = namespaceSource.slice(
-    queryParamsStart, namespaceSource.indexOf('\n}\n', queryParamsStart) + 3,
+const navSourceCode = readScript('./python/djust/static/djust/src/18-navigation.ts');
+// #4125: 18-navigation.ts reads the query through the bundle-wide
+// djustQueryParams() (00b-core-constants.ts); load the real one.
+const constantsSource = readClientSource('./python/djust/static/djust/src/00b-core-constants.ts');
+const queryParamsStart = constantsSource.indexOf('function djustQueryParams(');
+const queryParamsSource = constantsSource.slice(
+    queryParamsStart, constantsSource.indexOf('\n}\n', queryParamsStart) + 3,
 );
 
 function createEnv(bodyHtml = '') {
@@ -56,7 +57,7 @@ function createEnv(bodyHtml = '') {
 }
 
 /**
- * Create a minimal JSDOM env that loads only 18-navigation.js (not the full bundle).
+ * Create a minimal JSDOM env that loads only 18-navigation.ts (not the full bundle).
  * This allows us to inject a mock liveViewWS before the script runs, so click
  * handler tests can exercise the actual URL-update branch without a real WS.
  */
@@ -93,20 +94,20 @@ function createNavSourceEnv(bodyHtml = '', liveViewWSMock = null, opts = {}) {
         window.djust._routeMap = opts.routeMap;
     }
 
-    // 18-navigation.js calls the free function isWSConnected() (defined in
-    // 02-response-handler.js in the full bundle) and window.djust.safeNavigationTarget
-    // (02b-safe-nav.js). When loading ONLY the nav source we must stub them, or
+    // 18-navigation.ts calls the free function isWSConnected() (defined in
+    // 02-response-handler.ts in the full bundle) and window.djust.safeNavigationTarget
+    // (02b-safe-nav.ts). When loading ONLY the nav source we must stub them, or
     // handleLiveRedirect throws a ReferenceError. Defaults model the bug scenario:
     // WS connected, a faithful-enough safeNavigationTarget.
     const wsConnected = opts.wsConnected !== undefined ? opts.wsConnected : true;
     window.__wsConnected = wsConnected;
     window.eval('function isWSConnected() { return !!window.__wsConnected; }');
-    // The bundle-wide page-container helper (03-websocket.js, #2632).
+    // The bundle-wide page-container helper (03-websocket.ts, #2632).
     window.eval('function findPageViewContainer() { return document.querySelector("[dj-view]:not([dj-sticky-root]):not([data-djust-embedded])"); }');
 
     // safeNavigationTarget spy: faithful-enough — accepts same-origin string
     // paths (returns them unchanged), rejects non-strings/cross-origin like the
-    // real guard (02b-safe-nav.js).
+    // real guard (02b-safe-nav.ts).
     const safeNav = vi.fn((value) => {
         if (typeof value !== 'string' || value.length === 0) return null;
         try {

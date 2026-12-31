@@ -182,3 +182,4 @@ same primitives to common shipping patterns:
 - [Build a real-time comment thread](../guides/tutorial-real-time-comments.md) — multi-user broadcast
 - [Build a multi-step form wizard](../guides/tutorial-multi-step-wizard.md) — stateful step cursor
 - [Build a typeahead with @server_function](../guides/tutorial-typeahead-server-function.md) — partial-page server RPC
+- [Show a LiveView inside an AI chat](../guides/tutorial-ai-chat.md) — a live page in Claude Desktop

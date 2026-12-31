@@ -1,5 +1,5 @@
 /**
- * Optimistic writes to browser-local state (55-local-bindings.js): a guess
+ * Optimistic writes to browser-local state (55-local-bindings.ts): a guess
  * lasts until its event is answered, then shows the server's declaration, or
  * goes back to the value before it when the event fails or gets no answer.
  */

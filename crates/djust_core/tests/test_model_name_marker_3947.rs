@@ -34,19 +34,19 @@ fn model_str_requires_model_name_variant() {
     assert_eq!(model(Value::String("User".into())).model_str(), None);
     assert_eq!(model(Value::SafeString("User".into())).model_str(), None);
     assert_eq!(
-        model(Value::ModelName("User".into())).model_str(),
+        model(Value::ModelName("User".into(), None)).model_str(),
         Some("bob")
     );
 }
 
 #[test]
 fn model_name_round_trips_msgpack() {
-    let back = msgpack_round_trip(&model(Value::ModelName("User".into())));
+    let back = msgpack_round_trip(&model(Value::ModelName("User".into(), None)));
     assert_eq!(back.model_str(), Some("bob"), "{back:?}");
     let Value::Object(o) = &back else {
         panic!("not a map: {back:?}")
     };
-    assert!(matches!(o.get("__model__"), Some(Value::ModelName(n)) if n == "User"));
+    assert!(matches!(o.get("__model__"), Some(Value::ModelName(n, _)) if n == "User"));
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn user_dict_with_model_name_tag_is_not_forged() {
 
 #[test]
 fn model_name_json_is_plain_string() {
-    let json = serde_json::to_string(&model(Value::ModelName("User".into()))).expect("json");
+    let json = serde_json::to_string(&model(Value::ModelName("User".into(), None))).expect("json");
     assert_eq!(
         json,
         r#"{"id":1,"pk":1,"__str__":"bob","__model__":"User"}"#

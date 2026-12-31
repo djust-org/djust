@@ -2,7 +2,7 @@
 
 One integer names the shape of the frames the server and the client exchange.
 The client bundle carries the same number as ``window.djust.PROTOCOL``
-(``static/djust/src/00-namespace.js``); a test parses the JS source and fails
+(``static/djust/src/00-namespace.ts``); a test parses the JS source and fails
 when the two differ.
 
 **Bump rule.** A change that an older client would misread (a removed or

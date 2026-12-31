@@ -56,7 +56,6 @@ class TestShippedPresetsAreWarningClean:
         + dark warning/info), matching the issue's table.
         """
         settings.DJUST_CONFIG = {"theme": {"preset": "default"}}
-        settings.DJUST_THEMING = {}
         warnings = check_preset_contrast(app_configs=None)
         assert warnings == [], (
             f"shipped preset 'default' still triggers W001: {[w.msg for w in warnings]}"
@@ -70,7 +69,6 @@ class TestShippedPresetsAreWarningClean:
         its own djust_theming.W001 contrast check"), locked per preset.
         """
         settings.DJUST_CONFIG = {"theme": {"preset": preset_name}}
-        settings.DJUST_THEMING = {}
         warnings = check_preset_contrast(app_configs=None)
         failing = [w.msg for w in warnings if preset_name in w.msg]
         assert failing == [], f"shipped preset {preset_name!r} still triggers W001: {failing}"
@@ -132,7 +130,6 @@ class TestCheckStaysArmedForCustomPresets:
     def test_custom_preset_with_bad_contrast_still_warns(self, settings, monkeypatch):
         """A user-authored preset (name not in A11Y_EXEMPTIONS) gets warned."""
         settings.DJUST_CONFIG = {"theme": {"preset": "user_bad_preset"}}
-        settings.DJUST_THEMING = {}
 
         from unittest.mock import patch
 
@@ -164,7 +161,6 @@ class TestCheckStaysArmedForCustomPresets:
         assert _ratio("stripe", "light", "muted_foreground", "muted") < 4.5
 
         settings.DJUST_CONFIG = {"theme": {"preset": "stripe"}}
-        settings.DJUST_THEMING = {}
         warnings = check_preset_contrast(app_configs=None)
         assert warnings == [], (
             "exempted stripe pair still warned — the exemption lookup in "

@@ -4,7 +4,7 @@
  *
  * The PWA CSS ({% djust_pwa_head %}, {% djust_offline_styles %}) is keyed on
  * body.djust-online / body.djust-offline, and nothing set those classes, so
- * `body:not(.djust-online)` always matched. src/52-offline-state.js now sets
+ * `body:not(.djust-online)` always matched. src/52-offline-state.ts now sets
  * them at startup from navigator.onLine and on the window online/offline
  * events.
  */

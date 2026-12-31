@@ -38,14 +38,15 @@ person may see; none of these views adds a permission of its own.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import functools
 import operator
-from typing import Any, Dict, Generic, Iterable, List, Mapping, Optional, Sequence, Tuple, Type
-from typing import TypeVar, Union
+from typing import Any, Callable, Dict, Generic, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Type, TypeVar, Union, cast
 from urllib.parse import urlencode, urlsplit
 
 from django import forms
-from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured
+from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured, PermissionDenied
 from django.core.paginator import Page, Paginator
 from django.db import models
 from django.shortcuts import resolve_url
@@ -55,16 +56,18 @@ from . import _form_data_bounds
 from ._exposure import ProviderContract
 from ._exposure_providers import provide_context_items
 from ._params_form import _bindable, _cleaned_values, _error_messages, fallback_values
-from .decorators import event_handler
+from .decorators import event_handler, state
 from .forms import FormMixin, ModelFormMixin, SingleObjectMixin, configured_queryset
 from .live_view import LiveView
 
 __all__ = [
+    "BulkAction",
     "LiveCreateView",
     "LiveDetailView",
     "LiveFormView",
     "LiveListView",
     "LiveUpdateView",
+    "bulk_action",
 ]
 
 _ModelT = TypeVar("_ModelT", bound=models.Model)
@@ -76,6 +79,156 @@ _ALL_LABEL = "All"
 _MAX_SEARCH_LENGTH = 200
 #: Each word is one more condition on the query; words past this many are not used.
 _MAX_SEARCH_WORDS = 10
+#: Upper bound on simultaneous selected PKs kept in view state.
+_MAX_SELECTED_PKS = 500
+_VALID_MODAL_MODES = frozenset({"modal", "drawer"})
+
+
+@dataclass(frozen=True)
+class BulkAction:
+    """Declarative bulk action for :class:`LiveListView`.
+
+    ``handler`` is called with ``(view, queryset)`` (or ``(queryset,)`` when bound
+    as a method on the view) containing only records authorized for the current user
+    via ``get_queryset()`` and ``has_object_permission()``. Returning a string sets
+    the status feedback banner.
+    """
+
+    name: str
+    label: str
+    handler: Callable[..., Any]
+    confirm: Optional[str] = None
+    permission: Union[str, Sequence[str], None] = None
+
+
+def bulk_action(
+    *,
+    label: Optional[str] = None,
+    confirm: Optional[str] = None,
+    permission: Union[str, Sequence[str], None] = None,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Annotate a :class:`LiveListView` bulk-action method with display and auth metadata.
+
+    Example::
+
+        class ProjectList(LiveListView):
+            model = Project
+            actions = ["mark_done", "delete_selected"]
+
+            @bulk_action(label="Mark finished", permission="app.change_project")
+            def mark_done(self, queryset):
+                updated = queryset.update(status="done")
+                return f"Marked {updated} project(s) finished."
+    """
+
+    def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+        if label is not None:
+            fn.short_description = label  # type: ignore[attr-defined]
+        if confirm is not None:
+            fn.confirm = confirm  # type: ignore[attr-defined]
+        if permission is not None:
+            fn.permission = permission  # type: ignore[attr-defined]
+        return fn
+
+    return decorator
+
+
+def _normalize_form_post_data(form_class: Type[forms.BaseForm], params: Mapping[str, Any]) -> Any:
+    """Build Django-form-bindable data from event params for declared form fields only."""
+    data: Dict[str, Any] = {}
+    for name, field in form_class.base_fields.items():
+        if name not in params:
+            continue
+        raw = params[name]
+        if isinstance(field, forms.BooleanField):
+            if isinstance(raw, bool):
+                if raw:
+                    data[name] = "on"
+            elif isinstance(raw, str):
+                if raw.strip().lower() in ("true", "on", "1", "yes"):
+                    data[name] = "on"
+            elif raw:
+                data[name] = "on"
+        else:
+            data[name] = raw
+    return _bindable(data)
+
+
+def _form_field_descriptors(form: forms.BaseForm, *, prefix: str) -> List[Dict[str, Any]]:
+    """Plain, auto-escaped field descriptors for default generic templates (no mark_safe)."""
+    descriptors: List[Dict[str, Any]] = []
+    for name, field in form.fields.items():
+        bound = form[name]
+        value = bound.value()
+        widget = field.widget
+        is_checkbox = isinstance(field, forms.BooleanField) and not isinstance(
+            field, forms.NullBooleanField
+        )
+        is_textarea = isinstance(widget, forms.Textarea)
+        options: Optional[List[Dict[str, Any]]] = None
+        multiple = bool(getattr(widget, "allow_multiple_selected", False))
+        if not is_checkbox and hasattr(field, "choices"):
+            raw_chosen = (
+                value if isinstance(value, (list, tuple)) else ([] if value is None else [value])
+            )
+            chosen = {str(v) for v in raw_chosen}
+            options = [
+                {"value": str(opt_val), "label": str(opt_label), "selected": str(opt_val) in chosen}
+                for opt_val, opt_label in _flat(field.choices)
+            ]
+        input_type = getattr(widget, "input_type", None) or "text"
+        if isinstance(field, forms.DateField) and input_type == "text":
+            input_type = "date"
+        elif isinstance(field, forms.DateTimeField) and input_type == "text":
+            input_type = "datetime-local"
+        elif isinstance(field, forms.TimeField) and input_type == "text":
+            input_type = "time"
+        elif isinstance(field, (forms.IntegerField, forms.DecimalField, forms.FloatField)):
+            input_type = "number"
+        step = "any" if isinstance(field, (forms.DecimalField, forms.FloatField)) else ""
+        if isinstance(value, bool):
+            checked = value
+        elif isinstance(value, str):
+            checked = value.strip().lower() in ("true", "on", "1", "yes")
+        else:
+            checked = bool(value)
+        descriptors.append(
+            {
+                "name": name,
+                "id": "%s-%s" % (prefix, name),
+                "label": str(bound.label or capfirst(name.replace("_", " "))),
+                "required": bool(field.required),
+                "help_text": str(field.help_text or ""),
+                "errors": [str(err) for err in bound.errors],
+                "is_checkbox": is_checkbox,
+                "is_textarea": is_textarea,
+                "is_select": options is not None,
+                "multiple": multiple,
+                "options": options,
+                "input_type": input_type,
+                "step": step,
+                "checked": checked,
+                "value": "" if value is None else str(value),
+            }
+        )
+    return descriptors
+
+
+def _check_modal_or_editable_field(
+    view: Any, option: str, model: Type[models.Model], name: str
+) -> None:
+    """Validate that ``name`` is a concrete, editable, non-sensitive field on ``model``."""
+    if "__" in name:
+        raise ImproperlyConfigured(
+            "%s.%s names %r, a related lookup; only direct model fields can be edited."
+            % (type(view).__name__, option, name)
+        )
+    hops = _check_declared(view, option, model, name, column=True)
+    field = hops[-1][1]
+    if not getattr(field, "editable", True) or getattr(field, "primary_key", False):
+        raise ImproperlyConfigured(
+            "%s.%s names %r, which is not an editable field." % (type(view).__name__, option, name)
+        )
 
 
 # -- reading declared field names ------------------------------------------------------
@@ -338,21 +491,67 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
     #: The "add" link: a URL name or path.
     create_url: Optional[str] = None
 
+    #: Declarative bulk actions: method names, :class:`BulkAction` instances, or callables
+    #: accepting ``(view, queryset)``. Each selected record is authorized through
+    #: ``get_queryset()`` and ``has_object_permission()`` before the action runs.
+    actions: Sequence[Union[str, BulkAction, Callable[..., Any]]] = ()
+    #: Columns in ``list_display`` that can be edited inline per row.
+    list_editable: Sequence[str] = ()
+    #: Fields for an in-page create/update modal or drawer triggered from this list.
+    modal_fields: Optional[Sequence[str]] = None
+    #: Optional custom ``ModelForm`` for the create/update modal/drawer.
+    modal_form_class: Optional[Type[forms.ModelForm]] = None
+    #: Presentation of the in-page create/update dialog: ``"modal"`` or ``"drawer"``.
+    modal_mode: str = "modal"
+    #: URL parameter syncing modal/drawer state (``?modal=new`` or ``?modal=edit:<pk>``).
+    modal_param: str = "modal"
+    #: Labels and messages for the modal/drawer form.
+    modal_submit_label: str = "Save"
+    modal_create_message: str = "Created."
+    modal_update_message: str = "Saved."
+
     #: The URL's parameter names.
     search_param = "q"
     sort_param = "sort"
     page_param = "page"
+
+    #: Explicit state for bulk selection and active inline row editing.
+    #: Uses default (in-memory) persistence so subclasses inherit cleanly under ADR-038;
+    #: stateless HTTP fallback carries ``selected`` and ``pk`` via rendered DOM attributes.
+    selected_pks: Any = state(default_factory=list)
+    editing_pk: Any = state("")
+
+    _generic_feedback: Optional[str]
+    _generic_action_error: Optional[str]
+    _generic_inline_data: Any
+    _generic_inline_errors: Any
+    _generic_modal_data: Any
+    _generic_modal_errors: Any
+    _generic_modal_object: Any
 
     _djust_generic_keys = frozenset({"ui", "object_list", "page_obj", "is_paginated"})
     _djust_injects_context = _djust_generic_keys
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        for option in ("list_display", "search_fields", "filter_fields", "sort_fields"):
+        for option in (
+            "list_display",
+            "search_fields",
+            "filter_fields",
+            "sort_fields",
+            "actions",
+            "list_editable",
+            "modal_fields",
+        ):
             if isinstance(getattr(cls, option), str):
                 raise ImproperlyConfigured(
                     "%s.%s must be a list of names, not a string." % (cls.__name__, option)
                 )
+        if cls.modal_mode not in _VALID_MODAL_MODES:
+            raise ImproperlyConfigured(
+                "%s.modal_mode must be 'modal' or 'drawer', got %r."
+                % (cls.__name__, cls.modal_mode)
+            )
         if getattr(cls, "params_form", None) is not None:
             raise ImproperlyConfigured(
                 "%s: LiveListView reads the URL itself. Declare extra filters with "
@@ -424,6 +623,10 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
             # Back, Forward or a link changed the search. The browser keeps the text of the box
             # that has the focus, so the box is replaced (see ``_search_context``).
             self._generic_search_box = getattr(self, "_generic_search_box", 0) + 1
+        if (given.get(self.modal_param) or "") != (self._params().get(self.modal_param) or ""):
+            # URL navigated into, out of, or between modal targets: drop stale draft/errors.
+            self._generic_modal_data = None
+            self._generic_modal_errors = None
         self._generic_params: Dict[str, Any] = given
         try:
             self._generic_path = urlsplit(uri).path if isinstance(uri, str) else ""
@@ -441,17 +644,15 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
             doseq=True,
         )
 
-    def _patch(self, changes: Mapping[str, Any], *, replace: bool = False) -> None:
+    def _patch(
+        self, changes: Mapping[str, Any], *, replace: bool = False, reset_page: bool = True
+    ) -> None:
         """Move the list, and the browser's URL, to the current parameters plus ``changes``."""
-        params = {
-            name: value
-            for name, value in {
-                **self._params(),
-                self.page_param: None,
-                **_encodable(changes),
-            }.items()
-            if value not in (None, "", [])
-        }
+        merged: Dict[str, Any] = {**self._params()}
+        if reset_page:
+            merged[self.page_param] = None
+        merged.update(_encodable(changes))
+        params = {name: value for name, value in merged.items() if value not in (None, "", [])}
         self._generic_params = params
         if any(isinstance(value, (list, tuple)) for value in params.values()):
             # ``live_patch(params=...)`` writes one value per name; a repeated name goes in the path.
@@ -475,8 +676,429 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
     def apply_filters(self, **params: Any) -> None:
         """Apply a submitted search and filter form (``dj-submit="apply_filters"``)."""
         names = {self.search_param, *self._url_form({}).fields}
-        names -= {self.page_param, self.sort_param}
+        names -= {self.page_param, self.sort_param, self.modal_param}
         self._patch({name: value for name, value in params.items() if name in names})
+
+    # -- bulk selection & actions (#4522) ----------------------------------------------
+
+    def _resolved_actions(self) -> List[BulkAction]:
+        """Normalize declared ``actions`` into :class:`BulkAction` descriptors."""
+        resolved: List[BulkAction] = []
+        seen: set[str] = set()
+        for entry in self.actions:
+            if isinstance(entry, BulkAction):
+                act = entry
+            elif isinstance(entry, str):
+                fn = getattr(self, entry, None)
+                if not callable(fn):
+                    raise ImproperlyConfigured(
+                        "%s.actions names %r, which is not a method on %s."
+                        % (type(self).__name__, entry, type(self).__name__)
+                    )
+                act = BulkAction(
+                    name=entry,
+                    label=str(
+                        getattr(fn, "short_description", None) or capfirst(entry.replace("_", " "))
+                    ),
+                    handler=fn,
+                    confirm=getattr(fn, "confirm", None),
+                    permission=getattr(fn, "permission", None),
+                )
+            elif callable(entry):
+                name = getattr(entry, "__name__", "") or ""
+                if not name:
+                    raise ImproperlyConfigured(
+                        "%s.actions callable %r has no __name__; wrap it in BulkAction."
+                        % (type(self).__name__, entry)
+                    )
+                act = BulkAction(
+                    name=name,
+                    label=str(
+                        getattr(entry, "short_description", None)
+                        or capfirst(name.replace("_", " "))
+                    ),
+                    handler=entry,
+                    confirm=getattr(entry, "confirm", None),
+                    permission=getattr(entry, "permission", None),
+                )
+            else:
+                raise ImproperlyConfigured(
+                    "%s.actions entries must be method names, BulkAction, or callables; got %r."
+                    % (type(self).__name__, entry)
+                )
+            if act.name in seen:
+                raise ImproperlyConfigured(
+                    "%s.actions declares duplicate action %r." % (type(self).__name__, act.name)
+                )
+            seen.add(act.name)
+            resolved.append(act)
+        return resolved
+
+    def _action_allowed_for_user(self, action: BulkAction) -> bool:
+        """Check action-level ``permission`` (if declared) against ``self.request.user``."""
+        perm = action.permission
+        if not perm:
+            return True
+        request = getattr(self, "request", None)
+        user = getattr(request, "user", None)
+        if user is None:
+            return False
+        if isinstance(perm, str):
+            return bool(user.has_perm(perm))
+        return bool(user.has_perms(perm))
+
+    def authorize_bulk_object(self, action_name: str, obj: _ModelT) -> bool:
+        """Per-object authorization for bulk actions. Defaults to ``has_object_permission()``."""
+        return bool(self.has_object_permission(getattr(self, "request", None), obj))
+
+    def _current_page_pks(self) -> List[str]:
+        """String PKs of the rows currently visible on this page."""
+        _form, values, _errors = self._read_url()
+        rows = self._filtered_ordered_queryset(_form, values)
+        if self.paginate_by:
+            rows = (
+                Paginator(rows, self.paginate_by)
+                .get_page(values.get(self.page_param) or 1)
+                .object_list
+            )
+        return [str(obj.pk) for obj in rows]
+
+    def _seed_selection(self, selected: Any = "") -> List[str]:
+        """Current selected PKs: in-memory state first, falling back to ``selected`` CSV
+        carried through rendered DOM attributes on stateless HTTP fallback POSTs."""
+        current = list(
+            dict.fromkeys(str(p).strip() for p in (self.selected_pks or ()) if str(p).strip())
+        )
+        if current or not selected:
+            return current[:_MAX_SELECTED_PKS]
+        if isinstance(selected, (list, tuple)):
+            raw = [str(p).strip() for p in selected if str(p).strip()]
+        else:
+            raw = [part.strip() for part in str(selected).split(",") if part.strip()]
+        raw = list(dict.fromkeys(raw))[:_MAX_SELECTED_PKS]
+        if not raw:
+            return []
+        try:
+            valid = {
+                str(pk)
+                for pk in self.get_queryset().filter(pk__in=raw).values_list("pk", flat=True)
+            }
+        except (ValueError, TypeError):
+            return []
+        return [pk for pk in raw if pk in valid]
+
+    @event_handler
+    def toggle_select_row(self, pk: str = "", selected: str = "", **kwargs: Any) -> None:
+        """Toggle selection of one row's pk (only rows visible in ``get_queryset()``)."""
+        if not self.actions:
+            return
+        key = str(pk).strip()
+        if not key:
+            return
+        current = self._seed_selection(selected)
+        if key in current:
+            self.selected_pks = [p for p in current if p != key]
+            return
+        if len(current) >= _MAX_SELECTED_PKS:
+            self._generic_action_error = "Selection limit reached (%d records)." % _MAX_SELECTED_PKS
+            return
+        try:
+            exists = self.get_queryset().filter(pk=key).exists()
+        except (ValueError, TypeError):
+            exists = False
+        if exists:
+            self.selected_pks = [*current, key]
+
+    @event_handler
+    def toggle_select_all(self, selected: str = "", **kwargs: Any) -> None:
+        """Toggle selection of every row on the current page."""
+        if not self.actions:
+            return
+        page_pks = self._current_page_pks()
+        current = self._seed_selection(selected)
+        current_set = set(current)
+        if page_pks and all(pk in current_set for pk in page_pks):
+            page_set = set(page_pks)
+            self.selected_pks = [pk for pk in current if pk not in page_set]
+        else:
+            merged = list(current)
+            for pk in page_pks:
+                if pk not in current_set and len(merged) < _MAX_SELECTED_PKS:
+                    merged.append(pk)
+                    current_set.add(pk)
+            self.selected_pks = merged
+
+    @event_handler
+    def clear_selection(self, **kwargs: Any) -> None:
+        """Clear all selected rows."""
+        self.selected_pks = []
+
+    @event_handler
+    def run_bulk_action(self, action: str = "", selected: str = "", **kwargs: Any) -> None:
+        """Run a declared bulk action against authorized selected records."""
+        if not self.actions:
+            return
+        self._generic_feedback = None
+        self._generic_action_error = None
+        by_name = {act.name: act for act in self._resolved_actions()}
+        chosen = by_name.get(str(action).strip())
+        if chosen is None:
+            self._generic_action_error = "Unknown bulk action."
+            return
+        if not self._action_allowed_for_user(chosen):
+            raise PermissionDenied("You do not have permission to run %s." % chosen.label)
+        raw_pks = self._seed_selection(selected)
+        if not raw_pks:
+            self._generic_action_error = "Select at least one record first."
+            return
+
+        base_qs = self.get_queryset()
+        try:
+            candidates = list(base_qs.filter(pk__in=raw_pks))
+        except (ValueError, TypeError):
+            candidates = []
+        if not candidates:
+            self.selected_pks = []
+            self._generic_action_error = "No matching records found."
+            return
+
+        authorized_pks: List[Any] = []
+        denied_count = 0
+        for obj in candidates:
+            if self.authorize_bulk_object(chosen.name, obj):
+                authorized_pks.append(obj.pk)
+            else:
+                denied_count += 1
+
+        if not authorized_pks:
+            raise PermissionDenied("Permission denied for the selected records.")
+
+        authorized_qs = base_qs.filter(pk__in=authorized_pks)
+        handler = chosen.handler
+        if getattr(handler, "__self__", None) is self:
+            result = handler(authorized_qs)
+        else:
+            result = handler(self, authorized_qs)
+
+        self.selected_pks = []
+        message = (
+            str(result)
+            if isinstance(result, str) and result
+            else "%s completed on %d record%s."
+            % (chosen.label, len(authorized_pks), "" if len(authorized_pks) == 1 else "s")
+        )
+        if denied_count:
+            message = "%s (%d skipped: permission denied)" % (message, denied_count)
+        self._generic_feedback = message
+
+    # -- inline row editing (#4522) ----------------------------------------------------
+
+    def _validated_list_editable(self, model: Type[models.Model]) -> List[str]:
+        """Validate ``list_editable`` against ``list_display`` and sensitive fields."""
+        if not self.list_editable:
+            return []
+        columns = set(self._columns())
+        editable = list(self.list_editable)
+        for name in editable:
+            _check_modal_or_editable_field(self, "list_editable", model, name)
+            if columns and name not in columns:
+                raise ImproperlyConfigured(
+                    "%s.list_editable names %r, which is not in list_display."
+                    % (type(self).__name__, name)
+                )
+        return editable
+
+    def get_inline_form_class(self) -> Any:
+        """The ``ModelForm`` used for inline row editing. Override to customize widgets."""
+        model = self.get_queryset().model
+        editable = self._validated_list_editable(model)
+        if not editable:
+            raise ImproperlyConfigured("%s has no list_editable fields." % type(self).__name__)
+        return _model_form(model, tuple(editable))
+
+    def save_inline_row(self, form: forms.ModelForm) -> _ModelT:
+        """Persist a valid inline row form. Override to stamp fields or run domain logic."""
+        return form.save()  # type: ignore[no-any-return]
+
+    def _get_authorized_row(self, pk: Any) -> _ModelT:
+        """Fetch one row from ``get_queryset()`` and enforce ``has_object_permission()``."""
+        key = str(pk).strip()
+        if not key:
+            raise PermissionDenied("Record not accessible.")
+        try:
+            obj = self.get_queryset().filter(pk=key).first()
+        except (ValueError, TypeError):
+            obj = None
+        if obj is None or not self.has_object_permission(getattr(self, "request", None), obj):
+            raise PermissionDenied("Record not accessible.")
+        return cast(_ModelT, obj)
+
+    @event_handler
+    def start_inline_edit(self, pk: str = "", **kwargs: Any) -> None:
+        """Put the row with ``pk`` into inline edit mode."""
+        if not self.list_editable:
+            return
+        obj = self._get_authorized_row(pk)
+        self.editing_pk = str(obj.pk)
+        self._generic_inline_data = None
+        self._generic_inline_errors = None
+        self._generic_feedback = None
+        self._generic_action_error = None
+
+    @event_handler
+    def cancel_inline_edit(self, **kwargs: Any) -> None:
+        """Leave inline edit mode without saving."""
+        self.editing_pk = ""
+        self._generic_inline_data = None
+        self._generic_inline_errors = None
+
+    @event_handler
+    def save_inline_edit(self, pk: str = "", **params: Any) -> None:
+        """Validate and save inline edits for the targeted row."""
+        if not self.list_editable:
+            return
+        target_pk = str(pk).strip() or str(self.editing_pk or "").strip()
+        obj = self._get_authorized_row(target_pk)
+        form_class = self.get_inline_form_class()
+        bound_data = _normalize_form_post_data(form_class, params)
+        form = form_class(data=bound_data, instance=obj)
+        if form.is_valid():
+            self.save_inline_row(form)
+            self.editing_pk = ""
+            self._generic_inline_data = None
+            self._generic_inline_errors = None
+            self._generic_feedback = "Saved."
+            self._generic_action_error = None
+        else:
+            self.editing_pk = str(obj.pk)
+            self._generic_inline_data = bound_data
+            self._generic_inline_errors = form.errors
+
+    # -- modal / drawer create & update (#4522) ----------------------------------------
+
+    def _modal_enabled(self) -> bool:
+        return bool(self.modal_form_class is not None or self.modal_fields)
+
+    def _validate_modal_config(self, model: Type[models.Model]) -> None:
+        if not self._modal_enabled():
+            return
+        if self.modal_form_class is not None:
+            for name in self.modal_form_class.base_fields:
+                try:
+                    _check_declared(self, "modal_form_class", model, name, column=False)
+                except ImproperlyConfigured as exc:
+                    if "sensitive" in str(exc):
+                        raise
+        elif self.modal_fields:
+            for name in self.modal_fields:
+                _check_modal_or_editable_field(self, "modal_fields", model, name)
+
+    def get_modal_form_class(self, mode: str) -> Any:
+        """The ``ModelForm`` for the create/update modal or drawer (``mode`` is 'create'|'update')."""
+        if self.modal_form_class is not None:
+            return self.modal_form_class
+        model = self.get_queryset().model
+        if not self.modal_fields:
+            raise ImproperlyConfigured(
+                "%s needs modal_form_class or modal_fields." % type(self).__name__
+            )
+        self._validate_modal_config(model)
+        return _model_form(model, tuple(self.modal_fields))
+
+    def get_modal_title(self, mode: str, obj: Optional[_ModelT] = None) -> str:
+        """Heading shown in the modal or drawer."""
+        model = self.get_queryset().model
+        verb = "New" if mode == "create" else "Edit"
+        return "%s %s" % (verb, model._meta.verbose_name)
+
+    def can_create_modal(self) -> bool:
+        """Hook controlling whether the current user may create records via the modal/drawer."""
+        return True
+
+    def modal_form_valid(self, form: forms.ModelForm, *, mode: str) -> _ModelT:
+        """Save a valid modal/drawer form. Override to stamp fields (e.g. ``owner``) before save."""
+        return form.save()  # type: ignore[no-any-return]
+
+    def _parse_modal_param(self) -> Tuple[Optional[str], Optional[str]]:
+        """Parse ``?modal=new`` or ``?modal=edit:<pk>`` from the current URL params."""
+        if not self._modal_enabled():
+            return None, None
+        raw = self._params().get(self.modal_param)
+        if not isinstance(raw, str) or not raw:
+            return None, None
+        if raw == "new":
+            return "create", None
+        if raw.startswith("edit:") and len(raw) > 5:
+            return "update", raw[5:]
+        return "invalid", raw
+
+    @event_handler
+    def open_create_modal(self, **kwargs: Any) -> None:
+        """Open the create modal/drawer and sync ``?modal=new`` into the URL."""
+        if not self._modal_enabled():
+            return
+        if not self.can_create_modal():
+            raise PermissionDenied("Creation is not permitted.")
+        self._generic_modal_data = None
+        self._generic_modal_errors = None
+        self._generic_feedback = None
+        self._generic_action_error = None
+        self._patch({self.modal_param: "new"}, reset_page=False)
+
+    @event_handler
+    def open_edit_modal(self, pk: str = "", **kwargs: Any) -> None:
+        """Open the edit modal/drawer for ``pk`` and sync ``?modal=edit:<pk>`` into the URL."""
+        if not self._modal_enabled():
+            return
+        obj = self._get_authorized_row(pk)
+        self._generic_modal_data = None
+        self._generic_modal_errors = None
+        self._generic_feedback = None
+        self._generic_action_error = None
+        self._patch({self.modal_param: "edit:%s" % obj.pk}, reset_page=False)
+
+    @event_handler
+    def close_modal(self, **kwargs: Any) -> None:
+        """Close the modal/drawer and remove ``modal_param`` from the URL."""
+        self._generic_modal_data = None
+        self._generic_modal_errors = None
+        if self._params().get(self.modal_param):
+            self._patch({self.modal_param: None}, reset_page=False)
+
+    @event_handler
+    def submit_modal(self, **params: Any) -> None:
+        """Validate and save the active create/update modal/drawer form."""
+        if not self._modal_enabled():
+            return
+        mode, target_pk = self._parse_modal_param()
+        if mode == "create":
+            if not self.can_create_modal():
+                raise PermissionDenied("Creation is not permitted.")
+            obj: Optional[_ModelT] = None
+        elif mode == "update" and target_pk is not None:
+            obj = self._get_authorized_row(target_pk)
+        else:
+            self._generic_action_error = "No active form to submit."
+            return
+
+        form_class = self.get_modal_form_class(mode)
+        bound_data = _normalize_form_post_data(form_class, params)
+        form = form_class(data=bound_data, instance=obj)
+        if form.is_valid():
+            saved = self.modal_form_valid(form, mode=mode)
+            self._generic_modal_object = saved
+            self._generic_modal_data = None
+            self._generic_modal_errors = None
+            self._generic_action_error = None
+            self._generic_feedback = (
+                str(self.modal_create_message)
+                if mode == "create"
+                else str(self.modal_update_message)
+            )
+            self._patch({self.modal_param: None}, reset_page=False)
+        else:
+            self._generic_modal_data = bound_data
+            self._generic_modal_errors = form.errors
 
     # -- the declared parameters -------------------------------------------------------
 
@@ -572,11 +1194,18 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
                 required=False,
                 initial="",
             )
+        if self._modal_enabled():
+            if self.modal_param in own:
+                raise ImproperlyConfigured(
+                    "%s.modal_param (%r) collides with another URL parameter."
+                    % (type(self).__name__, self.modal_param)
+                )
+            own[self.modal_param] = forms.CharField(max_length=100, required=False, initial="")
         for name, field in own.items():
             if name in form.fields:
                 raise ImproperlyConfigured(
                     "%s has a filter named %r, which is also the URL's own parameter. Rename "
-                    "the parameter with search_param, sort_param or page_param."
+                    "the parameter with search_param, sort_param, page_param or modal_param."
                     % (type(self).__name__, name)
                 )
             form.fields[name] = field
@@ -606,6 +1235,73 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
             ordering = (*ordering, "pk")
         return queryset.order_by(*ordering)
 
+    def _filtered_ordered_queryset(
+        self, form: forms.Form, values: Mapping[str, Any]
+    ) -> "models.QuerySet[_ModelT]":
+        """Apply declared filters, search, and ordering to ``get_queryset()``."""
+        rows = self.get_queryset()
+        filters = {}
+        for name in self._filter_names():
+            value = values.get(name)
+            unset = value in form.fields[name].empty_values or (
+                isinstance(value, models.QuerySet) and not value
+            )
+            if isinstance(form.fields[name], forms.BooleanField):
+                unset = not value  # an unticked box filters nothing
+            if not unset:
+                filters[name] = value
+        rows = self.filter_queryset(rows, filters)
+        query = values.get(self.search_param) or ""
+        if query:
+            rows = self.search_queryset(rows, query)
+        sort = values.get(self.sort_param) or ""
+        return self._ordered(rows, sort)
+
+    def _modal_context(
+        self, model: Type[models.Model], errors: Dict[str, List[str]]
+    ) -> Dict[str, Any]:
+        """Build the render-only modal/drawer descriptor for ``ui.modal``."""
+        if not self._modal_enabled():
+            return {"open": False}
+        self._validate_modal_config(model)
+        mode, target_pk = self._parse_modal_param()
+        if mode is None:
+            return {"open": False}
+        if mode == "invalid":
+            errors.setdefault(self.modal_param, []).append("Invalid modal target.")
+            return {"open": False}
+        obj: Optional[_ModelT] = None
+        if mode == "create":
+            if not self.can_create_modal():
+                errors.setdefault(self.modal_param, []).append("Creation is not permitted.")
+                return {"open": False}
+        elif mode == "update" and target_pk is not None:
+            try:
+                obj = self.get_queryset().filter(pk=target_pk).first()
+            except (ValueError, TypeError):
+                obj = None
+            if obj is None or not self.has_object_permission(getattr(self, "request", None), obj):
+                errors.setdefault(self.modal_param, []).append("Record is not available.")
+                return {"open": False}
+
+        form_class = self.get_modal_form_class(mode)
+        draft = getattr(self, "_generic_modal_data", None)
+        if draft is not None:
+            form = form_class(data=draft, instance=obj)
+            # Trigger validation so bound.errors & non_field_errors are populated.
+            form.is_valid()
+        else:
+            form = form_class(instance=obj)
+        return {
+            "open": True,
+            "mode": mode,
+            "pk": str(obj.pk) if obj is not None else "",
+            "title": self.get_modal_title(mode, obj),
+            "submit_label": str(self.modal_submit_label),
+            "fields": _form_field_descriptors(form, prefix="dj-generic-modal"),
+            "non_field_errors": [str(err) for err in form.non_field_errors()],
+        }
+
     def _generic_context(self) -> Dict[str, Any]:
         form, values, errors = self._read_url()
         rows = self.get_queryset()
@@ -631,10 +1327,89 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
         if relations and not rows.query.deferred_loading[0]:
             rows = rows.select_related(*relations)
 
+        editable_fields = self._validated_list_editable(rows.model)
+        editable_set = set(editable_fields)
+        actions = self._resolved_actions() if self.actions else []
+        visible_actions = [
+            {
+                "name": act.name,
+                "label": act.label,
+                "confirm": act.confirm,
+            }
+            for act in actions
+            if self._action_allowed_for_user(act)
+        ]
+        selected_list = list(
+            dict.fromkeys(str(p).strip() for p in (self.selected_pks or ()) if str(p).strip())
+        )[:_MAX_SELECTED_PKS]
+        selected_set = set(selected_list)
+        editing_pk = str(self.editing_pk or "") if editable_fields else ""
+        modal_enabled = self._modal_enabled()
+        modal_ctx = self._modal_context(rows.model, errors)
+
         page: Optional[Page] = None
         if self.paginate_by:
             page = Paginator(rows, self.paginate_by).get_page(values.get(self.page_param) or 1)
             rows = page.object_list
+
+        row_list = list(rows) if columns else []
+        inline_field_map: Dict[str, Dict[str, Any]] = {}
+        inline_non_field_errors: List[str] = []
+        active_editing_found = False
+        if editing_pk and editable_fields:
+            for obj in row_list:
+                if str(obj.pk) == editing_pk:
+                    active_editing_found = True
+                    inline_form_cls = self.get_inline_form_class()
+                    inline_draft = getattr(self, "_generic_inline_data", None)
+                    if inline_draft is not None:
+                        inline_form = inline_form_cls(data=inline_draft, instance=obj)
+                        inline_form.is_valid()
+                    else:
+                        inline_form = inline_form_cls(instance=obj)
+                    inline_field_map = {
+                        desc["name"]: desc
+                        for desc in _form_field_descriptors(
+                            inline_form, prefix="dj-generic-inline-%s" % editing_pk
+                        )
+                    }
+                    inline_non_field_errors = [str(err) for err in inline_form.non_field_errors()]
+                    break
+
+        rendered_rows: List[Dict[str, Any]] = []
+        for obj in row_list:
+            pk_str = str(obj.pk)
+            is_editing = bool(active_editing_found and pk_str == editing_pk)
+            cells = [self.get_cell(obj, name) for name in columns]
+            cell_entries = [
+                {
+                    "name": name,
+                    "value": val,
+                    "editable": bool(is_editing and name in editable_set),
+                    "field": inline_field_map.get(name) if is_editing else None,
+                }
+                for name, val in zip(columns, cells)
+            ]
+            rendered_rows.append(
+                {
+                    "pk": pk_str,
+                    "url": self.get_object_url(obj),
+                    "cells": cells,
+                    "cell_entries": cell_entries,
+                    "selected": pk_str in selected_set,
+                    "is_editing": is_editing,
+                }
+            )
+
+        page_pks = [r["pk"] for r in rendered_rows]
+        all_page_selected = bool(page_pks and all(pk in selected_set for pk in page_pks))
+        error_list = [
+            {"name": name, "message": " ".join(messages)} for name, messages in errors.items()
+        ]
+        action_error = getattr(self, "_generic_action_error", None)
+        if action_error:
+            error_list.append({"name": "action", "message": str(action_error)})
+
         context: Dict[str, Any] = {
             "object_list": rows,
             "page_obj": self._page_context(page) if page is not None else None,
@@ -642,23 +1417,25 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
             "ui": {
                 **self.get_ui(),
                 "columns": self._column_context(rows.model, columns, sort),
-                "rows": [
-                    {
-                        "pk": str(obj.pk),
-                        "url": self.get_object_url(obj),
-                        "cells": [self.get_cell(obj, name) for name in columns],
-                    }
-                    for obj in (rows if columns else ())
-                ],
+                "rows": rendered_rows,
                 "search": self._search_context(query) if self.search_fields else None,
                 "sort": {"name": self.sort_param, "value": sort} if sort else None,
                 "filters": self._filter_context(form, errors),
                 "is_filtered": bool(query or filters),
                 "clear_url": getattr(self, "_generic_path", "") or "?",
-                "errors": [
-                    {"name": name, "message": " ".join(messages)}
-                    for name, messages in errors.items()
-                ],
+                "errors": error_list,
+                "feedback": getattr(self, "_generic_feedback", None),
+                "actions": visible_actions,
+                "selected_count": len(selected_set),
+                "selected_pks_csv": ",".join(selected_list),
+                "all_page_selected": all_page_selected,
+                "list_editable": editable_fields,
+                "editing_pk": editing_pk if active_editing_found else "",
+                "inline_non_field_errors": inline_non_field_errors,
+                "modal_enabled": modal_enabled,
+                "modal_mode": self.modal_mode,
+                "modal": modal_ctx,
+                "has_row_actions": bool(editable_fields or modal_enabled),
             },
         }
         if self.context_object_name:

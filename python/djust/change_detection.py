@@ -830,6 +830,7 @@ CHANGE_DETECTION_IGNORED: frozenset = frozenset(
         "view_is_async",
         "tick_every",
         "live_queries",
+        "live_queries_scope",
         "live_queries_interval",
         "shared_render",
         "_djust_shared_needs",
@@ -889,6 +890,8 @@ CHANGE_DETECTION_IGNORED: frozenset = frozenset(
         # and the turn counter ``run_turn`` bumps.
         "_djust_kept_snapshot",
         "_djust_turn_seq",
+        # The kept results of ``@cache`` handlers (``_handler_cache``).
+        "_djust_handler_results",
         # The handler's no-render request (#3246): consumed to False by
         # ``_resolve_skip_render``, so a first ``_skip_render`` left a key the
         # pre-handler snapshot lacked and read as a state change.

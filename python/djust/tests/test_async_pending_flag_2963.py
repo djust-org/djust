@@ -10,7 +10,7 @@ through one helper (2.0 removed the legacy attribute's readers), and the work's 
 view has no ``handle_async_result``.
 
 Client side: an existing frame field. ``async_pending: true`` keeps loading on
-(02-response-handler.js, 03-websocket.js noop arm, 03b-sse.js), pinned by
+(02-response-handler.ts, 03-websocket.ts noop arm, 03b-sse.ts), pinned by
 tests/js/loading-states.test.js and tests/js/sse.test.js.
 """
 

@@ -6,7 +6,7 @@
 > the [2.0 migration guide](../guides/migrating-to-2.0.md#python-names).
 >
 > `@debounce` and `@throttle` ARE implemented (#2656) — the client gate is
-> `static/djust/src/05-handler-rate-limit.js`, configured from the mount
+> `static/djust/src/05-handler-rate-limit.ts`, configured from the mount
 > frame's `handler_config`.
 
 
@@ -88,7 +88,7 @@ def raw_handler(self, value: str = ""):
 
 ## `@debounce`
 
-Debounce the handler on the client. The browser delays the SEND until `wait` seconds after the last event, so a burst of keystrokes reaches the server as one event carrying the last payload. When another control calls the same handler, the waiting event is sent first instead of being replaced. Implemented in `static/djust/src/05-handler-rate-limit.js`; the config rides the mount frame as `handler_config`.
+Debounce the handler on the client. The browser delays the SEND until `wait` seconds after the last event, so a burst of keystrokes reaches the server as one event carrying the last payload. When another control calls the same handler, the waiting event is sent first instead of being replaced. Implemented in `static/djust/src/05-handler-rate-limit.ts`; the config rides the mount frame as `handler_config`.
 
 ```python
 @event_handler()
@@ -153,7 +153,7 @@ def on_scroll(self, position: int = 0):
 
 ## `@cache`
 
-Cache handler responses client-side. The response is stored in the browser indexed by the specified key parameters.
+Reuse a handler's result for a repeated call. The server keeps the attributes the handler assigned, and a call with the same key parameters puts them back instead of running the handler. The page is then rendered and patched as after any event.
 
 ```python
 @event_handler()
@@ -164,8 +164,8 @@ def search(self, value: str = ""):
 
 **Parameters:**
 
-- `ttl` (`int`) — Cache lifetime in seconds. Default `60`.
-- `key_params` (`list[str] | None`) — Parameter names to use as cache key. Default `[]` (caches by handler name only).
+- `ttl` (`int`) — How long a result is reused, in seconds. Default `60`.
+- `key_params` (`list[str] | None`) — The parameters that tell two calls apart. Default: all of them.
 
 **Usage:**
 
@@ -173,9 +173,19 @@ def search(self, value: str = ""):
 @event_handler()
 @cache(ttl=300, key_params=["value"])
 def search(self, value: str = ""):
-    """Results for "laptop" are cached for 5 minutes."""
-    self.results = Product.objects.filter(name__icontains=value)[:20]
+    """Results for "laptop" are reused for 5 minutes."""
+    self.results = list(Product.objects.filter(name__icontains=value)[:20])
 ```
+
+The results belong to one mounted view (WebSocket or SSE): nothing is shared between users or tabs, and a navigation, reload or reconnect starts empty. At most 50 are kept per view. Over the HTTP fallback the handler runs every time.
+
+The handler runs again when the TTL is over, when an attribute it does not assign has changed since (it may have read it), or when the view wrote to the database.
+
+It runs every time when it does more than assign attributes: it writes to the database or the session, pushes an event, redirects, or starts background work. A counter in the handler (`self.runs += 1`) counts its runs: a repeated call leaves it alone. Do not use `@cache` on a handler whose result depends on state it changes itself, such as `self.page += 1` followed by a query for that page.
+
+A QuerySet may be queried again when the page is rendered, for example when the template reads a relation. Assign `list(...)` when the query is what you want to save.
+
+Changed in 2.0.0rc11: until then the browser kept the first answer's patches and applied them again without asking the server, which showed wrong rows once the page had changed.
 
 ---
 
@@ -408,12 +418,12 @@ Decorators compose — apply multiple to one handler:
 ```python
 @event_handler()   # registers the handler
 @debounce(0.5)     # wait for typing to stop
-@cache(ttl=60)     # return cached result if available
+@cache(ttl=60)     # reuse the result of a repeated call
 def search(self, value: str = ""):
     self.results = Product.objects.filter(name__icontains=value)
 ```
 
-`@debounce`, `@throttle` and `@cache` only record metadata that the client reads, so their order is not significant. `@background` is the only one that wraps the handler at runtime.
+`@debounce`, `@throttle` and `@cache` only record metadata (the client reads the first two, the server the third), so their order is not significant. `@background` is the only one that wraps the handler at runtime.
 
 ---
 

@@ -1,5 +1,5 @@
 /**
- * Tests for ``{% dj_activity %}`` client-side runtime (src/49-activity.js).
+ * Tests for ``{% dj_activity %}`` client-side runtime (src/49-activity.ts).
  *
  * Exercises:
  *   1. Initial DOM scan populates ``window.djust._activity._activities``
@@ -10,7 +10,7 @@
  *      so ancestor listeners (e.g. analytics on window) catch it.
  *   4. ``window.djust.activityVisible(name)`` reflects the current DOM
  *      state for known and unknown activity names.
- *   5. The event-handler gate in 11-event-handler.js drops events whose
+ *   5. The event-handler gate in 11-event-handler.ts drops events whose
  *      trigger sits inside a hidden (non-eager) activity wrapper — no
  *      WebSocket send is issued.
  */

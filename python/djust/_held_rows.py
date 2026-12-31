@@ -754,15 +754,21 @@ def _any_write_refreshes() -> bool:
 
 
 def _recorder(execute: Callable[..., Any], sql: Any, params: Any, many: Any, context: Any) -> Any:
+    from . import _shared_render
+
     writer = _writer.get()
     live = _live_queries.enabled()
-    if writer is None and not live:
+    shared_islands = _shared_render.has_island_offers()
+    if writer is None and not live and not shared_islands:
         return execute(sql, params, many, context)
     result = execute(sql, params, many, context)
     kind, tables = statement_tables(sql)
-    if live and kind == "write":
-        # Whoever wrote it, other pages may show it (``live_queries = True``).
-        _live_queries.note_write(context["connection"], sql, tables)
+    if kind == "write":
+        if live:
+            # Whoever wrote it, other pages may show it (``live_queries = True``).
+            _live_queries.note_write(context["connection"], sql, tables, params, many)
+        if shared_islands:
+            _shared_render.note_write(context["connection"], tables)
     view = writer.ref() if writer is not None else None
     if writer is None or view is None:
         return result
@@ -796,6 +802,9 @@ def _note_write(writer: _Writer, view: Any, tables: Optional[FrozenSet[str]]) ->
         return
     else:
         writer.noted.add(None)
+    from . import _shared_render
+
+    _shared_render.invalidate_tables(tables)
     mark_tree(view, tables)
 
 
@@ -1282,6 +1291,9 @@ def read_set(view: Any, rows: bool = True, *, islands: bool = True) -> Tuple[Fro
 
 
 def _mark(view: Any, tables: Optional[FrozenSet[str]]) -> None:
+    from ._handler_cache import forget
+
+    forget(view)  # its ``@cache`` results may hold the rows from before the write
     key = id(view)
     with _lock:
         _generation[0] += 1

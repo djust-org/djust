@@ -76,6 +76,7 @@ from . import _per_turn, _shared_render
 from ._protocol import PROTOCOL_VERSION
 from ._params_form import run_handle_params
 from ._view_hooks import call_async_result, call_hook
+from ._handler_cache import cached
 from ._held_rows import rows_written, writes_by
 from ._background_render import snapshot_delivers_nothing, sync_reports_render_needed
 
@@ -1536,7 +1537,7 @@ class Transport(Protocol):
         :meth:`next_client_version`, which arms recovery (``_next_version_armed``)
         because it stamps render-SEND frames (patch / html_update). The mount
         frame is client-checked too (the client sets ``clientVdomVersion =
-        data.version`` on mount, ``static/djust/src/03-websocket.js:382``), so the
+        data.version`` on mount, ``static/djust/src/03-websocket.ts:382``), so the
         version MUST come from the SAME monotonic per-connection source as
         ``event`` — just WITHOUT the recovery arm.
 
@@ -2072,6 +2073,8 @@ class WSConsumerTransport:
             # ADR-032 D4: ``scope == "component"`` marks a scoped patch so the
             # debug panel and ``benchmark_event`` can tell it from a page render.
             scope = frame.pop("_timing_scope", None)
+            fallback_reason = frame.pop("_timing_fallback_reason", None)
+            patch_bytes = frame.pop("_timing_patch_bytes", None)
             if _should_expose_timing():
                 if render_ms is not None:
                     frame["timing"] = {"render": render_ms}
@@ -2087,7 +2090,17 @@ class WSConsumerTransport:
             # matching the bespoke ``_attach_debug_payload(response, event_name, performance)``.
             attach = getattr(consumer, "_attach_debug_payload", None)
             if attach is not None:
-                attach(frame, event_name, performance)
+                try:
+                    attach(
+                        frame,
+                        event_name,
+                        performance,
+                        fallback_reason=fallback_reason,
+                        patch_bytes=patch_bytes,
+                        render_ms=render_ms,
+                    )
+                except TypeError:
+                    attach(frame, event_name, performance)
         except Exception:  # noqa: BLE001 — debug decoration must never break the event turn
             logger.debug("on_event_frame debug decoration failed", exc_info=True)
 
@@ -2654,13 +2667,41 @@ class SSESessionTransport:
         event_name: Optional[str],
         event_ref: Optional[int] = None,
     ) -> None:
-        """No-op for SSE (#1908).
+        """Attach the DEBUG ``_debug`` payload (with ``turn_timing``) on SSE frames (#4521).
 
-        The DEBUG event-render residuals (``_debug`` panel payload, top-level
-        ``timing`` / ``performance``, the ``_current_event_*`` consumer attrs) are a
-        WS debug-panel surface; the legacy SSE event path never carried them, so this
-        fold is a no-op on SSE — zero SSE behavior change."""
-        return None
+        PRODUCTION byte-identical: early-returns immediately when
+        ``debug_panel_enabled()`` is False (zero overhead when ``DEBUG=False``).
+        Best-effort: any failure is swallowed so debug decoration never breaks a turn.
+        """
+        render_ms = frame.pop("_timing_render_ms", None)
+        frame.pop("_timing_scope", None)
+        fallback_reason = frame.pop("_timing_fallback_reason", None)
+        patch_bytes = frame.pop("_timing_patch_bytes", None)
+        from .config import debug_panel_enabled
+
+        if not debug_panel_enabled() or view is None:
+            return
+        try:
+            from .observability.tracing import build_debug_turn_timing
+
+            debug_info = view.get_debug_update()
+            if event_name:
+                debug_info["_eventName"] = event_name
+            if "patches" in frame:
+                debug_info["patches"] = frame["patches"]
+            debug_info["turn_timing"] = build_debug_turn_timing(
+                view,
+                frame,
+                event_name=event_name,
+                transport="sse",
+                fallback_reason=fallback_reason,
+                patch_bytes=patch_bytes,
+                state_sizes=debug_info.get("state_sizes"),
+                render_ms_fallback=render_ms,
+            )
+            frame["_debug"] = debug_info
+        except Exception:  # noqa: BLE001 — debug decoration must never break the event turn
+            logger.debug("SSE on_event_frame debug decoration failed")
 
     @contextlib.asynccontextmanager
     async def event_context(
@@ -3366,8 +3407,7 @@ def _still_owned(root: Any, child: Any) -> bool:
 def _public_decorator_metadata(view_instance: Any) -> List[Tuple[str, Dict[str, Any]]]:
     """``(name, _djust_decorators)`` for every public decorated method.
 
-    The mount frame's ``cache_config`` and ``handler_config`` are read from
-    here. A class attribute that is a descriptor other than a function,
+    The mount frame's ``handler_config`` is read from here. A class attribute that is a descriptor other than a function,
     ``staticmethod`` or ``classmethod`` is not read: that would run a
     ``@property`` or bind a class-level component on the event loop. The
     framework's own ``changed_fields`` / ``is_dirty`` properties fingerprint
@@ -4462,26 +4502,13 @@ class ViewRuntime(RuntimeTurnPort):
             except Exception:  # noqa: BLE001 — an asset check must never break mount
                 logger.warning("dj-track-static check failed; no stale assets reported")
 
-        # Both configs read the same decorator scan: run it once per mount (#4299).
-        try:
-            decorator_metadata: Optional[List[Tuple[str, Dict[str, Any]]]] = (
-                _public_decorator_metadata(view_instance)
-            )
-        except Exception:  # noqa: BLE001 — each extractor rescans and drops its own config
-            decorator_metadata = None
-
-        # Optional cache_config (mirrors WS consumer)
-        cache_config = self._extract_cache_config(view_instance, decorator_metadata)
-        if cache_config:
-            mount_msg["cache_config"] = cache_config
-
         # handler_config (#2656) — @debounce / @throttle metadata for the
-        # client-side rate-limit gate in src/05-handler-rate-limit.js. Same
-        # transport as cache_config deliberately: the mount frame is
+        # client-side rate-limit gate in src/05-handler-rate-limit.ts. On the
+        # mount frame deliberately: it is
         # CSP-strict (no inline <script>) and survives the #1610 mount morph,
         # unlike the `window.handlerMetadata` script tag, which the client
         # now reads only as an HTTP-path fallback.
-        handler_config = self._extract_handler_config(view_instance, decorator_metadata)
+        handler_config = self._extract_handler_config(view_instance)
         if handler_config:
             mount_msg["handler_config"] = handler_config
 
@@ -4822,6 +4849,9 @@ class ViewRuntime(RuntimeTurnPort):
 
         coerced_params = validation.get("coerced_params", params)
         call_args, call_kwargs = validated_call_arguments(validation)
+
+        # A repeated ``@cache`` call puts the kept result back instead (#4501).
+        handler = cached(view, handler, call_args, call_kwargs)
 
         # Snapshot pre-handler assigns for change detection.
         from .websocket import _compute_changed_keys, _resolve_skip_render, _snapshot_assigns
@@ -5244,6 +5274,7 @@ class ViewRuntime(RuntimeTurnPort):
         call_args, call_kwargs = validated_call_arguments(validation)
 
         # --- handler invocation -------------------------------------------
+        handler = cached(target_view, handler, call_args, call_kwargs)
         pre_assigns = _snapshot_assigns(self.view_instance)
         _handler_start = time.perf_counter()
         try:
@@ -5554,6 +5585,7 @@ class ViewRuntime(RuntimeTurnPort):
 
         coerced_params = validation.get("coerced_params", params)
         call_args, call_kwargs = validated_call_arguments(validation)
+        handler = cached(target_view, handler, call_args, call_kwargs)
 
         _handler_start = time.perf_counter()
         try:
@@ -6485,30 +6517,6 @@ class ViewRuntime(RuntimeTurnPort):
 
         return own_route_kwargs(view_instance, page_url)
 
-    def _extract_cache_config(
-        self,
-        view_instance: Any,
-        metadata: Optional[List[Tuple[str, Dict[str, Any]]]] = None,
-    ) -> Optional[Dict[str, Any]]:
-        """Extract @cache decorator metadata from the view's handlers.
-
-        Sole live copy after the mount flip (#1919/#1920): the bespoke
-        ``LiveViewConsumer`` twin was removed as dead code in #1921.
-        ``metadata`` is a ``_public_decorator_metadata`` scan the caller
-        already ran (#4299); without it the view is scanned here.
-        """
-        try:
-            if metadata is None:
-                metadata = _public_decorator_metadata(view_instance)
-            cache_config: Dict[str, Any] = {}
-            for attr_name, decorators in metadata:
-                cache_info = decorators.get("cache")
-                if cache_info:
-                    cache_config[attr_name] = cache_info
-            return cache_config or None
-        except Exception:
-            return None
-
     #: Decorator keys the client rate-limit gate consumes (#2656). Kept
     #: narrow on purpose — the mount frame ships only what a client module
     #: actually reads, so a new metadata-only decorator cannot silently
@@ -6522,9 +6530,11 @@ class ViewRuntime(RuntimeTurnPort):
     ) -> Optional[Dict[str, Any]]:
         """Extract @debounce / @throttle metadata from the view's handlers.
 
-        Mirrors :meth:`_extract_cache_config`; ships on the mount frame as
+        Sole live copy after the mount flip (#1919/#1920). ``metadata`` is a
+        ``_public_decorator_metadata`` scan the caller already ran (#4299);
+        without it the view is scanned here. Ships on the mount frame as
         ``handler_config`` and is consumed by ``setHandlerConfig`` in
-        ``static/djust/src/05-handler-rate-limit.js`` (#2656).
+        ``static/djust/src/05-handler-rate-limit.ts`` (#2656).
         """
         try:
             if metadata is None:
@@ -7800,12 +7810,16 @@ class ViewRuntime(RuntimeTurnPort):
         if not await self._persist_explicit_children_after_event(view):
             return
 
-        def _send_event_frame(frame: Dict[str, Any]) -> Dict[str, Any]:
+        def _send_event_frame(
+            frame: Dict[str, Any],
+            *,
+            fallback_reason: Optional[str] = None,
+            patch_bytes: Optional[int] = None,
+        ) -> Dict[str, Any]:
             """Stamp the render duration + invoke the DEBUG ``on_event_frame`` fold
             (#1908) in-place, then return the frame for ``transport.send``. The
-            internal ``_timing_render_ms`` marker is ALWAYS popped before the frame
-            leaves this helper (the WS hook consumes it; SSE / partial test transports
-            have a no-op or no hook), so it can never leak onto the wire."""
+            internal ``_timing_*`` markers are ALWAYS popped before the frame
+            leaves this helper, so they can never leak onto the wire."""
             if snapshot_fields is not None:
                 frame.update(snapshot_fields)
             if async_batch is not None:
@@ -7817,6 +7831,8 @@ class ViewRuntime(RuntimeTurnPort):
                 event_ref=event_ref,
                 render_ms=_render_ms,
                 scope="component" if scoped is not None else None,
+                fallback_reason=fallback_reason,
+                patch_bytes=patch_bytes,
             )
 
         should_reset_form = getattr(view, "_should_reset_form", False)
@@ -7888,7 +7904,12 @@ class ViewRuntime(RuntimeTurnPort):
                     msg["async_pending"] = True
                 if event_ref is not None:
                     msg["ref"] = event_ref
-                await self._send_render_frame(_send_event_frame(msg))
+                _pbytes = (
+                    0
+                    if not patch_list
+                    else (len(patches.encode("utf-8")) if isinstance(patches, str) else None)
+                )
+                await self._send_render_frame(_send_event_frame(msg, patch_bytes=_pbytes))
             else:
                 # Compression fallback — send full HTML.
                 html_stripped = view._strip_comments_and_whitespace(html)
@@ -7922,7 +7943,9 @@ class ViewRuntime(RuntimeTurnPort):
                     msg["async_pending"] = True
                 if event_ref is not None:
                     msg["ref"] = event_ref
-                await self._send_render_frame(_send_event_frame(msg))
+                await self._send_render_frame(
+                    _send_event_frame(msg, fallback_reason="patch_compression", patch_bytes=0)
+                )
         else:
             # No VDOM diff available — send HTML directly.
             if html and hasattr(view, "_strip_comments_and_whitespace"):
@@ -8002,7 +8025,9 @@ class ViewRuntime(RuntimeTurnPort):
                 msg["async_pending"] = True
             if event_ref is not None:
                 msg["ref"] = event_ref
-            await self._send_render_frame(_send_event_frame(msg))
+            await self._send_render_frame(
+                _send_event_frame(msg, fallback_reason=_reason, patch_bytes=0)
+            )
 
         # The frame carried every queued effect; this sends what could not
         # ride it (a refused contract manifest).
@@ -8044,15 +8069,20 @@ class ViewRuntime(RuntimeTurnPort):
         event_ref: Optional[int],
         render_ms: float,
         scope: Optional[str] = None,
+        fallback_reason: Optional[str] = None,
+        patch_bytes: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Stamp the render duration (+ ADR-032 ``scope``) and invoke the DEBUG
-        ``on_event_frame`` fold (#1908) in place, then return the frame for
-        ``transport.send``. The internal markers are ALWAYS popped before the
-        frame leaves (the WS hook consumes them; SSE / partial test transports
-        have a no-op or no hook), so they can never leak onto the wire."""
+        """Stamp the render duration (+ ADR-032 ``scope`` and #4521 debug timing
+        metadata) and invoke the DEBUG ``on_event_frame`` fold (#1908) in place,
+        then return the frame for ``transport.send``. Every internal ``_timing_*``
+        marker is ALWAYS popped before the frame leaves, so none can leak onto the wire."""
         frame["_timing_render_ms"] = render_ms
         if scope is not None:
             frame["_timing_scope"] = scope
+        if fallback_reason is not None:
+            frame["_timing_fallback_reason"] = fallback_reason
+        if patch_bytes is not None:
+            frame["_timing_patch_bytes"] = patch_bytes
         _hook = getattr(self.transport, "on_event_frame", None)
         if _hook is not None:
             _hook(
@@ -8063,6 +8093,8 @@ class ViewRuntime(RuntimeTurnPort):
             )
         frame.pop("_timing_render_ms", None)
         frame.pop("_timing_scope", None)
+        frame.pop("_timing_fallback_reason", None)
+        frame.pop("_timing_patch_bytes", None)
         return frame
 
     @staticmethod

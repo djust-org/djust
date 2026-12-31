@@ -51,10 +51,10 @@ from .test_sse_session_binding_f24_f25 import ALLOWED_ORIGIN, _anon_user, _fake_
 
 MOD = __name__
 NAMESPACE_JS = (
-    Path(djust.__file__).resolve().parent / "static" / "djust" / "src" / "00-namespace.js"
+    Path(djust.__file__).resolve().parent / "static" / "djust" / "src" / "00-namespace.ts"
 )
 
-#: A mount frame as the 1.3 client sends it (03-websocket.js ``mount``): no ``protocol``.
+#: A mount frame as the 1.3 client sends it (03-websocket.ts ``mount``): no ``protocol``.
 LEGACY_MOUNT = {
     "type": "mount",
     "view": MOD + ".Counter",
@@ -169,10 +169,10 @@ class TestProtocolModule:
         assert PROTOCOL_CLOSE_CODE == 4409
 
     def test_python_and_js_constants_agree(self):
-        """``window.djust.PROTOCOL`` in 00-namespace.js is ``PROTOCOL_VERSION``."""
+        """``window.djust.PROTOCOL`` in 00-namespace.ts is ``PROTOCOL_VERSION``."""
         source = NAMESPACE_JS.read_text(encoding="utf-8")
         found = re.findall(r"window\.djust\.PROTOCOL\s*=\s*(\d+)\s*;", source)
-        assert found, "00-namespace.js does not set window.djust.PROTOCOL"
+        assert found, "00-namespace.ts does not set window.djust.PROTOCOL"
         assert [int(n) for n in found] == [PROTOCOL_VERSION]
 
 
