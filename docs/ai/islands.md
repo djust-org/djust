@@ -25,9 +25,11 @@ Rules:
 - When only islands changed, `get_context_data()` does not run. Do not rely on it for them.
 - `lazy=True`: loads when scrolled into view, always after the event's answer. The placeholder
   gets `failed`.
-- `lazy=True, stream=True, stream_timeout=30.0`: opt-in out-of-order HTTP streaming flush
-  (`StreamingHttpResponse`) on initial GET — sends the page shell + placeholders immediately, then
-  streams each island fill envelope as it completes (concurrent on ASGI, progressive on WSGI).
+- `lazy=True, stream=True, stream_timeout=5.0`: load while the page is being sent, and send the
+  island at the end of the same response. The page answers no event until its last island is in or
+  its `stream_timeout` has passed (then the connection loads it), so use it for loads under a few
+  seconds. The method runs on its own thread: return data, set no state in it. With several server
+  processes, Django's default cache must be shared, or the island loads twice.
 - The method is sync, returns a dict, and never assigns to `self`.
 - Use `select_related` / `prefetch_related` in it. Its template sees no page state and no request.
 - Keep `dj-model` inputs in the page's template. Place each island once.
