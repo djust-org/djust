@@ -219,10 +219,30 @@ class _SubscriptionHub:
         return self._apps.get(name)
 
     def has_subscribers(self, uri: str) -> bool:
+        bus = getattr(self._server, "_subscriptions", None)
+        if bus is not None and getattr(bus, "_listeners", None):
+            return True
         subs = self._subscribers.get(uri)
         return bool(subs)
 
     def notify(self, uri: str) -> None:
+        # MCP Python SDK v2 (`MCPServer`) delivers resource updates via its
+        # built-in SubscriptionBus (`subscriptions/listen`).
+        bus = getattr(self._server, "_subscriptions", None)
+        if bus is not None and hasattr(bus, "publish"):
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+            try:
+                from mcp.server.subscriptions import ResourceUpdated
+            except ImportError:
+                ResourceUpdated = None  # type: ignore[assignment,misc]
+            if ResourceUpdated is not None:
+                task = loop.create_task(self._publish_v2(bus, ResourceUpdated(uri=uri)))
+                _background_tasks.add(task)
+                task.add_done_callback(_bg_done)
+
         subs = self._subscribers.get(uri)
         if not subs:
             return
@@ -237,6 +257,12 @@ class _SubscriptionHub:
             task = loop.create_task(self._send_one(session, target, uri))
             _background_tasks.add(task)
             task.add_done_callback(_bg_done)
+
+    async def _publish_v2(self, bus: Any, event: Any) -> None:
+        try:
+            await bus.publish(event)
+        except Exception:  # noqa: BLE001 - closed/disconnected client listener
+            pass
 
     async def _send_one(self, session: Any, target: Any, uri_str: str) -> None:
         try:
@@ -1842,13 +1868,24 @@ def add_live_view(
         meta={"ui": ui_resource},
     )(app.html)
 
-    async def read_stream(connection: str) -> str:
-        ctx = server.get_context()
-        return await app.read_stream(ctx, connection)
+    if hasattr(server, "get_context"):
+
+        async def read_stream_v1(connection: str) -> str:
+            ctx = server.get_context()
+            return await app.read_stream(ctx, connection)
+
+        stream_handler: Any = read_stream_v1
+    else:
+
+        async def read_stream_v2(connection: str, ctx: Any) -> str:
+            return await app.read_stream(ctx, connection)
+
+        read_stream_v2.__annotations__ = {"connection": str, "ctx": Context, "return": str}
+        stream_handler = read_stream_v2
 
     server.resource(
         "ui://djust/%s/stream/{connection}" % name,
         name="%s_stream" % name,
         description="Live update stream for an open %s MCP App connection." % name,
         mime_type="application/json",
-    )(read_stream)
+    )(stream_handler)

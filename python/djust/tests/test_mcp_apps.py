@@ -197,8 +197,9 @@ def _server(view=CounterApp, **options):
 
 @asynccontextmanager
 async def _client(server, *, message_handler=None):
-    if Client is not None and message_handler is None:
-        async with Client(server) as client:
+    if Client is not None:
+        kwargs = {"message_handler": message_handler} if message_handler is not None else {}
+        async with Client(server, **kwargs) as client:
             yield client
         return
     from mcp.shared.memory import create_connected_server_and_client_session
@@ -421,12 +422,40 @@ class TestPushAndStreaming:
         assert apps._view_supports_push(CounterApp) is False
 
     async def test_resource_subscription_receives_tick_updates_without_polling(self):
+        server = _server(TickingApp)
+        if Client is not None:
+            # MCP Python SDK v2 uses `client.listen(resource_subscriptions=[...])`
+            # over the server's `subscriptions/listen` bus.
+            async with _client(server) as client:
+                connection, mount = await _open(client)
+                assert "0" in mount["html"]
+                stream_uri = "ui://djust/show/stream/%s" % connection
+                received = []
+                try:
+                    async with client.listen(resource_subscriptions=[stream_uri]) as sub:
+
+                        async def _read_first():
+                            async for ev in sub:
+                                received.append(ev)
+                                break
+
+                        await asyncio.wait_for(_read_first(), timeout=5.0)
+                    assert received
+                    stream_res = await client.read_resource(stream_uri)
+                    payload = json.loads(stream_res.contents[0].text)
+                    assert payload["frames"]
+                    assert any(
+                        '"1"' in raw or '"2"' in raw or '"3"' in raw for raw in payload["frames"]
+                    )
+                finally:
+                    await _socket(client, connection=connection, close=True)
+            return
+
         notifications = []
 
         async def on_message(msg):
             notifications.append(msg)
 
-        server = _server(TickingApp)
         async with _client(server, message_handler=on_message) as client:
             connection, mount = await _open(client)
             assert "0" in mount["html"]
