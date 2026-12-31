@@ -1043,11 +1043,15 @@ class TestEveryChildrenWalkerKnowsTheNewBlockNode:
             filter_ = len(re.findall(r"Node::Filter \{", text))
             if spaceless or filter_:
                 per_file[path.name] = (spaceless, filter_)
-        # The four files that walk children today; a fifth walker would show
+        # The five files that walk children today; a sixth walker would show
         # up here as a file with Spaceless and no Filter.
-        assert set(per_file) == {"parser.rs", "renderer.rs", "inheritance.rs", "loop_cache.rs"}, (
-            per_file
-        )
+        assert set(per_file) == {
+            "parser.rs",
+            "renderer.rs",
+            "inheritance.rs",
+            "loop_cache.rs",
+            "static_split.rs",
+        }, per_file
         for name, (spaceless, filter_) in per_file.items():
             assert spaceless >= 1, (name, per_file)
             # `>=`, not `==`: `Filter` also joins two inheritance walkers

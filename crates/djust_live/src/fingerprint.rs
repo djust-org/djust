@@ -310,8 +310,10 @@ pub fn digest_rows_changed(a: &[u8], b: &[u8]) -> Option<Vec<usize>> {
         return None;
     }
     Some(
-        a.chunks_exact(16)
-            .zip(b.chunks_exact(16))
+        a.as_chunks::<16>()
+            .0
+            .iter()
+            .zip(b.as_chunks::<16>().0.iter())
             .enumerate()
             .filter(|(_, (x, y))| x != y)
             .map(|(i, _)| i)

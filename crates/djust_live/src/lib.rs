@@ -14,6 +14,7 @@
 // Fast model serialization for N+1 query prevention
 pub mod model_serializer;
 
+mod arena_ops;
 mod child_bindings;
 mod deferred_children;
 mod fingerprint;
@@ -26,12 +27,15 @@ use djust_core::{Context, RenderEnv, Value};
 use djust_templates::inheritance::FilesystemTemplateLoader;
 use djust_templates::loop_cache::{LoopCacheGuard, LoopRenderCache};
 use djust_templates::render_env::RenderEnvGuard;
+use djust_templates::static_split::CachedFragment;
 use djust_templates::{CompiledTemplate, Template};
 use djust_vdom::{
-    cache_ignore_subtree_html_in, diff_in, find_paths_by_attr, parse_html_continue_with_namespace,
-    parse_html_fragment, parse_html_with_namespace, reset_id_counter, splice_accumulating_subtrees,
-    splice_ignore_subtrees, sync_ids, try_text_only_vdom_update_inplace, Namespace,
-    SourceOpenElements, VNode,
+    cache_ignore_subtree_html_in, diff_arena_vs_vnode_in, diff_in,
+    parse_html_continue_with_namespace, parse_html_fragment, parse_html_with_namespace,
+    reset_id_counter, splice_accumulating_subtrees_from_arena, splice_ignore_subtrees_from_arena,
+    splice_ignore_subtrees_from_arena_node, sync_ids_from_arena,
+    try_text_only_arena_update_inplace, Namespace, SourceOpenElements, StaticVdomTable, VNode,
+    VdomArena,
 };
 use once_cell::sync::Lazy;
 use pyo3::prelude::*;
@@ -426,7 +430,7 @@ fn next_epoch() -> u64 {
 /// One view's rendered template, before it is parsed and numbered: what another
 /// view of the same class can diff against its own page (`_shared_render.py`).
 /// It carries no state, so nothing of the view that rendered it goes along.
-#[pyclass(frozen, name = "SharedRender", skip_from_py_object)]
+#[pyclass(frozen, name = "SharedRender")]
 #[derive(Clone)]
 pub struct SharedRender {
     #[pyo3(get)]
@@ -470,10 +474,15 @@ pub struct RustLiveViewBackend {
     /// when a render is holding the map at that moment — the same contract
     /// `ScopeFrame::values` documents, one level up.
     state: djust_core::SharedValues,
-    last_vdom: Option<VNode>,
-    /// `last_vdom` as MessagePack while the view sleeps (`sleep`); then
-    /// `last_vdom` is `None`. Whatever reads the tree calls `wake` first, or
-    /// reads it through `tree`.
+    /// Flat arena baseline of the last committed VDOM (#4527).
+    last_vdom: Option<VdomArena>,
+    /// Template-shared immutable static string & VDOM subtree pool (#4527).
+    /// Kept across `sleep` so `wake`/`tree` reattach static references without
+    /// duplicating immutable template bytes into `sleeping_vdom`.
+    static_vdom: Option<Arc<StaticVdomTable>>,
+    /// `last_vdom` packed into the compact binary arena format while the view
+    /// sleeps (`sleep`); then `last_vdom` is `None`. Whatever reads the tree
+    /// calls `wake` first, or reads it through `tree`.
     sleeping_vdom: Option<Vec<u8>>,
     /// The epoch `idle_seconds` last saw, since when, and whether the page was
     /// found too small to sleep.
@@ -510,8 +519,9 @@ pub struct RustLiveViewBackend {
     safe_keys: HashSet<String>,
     /// Per-phase timing from the last render_with_diff() call
     last_render_timing: Option<RenderTiming>,
-    /// Per-node HTML cache for partial template rendering
-    node_html_cache: Vec<String>,
+    /// Per-node HTML cache for partial template rendering (static chunks share
+    /// `Arc<str>` from the template's `StaticTemplateSplit`, #4527).
+    node_html_cache: Vec<CachedFragment>,
     /// The dj-model bindings each top-level node emitted from template text
     /// when it was last rendered, parallel to `node_html_cache`: a node the
     /// partial renderer serves from the cache contributes these.
@@ -549,7 +559,7 @@ pub struct RustLiveViewBackend {
     /// re-render where `last_vdom` is replaced). Subsequent fast-path
     /// renders don't modify the index because they only change text
     /// content, not text-node positions or count.
-    text_node_index: Option<Vec<TextNodeEntry>>,
+    text_node_index: Option<arena_ops::TextNodeIndex>,
     /// The `id`s of the `dj-update="append"` / `"prepend"` containers that
     /// accumulate children across renders (#3639): those whose rows come from a
     /// `temporary_assigns` key, which a render lists only for the rows just
@@ -603,43 +613,14 @@ pub struct RustLiveViewBackend {
     render_env: Option<RenderEnv>,
 }
 
-/// One text node of the text-region index: where its run sits in the
-/// pre-hydration HTML, and its path in the tree.
-///
-/// Only positions (#4319): the node's text and id are read from the tree at
-/// `path` when a fast path needs them, rather than kept here as a second copy
-/// of every text on the page.
-#[derive(Clone, Debug)]
-struct TextNodeEntry {
-    /// Byte offset in the pre-hydration HTML where this text node begins.
-    html_start: usize,
-    /// Byte offset where the HTML text run ends (exclusive).
-    html_end: usize,
-    /// VDOM path to this text node, as child indices (a node never has
-    /// 2**32 children; `build_text_node_index` declines if one did).
-    path: Box<[u32]>,
-}
-
-impl TextNodeEntry {
-    /// The path as the tree and the patches spell it.
-    fn path(&self) -> Vec<usize> {
-        self.path.iter().map(|&i| i as usize).collect()
-    }
-}
-
-/// The text node at `path`: its text and its own dj-id (empty when it has
-/// none), as the index used to keep them (#4319). `None` when `path` does
-/// not name a text node holding text.
-fn text_node_at<'a>(vdom: &'a VNode, path: &[usize]) -> Option<(&'a str, &'a str)> {
-    let node = get_vdom_node(vdom, path)?;
-    if !node.is_text() {
-        return None;
-    }
-    Some((
-        node.text.as_deref()?,
-        node.djust_id.as_deref().unwrap_or(""),
-    ))
-}
+use arena_ops::{
+    apply_text_region_edits_arena as apply_text_region_edits,
+    build_fragment_text_map_arena as build_fragment_text_map,
+    build_text_node_index_arena as build_text_node_index, is_accumulating_container_arena,
+    text_node_value_arena as text_node_value,
+    try_multi_text_region_fast_path_arena as try_multi_text_region_fast_path,
+    try_text_region_fast_path_arena as try_text_region_fast_path,
+};
 
 #[pymethods]
 impl RustLiveViewBackend {
@@ -656,6 +637,7 @@ impl RustLiveViewBackend {
             pending_partial_page: None,
             state: Default::default(),
             last_vdom: None,
+            static_vdom: None,
             last_root_ns: None,
             last_html: None,
             defer_html: false,
@@ -1367,13 +1349,11 @@ impl RustLiveViewBackend {
         let Some(tree) = self.last_vdom.as_ref() else {
             return false;
         };
-        let packed = match py.detach(|| rmp_serde::to_vec(tree)) {
-            Ok(packed) if packed.len() >= min_bytes => packed,
-            _ => {
-                self.idle_mark = Some((self.epoch, std::time::Instant::now(), true));
-                return false;
-            }
-        };
+        let packed = py.detach(|| tree.pack());
+        if packed.len() < min_bytes {
+            self.idle_mark = Some((self.epoch, std::time::Instant::now(), true));
+            return false;
+        }
         self.last_vdom = None;
         self.sleeping_vdom = Some(packed);
         self.last_html = None;
@@ -1585,8 +1565,9 @@ impl RustLiveViewBackend {
                     "duplicate child VDOM ID",
                 ));
             }
+            let old_vnode_for_plan = self.last_vdom.as_ref().map(VdomArena::to_vnode);
             let (fresh, retained) = child_bindings::plan(
-                self.last_vdom.as_ref(),
+                old_vnode_for_plan.as_ref(),
                 &page.vdom,
                 &new_by_id,
                 &previous,
@@ -1594,19 +1575,19 @@ impl RustLiveViewBackend {
             )
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
             if let Some(old) = &self.last_vdom {
-                splice_ignore_subtrees(old, &mut page.vdom);
+                splice_ignore_subtrees_from_arena(old, &mut page.vdom);
             }
             // The same accumulating-container splice the ordinary diff path does (#3647):
             // a `dj-update="append"` / `"prepend"` container keeps the rows the page shows.
             // Counted on the page, not the view, until `commit_owned_diff` accepts it.
-            page.accumulate_dropped = splice_accumulating_subtrees(
+            page.accumulate_dropped = splice_accumulating_subtrees_from_arena(
                 self.last_vdom.as_ref(),
                 &mut page.vdom,
                 &self.accumulate_ids,
             );
             let patches = if let Some(old) = &self.last_vdom {
-                let patches = diff_in(old, &page.vdom, page.namespace);
-                sync_ids(old, &mut page.vdom);
+                let patches = diff_arena_vs_vnode_in(old, &page.vdom, page.namespace);
+                sync_ids_from_arena(old, &mut page.vdom);
                 Some(
                     serde_json::to_string(&patches)
                         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
@@ -1795,7 +1776,7 @@ impl RustLiveViewBackend {
                     template_arc.resolve_inheritance(&loader)?;
                 }
                 template_arc
-                    .render_with_loader_collecting_children(&context, &loader)
+                    .render_with_loader_collecting_split(&context, &loader)
                     .map(|rendered| {
                         self.node_html_cache = rendered.fragments;
                         self.node_child_cache = rendered.children;
@@ -1945,7 +1926,7 @@ impl RustLiveViewBackend {
                 {
                     let changed = self.changed_keys.take().unwrap_or_default();
                     template_arc
-                        .render_with_loader_partial_children(
+                        .render_with_loader_partial_split(
                             &context,
                             &loader,
                             &changed,
@@ -1960,7 +1941,7 @@ impl RustLiveViewBackend {
                 } else {
                     self.changed_keys = None;
                     template_arc
-                        .render_with_loader_collecting_children(&context, &loader)
+                        .render_with_loader_collecting_split(&context, &loader)
                         .map(|rendered| {
                             self.node_html_cache = rendered.fragments;
                             self.node_child_cache = rendered.children;
@@ -1998,14 +1979,16 @@ impl RustLiveViewBackend {
                 let open = format!("<{sentinel_tag} ");
                 let mut ph_iter = loop_parse_manifest.iter().filter(|m| m.placeholder);
                 for (i, frag) in self.node_html_cache.iter_mut().enumerate() {
-                    if frag.contains(&open) {
-                        *frag = Self::expand_loop_placeholders(frag, &mut ph_iter, &sentinel_tag);
-                        // A wrapper's child fragments hold the same reduced
-                        // placeholders; drop them rather than expand them
-                        // apart from their parent (#4315). The entry would no
-                        // longer match the expanded fragment anyway.
-                        if let Some(entry) = self.node_child_cache.get_mut(i) {
-                            *entry = None;
+                    if let CachedFragment::Dynamic(s) = frag {
+                        if s.contains(&open) {
+                            *s = Self::expand_loop_placeholders(s, &mut ph_iter, &sentinel_tag);
+                            // A wrapper's child fragments hold the same reduced
+                            // placeholders; drop them rather than expand them
+                            // apart from their parent (#4315). The entry would no
+                            // longer match the expanded fragment anyway.
+                            if let Some(entry) = self.node_child_cache.get_mut(i) {
+                                *entry = None;
+                            }
                         }
                     }
                 }
@@ -2025,7 +2008,7 @@ impl RustLiveViewBackend {
             // `last_vdom` so the next parse cannot reuse ids that already
             // appear in the surviving tree.
             if let Some(ref old_vdom) = self.last_vdom {
-                if let Some(max_id) = djust_vdom::max_djust_id_in(old_vdom) {
+                if let Some(max_id) = old_vdom.max_djust_id() {
                     djust_vdom::ensure_id_counter_at_least(max_id + 1);
                 }
             }
@@ -2071,87 +2054,116 @@ impl RustLiveViewBackend {
                     }
                 };
             let mut fast_path = FAST_PATH_NONE;
-            let (mut new_vdom, root_ns) = if let (Some(ref old_html), Some(_), Some(root_ns)) =
+            let shared_table = arena_ops::shared_static_vdom(&template_arc);
+            let (
+                new_vdom_arena,
+                patches_bytes,
+                parse_ms,
+                diff_ms,
+                hydrated_html,
+                serialize_ms,
+                root_ns,
+            ) = if let (Some(ref old_html), Some(_), Some(root_ns)) =
                 (&self.last_html, &self.last_vdom, self.last_root_ns)
             {
                 let old_html = old_html.clone();
                 let mut vdom = self.last_vdom.take().unwrap();
-                // Attempt the in-place text fast path on the FULL html FIRST, even
-                // when the loop emitted `<dj-pc>` placeholders (#1970): a pure
-                // content change still emits placeholders for the unchanged items,
-                // but the in-place update compares full old vs full new html and
-                // succeeds for a text-only delta — so we must take this path to stay
-                // byte-identical (same NO-patch result) with the cache-OFF render.
-                // Only a STRUCTURAL change (reorder/insert/remove) fails in-place and
-                // falls through to the parse-cache splice. Still populate the parse
-                // cache from the manifest so a future reorder hits even when this
-                // render took the in-place path.
-                if try_text_only_vdom_update_inplace(&mut vdom, &old_html, &html) {
-                    // The whole-HTML text-only byte diff — the text-REGION
-                    // mechanism, not the fragment one: no changed-fragment
-                    // list or `fragment_text_map` is consulted here (#2532
-                    // review; the first cut mislabelled this site).
+                if try_text_only_arena_update_inplace(&mut vdom, &old_html, &html) {
                     fast_path = FAST_PATH_TEXT_REGION;
                     Self::populate_parse_cache_from_manifest(&loop_parse_manifest, &mut loop_cache);
-                    (vdom, root_ns)
+                    let parse_ms = t_parse_start.elapsed().as_secs_f64() * 1000.0;
+                    let t_serial_start = Instant::now();
+                    let hydrated_html = vdom.to_html_in(Some(root_ns));
+                    let serialize_ms = t_serial_start.elapsed().as_secs_f64() * 1000.0;
+                    (
+                        vdom,
+                        None,
+                        parse_ms,
+                        0.0,
+                        hydrated_html,
+                        serialize_ms,
+                        root_ns,
+                    )
                 } else {
-                    // Structural change (or placeholders present) — splice / full parse.
                     self.last_vdom = Some(vdom);
-                    parse_or_splice(&mut loop_cache)?
+                    let (mut new_vdom, root_ns) = parse_or_splice(&mut loop_cache)?;
+                    let parse_ms = t_parse_start.elapsed().as_secs_f64() * 1000.0;
+                    if let Some(old_vdom) = &self.last_vdom {
+                        splice_ignore_subtrees_from_arena(old_vdom, &mut new_vdom);
+                    }
+                    self.accumulate_dropped += splice_accumulating_subtrees_from_arena(
+                        self.last_vdom.as_ref(),
+                        &mut new_vdom,
+                        &self.accumulate_ids,
+                    );
+                    let t_diff_start = Instant::now();
+                    let patches_bytes = if let Some(old_vdom) = &self.last_vdom {
+                        let patches = diff_arena_vs_vnode_in(old_vdom, &new_vdom, root_ns);
+                        sync_ids_from_arena(old_vdom, &mut new_vdom);
+                        let bytes = rmp_serde::to_vec_named(&patches).map_err(|e| {
+                            PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string())
+                        })?;
+                        Some(PyBytes::new(py, &bytes).into())
+                    } else {
+                        None
+                    };
+                    let diff_ms = t_diff_start.elapsed().as_secs_f64() * 1000.0;
+                    let t_serial_start = Instant::now();
+                    let hydrated_html = new_vdom.to_html_in(Some(root_ns));
+                    let serialize_ms = t_serial_start.elapsed().as_secs_f64() * 1000.0;
+                    cache_ignore_subtree_html_in(&mut new_vdom, root_ns);
+                    let arena = VdomArena::from_vnode_shared(&new_vdom, Some(shared_table.clone()));
+                    (
+                        arena,
+                        patches_bytes,
+                        parse_ms,
+                        diff_ms,
+                        hydrated_html,
+                        serialize_ms,
+                        root_ns,
+                    )
                 }
             } else {
-                parse_or_splice(&mut loop_cache)?
-            };
-            let parse_ms = t_parse_start.elapsed().as_secs_f64() * 1000.0;
-
-            // #1970: restore the loop cache now that the parse phase is done.
-            self.loop_render_cache = loop_cache;
-
-            // Splice old VDOM subtrees for dj-update="ignore" nodes
-            if let Some(old_vdom) = &self.last_vdom {
-                splice_ignore_subtrees(old_vdom, &mut new_vdom);
-            }
-            self.accumulate_dropped += splice_accumulating_subtrees(
-                self.last_vdom.as_ref(),
-                &mut new_vdom,
-                &self.accumulate_ids,
-            );
-
-            // Phase 3: VDOM diff
-            let t_diff_start = Instant::now();
-            let patches_bytes = if let Some(old_vdom) = &self.last_vdom {
-                let patches = diff_in(old_vdom, &new_vdom, root_ns);
-                sync_ids(old_vdom, &mut new_vdom);
-                // `to_vec_named`, NOT `to_vec` (#2130). `Patch` is an internally
-                // tagged enum, and rmp-serde's `to_vec` encodes those as a
-                // POSITIONAL array — so `skip_serializing_if` on the interior `d`
-                // dropped a slot and the bytes could not be read back at all
-                // ("invalid length 2, expected 3 elements"). Every variant was
-                // affected; it went unnoticed because nothing deserializes this
-                // yet. `to_vec_named` emits a map, where an omitted optional is
-                // simply an absent key. See the round-trip pins in
-                // djust_vdom/tests/wire_protocol_snapshot.rs.
-                if !patches.is_empty() {
+                let (mut new_vdom, root_ns) = parse_or_splice(&mut loop_cache)?;
+                let parse_ms = t_parse_start.elapsed().as_secs_f64() * 1000.0;
+                if let Some(old_vdom) = &self.last_vdom {
+                    splice_ignore_subtrees_from_arena(old_vdom, &mut new_vdom);
+                }
+                self.accumulate_dropped += splice_accumulating_subtrees_from_arena(
+                    self.last_vdom.as_ref(),
+                    &mut new_vdom,
+                    &self.accumulate_ids,
+                );
+                let t_diff_start = Instant::now();
+                let patches_bytes = if let Some(old_vdom) = &self.last_vdom {
+                    let patches = diff_arena_vs_vnode_in(old_vdom, &new_vdom, root_ns);
+                    sync_ids_from_arena(old_vdom, &mut new_vdom);
                     let bytes = rmp_serde::to_vec_named(&patches).map_err(|e| {
                         PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string())
                     })?;
                     Some(PyBytes::new(py, &bytes).into())
                 } else {
-                    let empty: Vec<djust_vdom::Patch> = Vec::new();
-                    let bytes = rmp_serde::to_vec_named(&empty).map_err(|e| {
-                        PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string())
-                    })?;
-                    Some(PyBytes::new(py, &bytes).into())
-                }
-            } else {
-                None
+                    None
+                };
+                let diff_ms = t_diff_start.elapsed().as_secs_f64() * 1000.0;
+                let t_serial_start = Instant::now();
+                let hydrated_html = new_vdom.to_html_in(Some(root_ns));
+                let serialize_ms = t_serial_start.elapsed().as_secs_f64() * 1000.0;
+                cache_ignore_subtree_html_in(&mut new_vdom, root_ns);
+                let arena = VdomArena::from_vnode_shared(&new_vdom, Some(shared_table.clone()));
+                (
+                    arena,
+                    patches_bytes,
+                    parse_ms,
+                    diff_ms,
+                    hydrated_html,
+                    serialize_ms,
+                    root_ns,
+                )
             };
-            let diff_ms = t_diff_start.elapsed().as_secs_f64() * 1000.0;
 
-            // Phase 4: HTML serialization
-            let t_serial_start = Instant::now();
-            let hydrated_html = new_vdom.to_html_in(Some(root_ns));
-            let serialize_ms = t_serial_start.elapsed().as_secs_f64() * 1000.0;
+            // #1970: restore the loop cache now that the parse phase is done.
+            self.loop_render_cache = loop_cache;
 
             let total_ms = t_start.elapsed().as_secs_f64() * 1000.0;
 
@@ -2165,12 +2177,11 @@ impl RustLiveViewBackend {
                 fast_path,
             });
 
-            cache_ignore_subtree_html_in(&mut new_vdom, root_ns);
-
             // Cache the rendered HTML for text-only fast path on next render
             self.last_html = Some(html);
 
-            self.last_vdom = Some(new_vdom);
+            self.last_vdom = Some(new_vdom_arena);
+            self.static_vdom = Some(shared_table);
             self.last_root_ns = Some(root_ns);
             self.version += 1;
             self.epoch = next_epoch();
@@ -2236,6 +2247,7 @@ impl RustLiveViewBackend {
         self.pending_partial_page = None;
         self.sleeping_vdom = None;
         self.last_vdom = None;
+        self.static_vdom = None;
         self.last_root_ns = None;
         self.last_html = None;
         self.version = 0;
@@ -2260,6 +2272,7 @@ impl RustLiveViewBackend {
     fn release_baseline(&mut self) {
         self.sleeping_vdom = None;
         self.last_vdom = None;
+        self.static_vdom = None;
         self.last_root_ns = None;
         self.last_html = None;
         self.node_html_cache = Vec::new();
@@ -2293,7 +2306,7 @@ impl RustLiveViewBackend {
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
-            last_vdom: self.tree().map(std::borrow::Cow::into_owned),
+            last_vdom: self.tree().map(|t| t.to_vnode()),
             version: self.version,
             timestamp: ts,
             authenticated_partial_root: self.authenticated_partial_root,
@@ -2358,7 +2371,8 @@ impl RustLiveViewBackend {
             authenticated_view_path: serializable.authenticated_view_path,
             pending_partial_page: None,
             state: std::sync::Arc::new(serializable.state.into_iter().collect()),
-            last_vdom: serializable.last_vdom,
+            last_vdom: serializable.last_vdom.as_ref().map(VdomArena::from_vnode),
+            static_vdom: None,
             last_root_ns: None, // Not serialized: the next render parses
             last_html: None,    // Transient cache — rebuilt on next render
             defer_html: false,
@@ -2487,14 +2501,14 @@ impl RustLiveViewBackend {
 
 // Non-Python entry points
 impl RustLiveViewBackend {
-    fn unpack(packed: &[u8]) -> Option<VNode> {
-        rmp_serde::from_slice(packed).ok()
+    fn unpack(&self, packed: &[u8]) -> Option<VdomArena> {
+        arena_ops::unpack_arena(packed, self.static_vdom.clone())
     }
 
     /// The committed tree, also of a sleeping view, which goes on sleeping.
-    fn tree(&self) -> Option<std::borrow::Cow<'_, VNode>> {
+    fn tree(&self) -> Option<std::borrow::Cow<'_, VdomArena>> {
         match &self.sleeping_vdom {
-            Some(packed) => Self::unpack(packed).map(std::borrow::Cow::Owned),
+            Some(packed) => self.unpack(packed).map(std::borrow::Cow::Owned),
             None => self.last_vdom.as_ref().map(std::borrow::Cow::Borrowed),
         }
     }
@@ -2503,7 +2517,7 @@ impl RustLiveViewBackend {
     /// baseline: the next render sends the whole page.
     fn wake(&mut self) {
         if let Some(packed) = self.sleeping_vdom.take() {
-            self.last_vdom = Self::unpack(&packed);
+            self.last_vdom = self.unpack(&packed);
             if self.last_vdom.is_none() {
                 self.last_root_ns = None;
             }
@@ -2690,7 +2704,7 @@ impl RustLiveViewBackend {
             .map(|range| (range.start, range.end))
             .collect();
         if let Some(old) = &self.last_vdom {
-            if let Some(max) = djust_vdom::max_djust_id_in(old) {
+            if let Some(max) = old.max_djust_id() {
                 djust_vdom::ensure_id_counter_at_least(max + 1);
             }
         } else {
@@ -2835,15 +2849,18 @@ impl RustLiveViewBackend {
         let authenticated = page.authenticated;
         let (mut vdom, namespace, fields) = (page.vdom, page.namespace, page.fields);
         if let Some(old) = &self.last_vdom {
-            splice_ignore_subtrees(old, &mut vdom);
+            splice_ignore_subtrees_from_arena(old, &mut vdom);
         }
         // As on the ordinary diff path (#3647); this IS the commit, so the view counts it.
-        self.accumulate_dropped +=
-            splice_accumulating_subtrees(self.last_vdom.as_ref(), &mut vdom, &self.accumulate_ids);
+        self.accumulate_dropped += splice_accumulating_subtrees_from_arena(
+            self.last_vdom.as_ref(),
+            &mut vdom,
+            &self.accumulate_ids,
+        );
         let mut changed = false;
         let patches = if let Some(old) = &self.last_vdom {
-            let patches = diff_in(old, &vdom, namespace);
-            sync_ids(old, &mut vdom);
+            let patches = diff_arena_vs_vnode_in(old, &vdom, namespace);
+            sync_ids_from_arena(old, &mut vdom);
             changed = !patches.is_empty();
             Some(if binary {
                 rmp_serde::to_vec_named(&patches)
@@ -2876,7 +2893,11 @@ impl RustLiveViewBackend {
         authenticated: bool,
         version: u64,
     ) {
-        self.last_vdom = Some(vdom);
+        let shared = cached_template(&self.template_source)
+            .ok()
+            .map(|tpl| arena_ops::shared_static_vdom(&tpl));
+        self.last_vdom = Some(VdomArena::from_vnode_shared(&vdom, shared.clone()));
+        self.static_vdom = shared;
         self.last_root_ns = Some(namespace);
         self.authenticated_model_fields = fields;
         self.authenticated_partial_root = authenticated;
@@ -3005,7 +3026,7 @@ impl RustLiveViewBackend {
                     // Partial render: only re-render nodes whose deps changed
                     let changed = self.changed_keys.take().unwrap_or_default();
                     template_arc
-                        .render_with_loader_partial_children(
+                        .render_with_loader_partial_split(
                             &context,
                             &loader,
                             &changed,
@@ -3021,7 +3042,7 @@ impl RustLiveViewBackend {
                     // Full render: first render or no change info
                     self.changed_keys = None;
                     template_arc
-                        .render_with_loader_collecting_children(&context, &loader)
+                        .render_with_loader_collecting_split(&context, &loader)
                         .map(|rendered| {
                             self.node_html_cache = rendered.fragments;
                             self.node_child_cache = rendered.children;
@@ -3078,14 +3099,16 @@ impl RustLiveViewBackend {
                 let open = format!("<{sentinel_tag} ");
                 let mut ph_iter = loop_parse_manifest.iter().filter(|m| m.placeholder);
                 for (i, frag) in self.node_html_cache.iter_mut().enumerate() {
-                    if frag.contains(&open) {
-                        *frag = Self::expand_loop_placeholders(frag, &mut ph_iter, &sentinel_tag);
-                        // A wrapper's child fragments hold the same reduced
-                        // placeholders; drop them rather than expand them
-                        // apart from their parent (#4315). The entry would no
-                        // longer match the expanded fragment anyway.
-                        if let Some(entry) = self.node_child_cache.get_mut(i) {
-                            *entry = None;
+                    if let CachedFragment::Dynamic(s) = frag {
+                        if s.contains(&open) {
+                            *s = Self::expand_loop_placeholders(s, &mut ph_iter, &sentinel_tag);
+                            // A wrapper's child fragments hold the same reduced
+                            // placeholders; drop them rather than expand them
+                            // apart from their parent (#4315). The entry would no
+                            // longer match the expanded fragment anyway.
+                            if let Some(entry) = self.node_child_cache.get_mut(i) {
+                                *entry = None;
+                            }
                         }
                     }
                 }
@@ -3162,7 +3185,10 @@ impl RustLiveViewBackend {
                             .map(|(idx, old_raw, new_raw)| {
                                 let (path, _) = frag_map.get(idx)?;
                                 let vdom = self.last_vdom.as_ref()?;
-                                let node = get_vdom_node(vdom, path)?;
+                                if !vdom.all_mutable_text_nodes(std::slice::from_ref(path)) {
+                                    return None;
+                                }
+                                let node = vdom.node_at_path(path)?;
                                 if !node.is_text() {
                                     return None;
                                 }
@@ -3173,7 +3199,7 @@ impl RustLiveViewBackend {
                                 let new_text = text_node_value(vdom, path, new_raw)?;
                                 if is_html_whitespace_only(&old_text)
                                     || is_html_whitespace_only(&new_text)
-                                    || node.text.as_deref() != Some(old_text.as_str())
+                                    || node.text() != Some(old_text.as_str())
                                 {
                                     return None;
                                 }
@@ -3187,17 +3213,13 @@ impl RustLiveViewBackend {
                                 text_changes.iter().zip(decoded.iter())
                             {
                                 let (path, djust_id) = frag_map.get(idx).unwrap();
-                                if let Some(node) = get_vdom_node_mut(&mut vdom, path) {
-                                    node.text = Some(new_text.clone().into());
-                                    node.cached_html = None;
-                                }
+                                let _ = vdom.set_text_at_path(path, new_text);
                                 let d = if djust_id.is_empty() {
                                     None
                                 } else {
                                     Some(djust_id.clone())
                                 };
-                                patches.push(djust_vdom::set_text_patch(
-                                    &vdom,
+                                patches.push(vdom.set_text_patch(
                                     path.clone(),
                                     d,
                                     new_text.clone(),
@@ -3253,7 +3275,7 @@ impl RustLiveViewBackend {
             // apply that finds a non-text node) leaves `last_vdom` in place
             // and falls back to the full parse, which also restores
             // `loop_render_cache` and rebuilds the index the plan shifted.
-            let text_region_fast_path: Option<(VNode, String)> = match text_region_plan {
+            let text_region_fast_path: Option<(VdomArena, String)> = match text_region_plan {
                 Some(plan) => {
                     let patches_json = if plan.patches.is_empty() {
                         Some("[]".to_string())
@@ -3286,7 +3308,8 @@ impl RustLiveViewBackend {
             // The fast paths run only under an HTML root; a full parse
             // reports the root's namespace.
             let mut root_ns = Namespace::Html;
-            let (mut new_vdom, patches, parse_ms, diff_ms) = if let Some((vdom, text_patches)) =
+            let shared_table = arena_ops::shared_static_vdom(&template_arc);
+            let (new_vdom_arena, patches, parse_ms, diff_ms) = if let Some((vdom, text_patches)) =
                 text_fast_path
             {
                 fast_path = FAST_PATH_FRAGMENT;
@@ -3298,11 +3321,6 @@ impl RustLiveViewBackend {
                         PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string())
                     })?)
                 };
-                // The original text-fast-path mutates VDOM text nodes but
-                // doesn't know about our byte-position index — invalidate
-                // it so the NEXT render rebuilds rather than silently
-                // relying on the content-equality safety net in
-                // try_text_region_fast_path to catch stale offsets.
                 self.text_node_index = None;
                 (vdom, patches_json, parse_ms, 0.0)
             } else if let Some((vdom, patches_json)) = text_region_fast_path {
@@ -3312,34 +3330,11 @@ impl RustLiveViewBackend {
             } else {
                 took_full_parse = true;
                 fast_path = FAST_PATH_NONE;
-                // dj-id collision defense (#1550 / #1552). Before
-                // `parse_html_continue` generates fresh ids for the new
-                // tree, advance the thread-local id counter past the
-                // highest id present in `last_vdom`. Without this, when
-                // the view's `last_vdom` was generated on a different
-                // thread (worker-pool handoff) OR was restored from a
-                // msgpack roundtrip on a thread whose counter is at a
-                // lower value than the saved tree's ids, the new tree's
-                // freshly-generated ids overlap with surviving old-tree
-                // ids. The resulting `InsertSubtree.html` then carries
-                // dj-ids that collide with siblings the diff plans to
-                // remove via `RemoveChild(child_d=...)`, and the
-                // client's `:scope > [dj-id=N]` querySelector returns
-                // the wrong (newer) element — the subtree-doubling
-                // symptom reported in #1552 (and the simpler "branch
-                // doesn't swap" symptom in #1550 when ids 1..k overlap
-                // with sibling counts).
                 if let Some(ref old_vdom) = self.last_vdom {
-                    if let Some(max_id) = djust_vdom::max_djust_id_in(old_vdom) {
+                    if let Some(max_id) = old_vdom.max_djust_id() {
                         djust_vdom::ensure_id_counter_at_least(max_id + 1);
                     }
                 }
-                // The id-counter base the FULL parse would assign from: 0 for
-                // an initial `parse_html` (which resets), or the current counter
-                // value for a continuing `parse_html_continue` (already advanced
-                // past the old tree's max ids by the #1550/#1552 bump above).
-                // The #1970 splice re-walks the assembled tree from this base so
-                // its dj-ids are byte-identical to the full parse.
                 let is_continue = self.last_vdom.is_some();
                 let counter_base = if is_continue {
                     djust_vdom::get_id_counter()
@@ -3347,16 +3342,6 @@ impl RustLiveViewBackend {
                     0
                 };
 
-                // #1970 parse-cache splice: when the render emitted `<dj-pc>`
-                // placeholders for cache-HIT items, parse the SHORT reduced html
-                // (cheap), then splice the cached parsed subtrees back in and
-                // re-walk dj-ids. A reorder of unchanged items reduces almost
-                // the entire item markup to tiny placeholders, so html5ever
-                // parses a fraction of the bytes. Any anomaly (a cache miss for
-                // a placeholder hash, foster-parenting having relocated a
-                // placeholder so the found-count disagrees, or a residual
-                // placeholder) makes `try_parse_cache_splice` return None and we
-                // fall back to a full parse of the (full) html — always correct.
                 let (mut new_vdom, parsed_ns) = if has_loop_placeholders {
                     match Self::try_parse_cache_splice(
                         &reduced_html,
@@ -3366,9 +3351,6 @@ impl RustLiveViewBackend {
                     ) {
                         Some(v) => v,
                         None => {
-                            // Fallback: full parse of the full html (correct,
-                            // no parse win for this render). Re-establish the
-                            // counter base the full parse expects.
                             if is_continue {
                                 djust_vdom::set_id_counter(counter_base);
                                 parse_html_continue_with_namespace(&html).map_err(|e| {
@@ -3382,11 +3364,6 @@ impl RustLiveViewBackend {
                         }
                     }
                 } else {
-                    // No placeholders → ordinary full parse (byte-identical to
-                    // pre-#1970). Still populate the parse cache for eligible
-                    // items recorded in the manifest (all parse-MISSes on this
-                    // render) so a FUTURE reorder can hit. Population parses each
-                    // miss item's fragment once (the changed items only).
                     let v = if is_continue {
                         parse_html_continue_with_namespace(&html).map_err(|e| {
                             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string())
@@ -3404,9 +3381,9 @@ impl RustLiveViewBackend {
 
                 // Splice ignore subtrees
                 if let Some(old_vdom) = &self.last_vdom {
-                    splice_ignore_subtrees(old_vdom, &mut new_vdom);
+                    splice_ignore_subtrees_from_arena(old_vdom, &mut new_vdom);
                 }
-                self.accumulate_dropped += splice_accumulating_subtrees(
+                self.accumulate_dropped += splice_accumulating_subtrees_from_arena(
                     self.last_vdom.as_ref(),
                     &mut new_vdom,
                     &self.accumulate_ids,
@@ -3415,8 +3392,8 @@ impl RustLiveViewBackend {
                 // VDOM diff
                 let t_diff_start = Instant::now();
                 let patches = if let Some(old_vdom) = &self.last_vdom {
-                    let patches = diff_in(old_vdom, &new_vdom, root_ns);
-                    sync_ids(old_vdom, &mut new_vdom);
+                    let patches = diff_arena_vs_vnode_in(old_vdom, &new_vdom, root_ns);
+                    sync_ids_from_arena(old_vdom, &mut new_vdom);
                     if !patches.is_empty() {
                         Some(serde_json::to_string(&patches).map_err(|e| {
                             PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string())
@@ -3428,7 +3405,9 @@ impl RustLiveViewBackend {
                     None
                 };
                 let diff_ms = t_diff_start.elapsed().as_secs_f64() * 1000.0;
-                (new_vdom, patches, parse_ms, diff_ms)
+                cache_ignore_subtree_html_in(&mut new_vdom, root_ns);
+                let arena = VdomArena::from_vnode_shared(&new_vdom, Some(shared_table.clone()));
+                (arena, patches, parse_ms, diff_ms)
             };
 
             // #1970: restore the loop render+parse cache to `self` so it persists to
@@ -3447,7 +3426,7 @@ impl RustLiveViewBackend {
             let hydrated_html = if self.html_deferred {
                 String::new()
             } else {
-                new_vdom.to_html_in(Some(root_ns))
+                new_vdom_arena.to_html_in(Some(root_ns))
             };
             let serialize_ms = t_serial_start.elapsed().as_secs_f64() * 1000.0;
 
@@ -3464,14 +3443,11 @@ impl RustLiveViewBackend {
                 fast_path,
             });
 
-            // Cache HTML for dj-update="ignore" subtrees so subsequent
-            // to_html() calls skip serialization for those sections.
-            cache_ignore_subtree_html_in(&mut new_vdom, root_ns);
-
             // Cache the rendered HTML for text-only fast path on next render
             self.last_html = Some(html);
 
-            self.last_vdom = Some(new_vdom);
+            self.last_vdom = Some(new_vdom_arena);
+            self.static_vdom = Some(shared_table);
             self.last_root_ns = Some(root_ns);
             self.version += 1;
             self.epoch = next_epoch();
@@ -3535,48 +3511,40 @@ impl RustLiveViewBackend {
             let (Some(vdom), Some(root_ns)) = (self.last_vdom.as_mut(), self.last_root_ns) else {
                 return Ok(None);
             };
-            let mut paths = find_paths_by_attr(vdom, attr, &component_id);
+            let mut paths = vdom.find_paths_by_attr(attr, &component_id);
             if paths.len() != 1 {
                 return Ok(None);
             }
             let path = paths.pop().expect("one path");
-            // The fragment is parsed in an HTML context, so the node must be
-            // an HTML element in the page too.
-            if djust_vdom::namespace_at_path(vdom, root_ns, &path) != Some(Namespace::Html) {
+            if vdom.namespace_at_path(root_ns, &path) != Some(Namespace::Html) {
                 return Ok(None);
             }
-            // The full path never patches inside a `dj-update="ignore"` region
-            // (the old children are spliced back before the diff) and addresses
-            // a `[dj-virtual]` list's rows by key, not by path. A component
-            // under either would be patched differently here — not exact.
             {
-                let mut node: &VNode = vdom;
-                let mut ancestors = Vec::with_capacity(path.len() + 1);
-                ancestors.push(node);
+                let mut node = vdom.root();
+                let mut blocked = node.attr_borrowed("dj-update") == Some("ignore")
+                    || node.has_attr("dj-virtual")
+                    || is_accumulating_container_arena(node, &accumulate_ids);
                 for &idx in &path {
-                    node = match node.children.get(idx) {
+                    node = match node.child(idx) {
                         Some(n) => n,
                         None => return Ok(None),
                     };
-                    ancestors.push(node);
+                    blocked |= node.attr_borrowed("dj-update") == Some("ignore")
+                        || node.has_attr("dj-virtual")
+                        || is_accumulating_container_arena(node, &accumulate_ids);
                 }
-                if ancestors.iter().any(|n| {
-                    n.attrs.get("dj-update").map(String::as_str) == Some("ignore")
-                        || n.attrs.contains_key("dj-virtual")
-                        || is_accumulating_container(n, &accumulate_ids)
-                }) {
+                if blocked {
                     return Ok(None);
                 }
             }
 
-            // dj-id continuity: fresh ids for inserted nodes must not collide
-            // with survivors anywhere in the page (#1550 / #1552).
-            if let Some(max_id) = djust_vdom::max_djust_id_in(vdom) {
+            if let Some(max_id) = vdom.max_djust_id() {
                 djust_vdom::ensure_id_counter_at_least(max_id + 1);
             }
             let parent_tag = match path.split_last() {
-                Some((_, parent)) => get_vdom_node_mut(vdom, parent)
-                    .map(|n| n.tag.clone())
+                Some((_, parent)) => vdom
+                    .node_at_path(parent)
+                    .map(|n| n.tag().to_string())
                     .unwrap_or_else(|| "body".to_string()),
                 None => "body".to_string(),
             };
@@ -3593,26 +3561,12 @@ impl RustLiveViewBackend {
             if new_node.attrs.get(attr) != Some(&component_id) {
                 return Ok(None);
             }
-            // The full path accumulates a `dj-update` container's rows (they are
-            // spliced from the whole tree); a fragment holding one is left to it.
             if holds_accumulating_container(&new_node, &accumulate_ids) {
                 return Ok(None);
             }
-            // The fragment was parsed on its own, so it may be as deep as a
-            // page; grafted at `path` it must still fit under the page's
-            // nesting limit. If not, the full path (which parses the whole
-            // page and applies the limit there) handles it.
             if path.len() + new_node.element_depth() > djust_vdom::MAX_VDOM_DEPTH {
                 return Ok(None);
             }
-            // Exactness check (review of #2920 🟡2): the page parse can
-            // relocate part of a component's markup OUTSIDE its wrapper —
-            // foster-parenting of a nested `<table>`, `<option>`/`<input>`
-            // under a `<select>` — and a fragment parse in the same context
-            // does not. Re-parse the markup the page was rendered with and
-            // diff it against the node the page holds: any difference means
-            // the wrapper does not contain what the full path would give it,
-            // so the scoped patch would leave the relocated part stale.
             let old_html = match self.state.get(&component_id) {
                 Some(Value::String(s)) | Some(Value::SafeString(s)) => s.clone(),
                 _ => return Ok(None),
@@ -3627,20 +3581,36 @@ impl RustLiveViewBackend {
             let mut reparsed_old = old_roots.pop().expect("one root");
             let parse_ms = t_parse.elapsed().as_secs_f64() * 1000.0;
 
-            let Some(old_node) = get_vdom_node_mut(vdom, &path) else {
-                return Ok(None);
+            let patches = {
+                let Some(old_node) = vdom.node_at_path(&path) else {
+                    return Ok(None);
+                };
+                splice_ignore_subtrees_from_arena_node(old_node, &mut reparsed_old);
+                if !djust_vdom::diff::diff_arena_node_vs_vnode_in(
+                    old_node,
+                    &reparsed_old,
+                    &[],
+                    None,
+                )
+                .is_empty()
+                {
+                    return Ok(None);
+                }
+                splice_ignore_subtrees_from_arena_node(old_node, &mut new_node);
+                let patches = djust_vdom::diff::diff_arena_node_vs_vnode_in(
+                    old_node,
+                    &new_node,
+                    &path,
+                    Some(Namespace::Html),
+                );
+                djust_vdom::diff::sync_ids_from_arena_node(old_node, &mut new_node);
+                patches
             };
-            splice_ignore_subtrees(old_node, &mut reparsed_old);
-            if !djust_vdom::diff::diff_nodes(old_node, &reparsed_old, &[]).is_empty() {
+            let t_diff = Instant::now();
+            cache_ignore_subtree_html_in(&mut new_node, Namespace::Html);
+            if !vdom.replace_subtree_at_path(&path, &new_node) {
                 return Ok(None);
             }
-            let t_diff = Instant::now();
-            splice_ignore_subtrees(old_node, &mut new_node);
-            let patches =
-                djust_vdom::diff::diff_nodes_in(old_node, &new_node, &path, Some(Namespace::Html));
-            sync_ids(old_node, &mut new_node);
-            cache_ignore_subtree_html_in(&mut new_node, Namespace::Html);
-            *old_node = new_node;
             let diff_ms = t_diff.elapsed().as_secs_f64() * 1000.0;
 
             let t_serial = Instant::now();
@@ -5434,7 +5404,7 @@ fn resolve_template_inheritance(
 /// `djust.render_env.apply_render_env` just pushed); the getters exist so a
 /// test can assert what was captured rather than assume it (#2017). Passed to
 /// `RustLiveView.set_render_env` and `render_template(render_env=...)`.
-#[pyclass(frozen, name = "RenderEnv", skip_from_py_object)]
+#[pyclass(frozen, name = "RenderEnv")]
 #[derive(Clone)]
 pub struct RenderEnvPy {
     inner: RenderEnv,
@@ -7146,44 +7116,13 @@ fn queryset_value_to_json(value: &Bound<'_, PyAny>) -> PyResult<serde_json::Valu
     }
 }
 
-/// The text a text node at `path` holds for the raw HTML `raw` (#2898):
-/// decoded, except inside the elements html5ever keeps as RAW text — `script`,
-/// `style`, `xmp`, `iframe`, `noembed`, `noframes`, `plaintext`, and
-/// `noscript` (the parser runs with scripting enabled) — whose body is kept
-/// verbatim. Under an `svg`/`math` ancestor those same tag names are foreign
-/// elements whose text IS decoded (and `foreignObject` switches back), so the
-/// fast path does not guess there: `None`, full parse. `None` too when the
-/// text can't be decoded exactly (see [`decode_text_entities`]), and inside a
-/// `dj-update="ignore"` element, whose content the page owns: the full diff
-/// keeps the old one there.
-fn text_node_value(vdom: &VNode, path: &[usize], raw: &str) -> Option<String> {
-    let (_, parent_path) = path.split_last()?;
-    let parent = get_vdom_node(vdom, parent_path)?;
-    let ignored = |node: &VNode| node.attrs.get("dj-update").is_some_and(|v| v == "ignore");
-    if (0..=parent_path.len()).any(|n| get_vdom_node(vdom, &parent_path[..n]).is_some_and(ignored))
-    {
-        return None;
-    }
-    // The one raw-text list, shared with the VDOM serializer (#3045).
-    let raw_parent = djust_core::raw_text::is_raw_text_element(&parent.tag);
-    if raw_parent {
-        let foreign = (0..=parent_path.len()).any(|n| {
-            get_vdom_node(vdom, &parent_path[..n]).is_some_and(|a| {
-                a.tag.eq_ignore_ascii_case("svg") || a.tag.eq_ignore_ascii_case("math")
-            })
-        });
-        return if foreign { None } else { Some(raw.to_string()) };
-    }
-    decode_text_entities(raw).map(std::borrow::Cow::into_owned)
-}
-
 /// Whether swapping a text node's raw HTML `old_raw` for `new_raw` could
 /// parse to something other than `new_raw` decoded: the parser drops a newline
 /// that opens the first text of `<pre>`, `<listing>` and `<textarea>`, turns
 /// CR and CRLF into LF, and drops a NUL in body text (U+FFFD in RCDATA and
 /// raw text). The parse-skipping paths cannot see the parent, so they refuse
 /// a change in the leading newline, any CR and any NUL (#4325).
-fn text_change_needs_parse(old_raw: &str, new_raw: &str) -> bool {
+pub(crate) fn text_change_needs_parse(old_raw: &str, new_raw: &str) -> bool {
     old_raw.starts_with('\n') != new_raw.starts_with('\n')
         || new_raw.bytes().any(|b| b == b'\r' || b == b'\0')
 }
@@ -7198,7 +7137,7 @@ fn text_change_needs_parse(old_raw: &str, new_raw: &str) -> bool {
 /// without `;`, NUL / C1 / surrogate code points the parser remaps) returns
 /// `None`, and the caller falls back to the full parse, which is always right.
 /// Text with no `&` is returned borrowed.
-fn decode_text_entities(raw: &str) -> Option<std::borrow::Cow<'_, str>> {
+pub(crate) fn decode_text_entities(raw: &str) -> Option<std::borrow::Cow<'_, str>> {
     if !raw.contains('&') {
         return Some(std::borrow::Cow::Borrowed(raw));
     }
@@ -7253,422 +7192,25 @@ fn decode_text_entities(raw: &str) -> Option<std::borrow::Cow<'_, str>> {
     Some(std::borrow::Cow::Owned(out))
 }
 
-/// Build a map from template node index to VDOM text node path.
-/// For each fragment that's plain text (no HTML tags), find the matching
-/// text node in the VDOM by walking it depth-first and matching content.
-/// Attempt a text-region fast path: compute common prefix/suffix on the
-/// full pre-hydration HTML and, if the divergence is a single text span,
-/// patch the corresponding VDOM text node in place. Skips html5ever.
-///
-/// Returns `Some(plan)` if the fast path can be taken: the text edits to
-/// apply to `old_vdom` (with [`apply_text_region_edits`]) and the patches.
-/// Returns `None` if the diff crosses a tag boundary, spans multiple
-/// text nodes, contains HTML entities that would confuse the offset
-/// math, or any validation fails — in which case the caller falls back
-/// to the full html5ever path. The tree is only borrowed, so a decline
-/// cannot have touched it (#4325 C1); the index is updated only on success.
-fn try_text_region_fast_path(
-    old_html: &str,
-    new_html: &str,
-    old_vdom: &VNode,
-    text_node_index: &mut [TextNodeEntry],
-) -> Option<TextRegionPlan> {
-    // Without an index we can't resolve pfx → VDOM path cheaply. The
-    // caller should have built one after the previous full-parse render.
-    if text_node_index.is_empty() {
-        return None;
-    }
-    let old_bytes = old_html.as_bytes();
-    let new_bytes = new_html.as_bytes();
-    let old_len = old_bytes.len();
-    let new_len = new_bytes.len();
-    let min_len = old_len.min(new_len);
-
-    // Common prefix (bytewise)
-    let mut pfx = 0;
-    while pfx < min_len && old_bytes[pfx] == new_bytes[pfx] {
-        pfx += 1;
-    }
-
-    // Common suffix (cannot overlap the prefix)
-    let mut sfx = 0;
-    let max_sfx = min_len - pfx;
-    while sfx < max_sfx && old_bytes[old_len - 1 - sfx] == new_bytes[new_len - 1 - sfx] {
-        sfx += 1;
-    }
-
-    // Snap pfx and sfx back to UTF-8 char boundaries. Common prefix can
-    // stop mid-multibyte-char when the diverging char shares leading
-    // bytes (e.g. '↑' vs '↓': both start 0xE2 0x86). Slicing &str on
-    // a non-boundary byte index would panic.
-    while pfx > 0 && !old_html.is_char_boundary(pfx) {
-        pfx -= 1;
-    }
-    while pfx > 0 && !new_html.is_char_boundary(pfx) {
-        pfx -= 1;
-    }
-    // Re-snap sfx for both strings so old_len - sfx and new_len - sfx
-    // are both char boundaries.
-    while sfx > 0
-        && (!old_html.is_char_boundary(old_len - sfx) || !new_html.is_char_boundary(new_len - sfx))
-    {
-        sfx -= 1;
-    }
-
-    // If nothing differs (shouldn't happen when changed_keys is set, but
-    // be defensive), there's no patch to produce.
-    if pfx == old_len && pfx == new_len {
-        return Some(TextRegionPlan::default());
-    }
-
-    // Defensive: ensure slicing ranges are valid after snapping.
-    if pfx > old_len - sfx || pfx > new_len - sfx {
-        return None;
-    }
-
-    let old_mid = &old_html[pfx..old_len - sfx];
-    let new_mid = &new_html[pfx..new_len - sfx];
-
-    // Safety: middle must be tag-free on BOTH sides. Tag chars here mean
-    // the structure actually changed, not just a text value.
-    if old_mid.as_bytes().iter().any(|&b| b == b'<' || b == b'>')
-        || new_mid.as_bytes().iter().any(|&b| b == b'<' || b == b'>')
-    {
-        return None;
-    }
-
-    // After-region boundary: the char right after the diff must be
-    // inside the same text node (not open-tag), otherwise multiple text
-    // nodes are affected. If the byte at `after_idx` is '<', we're
-    // cleanly at the text/tag boundary — valid. If it's something else
-    // (e.g. more text), that's also fine (diff is in the middle).
-    // If it's '>' we've likely misaligned; bail.
-    let after_idx = old_len - sfx;
-    if after_idx < old_len && old_bytes[after_idx] == b'>' {
-        return None;
-    }
-
-    // Binary-search the pre-built text-node index for the entry whose
-    // HTML byte range contains `pfx`. The index is sorted by
-    // `html_start`, so we find the last entry with `html_start <= pfx`
-    // and confirm it covers the position.
-    let entry_idx = {
-        use std::cmp::Ordering;
-        match text_node_index.binary_search_by(|e| {
-            if pfx < e.html_start {
-                Ordering::Greater
-            } else if pfx >= e.html_end {
-                Ordering::Less
-            } else {
-                Ordering::Equal
-            }
-        }) {
-            Ok(i) => i,
-            Err(_) => return None, // pfx falls inside a tag, outside any text node
-        }
-    };
-    let entry = &text_node_index[entry_idx];
-
-    // Compute where in the text node (byte offset within its HTML text)
-    // the diff starts.
-    let offset_in_text = pfx - entry.html_start;
-
-    // Diff span must fit entirely within this text node in HTML terms.
-    if pfx + old_mid.len() > entry.html_end {
-        return None;
-    }
-
-    let path = entry.path();
-    let (old_text, djust_id) = text_node_at(old_vdom, &path)?;
-    let (old_text, djust_id) = (old_text.to_string(), djust_id.to_string());
-    let old_html_end = entry.html_end;
-
-    // The index's byte range is the node's RAW html; the VDOM holds the
-    // DECODED text. Splice in the raw domain, then decode (#2898): splicing
-    // the raw `new_mid` into decoded text turned `a &amp; b` into a SetText
-    // of the literal entity. The old raw text must decode to exactly what the
-    // VDOM holds, or the index is not describing this node — bail.
-    if old_html_end > old_len
-        || !old_html.is_char_boundary(entry.html_start)
-        || !old_html.is_char_boundary(old_html_end)
-    {
-        return None;
-    }
-    let old_raw = &old_html[entry.html_start..old_html_end];
-    if text_node_value(old_vdom, &path, old_raw).as_deref() != Some(old_text.as_str()) {
-        return None;
-    }
-    let end_in_raw = offset_in_text + old_mid.len();
-    if end_in_raw > old_raw.len()
-        || !old_raw.is_char_boundary(offset_in_text)
-        || !old_raw.is_char_boundary(end_in_raw)
-    {
-        return None;
-    }
-    let mut new_raw =
-        String::with_capacity(old_raw.len() + new_mid.len().saturating_sub(old_mid.len()));
-    new_raw.push_str(&old_raw[..offset_in_text]);
-    new_raw.push_str(new_mid);
-    new_raw.push_str(&old_raw[end_in_raw..]);
-    if text_change_needs_parse(old_raw, &new_raw) {
-        return None;
-    }
-    let new_text = text_node_value(old_vdom, &path, &new_raw)?;
-
-    // #2999: whether a whitespace-only text node survives the parse depends on
-    // its neighbours (kept as `" "` between inline siblings, dropped
-    // otherwise). The fast path cannot see neighbours, so leave that to the
-    // full parse.
-    if is_html_whitespace_only(&new_text) {
-        return None;
-    }
-
-    // Never patch a node the current VDOM doesn't hold as text (#2999).
-    if !get_vdom_node(old_vdom, &path).is_some_and(|n| n.is_text()) {
-        return None;
-    }
-
-    // Keep the index in sync for subsequent fast-path renders: the
-    // changed entry grows/shrinks by (new_mid - old_mid) bytes, and
-    // every downstream entry's HTML range shifts by the same amount.
-    let new_html_end = old_html_end + new_mid.len() - old_mid.len();
-    text_node_index[entry_idx].html_end = new_html_end;
-    if new_mid.len() != old_mid.len() {
-        let delta_add = new_mid.len() as isize - old_mid.len() as isize;
-        for e in &mut text_node_index[entry_idx + 1..] {
-            e.html_start = (e.html_start as isize + delta_add) as usize;
-            e.html_end = (e.html_end as isize + delta_add) as usize;
-        }
-    }
-
-    let d = if djust_id.is_empty() {
-        None
-    } else {
-        Some(djust_id)
-    };
-    // The parent's dj-id is read from the old tree: a text edit never
-    // changes an element's id, so it is the id the patched tree holds.
-    let patch = djust_vdom::set_text_patch(old_vdom, path.clone(), d, new_text.clone());
-    Some(TextRegionPlan {
-        edits: vec![TextRegionEdit {
-            path,
-            text: new_text,
-        }],
-        patches: vec![patch],
-    })
-}
-
 /// One text node a text-region fast path rewrites (#4325 C1).
 #[derive(Debug)]
-struct TextRegionEdit {
-    path: Vec<usize>,
-    text: String,
+pub(crate) struct TextRegionEdit {
+    pub(crate) path: Vec<usize>,
+    pub(crate) text: String,
 }
 
 /// What a text-region fast path decided, before anything is mutated
 /// (#4325 C1): the edits to apply to the old tree and the patches that
 /// describe them. No edits and no patches is the no-diff outcome.
 #[derive(Debug, Default)]
-struct TextRegionPlan {
-    edits: Vec<TextRegionEdit>,
-    patches: Vec<djust_vdom::Patch>,
-}
-
-/// Apply a [`TextRegionPlan`]'s edits to `vdom` in place (#4325 C1). Every
-/// path is checked to name a text node first, so `false` means nothing was
-/// written and the caller falls back to the full parse; the fast paths
-/// validated the paths already, so it is not expected. Never panics (it runs
-/// under the FFI boundary). Same writes as the clone-and-patch they replace: the text, and
-/// the node's cached HTML cleared.
-fn apply_text_region_edits(vdom: &mut VNode, edits: &[TextRegionEdit]) -> bool {
-    if !edits
-        .iter()
-        .all(|e| get_vdom_node(vdom, &e.path).is_some_and(|n| n.is_text()))
-    {
-        return false;
-    }
-    for edit in edits {
-        if let Some(node) = get_vdom_node_mut(vdom, &edit.path) {
-            node.text = Some(edit.text.clone().into());
-            node.cached_html = None;
-        }
-    }
-    true
+pub(crate) struct TextRegionPlan {
+    pub(crate) edits: Vec<TextRegionEdit>,
+    pub(crate) patches: Vec<djust_vdom::Patch>,
 }
 
 /// Most text nodes [`try_multi_text_region_fast_path`] patches in one render
 /// (#4325). Past this the full parse + diff is the better bet anyway.
-const MAX_TEXT_REGIONS: usize = 8;
-
-/// The text-region fast path for a diff that touches SEVERAL text nodes
-/// (#4325), e.g. two cells of one row re-rendered by a list item delta.
-/// Called only when [`try_text_region_fast_path`] declined.
-///
-/// Walks the `text_node_index` from the text node holding the first
-/// differing byte. The index covers every non-blank text run inside the
-/// root, so between two consecutive entries there is only markup (and blank
-/// runs). Each step requires that markup to be byte-identical in the new
-/// HTML at the shifted offset, and takes the node's new text run as the
-/// bytes up to the next `<`. The walk stops once the rest of the old HTML is
-/// inside the common suffix at the final shift. So the new document is the
-/// old one with only text runs replaced by tag-free text, and the parse of it
-/// differs from the old tree only in those text nodes. Each changed node is
-/// then validated as the single-span path does (the old raw run decodes to
-/// the VDOM's text, the node is a text node, the new text is not blank),
-/// plus refusing `>`, CR, NUL and a change in a leading newline (which the
-/// parser drops after `<pre>`/`<textarea>`). Any doubt: `None`, full parse.
-/// The index is updated only when the path is taken, and the tree is only
-/// borrowed: the caller applies the returned plan (#4325 C1).
-fn try_multi_text_region_fast_path(
-    old_html: &str,
-    new_html: &str,
-    old_vdom: &VNode,
-    text_node_index: &mut [TextNodeEntry],
-) -> Option<TextRegionPlan> {
-    if text_node_index.is_empty() {
-        return None;
-    }
-    let old_bytes = old_html.as_bytes();
-    let new_bytes = new_html.as_bytes();
-    let old_len = old_bytes.len();
-    let new_len = new_bytes.len();
-    let min_len = old_len.min(new_len);
-    let mut pfx = 0;
-    while pfx < min_len && old_bytes[pfx] == new_bytes[pfx] {
-        pfx += 1;
-    }
-    if pfx == old_len && pfx == new_len {
-        return None;
-    }
-    let mut sfx = 0;
-    let max_sfx = min_len - pfx;
-    while sfx < max_sfx && old_bytes[old_len - 1 - sfx] == new_bytes[new_len - 1 - sfx] {
-        sfx += 1;
-    }
-    let tail_start = old_len - sfx;
-    let final_shift = new_len as isize - old_len as isize;
-
-    // The entry whose run holds (or ends right at) the first differing byte.
-    let mut i = text_node_index.partition_point(|e| e.html_start <= pfx);
-    if i == 0 {
-        return None;
-    }
-    i -= 1;
-    if pfx > text_node_index[i].html_end {
-        return None;
-    }
-    let first = i;
-
-    // (index entry, new run length, new decoded text)
-    let mut changes: Vec<(usize, usize, String)> = Vec::new();
-    let mut shift: isize = 0;
-    loop {
-        let entry = &text_node_index[i];
-        if old_bytes.get(entry.html_end) != Some(&b'<') {
-            return None;
-        }
-        let new_start = usize::try_from(entry.html_start as isize + shift).ok()?;
-        let new_end = new_start
-            + new_bytes
-                .get(new_start..)?
-                .iter()
-                .position(|&b| b == b'<')?;
-        let old_raw = old_html.get(entry.html_start..entry.html_end)?;
-        let new_raw = new_html.get(new_start..new_end)?;
-        if old_raw != new_raw {
-            if changes.len() == MAX_TEXT_REGIONS {
-                return None;
-            }
-            if new_raw.bytes().any(|b| b == b'>') || text_change_needs_parse(old_raw, new_raw) {
-                return None;
-            }
-            let entry_path = entry.path();
-            let (old_text, _) = text_node_at(old_vdom, &entry_path)?;
-            if text_node_value(old_vdom, &entry_path, old_raw).as_deref() != Some(old_text) {
-                return None;
-            }
-            let new_text = text_node_value(old_vdom, &entry_path, new_raw)?;
-            if is_html_whitespace_only(&new_text) {
-                return None;
-            }
-            changes.push((i, new_raw.len(), new_text));
-            shift += new_raw.len() as isize - old_raw.len() as isize;
-        }
-        // Everything after this run is common suffix at the final shift.
-        if entry.html_end >= tail_start && shift == final_shift {
-            break;
-        }
-        let Some(next) = text_node_index.get(i + 1) else {
-            if old_bytes.get(entry.html_end..)? != new_bytes.get(new_end..)? {
-                return None;
-            }
-            break;
-        };
-        let next_new_start = usize::try_from(next.html_start as isize + shift).ok()?;
-        if next.html_start < entry.html_end
-            || next_new_start < new_end
-            || old_bytes.get(entry.html_end..next.html_start)?
-                != new_bytes.get(new_end..next_new_start)?
-        {
-            return None;
-        }
-        i += 1;
-    }
-    if changes.is_empty() {
-        return None;
-    }
-
-    let mut patches = Vec::with_capacity(changes.len());
-    let mut edits = Vec::with_capacity(changes.len());
-    for (idx, _, new_text) in &changes {
-        let path = text_node_index[*idx].path();
-        let (_, own_id) = text_node_at(old_vdom, &path)?;
-        let d = if own_id.is_empty() {
-            None
-        } else {
-            Some(own_id.to_string())
-        };
-        // The parent's dj-id plus this node's index in it (#4001), as the
-        // tree diff emits them; only together, and only when the parent has one.
-        let (parent_d, index) = match path.split_last() {
-            Some((&index, parent_path)) => get_vdom_node(old_vdom, parent_path)
-                .and_then(|parent| parent.djust_id.clone())
-                .filter(|id| !id.is_empty())
-                .map_or((None, None), |id| (Some(id), Some(index))),
-            None => (None, None),
-        };
-        patches.push(djust_vdom::Patch::SetText {
-            path: path.clone(),
-            d,
-            text: new_text.clone(),
-            parent_d: Option::map(parent_d, String::from),
-            index,
-        });
-        edits.push(TextRegionEdit {
-            path,
-            text: new_text.clone(),
-        });
-    }
-
-    // Shift the index: each changed run takes its new length, and every
-    // later entry moves by the cumulative difference.
-    let mut delta: isize = 0;
-    let mut pending = changes.into_iter().peekable();
-    for (j, entry) in text_node_index.iter_mut().enumerate().skip(first) {
-        let start = (entry.html_start as isize + delta) as usize;
-        if let Some((_, new_run_len, _)) = pending.next_if(|c| c.0 == j) {
-            let old_run_len = entry.html_end - entry.html_start;
-            entry.html_start = start;
-            entry.html_end = start + new_run_len;
-            delta += new_run_len as isize - old_run_len as isize;
-        } else {
-            entry.html_end =
-                (entry.html_end as isize + (start as isize - entry.html_start as isize)) as usize;
-            entry.html_start = start;
-        }
-    }
-    Some(TextRegionPlan { edits, patches })
-}
+pub(crate) const MAX_TEXT_REGIONS: usize = 8;
 
 fn starts_with_ci(slice: &[u8], prefix: &[u8]) -> bool {
     slice.len() >= prefix.len()
@@ -7955,7 +7497,7 @@ fn find_root_span(bytes: &[u8], with_view: bool) -> Option<RootSpan> {
 /// this alignment, text nodes inside `<head>` (titles, meta, etc.) from
 /// a base template would be counted by the scanner but not appear in
 /// the VDOM, breaking the 1:1 text-node mapping.
-fn find_dj_root_content_range(html: &str) -> Option<(usize, usize)> {
+pub(crate) fn find_dj_root_content_range(html: &str) -> Option<(usize, usize)> {
     let span = find_root_span(html.as_bytes(), true)?;
     span.close.map(|(close, _)| (span.open_end, close))
 }
@@ -8389,7 +7931,7 @@ fn find_root_close(bytes: &[u8], open_end: usize, tag_name: &[u8]) -> Option<usi
 /// `None`.
 ///
 /// Returns `None` on unterminated tags or other malformed input.
-fn scan_html_text_runs(html: &str) -> Option<Vec<TextRun<'_>>> {
+pub(crate) fn scan_html_text_runs(html: &str) -> Option<Vec<TextRun<'_>>> {
     fn is_preserve_tag(name: &[u8]) -> bool {
         name.eq_ignore_ascii_case(b"pre")
             || name.eq_ignore_ascii_case(b"code")
@@ -8530,231 +8072,7 @@ fn scan_html_text_runs(html: &str) -> Option<Vec<TextRun<'_>>> {
 
 /// A text run of [`scan_html_text_runs`]: its byte range and the innermost
 /// element open around it in the source.
-type TextRun<'a> = (usize, usize, Option<&'a str>);
-
-/// Do the scanned `runs` and the VDOM's text `nodes` (from
-/// [`collect_vdom_text_nodes`]) correspond one for one? The counts must
-/// agree, and each node that is not whitespace-only must sit in an element
-/// named like the innermost element open around its run (`vdom` itself for
-/// a run at the top level of the scanned range). Matching counts alone let
-/// foster-parented text pair with another node.
-fn runs_match_text_nodes(
-    runs: &[TextRun<'_>],
-    nodes: &[(Vec<usize>, String, String)],
-    vdom: &VNode,
-) -> bool {
-    runs.len() == nodes.len()
-        && runs
-            .iter()
-            .zip(nodes)
-            .all(|(&(_, _, open), (path, text, _))| {
-                if is_html_whitespace_only(text) {
-                    return true;
-                }
-                let parent = path
-                    .split_last()
-                    .and_then(|(_, parent_path)| get_vdom_node(vdom, parent_path));
-                match (parent, open) {
-                    (Some(parent), Some(open)) => parent.tag.eq_ignore_ascii_case(open),
-                    (Some(_), None) => path.len() == 1,
-                    (None, _) => false,
-                }
-            })
-}
-
-/// Build the sorted `(html_start, html_end, path)` index
-/// used by `try_text_region_fast_path`. Returns empty if HTML and VDOM
-/// text-node counts don't agree (e.g. due to `<script>`/`<style>` in
-/// the document, which the scanner refuses to count).
-fn build_text_node_index(html: &str, vdom: &VNode) -> Vec<TextNodeEntry> {
-    // The VDOM is rooted at [dj-root] / [dj-view], so only text nodes
-    // INSIDE that element are in the VDOM. When the template extends a
-    // base, the pre-hydration HTML may include `<html><head><title>…`
-    // before dj-root and `<footer>`/`<script>` siblings after it — all
-    // of which have text the VDOM doesn't. Restrict the scanner's range
-    // to the dj-root element's interior to keep the 1:1 mapping.
-    let (scan_from, scan_to) = find_dj_root_content_range(html).unwrap_or((0, html.len()));
-    let Some(runs) = scan_html_text_runs(&html[scan_from..scan_to]) else {
-        return Vec::new();
-    };
-    let mut vdom_nodes: Vec<(Vec<usize>, String, String)> = Vec::new();
-    collect_vdom_text_nodes(vdom, &mut vec![], &mut vdom_nodes);
-
-    if !runs_match_text_nodes(&runs, &vdom_nodes, vdom) {
-        // Scanner and VDOM walker disagreed on count or placement —
-        // fast-path can't trust the 1:1 mapping. Fall through to full
-        // html5ever parse.
-        return Vec::new();
-    }
-    let runs: Vec<(usize, usize)> = runs
-        .into_iter()
-        .map(|(s, e, _)| (s + scan_from, e + scan_from))
-        .collect();
-
-    let mut index = Vec::with_capacity(runs.len());
-    for ((html_start, html_end), (path, _text, _djust_id)) in runs.into_iter().zip(vdom_nodes) {
-        let Ok(path) = path.into_iter().map(u32::try_from).collect() else {
-            return Vec::new();
-        };
-        index.push(TextNodeEntry {
-            html_start,
-            html_end,
-            path,
-        });
-    }
-    index
-}
-
-fn build_fragment_text_map(
-    fragments: &[String],
-    vdom: &VNode,
-    full_html: &str,
-) -> HashMap<usize, (Vec<usize>, String)> {
-    let mut map = HashMap::new();
-
-    // Collect all text nodes from the VDOM with their paths
-    let mut text_nodes: Vec<(Vec<usize>, String, String)> = Vec::new(); // (path, text, djust_id)
-    collect_vdom_text_nodes(vdom, &mut vec![], &mut text_nodes);
-
-    // Position-aware fragment→text-node matching (#1617).
-    //
-    // Content equality is fundamentally insufficient as a key: a fragment
-    // adjacent to literal template text (e.g. `{{ x }} online`) renders as
-    // `"1"`, but html5ever's parse of `<span>1 online</span>` produces ONE
-    // text node with content `"1 online"`. The fragment `"1"` does not
-    // equal `"1 online"`, so a content-equality loop walks past the chip
-    // and matches an unrelated sibling text node whose content happens to
-    // equal `"1"`. The `SetText` patch then lands on the wrong path.
-    //
-    // The fix maps each fragment by its byte position in the assembled HTML
-    // (`fragments.concat() == full_html` by construction in
-    // render_nodes_collecting) to the text node whose HTML range CONTAINS
-    // the fragment, claiming the map entry only when the fragment IS the
-    // entire text node (full coverage). Partial-overlap fragments
-    // (variable + adjacent literal) intentionally omit the entry; the
-    // caller falls through to the byte-level `text_region_fast_path`,
-    // which is already sound for that scenario.
-    //
-    // The #1529 collapse (two variables with identical baselines mapping
-    // onto the same text node) is also defeated by position-aware lookup
-    // — distinct fragments live at distinct byte positions, so there is
-    // no need for a separate `claimed` tracker.
-
-    // Compute each fragment's byte offset in the assembled HTML.
-    let mut frag_starts: Vec<usize> = Vec::with_capacity(fragments.len());
-    let mut cursor = 0;
-    for f in fragments {
-        frag_starts.push(cursor);
-        cursor += f.len();
-    }
-
-    // Build a text-node byte-range index using the same primitive as
-    // build_text_node_index (above) — scan_html_text_runs restricted to
-    // the dj-root interior.
-    let (root_start, root_end) =
-        find_dj_root_content_range(full_html).unwrap_or((0, full_html.len()));
-    let runs = match scan_html_text_runs(&full_html[root_start..root_end]) {
-        Some(r) => r,
-        // Unparseable — return empty map; caller falls through to the
-        // text_region_fast_path or full html5ever parse.
-        None => return map,
-    };
-    // Defensive: if scanner and VDOM walker disagree on count or
-    // placement, the 1:1 mapping isn't trustworthy. Same fallback as
-    // build_text_node_index.
-    if !runs_match_text_nodes(&runs, &text_nodes, vdom) {
-        return map;
-    }
-    let runs: Vec<(usize, usize)> = runs
-        .into_iter()
-        .map(|(s, e, _)| (s + root_start, e + root_start))
-        .collect();
-
-    for (idx, frag) in fragments.iter().enumerate() {
-        // Only map text-only fragments (no HTML tags).
-        if frag.contains('<') || frag.is_empty() {
-            continue;
-        }
-        let frag_start = frag_starts[idx];
-        let frag_end = frag_start + frag.len();
-        // Locate the text node whose HTML byte range contains this
-        // fragment. Linear scan is fine — text-node counts per render
-        // are O(dozens) in practice, and `runs` is in document order.
-        for (i, &(rs, re)) in runs.iter().enumerate() {
-            if rs <= frag_start && frag_end <= re {
-                // Only claim when the fragment IS the entire text node.
-                // Partial-overlap cases (e.g. `{{ x }} online`) fall
-                // through to text_region_fast_path, which is byte-level
-                // correct for them.
-                if rs == frag_start && re == frag_end {
-                    let (path, _text, djust_id) = &text_nodes[i];
-                    map.insert(idx, (path.clone(), djust_id.clone()));
-                }
-                break;
-            }
-        }
-    }
-
-    map
-}
-
-fn collect_vdom_text_nodes(
-    node: &VNode,
-    current_path: &mut Vec<usize>,
-    entries: &mut Vec<(Vec<usize>, String, String)>,
-) {
-    for (i, child) in node.children.iter().enumerate() {
-        current_path.push(i);
-        // Only collect true text nodes. Comment nodes also have `text` set
-        // (to store the comment body), so filter by `is_text()` to avoid
-        // miscounting — e.g. `<!--dj-if-->` placeholders would otherwise
-        // shift every subsequent text ordinal by one.
-        if child.is_text() {
-            if let Some(ref text) = child.text {
-                // #2999: a whitespace-only text node outside a
-                // whitespace-preserving parent is a kept inter-inline space
-                // (always `" "`). `scan_html_text_runs` never emits a run for
-                // whitespace-only text outside `pre`/`code`/`textarea`, so
-                // counting these here would break the 1:1 run↔node mapping
-                // and disable both text fast paths. Leaving them out also
-                // means no fast path ever targets one — a change to such a
-                // node goes through the full parse, which re-applies the
-                // collapse rule.
-                let preserving_parent = matches!(
-                    node.tag.as_str(),
-                    "pre" | "code" | "textarea" | "script" | "style"
-                );
-                if preserving_parent || !is_html_whitespace_only(text) {
-                    let djust_id = child.djust_id.clone().unwrap_or_default();
-                    entries.push((
-                        current_path.clone(),
-                        String::from(text.clone()),
-                        String::from(djust_id),
-                    ));
-                }
-            }
-        } else {
-            collect_vdom_text_nodes(child, current_path, entries);
-        }
-        current_path.pop();
-    }
-}
-
-fn get_vdom_node<'a>(vdom: &'a VNode, path: &[usize]) -> Option<&'a VNode> {
-    let mut node = vdom;
-    for &i in path {
-        node = node.children.get(i)?;
-    }
-    Some(node)
-}
-
-fn get_vdom_node_mut<'a>(vdom: &'a mut VNode, path: &[usize]) -> Option<&'a mut VNode> {
-    let mut node = vdom;
-    for &idx in path {
-        node = node.children.get_mut(idx)?;
-    }
-    Some(node)
-}
+pub(crate) type TextRun<'a> = (usize, usize, Option<&'a str>);
 
 /// A path map from the template parser as a Python `dict[str, list[str]]`, or
 /// its parse error as a `ValueError`. Shared by the two path extractors.
@@ -10342,12 +9660,25 @@ mod fast_path_flag_tests {
         );
         let mut awake = one_var_view(&tpl, "one");
         let mut slept = one_var_view(&tpl, "one");
-        let before = slept.retained_bytes()["total"];
+        let before = slept.retained_bytes();
         let version = slept.version;
         assert!(Python::attach(|py| slept.sleep(py, 1)));
         assert!(slept.sleeping());
         assert!(slept.idle_seconds().is_none());
-        assert!(slept.retained_bytes()["total"] * 5 < before);
+        let after = slept.retained_bytes();
+        assert_eq!(after["vdom"], 0);
+        assert_eq!(after["last_html"], 0);
+        assert_eq!(after["node_html_cache"], 0);
+        assert_eq!(after["text_node_index"], 0);
+        let before_page = before["vdom"]
+            + before["last_html"]
+            + before["node_html_cache"]
+            + before["text_node_index"];
+        let packed_bytes = after["other"].saturating_sub(before["other"]);
+        assert!(
+            packed_bytes * 5 < before_page,
+            "packed_bytes={packed_bytes}, before_page={before_page}"
+        );
         // Asking for the page does not wake it.
         let html = Python::attach(|py| slept.committed_html(py, version).unwrap());
         assert_eq!(
@@ -10742,10 +10073,11 @@ mod text_region_in_place_4325 {
     //! #4325 C1: the text-region fast paths decide against the borrowed tree
     //! and the caller applies their plan to `last_vdom` in place, instead of
     //! patching a clone. Output-identical by construction; these pin it.
+    use super::arena_ops::TextNodeIndex;
     use super::{
         apply_text_region_edits, build_text_node_index, try_multi_text_region_fast_path,
-        try_text_region_fast_path, RustLiveViewBackend, TextNodeEntry, TextRegionEdit,
-        FAST_PATH_NONE, FAST_PATH_TEXT_REGION,
+        try_text_region_fast_path, RustLiveViewBackend, TextRegionEdit, FAST_PATH_NONE,
+        FAST_PATH_TEXT_REGION,
     };
     use djust_core::{ObjectKey, Value};
     use indexmap::IndexMap;
@@ -10780,9 +10112,14 @@ mod text_region_in_place_4325 {
         s.chars().collect()
     }
 
-    /// An index entry's byte range and path.
-    fn span(e: &TextNodeEntry) -> (usize, usize, Vec<usize>) {
-        (e.html_start, e.html_end, e.path())
+    /// All entries' byte ranges and paths from a [`TextNodeIndex`].
+    fn spans(idx: &TextNodeIndex) -> Vec<(usize, usize, Vec<usize>)> {
+        (0..idx.len())
+            .map(|i| {
+                let e = idx.entries[i];
+                (e.html_start as usize, e.html_end as usize, idx.path_of(i))
+            })
+            .collect()
     }
 
     const BASE: [(&str, &str); 4] = [("a0", "b0"), ("a1", "b1"), ("a2", "b2"), ("a3", "b3")];
@@ -10833,10 +10170,7 @@ mod text_region_in_place_4325 {
             view.last_vdom.as_ref().expect("tree"),
         );
         let kept = view.text_node_index.as_ref().expect("index");
-        assert_eq!(kept.len(), rebuilt.len());
-        for (k, r) in kept.iter().zip(&rebuilt) {
-            assert_eq!(span(k), span(r));
-        }
+        assert_eq!(spans(kept), spans(&rebuilt));
         (
             html,
             serde_json::from_str(&patches.expect("patches")).expect("json"),
@@ -10888,10 +10222,10 @@ mod text_region_in_place_4325 {
             .replacen(">b3<", "> <", 1);
         assert_ne!(new_html, old_html);
         let mut index = view.text_node_index.clone().expect("index");
-        let snapshot: Vec<_> = index.iter().map(span).collect();
+        let snapshot = spans(&index);
         assert!(try_text_region_fast_path(&old_html, &new_html, tree, &mut index).is_none());
         assert!(try_multi_text_region_fast_path(&old_html, &new_html, tree, &mut index).is_none());
-        let after: Vec<_> = index.iter().map(span).collect();
+        let after = spans(&index);
         assert_eq!(after, snapshot);
         assert_eq!(tree.to_html(), before);
     }
@@ -10920,7 +10254,7 @@ mod text_region_in_place_4325 {
         let view = mounted();
         let mut tree = view.last_vdom.clone().expect("tree");
         let before = tree.to_html();
-        let text_path = view.text_node_index.as_ref().expect("index")[0].path();
+        let text_path = view.text_node_index.as_ref().expect("index").path_of(0);
         let edits = [
             TextRegionEdit {
                 path: text_path,
@@ -11137,7 +10471,7 @@ mod state_is_shared_not_copied_2737 {
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
-            last_vdom: view.last_vdom.clone(),
+            last_vdom: view.last_vdom.as_ref().map(|a| a.to_vnode()),
             version: view.version,
             timestamp: view.timestamp,
             authenticated_partial_root: view.authenticated_partial_root,

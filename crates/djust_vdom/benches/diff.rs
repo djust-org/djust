@@ -8,7 +8,10 @@
 //! - Real-world form scenarios
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
-use djust_vdom::{diff, VNode};
+use djust_vdom::{
+    diff, diff_arena_vs_vnode_in, diff_arenas_in, parse_html, Namespace, StaticVdomTable, VNode,
+    VdomArena,
+};
 use std::hint::black_box;
 
 /// Create a VNode tree with specified depth and children per node
@@ -364,6 +367,99 @@ fn bench_diff_deep_trees(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_arena_vs_vnode(c: &mut Criterion) {
+    let mut group = c.benchmark_group("arena_vs_vnode");
+
+    // 1,000-row table: single cell change
+    let build_table = |changed_cell: &str| -> String {
+        let mut html = String::from("<div dj-root><h1>Rows</h1><table>");
+        for i in 0..1000 {
+            let name = if i == 500 {
+                changed_cell.to_string()
+            } else {
+                format!("item {i}")
+            };
+            html.push_str(&format!(
+                "<tr id=\"row-{i}\"><td>{name}</td><td>{}</td><td>alpha t{i} </td></tr>",
+                i % 7
+            ));
+        }
+        html.push_str("</table></div>");
+        html
+    };
+    let old_tbl = parse_html(&build_table("item 500")).expect("parse old table");
+    let new_tbl = parse_html(&build_table("item 500!")).expect("parse new table");
+    let tbl_shared = StaticVdomTable::from_static_chunks(&[
+        "<div dj-root><h1>",
+        "</h1><table>",
+        "</table></div>",
+    ]);
+    let old_tbl_arena = VdomArena::from_vnode_shared(&old_tbl, Some(tbl_shared.clone()));
+    let new_tbl_arena = VdomArena::from_vnode_shared(&new_tbl, Some(tbl_shared));
+
+    group.bench_function("table_1000_vnode_diff", |b| {
+        b.iter(|| diff(black_box(&old_tbl), black_box(&new_tbl)))
+    });
+    group.bench_function("table_1000_arena_vs_vnode_diff", |b| {
+        b.iter(|| {
+            diff_arena_vs_vnode_in(
+                black_box(&old_tbl_arena),
+                black_box(&new_tbl),
+                Namespace::Html,
+            )
+        })
+    });
+    group.bench_function("table_1000_arena_vs_arena_diff", |b| {
+        b.iter(|| {
+            diff_arenas_in(
+                black_box(&old_tbl_arena),
+                black_box(&new_tbl_arena),
+                Namespace::Html,
+            )
+        })
+    });
+
+    // 50-block static page: single dynamic counter change
+    let block = r#"<section class="card card--wide" data-kind="article"><h2 class="card__title">Quarterly figures for the northern region</h2><p class="card__lead">Revenue rose by four percent against the same quarter of last year.</p><ul><li><a href="/a" class="link">Summary</a></li><li><a href="/b" class="link">Detail</a></li></ul></section>"#;
+    let body = block.repeat(50);
+    let static_old_html = format!("<div dj-root><p>Count: 1</p>{body}<i>a</i></div>");
+    let static_new_html = format!("<div dj-root><p>Count: 2</p>{body}<i>a</i></div>");
+    let static_old = parse_html(&static_old_html).expect("parse old static");
+    let static_new = parse_html(&static_new_html).expect("parse new static");
+    let static_shared = StaticVdomTable::from_static_chunks(&[
+        "<div dj-root><p>Count: ",
+        &format!("</p>{body}<i>"),
+        "</i></div>",
+    ]);
+    let static_old_arena = VdomArena::from_vnode_shared(&static_old, Some(static_shared.clone()));
+    let static_new_arena = VdomArena::from_vnode_shared(&static_new, Some(static_shared));
+
+    group.bench_function("static_50_vnode_diff", |b| {
+        b.iter(|| diff(black_box(&static_old), black_box(&static_new)))
+    });
+    group.bench_function("static_50_arena_vs_arena_diff", |b| {
+        b.iter(|| {
+            diff_arenas_in(
+                black_box(&static_old_arena),
+                black_box(&static_new_arena),
+                Namespace::Html,
+            )
+        })
+    });
+
+    group.bench_function("table_1000_arena_pack_unpack", |b| {
+        b.iter(|| {
+            let packed = old_tbl_arena.pack();
+            black_box(VdomArena::unpack(
+                &packed,
+                old_tbl_arena.shared_table().cloned(),
+            ))
+        })
+    });
+
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_diff_no_changes,
@@ -374,5 +470,6 @@ criterion_group!(
     bench_diff_tag_replace,
     bench_diff_real_world,
     bench_diff_deep_trees,
+    bench_arena_vs_vnode,
 );
 criterion_main!(benches);
