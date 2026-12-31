@@ -2073,6 +2073,8 @@ class WSConsumerTransport:
             # ADR-032 D4: ``scope == "component"`` marks a scoped patch so the
             # debug panel and ``benchmark_event`` can tell it from a page render.
             scope = frame.pop("_timing_scope", None)
+            fallback_reason = frame.pop("_timing_fallback_reason", None)
+            patch_bytes = frame.pop("_timing_patch_bytes", None)
             if _should_expose_timing():
                 if render_ms is not None:
                     frame["timing"] = {"render": render_ms}
@@ -2088,7 +2090,17 @@ class WSConsumerTransport:
             # matching the bespoke ``_attach_debug_payload(response, event_name, performance)``.
             attach = getattr(consumer, "_attach_debug_payload", None)
             if attach is not None:
-                attach(frame, event_name, performance)
+                try:
+                    attach(
+                        frame,
+                        event_name,
+                        performance,
+                        fallback_reason=fallback_reason,
+                        patch_bytes=patch_bytes,
+                        render_ms=render_ms,
+                    )
+                except TypeError:
+                    attach(frame, event_name, performance)
         except Exception:  # noqa: BLE001 — debug decoration must never break the event turn
             logger.debug("on_event_frame debug decoration failed", exc_info=True)
 
@@ -2655,13 +2667,41 @@ class SSESessionTransport:
         event_name: Optional[str],
         event_ref: Optional[int] = None,
     ) -> None:
-        """No-op for SSE (#1908).
+        """Attach the DEBUG ``_debug`` payload (with ``turn_timing``) on SSE frames (#4521).
 
-        The DEBUG event-render residuals (``_debug`` panel payload, top-level
-        ``timing`` / ``performance``, the ``_current_event_*`` consumer attrs) are a
-        WS debug-panel surface; the legacy SSE event path never carried them, so this
-        fold is a no-op on SSE — zero SSE behavior change."""
-        return None
+        PRODUCTION byte-identical: early-returns immediately when
+        ``debug_panel_enabled()`` is False (zero overhead when ``DEBUG=False``).
+        Best-effort: any failure is swallowed so debug decoration never breaks a turn.
+        """
+        render_ms = frame.pop("_timing_render_ms", None)
+        frame.pop("_timing_scope", None)
+        fallback_reason = frame.pop("_timing_fallback_reason", None)
+        patch_bytes = frame.pop("_timing_patch_bytes", None)
+        from .config import debug_panel_enabled
+
+        if not debug_panel_enabled() or view is None:
+            return
+        try:
+            from .observability.tracing import build_debug_turn_timing
+
+            debug_info = view.get_debug_update()
+            if event_name:
+                debug_info["_eventName"] = event_name
+            if "patches" in frame:
+                debug_info["patches"] = frame["patches"]
+            debug_info["turn_timing"] = build_debug_turn_timing(
+                view,
+                frame,
+                event_name=event_name,
+                transport="sse",
+                fallback_reason=fallback_reason,
+                patch_bytes=patch_bytes,
+                state_sizes=debug_info.get("state_sizes"),
+                render_ms_fallback=render_ms,
+            )
+            frame["_debug"] = debug_info
+        except Exception:  # noqa: BLE001 — debug decoration must never break the event turn
+            logger.debug("SSE on_event_frame debug decoration failed")
 
     @contextlib.asynccontextmanager
     async def event_context(
@@ -7770,12 +7810,16 @@ class ViewRuntime(RuntimeTurnPort):
         if not await self._persist_explicit_children_after_event(view):
             return
 
-        def _send_event_frame(frame: Dict[str, Any]) -> Dict[str, Any]:
+        def _send_event_frame(
+            frame: Dict[str, Any],
+            *,
+            fallback_reason: Optional[str] = None,
+            patch_bytes: Optional[int] = None,
+        ) -> Dict[str, Any]:
             """Stamp the render duration + invoke the DEBUG ``on_event_frame`` fold
             (#1908) in-place, then return the frame for ``transport.send``. The
-            internal ``_timing_render_ms`` marker is ALWAYS popped before the frame
-            leaves this helper (the WS hook consumes it; SSE / partial test transports
-            have a no-op or no hook), so it can never leak onto the wire."""
+            internal ``_timing_*`` markers are ALWAYS popped before the frame
+            leaves this helper, so they can never leak onto the wire."""
             if snapshot_fields is not None:
                 frame.update(snapshot_fields)
             if async_batch is not None:
@@ -7787,6 +7831,8 @@ class ViewRuntime(RuntimeTurnPort):
                 event_ref=event_ref,
                 render_ms=_render_ms,
                 scope="component" if scoped is not None else None,
+                fallback_reason=fallback_reason,
+                patch_bytes=patch_bytes,
             )
 
         should_reset_form = getattr(view, "_should_reset_form", False)
@@ -7858,7 +7904,12 @@ class ViewRuntime(RuntimeTurnPort):
                     msg["async_pending"] = True
                 if event_ref is not None:
                     msg["ref"] = event_ref
-                await self._send_render_frame(_send_event_frame(msg))
+                _pbytes = (
+                    0
+                    if not patch_list
+                    else (len(patches.encode("utf-8")) if isinstance(patches, str) else None)
+                )
+                await self._send_render_frame(_send_event_frame(msg, patch_bytes=_pbytes))
             else:
                 # Compression fallback — send full HTML.
                 html_stripped = view._strip_comments_and_whitespace(html)
@@ -7892,7 +7943,9 @@ class ViewRuntime(RuntimeTurnPort):
                     msg["async_pending"] = True
                 if event_ref is not None:
                     msg["ref"] = event_ref
-                await self._send_render_frame(_send_event_frame(msg))
+                await self._send_render_frame(
+                    _send_event_frame(msg, fallback_reason="patch_compression", patch_bytes=0)
+                )
         else:
             # No VDOM diff available — send HTML directly.
             if html and hasattr(view, "_strip_comments_and_whitespace"):
@@ -7972,7 +8025,9 @@ class ViewRuntime(RuntimeTurnPort):
                 msg["async_pending"] = True
             if event_ref is not None:
                 msg["ref"] = event_ref
-            await self._send_render_frame(_send_event_frame(msg))
+            await self._send_render_frame(
+                _send_event_frame(msg, fallback_reason=_reason, patch_bytes=0)
+            )
 
         # The frame carried every queued effect; this sends what could not
         # ride it (a refused contract manifest).
@@ -8014,15 +8069,20 @@ class ViewRuntime(RuntimeTurnPort):
         event_ref: Optional[int],
         render_ms: float,
         scope: Optional[str] = None,
+        fallback_reason: Optional[str] = None,
+        patch_bytes: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Stamp the render duration (+ ADR-032 ``scope``) and invoke the DEBUG
-        ``on_event_frame`` fold (#1908) in place, then return the frame for
-        ``transport.send``. The internal markers are ALWAYS popped before the
-        frame leaves (the WS hook consumes them; SSE / partial test transports
-        have a no-op or no hook), so they can never leak onto the wire."""
+        """Stamp the render duration (+ ADR-032 ``scope`` and #4521 debug timing
+        metadata) and invoke the DEBUG ``on_event_frame`` fold (#1908) in place,
+        then return the frame for ``transport.send``. Every internal ``_timing_*``
+        marker is ALWAYS popped before the frame leaves, so none can leak onto the wire."""
         frame["_timing_render_ms"] = render_ms
         if scope is not None:
             frame["_timing_scope"] = scope
+        if fallback_reason is not None:
+            frame["_timing_fallback_reason"] = fallback_reason
+        if patch_bytes is not None:
+            frame["_timing_patch_bytes"] = patch_bytes
         _hook = getattr(self.transport, "on_event_frame", None)
         if _hook is not None:
             _hook(
@@ -8033,6 +8093,8 @@ class ViewRuntime(RuntimeTurnPort):
             )
         frame.pop("_timing_render_ms", None)
         frame.pop("_timing_scope", None)
+        frame.pop("_timing_fallback_reason", None)
+        frame.pop("_timing_patch_bytes", None)
         return frame
 
     @staticmethod

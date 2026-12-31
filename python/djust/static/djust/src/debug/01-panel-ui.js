@@ -1591,6 +1591,378 @@
                     color: #f1f5f9;
                     font-weight: 600;
                 }
+
+                /* --- Turn-Timing Flamebar Tab (#4521) --- */
+                .djust-sr-only {
+                    position: absolute;
+                    width: 1px;
+                    height: 1px;
+                    padding: 0;
+                    margin: -1px;
+                    overflow: hidden;
+                    clip: rect(0, 0, 0, 0);
+                    white-space: nowrap;
+                    border: 0;
+                }
+
+                .timings-toolbar {
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 10px;
+                    padding: 10px 12px;
+                    margin-bottom: 8px;
+                    background: rgba(30, 41, 59, 0.6);
+                    border: 1px solid rgba(148, 163, 184, 0.2);
+                    border-radius: 6px;
+                }
+
+                .timings-summary {
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    gap: 12px;
+                    font-size: 12px;
+                    color: #cbd5e1;
+                }
+
+                .timings-stat strong {
+                    color: #f8fafc;
+                    font-family: 'SF Mono', Monaco, monospace;
+                }
+
+                .timings-stat-flagged strong {
+                    color: #fbbf24;
+                }
+
+                .timings-controls {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                }
+
+                .timings-flagged-toggle {
+                    padding: 4px 10px;
+                    background: rgba(30, 41, 59, 0.8);
+                    border: 1px solid rgba(148, 163, 184, 0.3);
+                    border-radius: 4px;
+                    color: #cbd5e1;
+                    font-size: 11px;
+                    cursor: pointer;
+                }
+
+                .timings-flagged-toggle.active {
+                    background: rgba(245, 158, 11, 0.2);
+                    border-color: rgba(245, 158, 11, 0.6);
+                    color: #fcd34d;
+                }
+
+                .timings-flagged-toggle:focus-visible,
+                .turn-row-header:focus-visible {
+                    outline: 2px solid #60a5fa;
+                    outline-offset: 2px;
+                }
+
+                .timings-legend {
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    gap: 14px;
+                    padding: 4px 4px 10px;
+                    font-size: 11px;
+                    color: #94a3b8;
+                }
+
+                .legend-item {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                }
+
+                .legend-dot {
+                    display: inline-block;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 2px;
+                    vertical-align: middle;
+                    margin-right: 4px;
+                }
+
+                .legend-handler, .flamebar-seg-handler { background: #3b82f6; }
+                .legend-render, .flamebar-seg-render { background: #10b981; }
+                .legend-diff, .flamebar-seg-diff { background: #8b5cf6; }
+                .legend-send, .flamebar-seg-send { background: #f59e0b; }
+                .legend-db, .turn-flamebar-db-fill { background: #ec4899; }
+                .flamebar-seg-other { background: #64748b; }
+
+                .timings-list {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 6px;
+                }
+
+                .turn-row {
+                    background: rgba(30, 41, 59, 0.5);
+                    border: 1px solid rgba(148, 163, 184, 0.2);
+                    border-radius: 6px;
+                    overflow: hidden;
+                }
+
+                .turn-row.turn-row-warning {
+                    border-left: 3px solid #f59e0b;
+                }
+
+                .turn-row.turn-row-error {
+                    border-left: 3px solid #ef4444;
+                }
+
+                .turn-row-header {
+                    width: 100%;
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 8px 10px;
+                    background: transparent;
+                    border: none;
+                    color: #e2e8f0;
+                    font: inherit;
+                    text-align: left;
+                    cursor: pointer;
+                }
+
+                .turn-row-header:hover {
+                    background: rgba(51, 65, 85, 0.45);
+                }
+
+                .turn-event-name {
+                    font-family: 'SF Mono', Monaco, monospace;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: #93c5fd;
+                    min-width: 96px;
+                    max-width: 160px;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .turn-transport-badge {
+                    padding: 1px 6px;
+                    border-radius: 4px;
+                    font-family: 'SF Mono', Monaco, monospace;
+                    font-size: 10px;
+                    font-weight: 700;
+                    flex-shrink: 0;
+                }
+
+                .turn-transport-badge.transport-ws {
+                    background: rgba(59, 130, 246, 0.2);
+                    color: #93c5fd;
+                }
+
+                .turn-transport-badge.transport-sse {
+                    background: rgba(16, 185, 129, 0.2);
+                    color: #6ee7b7;
+                }
+
+                .turn-transport-badge.transport-http {
+                    background: rgba(245, 158, 11, 0.2);
+                    color: #fcd34d;
+                }
+
+                .turn-flamebar-cell {
+                    flex: 1;
+                    min-width: 120px;
+                }
+
+                .turn-flamebar {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 2px;
+                    width: 100%;
+                }
+
+                .turn-flamebar-compact {
+                    width: 90px;
+                    display: inline-flex;
+                    vertical-align: middle;
+                }
+
+                .turn-flamebar-phases {
+                    display: flex;
+                    height: 12px;
+                    border-radius: 3px;
+                    overflow: hidden;
+                    background: rgba(15, 23, 42, 0.65);
+                }
+
+                .turn-flamebar-compact .turn-flamebar-phases {
+                    height: 8px;
+                }
+
+                .flamebar-seg {
+                    display: block;
+                    height: 100%;
+                    min-width: 2px;
+                }
+
+                .turn-flamebar-db-track {
+                    display: flex;
+                    height: 4px;
+                    border-radius: 2px;
+                    overflow: hidden;
+                    background: rgba(236, 72, 153, 0.14);
+                }
+
+                .turn-flamebar-db-fill {
+                    display: block;
+                    height: 100%;
+                    min-width: 2px;
+                }
+
+                .turn-total-ms {
+                    font-family: 'SF Mono', Monaco, monospace;
+                    font-size: 12px;
+                    font-weight: 700;
+                    min-width: 58px;
+                    text-align: right;
+                    flex-shrink: 0;
+                }
+
+                .turn-metrics-inline {
+                    display: flex;
+                    align-items: center;
+                    gap: 6px;
+                    flex-shrink: 0;
+                }
+
+                .turn-metric-chip {
+                    padding: 2px 6px;
+                    border-radius: 4px;
+                    background: rgba(15, 23, 42, 0.55);
+                    border: 1px solid rgba(148, 163, 184, 0.18);
+                    font-family: 'SF Mono', Monaco, monospace;
+                    font-size: 10px;
+                    color: #cbd5e1;
+                    white-space: nowrap;
+                }
+
+                .turn-time {
+                    font-family: 'SF Mono', Monaco, monospace;
+                    font-size: 10px;
+                    color: #64748b;
+                    flex-shrink: 0;
+                }
+
+                .turn-row-highlights {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 6px;
+                    padding: 0 10px 8px 28px;
+                }
+
+                .turn-highlight-badge {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    padding: 2px 8px;
+                    border-radius: 10px;
+                    font-size: 10px;
+                    font-weight: 600;
+                }
+
+                .turn-highlight-badge.severity-warning {
+                    background: rgba(245, 158, 11, 0.18);
+                    border: 1px solid rgba(245, 158, 11, 0.45);
+                    color: #fcd34d;
+                }
+
+                .turn-highlight-badge.severity-error {
+                    background: rgba(239, 68, 68, 0.18);
+                    border: 1px solid rgba(239, 68, 68, 0.5);
+                    color: #fca5a5;
+                }
+
+                .turn-row-details {
+                    padding: 10px 12px 12px;
+                    background: rgba(15, 23, 42, 0.55);
+                    border-top: 1px solid rgba(148, 163, 184, 0.18);
+                }
+
+                .turn-highlights-detail-list {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 6px;
+                    margin-bottom: 10px;
+                }
+
+                .turn-highlight-callout {
+                    padding: 8px 10px;
+                    border-radius: 4px;
+                    font-size: 11px;
+                }
+
+                .turn-highlight-callout.severity-warning {
+                    background: rgba(245, 158, 11, 0.12);
+                    border-left: 3px solid #f59e0b;
+                }
+
+                .turn-highlight-callout.severity-error {
+                    background: rgba(239, 68, 68, 0.12);
+                    border-left: 3px solid #ef4444;
+                }
+
+                .turn-highlight-callout-title {
+                    font-weight: 700;
+                    color: #f8fafc;
+                    margin-bottom: 2px;
+                }
+
+                .turn-highlight-callout-detail {
+                    color: #cbd5e1;
+                }
+
+                .turn-highlight-callout-advice {
+                    margin-top: 4px;
+                    color: #93c5fd;
+                }
+
+                .turn-breakdown-table {
+                    width: 100%;
+                    border-collapse: collapse;
+                    font-size: 11px;
+                    font-family: 'SF Mono', Monaco, monospace;
+                }
+
+                .turn-breakdown-table th,
+                .turn-breakdown-table td {
+                    padding: 5px 8px;
+                    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+                    text-align: left;
+                    color: #e2e8f0;
+                }
+
+                .turn-breakdown-table thead th {
+                    color: #94a3b8;
+                    font-weight: 600;
+                    text-transform: uppercase;
+                    font-size: 10px;
+                    letter-spacing: 0.04em;
+                }
+
+                .turn-breakdown-total th,
+                .turn-breakdown-total td {
+                    font-weight: 700;
+                    color: #f8fafc;
+                    background: rgba(30, 41, 59, 0.4);
+                }
+
+                .event-inline-flamebar {
+                    display: inline-flex;
+                    align-items: center;
+                    margin: 0 4px;
+                }
             `;
 
             document.head.appendChild(panelStyle);
