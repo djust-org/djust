@@ -24,8 +24,10 @@ import pytest
 from asgiref.sync import sync_to_async
 from django import forms
 from django.contrib.auth import get_user
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.contrib.sessions.backends.db import SessionStore
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxLengthValidator, RegexValidator
 from django.test import Client, RequestFactory
 from django.urls import path
 from django.utils.functional import SimpleLazyObject
@@ -637,3 +639,69 @@ def test_js_optimistic_rejects_unsafe_tags(bad_tag):
 def test_js_optimistic_rejects_unsafe_attrs(bad_attr):
     with pytest.raises(ValueError, match="attribute"):
         JS.optimistic_prepend("#tasks", text="x", attrs={bad_attr: "alert(1)"})
+
+
+class GroupForm(forms.Form):
+    group = forms.ModelChoiceField(queryset=Group.objects.all())
+
+
+class EchoForm(forms.Form):
+    color = forms.ChoiceField(choices=[("r", "Red")])
+    several = forms.MultipleChoiceField(choices=[("r", "Red")])
+    code = forms.CharField(validators=[RegexValidator("^[0-9]+$", "%(value)s is not a code.")])
+    short = forms.CharField(validators=[MaxLengthValidator(3)])
+
+
+@dataclass
+class RangePayload:
+    low: int
+    high: int
+
+    def __post_init__(self) -> None:
+        if self.low > self.high:
+            raise ValidationError({"high": "Must not be below low."})
+
+
+class DatabaseFormView(LiveView):
+    login_required = False
+    template = PAGE % "<p>{{ out }}</p>"
+    out = state("")
+
+    @event_handler()
+    def pick(self, form: GroupForm) -> None:
+        self.out = "picked " + form.cleaned_data["group"].name
+
+    @event_handler()
+    def span(self, payload: RangePayload) -> None:
+        self.out = "span"
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_a_form_that_queries_the_database_works_over_websocket(routes):
+    group = await Group.objects.acreate(name="staff")
+    key = await sync_to_async(harness.new_session_key)()
+    comm, _mount = await harness.mount_view(DatabaseFormView, key)
+    try:
+        picked = await harness.event(comm, "pick", {"group": str(group.pk)})
+        refused = await harness.event(comm, "pick", {"group": "98765"})
+        span = await harness.event(comm, "span", {"low": "5", "high": "1"})
+    finally:
+        await comm.disconnect()
+    assert "picked staff" in json.dumps(picked)
+    assert refused["validation_details"]["field_errors"].keys() == {"group"}
+    assert span["validation_details"]["field_errors"] == {"high": ["Must not be below low."]}
+
+
+def test_form_errors_do_not_repeat_the_submitted_value():
+    class View:
+        def save(self, form: EchoForm) -> None: ...
+
+    with pytest.raises(ParameterError) as refused:
+        ParameterContract.compile(View().save).bind(
+            {"color": "SECRET", "several": ["SECRET"], "code": "SECRET", "short": "SECRET"}
+        )
+    errors = refused.value.field_errors
+    assert "SECRET" not in json.dumps(errors)
+    assert errors["color"] == errors["several"] == errors["code"] == ["Enter a valid value."]
+    assert "at most 3 characters" in errors["short"][0]

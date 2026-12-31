@@ -117,6 +117,15 @@ class _Type:
             return any(spec.reduced_checking for _name, spec, _req in self.fields)
         return False
 
+    @property
+    def runs_app_code(self) -> bool:
+        """Whether converting a value runs a form's or a dataclass's own code."""
+        if self.kind in ("dataclass", "form"):
+            return True
+        if self.child is not None and self.child.runs_app_code:
+            return True
+        return any(spec.runs_app_code for _name, spec, _req in self.fields or ())
+
     def structured_fields(self) -> "tuple[str, ...] | None":
         """Declared field names when this type (or its Optional inner type) is structured."""
         if self.kind in ("dataclass", "typeddict", "form") and self.fields is not None:
@@ -429,6 +438,42 @@ def _convert_structured_mapping(value: Any, spec: _Type, coerce: bool) -> dict[s
     return converted
 
 
+def _repeats_input(error: Any) -> bool:
+    """Whether the text of a ``ValidationError`` shows the value that was sent."""
+    params = error.params
+    if not params:
+        return False
+    marker = "\0"
+    probe = {**params, **{name: marker for name in ("value", "pk") if name in params}}
+    try:
+        return marker in str(error.message % probe)
+    except (TypeError, ValueError, KeyError):
+        return True  # a number format, such as ``%(value)d``
+
+
+def _public_messages(error: Any) -> dict[str, list[str]]:
+    """The messages of a ``ValidationError`` per field, without the value that was sent."""
+    from django.core.exceptions import NON_FIELD_ERRORS
+    from django.utils.translation import gettext
+
+    by_field = (
+        error.error_dict if hasattr(error, "error_dict") else {NON_FIELD_ERRORS: error.error_list}
+    )
+    return {
+        field: [
+            gettext("Enter a valid value.") if _repeats_input(item) else str(item.messages[0])
+            for item in items
+        ]
+        for field, items in by_field.items()
+    }
+
+
+def _form_messages(form: Any) -> dict[str, list[str]]:
+    from django.core.exceptions import ValidationError
+
+    return _public_messages(ValidationError(dict(form.errors.as_data())))
+
+
 def _convert_form(value: Any, spec: _Type, coerce: bool) -> Any:
     from django.http import QueryDict
 
@@ -436,8 +481,7 @@ def _convert_form(value: Any, spec: _Type, coerce: bool) -> Any:
     if isinstance(value, form_cls) and value.is_bound:
         if value.is_valid():
             return value
-        errors = {k: [str(m) for m in v] for k, v in value.errors.items()}
-        raise _FieldValidationError(errors)
+        raise _FieldValidationError(_form_messages(value))
     if type(value) is not dict or any(type(k) is not str for k in value):
         raise ValueError
     assert spec.fields is not None
@@ -463,7 +507,7 @@ def _convert_form(value: Any, spec: _Type, coerce: bool) -> Any:
 
     form = form_cls(data=qd)
     if not form.is_valid():
-        errors = {k: [str(m) for m in v] for k, v in form.errors.items()}
+        errors = _form_messages(form)
         missing = tuple(
             fname
             for fname, _fspec, req in spec.fields
@@ -483,6 +527,8 @@ def _convert(value: Any, spec: _Type, coerce: bool) -> Any:
         assert spec.child is not None
         return _convert(value, spec.child, coerce)
     if kind == "dataclass":
+        from django.core.exceptions import ValidationError
+
         if type(value) is spec.target:
             return value
         converted = _convert_structured_mapping(value, spec, coerce)
@@ -490,6 +536,8 @@ def _convert(value: Any, spec: _Type, coerce: bool) -> Any:
             return spec.target(**converted)
         except (ValueError, TypeError):
             raise _FieldValidationError({"__all__": ["Payload failed validation."]}) from None
+        except ValidationError as exc:
+            raise _FieldValidationError(_public_messages(exc)) from None
     if kind == "typeddict":
         return _convert_structured_mapping(value, spec, coerce)
     if kind == "form":

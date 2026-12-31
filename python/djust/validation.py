@@ -243,6 +243,29 @@ def validate_handler_params(
     return _validate_strict_handler_params(handler, params, coerce, positional_args)
 
 
+async def avalidate_handler_params(
+    handler: Callable,
+    params: Dict[str, Any],
+    event_name: str,
+    coerce: Optional[bool] = None,
+    positional_args: Any = _MISSING_POSITIONAL,
+) -> Dict[str, Any]:
+    """:func:`validate_handler_params` for async callers.
+
+    A Django form or a dataclass runs its own code, which may query the database
+    (a ``ModelChoiceField`` does), so it is validated in a worker thread.
+    """
+    contract = get_strict_handler_contract(handler)
+    threaded = any(spec.runs_app_code for _name, spec in contract.types)
+    if threaded:
+        from asgiref.sync import sync_to_async
+
+        return await sync_to_async(validate_handler_params)(
+            handler, params, event_name, coerce, positional_args
+        )
+    return validate_handler_params(handler, params, event_name, coerce, positional_args)
+
+
 def _type_display_name(hint: Any) -> str:
     """Human-readable name for a type hint, including PEP 604 unions.
 
