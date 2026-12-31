@@ -447,6 +447,9 @@ class TestCallSiteInventory:
         ("python/djust/runtime.py", "_dispatch_single_event_body"): 2,
         # the tick, over both transports: the pre/post pair of ``handle_tick``
         ("python/djust/_server_turn.py", "calls"): 2,
+        # ``@cache`` (#4501): a handler that changes a stream is not kept, so it
+        # runs every time (``test_handler_cache_4501.py``)
+        ("python/djust/_handler_cache.py", "_snapshot"): 1,
     }
 
     def test_the_call_sites_are_exactly_the_ones_this_file_covers(self):

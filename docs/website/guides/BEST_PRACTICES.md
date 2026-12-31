@@ -427,11 +427,11 @@ def on_scroll(self, scroll_y: int = 0):
 def like_post(self, post_id: int = 0):
     Post.objects.filter(id=post_id).update(likes=F("likes") + 1)
 
-# Autocomplete with client-side caching
+# Autocomplete that reuses the result of a repeated query
 @event_handler
 @cache(ttl=300, key_params=["query"])
 def autocomplete(self, query: str = ""):
-    self.suggestions = City.objects.filter(name__istartswith=query)[:10]
+    self.suggestions = list(City.objects.filter(name__istartswith=query)[:10])
 
 # Admin-only action with permission check
 @event_handler

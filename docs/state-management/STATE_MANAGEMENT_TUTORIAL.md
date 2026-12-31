@@ -60,7 +60,7 @@ A Product Search page with:
 - User types "la" → the pending send is postponed (debounced)
 - User types "laptop" → Wait 500ms, then search server
 - Server returns → Update results (42 products)
-- User types "laptop" again → Cached response (no server request)
+- User types "laptop" again → Kept result (no database query)
 
 ## Prerequisites
 
@@ -289,7 +289,7 @@ You don't need an optimistic update for this page:
 
 **Problem**: Same query searched multiple times wastes server resources.
 
-**Solution**: Use `@cache` to cache responses client-side.
+**Solution**: Use `@cache` to keep results on the server.
 
 ### Step 4.1: Add @cache Decorator
 
@@ -338,41 +338,34 @@ python manage.py runserver
 
 **Result:**
 - ✅ Search "laptop" → Server request sent
-- ✅ Search "laptop" again → **Cached response** (no server request!)
+- ✅ Search "laptop" again → **Kept result** (`search` does not run)
 - ✅ Cache expires after 60 seconds
 - ✅ Different queries cached separately
 
 **What Changed:**
-- `@cache(ttl=60)` stores responses in client-side cache
-- `key_params=["value"]` keys the cache on the typed text (the `value` param `dj-input` sends)
-- Cache key: `search:value="laptop"`, `search:value="mouse"`, etc.
+- `@cache(ttl=60)` keeps what the handler assigned, on the server, for this view
+- `key_params=["value"]` keys the results on the typed text (the `value` param `dj-input` sends)
 
 **Cache Behavior:**
 
 ```
 User searches "laptop"
-  → Client checks cache for search:value="laptop" → Miss
-  → Client sends server request
-  → Server responds with results
-  → Client stores in cache (TTL: 60s)
-  → Client displays results
+  → search() runs; the server keeps self.query and self.results
 
 User searches "mouse"
-  → Client checks cache for search:value="mouse" → Miss
-  → Client sends server request
-  → (cached separately)
+  → search() runs; kept separately
 
 User searches "laptop" again
-  → Client checks cache for search:value="laptop" → Hit!
-  → Client replays the cached patches (no server request)
+  → search() does not run; self.query and self.results are put back
+  → The page is rendered and patched as usual
 ```
 
-**On a cache hit the handler does NOT run.** Any `self.*` it sets (here `self.query` and `self.results`) keeps its previous value on the server. Use `@cache` only on handlers whose result depends solely on their parameters, and not on handlers whose state other handlers read. Part 6 runs into exactly this and drops `@cache` from `search`.
+**On a repeated call the handler does NOT run.** The attributes it assigned (here `self.query` and `self.results`) are put back, so other handlers see the right values. Use `@cache` only on read-only lookups.
 
-**Cache Invalidation:**
-- Automatic after TTL (60 seconds)
-- Cleared on every page mount or navigation (the cache lives in page memory only)
-- Manual: `window.djust.clearCache()` or `window.djust.invalidateCache('search')`
+**When a result is dropped:**
+- After the TTL (60 seconds)
+- When other state of the view changed, or the view wrote to the database
+- On navigation, reload or reconnect
 
 ## Part 5: Add Loading States
 
@@ -619,7 +612,7 @@ python manage.py runserver
 **What Changed:**
 - `self.query` and `self.category` are ordinary view state, kept on the server between events
 - Each handler updates its own filter, then calls `self._run_search()`, so one server render updates the results for both
-- `search` no longer has `@cache`. A cache hit would skip the handler, leaving `self.query` stale for the next `update_category`, and a key on the text alone would replay results for the wrong category
+- `search` no longer has `@cache`, to keep the example short. It could keep it: a result is not reused after `self.category` changed
 
 **Flow:**
 
