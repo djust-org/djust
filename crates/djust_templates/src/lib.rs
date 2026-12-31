@@ -31,6 +31,7 @@ pub mod registry;
 pub mod registry_scope;
 pub mod render_env;
 pub mod renderer;
+pub mod static_split;
 pub mod stringformat;
 pub mod tags;
 pub mod timezone;
@@ -64,6 +65,7 @@ struct ResolvedInheritance {
     final_nodes: Vec<Node>,
     final_node_deps: Vec<HashSet<String>>,
     final_child_deps: Vec<Option<parser::WrapperChildDeps>>,
+    static_split: std::sync::Arc<static_split::StaticTemplateSplit>,
 }
 
 /// Flattened nodes for partial rendering: `{% block %}` children promoted to top-level.
@@ -72,6 +74,7 @@ struct FlattenedNodes {
     nodes: Vec<Node>,
     node_deps: Vec<HashSet<String>>,
     child_deps: Vec<Option<parser::WrapperChildDeps>>,
+    static_split: std::sync::Arc<static_split::StaticTemplateSplit>,
 }
 
 /// Expose pure block children as separate nodes for partial rendering.
@@ -151,6 +154,7 @@ impl CompiledTemplate {
                 child_deps,
                 resolved: OnceLock::new(),
                 flattened: OnceLock::new(),
+                static_split: OnceLock::new(),
                 is_named_partial: true,
             }),
         }))
@@ -170,6 +174,8 @@ pub struct Template {
     resolved: OnceLock<ResolvedInheritance>,
     /// Lazily flattened nodes: blocks expanded for finer partial rendering.
     flattened: OnceLock<FlattenedNodes>,
+    /// Lazily computed static/dynamic split of `self.nodes` (#4527).
+    static_split: OnceLock<std::sync::Arc<static_split::StaticTemplateSplit>>,
     is_named_partial: bool,
 }
 
@@ -197,6 +203,7 @@ impl Template {
             child_deps,
             resolved: OnceLock::new(),
             flattened: OnceLock::new(),
+            static_split: OnceLock::new(),
             is_named_partial: false,
         })
     }
@@ -254,11 +261,13 @@ impl Template {
         let final_nodes = chain.apply_block_overrides(root_nodes);
         let final_node_deps = parser::extract_per_node_deps(&final_nodes);
         let final_child_deps = parser::extract_wrapper_child_deps(&final_nodes);
+        let split = static_split::StaticTemplateSplit::analyze(&final_nodes);
         // OnceLock::set returns Err if already set (race), which is fine
         let _ = self.resolved.set(ResolvedInheritance {
             final_nodes,
             final_node_deps,
             final_child_deps,
+            static_split: split,
         });
         Ok(())
     }
@@ -275,10 +284,12 @@ impl Template {
             let flat = flatten_blocks(self.nodes.clone());
             let deps = parser::extract_per_node_deps(&flat);
             let child_deps = parser::extract_wrapper_child_deps(&flat);
+            let split = static_split::StaticTemplateSplit::analyze(&flat);
             let _ = self.flattened.set(FlattenedNodes {
                 nodes: flat,
                 node_deps: deps,
                 child_deps,
+                static_split: split,
             });
         }
     }
@@ -333,6 +344,76 @@ impl Template {
     ) -> Result<(String, Vec<String>)> {
         let _includes = inheritance::IncludeRenderGuard::new();
         renderer::render_nodes_collecting(self.effective_nodes(), context, Some(loader))
+    }
+
+    /// Static/dynamic split matching [`Self::effective_nodes`] (#4527).
+    pub fn static_split(&self) -> std::sync::Arc<static_split::StaticTemplateSplit> {
+        if let Some(resolved) = self.resolved.get() {
+            return resolved.static_split.clone();
+        }
+        self.ensure_flattened();
+        if let Some(flat) = self.flattened.get() {
+            return flat.static_split.clone();
+        }
+        self.static_split
+            .get_or_init(|| static_split::StaticTemplateSplit::analyze(&self.nodes))
+            .clone()
+    }
+
+    /// Split-aware collecting render returning `CachedFragment::Static(Arc<str>)`
+    /// for constant template chunks and `CachedFragment::Dynamic(String)` for
+    /// dynamic slots (#4527).
+    pub fn render_with_loader_collecting_split<L: TemplateLoader>(
+        &self,
+        context: &Context,
+        loader: &L,
+    ) -> Result<static_split::PartialRenderSplit> {
+        let _includes = inheritance::IncludeRenderGuard::new();
+        let split = self.static_split();
+        static_split::render_nodes_collecting_split(
+            self.effective_nodes(),
+            self.effective_child_deps(),
+            &split,
+            context,
+            Some(loader),
+        )
+    }
+
+    /// Split-aware partial render using `CachedFragment` (#4527).
+    pub fn render_with_loader_partial_split<L: TemplateLoader>(
+        &self,
+        context: &Context,
+        loader: &L,
+        changed_keys: &HashSet<String>,
+        node_html_cache: &[static_split::CachedFragment],
+        child_cache: &[Option<renderer::ChildFragments>],
+    ) -> Result<static_split::PartialRenderSplit> {
+        let _includes = inheritance::IncludeRenderGuard::new();
+        if self.uses_extends() && self.resolved.get().is_none() {
+            let mut rendered = renderer::render_nodes_collecting_with_children(
+                &self.nodes,
+                &[],
+                context,
+                Some(loader),
+            )?;
+            rendered.changed = (0..rendered.fragments.len()).collect();
+            rendered.children.clear();
+            return Ok(static_split::from_legacy_partial_render(rendered));
+        }
+        let split = self.static_split();
+        static_split::render_nodes_partial_split(
+            self.effective_nodes(),
+            self.effective_node_deps(),
+            &split,
+            context,
+            Some(loader),
+            changed_keys,
+            node_html_cache,
+            renderer::ChildCacheInput {
+                deps: self.effective_child_deps(),
+                fragments: child_cache,
+            },
+        )
     }
 
     /// [`Self::render_with_loader_collecting`], also returning the per-child
