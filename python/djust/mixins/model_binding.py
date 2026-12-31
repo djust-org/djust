@@ -125,7 +125,7 @@ class ModelBindingMixin:
         if rust_view is None:
             self._dj_model_fields = frozenset()
             return
-        from .._render_caches import render_caches_enabled
+        from djust._internal.render.render_caches import render_caches_enabled
 
         try:
             # Kept per template source while templates are cached (N-39): the

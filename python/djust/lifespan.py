@@ -41,8 +41,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Awaitable, Callable, Iterable, List, Optional, Union
 
-from ._exposure_diagnostics import exception_details_allowed_for, log_failure_for
-from ._view_hooks import call_hook
+from djust._internal.exposure.diagnostics import exception_details_allowed_for, log_failure_for
+from djust._internal.transport.view_hooks import call_hook
 
 logger = logging.getLogger(__name__)
 

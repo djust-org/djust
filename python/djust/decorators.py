@@ -27,10 +27,10 @@ if TYPE_CHECKING:
 
 from asgiref.sync import iscoroutinefunction
 
-from ._state import StateProperty as StateProperty
-from ._state import state as state
+from djust._internal.state.state import StateProperty as StateProperty
+from djust._internal.state.state import state as state
 from .change_detection import deep_digest, fingerprints_by_content, object_leaf
-from ._template_guards import alters_data  # noqa: F401 — re-export
+from djust._internal.render.template_guards import alters_data  # noqa: F401 — re-export
 
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ def _saving_before_reply(func: Callable[..., Any]) -> Callable[..., Any]:
     stays async; the metadata and the signature are ``func``'s."""
     import inspect
 
-    from ._save_policy import request_save
+    from djust._internal.state.save_policy import request_save
 
     # Work the handler starts (@background, or its own start_async()) runs
     # after the turn: its result's commit is saved before its frame too.
@@ -317,7 +317,7 @@ def event_handler(
                 "without exposing the handler over HTTP is almost certainly a bug."
             )
 
-        from ._component_subscriptions import is_component_subscription
+        from djust._internal.state.component_subscriptions import is_component_subscription
 
         if is_component_subscription(func):
             raise TypeError("A component subscription cannot also be an event handler")
@@ -585,7 +585,7 @@ def action(
                 # ``BaseException`` subclasses (KeyboardInterrupt, SystemExit,
                 # GeneratorExit) propagate via the bare ``except Exception``
                 # — by Python convention those should never be caught.
-                from ._exposure_diagnostics import (
+                from djust._internal.exposure.diagnostics import (
                     exception_details_allowed_for,
                     log_failure_for,
                 )
@@ -691,7 +691,7 @@ def server_function(
         _refuse_legacy_parameter_policy("server_function", parameter_policy, func)
         from djust.validation import get_handler_signature_info
 
-        from ._component_subscriptions import is_component_subscription
+        from djust._internal.state.component_subscriptions import is_component_subscription
 
         if is_component_subscription(func):
             raise TypeError("A component subscription cannot also be a server function")

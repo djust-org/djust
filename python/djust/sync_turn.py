@@ -58,8 +58,8 @@ import functools
 import logging
 from typing import Any, Callable, ContextManager, Optional, Tuple, TypeVar
 
-from ._component_ids import render_ids
-from ._held_rows import (
+from djust._internal.state.component_ids import render_ids
+from djust._internal.state.held_rows import (
     RECORDED_STEPS,
     attributed,
     is_marked,
@@ -69,7 +69,7 @@ from ._held_rows import (
     unmark,
     writes_by,
 )
-from ._query_budget import budgeted, hop
+from djust._internal.transport.query_budget import budgeted, hop
 from .observability import tracing
 
 logger = logging.getLogger(__name__)
@@ -167,7 +167,7 @@ def _is_async(fn: Callable[..., Any]) -> bool:
     when no wrapper is configured: with one the hook body would silently never run
     (#3637 review).
     """
-    from ._view_hooks import is_async_hook
+    from djust._internal.transport.view_hooks import is_async_hook
 
     return is_async_hook(fn)
 
@@ -398,7 +398,7 @@ def run_teardown_step(
     except Exception as exc:  # noqa: BLE001 — see below: only a wrapper failure is absorbed
         if started and not finished:
             raise  # the teardown's own failure
-        from ._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,

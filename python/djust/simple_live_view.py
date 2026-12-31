@@ -152,7 +152,7 @@ class SimpleLiveView(View):
             # one-line `str(e)` in a div. Nothing is DEBUG-gated any more,
             # so dev and production return the same static string and there
             # is no mode-dependent leak to reason about.
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(
                 logger, (self,), exc, "[SimpleLiveView] template render failed", traceback=True
@@ -161,7 +161,7 @@ class SimpleLiveView(View):
 
     def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         """Handle GET requests."""
-        from ._view_hooks import call_hook_sync
+        from djust._internal.transport.view_hooks import call_hook_sync
 
         call_hook_sync(self.mount, request, **kwargs)
         return HttpResponse(self.render_template())

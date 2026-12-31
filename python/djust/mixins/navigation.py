@@ -134,7 +134,7 @@ class NavigationMixin(CommandsMixin):
             nav["params"] = params
             # The page's URL is now this one: the state this turn saves is
             # saved under it (#4107).
-            from .._automatic_state import note_patched_url
+            from djust._internal.state.automatic_state import note_patched_url
 
             note_patched_url(self, params)
         if path is not None:
@@ -268,8 +268,8 @@ class NavigationMixin(CommandsMixin):
         raised here fails the mount like one from ``handle_params``; a ``Http404``
         is a Django 404 only on the HTTP render.
         """
-        from .._params_form import declared_fallback, fallback_values
-        from .._view_hooks import call_hook_sync
+        from djust._internal.transport.params_form import declared_fallback, fallback_values
+        from djust._internal.transport.view_hooks import call_hook_sync
 
         # Run to completion here, so an override that calls ``super()`` without
         # ``return`` (or an ``async def handle_params``) cannot drop the call.

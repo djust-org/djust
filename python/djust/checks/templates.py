@@ -219,7 +219,7 @@ _T012_EXEMPT_ATTRIBUTES = frozenset(
 
 @lru_cache(maxsize=None)
 def _t012_trigger_attributes() -> frozenset:
-    from djust._template_bindings import DIRECTIVES
+    from djust._internal.render.template_bindings import DIRECTIVES
 
     return frozenset(DIRECTIVES) | _T012_LIVE_NON_EVENT_ATTRIBUTES
 
@@ -302,7 +302,7 @@ class _PageMarkup:
 
 
 def _attribute_names(flat: Any) -> frozenset:
-    from djust._template_bindings import _Markup
+    from djust._internal.render.template_bindings import _Markup
 
     text = "".join(flat.text)
     parser = _Markup(text)
@@ -390,7 +390,7 @@ class _T012Scan:
         return self._parents[key]
 
     def flattener(self) -> Any:
-        from djust._template_bindings import OPAQUE, Gap, _Flat, _Flattener
+        from djust._internal.render.template_bindings import OPAQUE, Gap, _Flat, _Flattener
 
         scan = self
 
@@ -430,7 +430,7 @@ def _page_markup(content: str, scan: _T012Scan) -> _PageMarkup:
     """
     from django.template.base import Lexer, TokenType
 
-    from djust._template_bindings import BRANCH, OPAQUE, VALUE, _Flat
+    from djust._internal.render.template_bindings import BRANCH, OPAQUE, VALUE, _Flat
 
     flat = _Flat()
     includes: list = []
@@ -720,7 +720,7 @@ def check_templates(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
 
     for name in island_template_names():
         included_by.setdefault(name, set()).add("<island %s>" % name)
-    from djust._template_bindings import django_engine
+    from djust._internal.render.template_bindings import django_engine
 
     try:
         engine = django_engine()
@@ -2325,8 +2325,8 @@ def held_template_reads(cls: type, processor_names: ProcessorNames) -> "HeldTemp
     resolve) or ``"unreadable"``. ``processor_names`` may be a callable, called only
     once a template was found. Never instantiates the view.
     """
-    from djust._exposure import provider_contracts_for
-    from djust._exposure_providers import registered_components
+    from djust._internal.exposure.core import provider_contracts_for
+    from djust._internal.exposure.providers import registered_components
     from djust.management._exposure_inventory import inventory_view
     from djust.management.commands.djust_typecheck import (
         _extract_context_keys_from_ast,
@@ -2399,7 +2399,7 @@ def check_unsupplied_template_names(app_configs: Any, **kwargs: Any) -> list[Che
     if _is_check_suppressed("djust.T027"):
         return errors
     try:
-        from djust._exposure_unsupplied import MIGRATION_GUIDE_URL, context_processor_names
+        from djust._internal.exposure.unsupplied import MIGRATION_GUIDE_URL, context_processor_names
         from djust.live_view import LiveView
     except ImportError:
         return errors

@@ -81,9 +81,9 @@ from typing import Any, ClassVar, Dict, Optional, Union
 
 from django.core.exceptions import ValidationError
 
-from . import _form_data_bounds
-from ._exposure import ProviderContract
-from ._exposure_providers import provide_context_items
+from djust._internal.transport import form_data_bounds as _form_data_bounds
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.providers import provide_context_items
 from .decorators import event_handler
 from .forms import initial_field_value
 

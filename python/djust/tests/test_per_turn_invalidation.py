@@ -403,12 +403,12 @@ class TestContractCache:
                     if called == "_compile_provider_contracts":
                         callers[called].append(f"{path.name}:{function.name}")
                     elif called.endswith("._compile") and (
-                        path.name == "_exposure.py" or "ExposureContract" in called
+                        path.name == "core.py" or "ExposureContract" in called
                     ):
                         callers["_compile"].append(f"{path.name}:{function.name}")
-        assert sorted(set(callers["_compile"])) == ["_exposure.py:from_view_class"]
+        assert sorted(set(callers["_compile"])) == ["core.py:from_view_class"]
         assert sorted(set(callers["_compile_provider_contracts"])) == [
-            "_exposure.py:provider_contracts_for"
+            "core.py:provider_contracts_for"
         ]
 
 

@@ -262,7 +262,7 @@ class InMemoryStateBackend(StateBackend):
         try:
             snapshot = view.serialize_msgpack()
         except Exception as exc:  # noqa: BLE001 - a lost cache entry costs a fresh mount
-            from djust._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             # Nothing valid to store: drop what the key held, so a stale
             # snapshot is not served in its place.
@@ -334,7 +334,7 @@ class InMemoryStateBackend(StateBackend):
         try:
             snapshot = view.serialize_msgpack()
         except Exception as exc:  # noqa: BLE001 - a lost cache entry costs a fresh mount
-            from djust._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             with self._lock:
                 self._cache.pop(key, None)

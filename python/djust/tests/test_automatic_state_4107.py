@@ -1504,22 +1504,22 @@ def test_the_store_is_written_and_read_in_one_place_each():
     import pathlib
     import re as regex
 
-    root = pathlib.Path(_automatic_state.__file__).parent
+    root = pathlib.Path(_automatic_state.__file__).parents[2]
     callers: Dict[str, set] = {}
     pattern = (
-        r"_automatic_state\.(stage|load|saved|apply_private|put_back|reapply|settle"
+        r"(?:_automatic_state|automatic_state)\.(stage|load|saved|apply_private|put_back|reapply|settle"
         r"|finish_mount|apply_components|url_changed)\("
     )
     for path in root.rglob("*.py"):
-        if "tests" in path.parts or path.name == "_automatic_state.py":
+        if "tests" in path.parts or path.name == "automatic_state.py":
             continue
         for name in regex.findall(pattern, path.read_text()):
             callers.setdefault(name, set()).add(path.name)
     assert callers == {
-        "stage": {"_exposure_sessions.py"},
-        "load": {"_exposure_sessions.py"},
-        "saved": {"_exposure_sessions.py"},
-        "finish_mount": {"_exposure_sessions.py"},
+        "stage": {"sessions.py"},
+        "load": {"sessions.py"},
+        "saved": {"sessions.py"},
+        "finish_mount": {"sessions.py"},
         "put_back": {"request.py"},
         "url_changed": {"request.py"},
         "settle": {"request.py"},

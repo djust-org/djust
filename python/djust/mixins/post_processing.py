@@ -9,7 +9,7 @@ from typing import Any, Dict, List, cast
 
 # The client chunks and the injected bundle's URLs live in _client_chunks
 # (#4007, #4320).
-from .._client_chunks import (
+from djust._internal.transport.client_chunks import (
     chunks_for_first_render,
     client_bundle_urls,
     preload_links,
@@ -107,7 +107,7 @@ class PostProcessingMixin:
         Returns:
             Dict with debug information
         """
-        from .._exposure import explicit_debug_projection
+        from djust._internal.exposure.core import explicit_debug_projection
         from ..config import config
 
         # Do not inspect arbitrary descriptors or handler default values.
@@ -125,7 +125,7 @@ class PostProcessingMixin:
 
     def _debug_state_sizes(self) -> Dict[str, Dict[str, Any]]:
         """Return size breakdown of public state variables for debug toolbar."""
-        from .._exposure import explicit_debug_projection
+        from djust._internal.exposure.core import explicit_debug_projection
 
         return cast(
             Dict[str, Dict[str, Any]],
@@ -140,7 +140,7 @@ class PostProcessingMixin:
         handler map, this returns only the parts that change per event:
         variables and view class.
         """
-        from .._exposure import explicit_debug_projection
+        from djust._internal.exposure.core import explicit_debug_projection
 
         return self._explicit_debug_update(explicit_debug_projection(self))
 
@@ -339,7 +339,7 @@ class PostProcessingMixin:
         # the VDOM baseline is unaffected.
         page_digest = self.__dict__.pop("_page_render_digest", None)
         if page_digest:
-            from .._render_digest import META_NAME
+            from djust._internal.render.render_digest import META_NAME
 
             digest_meta = f'<meta name="{META_NAME}" content="{escape(page_digest)}">'
             if head_close >= 0:
@@ -378,7 +378,7 @@ class PostProcessingMixin:
         # with a different shell becomes a full load. Needs a real <head> to
         # live in; without one the client keeps the in-place swap.
         if head_close >= 0:
-            from .._page_shell import page_shell
+            from djust._internal.render.page_shell import page_shell
 
             shell = page_shell(self)
             if shell:

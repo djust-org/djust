@@ -196,7 +196,7 @@ def test_no_module_imports_the_db_session_store_directly():
     # ADR-038 imports concrete backend classes solely to verify storage
     # capabilities by exact identity. This is not a backend-selection path.
     # The adjacent AST and no-DB round-trip tests constrain that exception.
-    capability_module = "_exposure_sessions.py"
+    capability_module = "_internal/exposure/sessions.py"
     offenders = sorted(
         path.relative_to(root).as_posix()
         for path in root.rglob("*.py")

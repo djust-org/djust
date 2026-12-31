@@ -106,7 +106,7 @@ class OwnerReport:
 
 
 def _django_engine() -> Any:
-    from djust._template_bindings import django_engine
+    from djust._internal.render.template_bindings import django_engine
 
     return django_engine()
 
@@ -143,7 +143,7 @@ def _overrides(cls: type, name: str, framework: tuple[type, ...]) -> bool:
 
 def scan_owner(cls: type, kind: str, engine: Any, cache: dict[Any, Any]) -> OwnerReport:
     """Scan the template ``cls`` renders, or report why it cannot be."""
-    from djust._template_bindings import scan_class_template
+    from djust._internal.render.template_bindings import scan_class_template
     from djust._widget_checks import widget_inventory
     from djust.components.base import LiveComponent
     from djust.live_view import LiveView
@@ -183,7 +183,11 @@ def scan_owner(cls: type, kind: str, engine: Any, cache: dict[Any, Any]) -> Owne
 
 class _OwnerContext:
     def __init__(self, cls: type, kind: str, scan: Any) -> None:
-        from djust._parameter_metadata import component_stop, declared_handlers, view_stop
+        from djust._internal.transport.parameter_metadata import (
+            component_stop,
+            declared_handlers,
+            view_stop,
+        )
 
         self.cls = cls
         self.kind = kind
@@ -292,7 +296,7 @@ class _OwnerContext:
     # -- T019 -------------------------------------------------------------
 
     def _missing(self, name: str) -> Optional[Finding]:
-        from djust._component_subscriptions import is_component_subscription
+        from djust._internal.state.component_subscriptions import is_component_subscription
 
         member = inspect.getattr_static(self.cls, name, _ABSENT)
         where = "%s.%s" % (self.cls.__module__, self.cls.__qualname__)
@@ -342,8 +346,8 @@ class _OwnerContext:
 
     def _component_member(self, name: str) -> Optional[tuple[str, str]]:
         """A name that belongs to a declared interactive component, not the view."""
-        from djust._component_subscriptions import DECLARATIONS_ATTR
-        from djust._parameter_metadata import component_stop, declared_handlers
+        from djust._internal.state.component_subscriptions import DECLARATIONS_ATTR
+        from djust._internal.transport.parameter_metadata import component_stop, declared_handlers
 
         declarations = getattr(self.cls, DECLARATIONS_ATTR, None) or {}
         for attribute, declaration in sorted(declarations.items()):
@@ -386,7 +390,7 @@ _NAME_HINT = (
 
 
 def _routing_findings(payload: Any) -> list[Finding]:
-    from djust._template_bindings import ROUTING_KEYS
+    from djust._internal.render.template_bindings import ROUTING_KEYS
 
     findings = []
     seen = set()
@@ -407,8 +411,8 @@ def _routing_findings(payload: Any) -> list[Finding]:
 
 
 def _strict_findings(binding: Any, method: Any) -> list[Finding]:
-    from djust._parameter_contract import ContractError, _convert
-    from djust._template_bindings import ROUTING_KEYS, STRICT_HINT_TYPES
+    from djust._internal.transport.parameter_contract import ContractError, _convert
+    from djust._internal.render.template_bindings import ROUTING_KEYS, STRICT_HINT_TYPES
     from djust.validation import get_handler_coercion, get_strict_handler_contract
 
     try:
@@ -973,7 +977,7 @@ def _floor_messages(reports: list[OwnerReport]) -> list[CheckMessage]:
     """
     if _is_check_suppressed("djust.T024"):
         return []
-    from djust._template_bindings import _inline_location
+    from djust._internal.render.template_bindings import _inline_location
     from djust.checks.utils import _blank_template_comments, _strip_verbatim_blocks
 
     sources: list[tuple[str, int, str]] = []  # (file, line the text starts on, text)

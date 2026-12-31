@@ -36,7 +36,7 @@ import time
 import weakref
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
-from ._snapshot_reuse import bump_turn
+from djust._internal.state.snapshot_reuse import bump_turn
 from .observability import tracing
 from .observability.timings import record_turn_timing
 
@@ -318,7 +318,7 @@ def resolve_middleware(paths: Any) -> Tuple[TurnMiddleware, ...]:
     from django.core.exceptions import ImproperlyConfigured
     from django.utils.module_loading import import_string
 
-    from ._view_hooks import is_async_hook
+    from djust._internal.transport.view_hooks import is_async_hook
 
     if paths is None:
         return ()

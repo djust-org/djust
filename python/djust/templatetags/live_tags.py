@@ -28,8 +28,8 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 if TYPE_CHECKING:
     from ..live_view import LiveView
 
-from .._held_rows import recorded_child_render
-from .._child_rendering import (
+from djust._internal.state.held_rows import recorded_child_render
+from djust._internal.render.child_rendering import (
     reconcile_child_render,
     record_rendered_child,
     record_direct_child_result,
@@ -44,7 +44,7 @@ from django.utils.html import conditional_escape, escape, format_html, format_ht
 from django.utils.safestring import SafeString, mark_safe
 
 from .._attr_policy import passthrough_attrs
-from .._include_guard import include_guard_scope
+from djust._internal.render.include_guard import include_guard_scope
 from .._html import build_tag
 from ..auth._login_required_middleware import mark_embedded
 from ..config import config
@@ -1531,7 +1531,7 @@ def do_dj_activity(parser: Parser, token: Token) -> "DjActivityNode":
 # have a client-side binding in ``static/djust/src/`` (#2869). Longest names
 # first, so ``dj-click-away`` is never read as ``dj-click``.
 def _stamped_event_attrs() -> tuple[str, ...]:
-    from djust._template_bindings import DIRECTIVES
+    from djust._internal.render.template_bindings import DIRECTIVES
 
     names = [name for name, directive in DIRECTIVES.items() if directive.owner_context]
     return tuple(sorted([*names, "dj-hook"], key=lambda name: (-len(name), name)))
@@ -1667,7 +1667,7 @@ def _authorize_reused_child(
     """
     from django.core.exceptions import PermissionDenied
 
-    from .._exposure_child_identity import child_can_reuse
+    from djust._internal.exposure.child_identity import child_can_reuse
     from ..auth.core import check_view_auth, enforce_object_permission
 
     def deny() -> None:
@@ -1703,7 +1703,7 @@ def _authorize_reused_child(
     if carried_identity is not None:
         # A child being carried to another page (#4149) still holds its old
         # identity: compare with the one it will take here.
-        from .._exposure_child_identity import child_reuse_identity
+        from djust._internal.exposure.child_identity import child_reuse_identity
 
         if not carried_identity.matches(
             child_reuse_identity(type(child), parent, request, slot, mount_inputs)
@@ -1726,7 +1726,7 @@ def _match_sticky_child(
     preserved: bool = False,
 ) -> bool:
     """Remount a child whose mount identity changed."""
-    from .._exposure_child_identity import child_can_reuse
+    from djust._internal.exposure.child_identity import child_can_reuse
 
     if child_can_reuse(child, child_cls, parent, request, slot, mount_inputs):
         return True
@@ -1740,7 +1740,7 @@ def _match_sticky_child(
     auto_set = getattr(consumer, "_sticky_auto_reattached", None)
     if type(auto_set) is set:
         auto_set.discard(slot)
-    from .._child_lifecycle import dispose_child_subtree
+    from djust._internal.transport.child_lifecycle import dispose_child_subtree
 
     dispose_child_subtree(child, navigation=preserved)
     return False
@@ -1753,7 +1753,7 @@ def _discard_sticky_child(parent: Any, view_id: str, child: Any) -> None:
     L2): the child is detached from ``parent`` and disposed. Never raises — a
     failing hook must not mask the refusal that follows.
     """
-    from .._child_lifecycle import discard_sticky_child
+    from djust._internal.transport.child_lifecycle import discard_sticky_child
 
     registry = getattr(parent, "_child_views", None)
     if type(registry) is dict and registry.get(view_id) is child:
@@ -1778,7 +1778,7 @@ def _drop_preserved_child(parent: Any, slot: str, child: Any) -> None:
     registry = getattr(parent, "_child_views", None)
     if type(registry) is dict and registry.get(slot) is child:
         registry.pop(slot)
-    from .._child_lifecycle import dispose_child_subtree
+    from djust._internal.transport.child_lifecycle import dispose_child_subtree
 
     dispose_child_subtree(child, navigation=True)
 
@@ -1794,8 +1794,8 @@ def _authorize_carried_descendants(child: Any, request: Any) -> list[tuple[Any, 
     """
     import json
 
-    from .._exposure import ExposureError
-    from .._exposure_child_identity import child_reuse_identity
+    from djust._internal.exposure.core import ExposureError
+    from djust._internal.exposure.child_identity import child_reuse_identity
     from ..auth.core import check_view_auth, enforce_object_permission
 
     planned: list[tuple[Any, Any]] = []
@@ -2036,7 +2036,7 @@ def _render_sticky_child_html(
     """
     from django.template.loader import get_template
 
-    from .._exposure import ExposureError
+    from djust._internal.exposure.core import ExposureError
 
     child_context: Dict[str, Any] = {}
     get_ctx = getattr(child, "get_context_data", None)
@@ -2049,7 +2049,7 @@ def _render_sticky_child_html(
     if "view" in child_context:
         raise ExposureError("Explicit child context contains a reserved framework name")
 
-    from .._dj_model_bindings import record_bindings
+    from djust._internal.render.dj_model_bindings import record_bindings
 
     inline = getattr(child, "template", None)
     if inline:
@@ -2155,7 +2155,7 @@ def _render_lazy_inline(
     except Exception as exc:  # noqa: BLE001 — shown as the lazy failure envelope
         for added in set(parent.__dict__.get("_child_views", {}) or {}) - before:
             parent._unregister_child(added)
-        from .._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         try:
             child_cls: Any = resolve_live_view_class(view_path)
@@ -2188,8 +2188,8 @@ def _lazy_fill_request(request: Any) -> Any:
     signed-cookie store, which holds no state to revoke) is used as it is; its
     identity is still checked.
     """
-    from .._exposure_auth import reload_request_session
-    from .._exposure_sessions import session_store_supported
+    from djust._internal.exposure.auth import reload_request_session
+    from djust._internal.exposure.sessions import session_store_supported
 
     session = getattr(request, "session", None)
     if session is None or not session.session_key or not session_store_supported(type(session)):
@@ -2229,10 +2229,10 @@ def _fill_lazy_explicit_child(
 
     from django.http import Http404
 
-    from .._exposure import ExposureError
-    from .._exposure_child_identity import child_reuse_identity
-    from .._exposure_children import record_child_mount_inputs
-    from .._params_form import _refuse_removed_configuration
+    from djust._internal.exposure.core import ExposureError
+    from djust._internal.exposure.child_identity import child_reuse_identity
+    from djust._internal.exposure.children import record_child_mount_inputs
+    from djust._internal.transport.params_form import _refuse_removed_configuration
     from ..auth.core import check_view_auth, enforce_object_permission
     from ..sync_turn import run_sync_step
 
@@ -2483,7 +2483,7 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
             "no parent view in the current render context"
         )
 
-    from .._deferred_children import defer_child_render
+    from djust._internal.render.deferred_children import defer_child_render
 
     deferred = defer_child_render(parent, context, view_path, kwargs)
     if deferred is not None:
@@ -2525,7 +2525,7 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
         for k, v in kwargs.items()
     }
     if not sticky_kwarg:
-        from .._exposure import ExposureContract
+        from djust._internal.exposure.core import ExposureContract
 
         # ADR-038 D-m: a non-sticky explicit child is transient. It has no
         # stable slot to persist under, so it may not declare persisted state.
@@ -2594,7 +2594,10 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
         # may still be carried here; nothing is recorded until it is authorized.
         carried_identity = None
         if survivor is not None:
-            from .._exposure_child_identity import carried_reuse_identity, child_can_reuse
+            from djust._internal.exposure.child_identity import (
+                carried_reuse_identity,
+                child_can_reuse,
+            )
 
             if not child_can_reuse(
                 survivor, child_cls, parent, request, sticky_id_value, identity_kwargs
@@ -2652,7 +2655,7 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
                 else:
                     import json
 
-                    from .._exposure_children import (
+                    from djust._internal.exposure.children import (
                         commit_child_state_moves,
                         rebind_child_state,
                     )
@@ -2812,8 +2815,8 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
         # Its identity -- the parent, the slot, the inputs, and the session,
         # user and tenant of THIS render -- is compiled now, before the
         # placeholder; the fill must match it.
-        from .._exposure import clone_json_state
-        from .._exposure_child_identity import child_reuse_identity
+        from djust._internal.exposure.core import clone_json_state
+        from djust._internal.exposure.child_identity import child_reuse_identity
 
         lazy_inputs: Dict[str, Any] = clone_json_state(kwargs)
         lazy_identity = child_reuse_identity(child_cls, parent, request, view_id, lazy_inputs)
@@ -2884,7 +2887,7 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
                     status = "error"
                     body = '<dj-error aria-live="polite">' + escape(str(exc)) + "</dj-error>"
             except Exception as exc:  # noqa: BLE001
-                from .._exposure_diagnostics import log_failure_for as _log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for as _log_failure_for
 
                 # The child's template and context are application code; its
                 # class carries the policy (ADR-038).
@@ -3108,7 +3111,7 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
         )
 
     # 4b. A child's declared state is restored after its mount() (below).
-    from .._exposure import ExposureError
+    from djust._internal.exposure.core import ExposureError
 
     explicit_adapter = None
     from ..mixins.sticky import _child_identity as child_identity
@@ -3126,9 +3129,9 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
         explicit_slot = parent._assign_view_id(
             preferred_view_id, lambda: child_identity(view_path, kwargs)
         )
-    from .._exposure import clone_json_state
-    from .._exposure_child_identity import child_reuse_identity
-    from .._exposure_children import child_state_adapter, record_child_mount_inputs
+    from djust._internal.exposure.core import clone_json_state
+    from djust._internal.exposure.child_identity import child_reuse_identity
+    from djust._internal.exposure.children import child_state_adapter, record_child_mount_inputs
 
     # Compile the trusted ownership scope before mount can mutate inputs.
     # #4181: a sticky child's updatable inputs are not part of its identity.
@@ -3144,10 +3147,10 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
 
     mount = getattr(child, "mount", None)
     if callable(mount):
-        from .._view_hooks import call_hook_sync
+        from djust._internal.transport.view_hooks import call_hook_sync
 
         call_hook_sync(mount, request, **kwargs)
-    from .._params_form import _refuse_removed_configuration
+    from djust._internal.transport.params_form import _refuse_removed_configuration
 
     # A child runs no params hook, where a root's removed attributes are refused.
     _refuse_removed_configuration(child)
@@ -3186,7 +3189,7 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
             # Configuration/storage failures propagate.
             explicit_values = None
         if explicit_values is not None:
-            from .._component_state import apply_declared_state
+            from djust._internal.state.component_state import apply_declared_state
 
             apply_declared_state(child, explicit_values)
         # Read after the block, not set inside it: the block above is pinned to exactly
@@ -3215,7 +3218,7 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
     if explicit_child_restored:
         handle_restore = getattr(child, "handle_restore", None)
         if callable(handle_restore):
-            from .._view_hooks import call_hook_sync
+            from djust._internal.transport.view_hooks import call_hook_sync
 
             call_hook_sync(handle_restore, request)
         # #4181: a restore puts back the declared state a previous request

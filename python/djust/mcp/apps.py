@@ -56,8 +56,8 @@ from typing import (
 
 from asgiref.sync import sync_to_async
 
-from .._exposure_diagnostics import log_failure
-from .._protocol import PROTOCOL_VERSION
+from djust._internal.exposure.diagnostics import log_failure
+from djust._internal.transport.protocol import PROTOCOL_VERSION
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP

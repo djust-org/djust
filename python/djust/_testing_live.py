@@ -40,7 +40,11 @@ from html import unescape
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple, TypeVar
 from urllib.parse import parse_qs, urlsplit
 
-from ._protocol import PROTOCOL_HEADER, PROTOCOL_QUERY_PARAM, PROTOCOL_VERSION
+from djust._internal.transport.protocol import (
+    PROTOCOL_HEADER,
+    PROTOCOL_QUERY_PARAM,
+    PROTOCOL_VERSION,
+)
 
 __all__ = [
     "LivePage",
@@ -91,7 +95,7 @@ def _frame_is(frame: Dict[str, Any], types: Optional[Tuple[str, ...]]) -> bool:
         return True
     if frame.get("type") != "render":
         return False
-    from ._render_frame import dom_part
+    from djust._internal.render.render_frame import dom_part
 
     part = dom_part(frame)
     if part is not None and _DOM_PART_NAMES[part] in types:
@@ -130,7 +134,7 @@ def _default_store() -> Any:
     from django.conf import settings
     from django.core.exceptions import ImproperlyConfigured
 
-    from ._exposure_sessions import SUPPORTED_SESSION_ENGINES, session_store_supported
+    from djust._internal.exposure.sessions import SUPPORTED_SESSION_ENGINES, session_store_supported
     from .utils import get_session_store_class
 
     store = get_session_store_class()
@@ -209,7 +213,7 @@ def _live_session_from_any_context(user: Any) -> Any:
 
 
 def _has_live_session(session: Any) -> bool:
-    from ._exposure_sessions import session_store_supported
+    from djust._internal.exposure.sessions import session_store_supported
 
     return session_store_supported(type(session)) and bool(getattr(session, "session_key", None))
 

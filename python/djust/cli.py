@@ -65,8 +65,8 @@ def _saved_state_sessions() -> Optional[list]:
 
     from django.conf import settings
 
-    from djust._automatic_state import database_sessions_with_saved_state
-    from djust._exposure_sessions import CachedDBSession, DBSession
+    from djust._internal.state.automatic_state import database_sessions_with_saved_state
+    from djust._internal.exposure.sessions import CachedDBSession, DBSession
 
     store = getattr(import_module(settings.SESSION_ENGINE), "SessionStore", None)
     if store is None or not issubclass(store, (DBSession, CachedDBSession)):
@@ -112,7 +112,11 @@ def _exit_on_store_call_failure(error: Exception) -> None:
 
 def _print_state_store_stats(sessions: Optional[list]) -> None:
     """What the project's state store (``DJUST_STATE_STORE``, #4132) holds."""
-    from djust._automatic_state import _cli_store_call, _kept_in_session, saved_state_stats
+    from djust._internal.state.automatic_state import (
+        _cli_store_call,
+        _kept_in_session,
+        saved_state_stats,
+    )
     from djust.state_store import configured_store, store_stats, store_tag
 
     store = configured_store()
@@ -140,7 +144,7 @@ def _clear_state_store(everything: bool) -> None:
 
     The states removed from sessions above were already deleted from it one by
     one; this sweeps what no session points at (expired or orphaned bytes)."""
-    from djust._automatic_state import _cli_store_call, _kept_in_session
+    from djust._internal.state.automatic_state import _cli_store_call, _kept_in_session
     from djust.state_store import configured_store, store_clear, store_tag
 
     store = configured_store()
@@ -176,7 +180,7 @@ def cmd_stats(args: argparse.Namespace) -> None:
     setup_django()
 
     try:
-        from djust._automatic_state import saved_state_stats
+        from djust._internal.state.automatic_state import saved_state_stats
 
         print("\n=== djust Saved View State (sessions) ===\n")
         sessions = _saved_state_sessions()
@@ -252,7 +256,7 @@ def cmd_stats(args: argparse.Namespace) -> None:
         print(f"Error: Could not import djust modules: {e}")
         sys.exit(1)
     except Exception as e:
-        from djust._automatic_state import StoreCallFailed
+        from djust._internal.state.automatic_state import StoreCallFailed
 
         if isinstance(e, StoreCallFailed):
             _exit_on_store_call_failure(e)
@@ -788,7 +792,10 @@ def cmd_clear(args: argparse.Namespace) -> None:
                 print("Aborted.")
                 return
 
-        from djust._automatic_state import clear_expired_saved_state, clear_saved_state
+        from djust._internal.state.automatic_state import (
+            clear_expired_saved_state,
+            clear_saved_state,
+        )
 
         sessions = _saved_state_sessions()
         if sessions is None:
@@ -820,7 +827,7 @@ def cmd_clear(args: argparse.Namespace) -> None:
         print(f"Sessions after: {stats_after.get('total_sessions', 0)}")
 
     except Exception as e:
-        from djust._automatic_state import StoreCallFailed
+        from djust._internal.state.automatic_state import StoreCallFailed
 
         if isinstance(e, StoreCallFailed):
             _exit_on_store_call_failure(e)

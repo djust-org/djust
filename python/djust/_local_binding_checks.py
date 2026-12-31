@@ -51,7 +51,7 @@ def _seed(raw: str) -> dict[str, Any] | None:
 
 
 def _scope(element: Element) -> tuple[bool, dict[str, Any] | None]:
-    from djust._template_bindings import is_dynamic
+    from djust._internal.render.template_bindings import is_dynamic
 
     for node in (element, *element.ancestors()):
         raw = node.attr(SCOPE)
@@ -78,7 +78,7 @@ def _expression(value: Any) -> tuple[str, str, str | None] | None:
 
 
 def _check_bindings(element: Element, declaration: LocalDeclaration, raw: str) -> None:
-    from djust._template_bindings import is_dynamic
+    from djust._internal.render.template_bindings import is_dynamic
 
     bindings = _object(raw)
     if bindings is None:
@@ -138,7 +138,7 @@ def _check_bindings(element: Element, declaration: LocalDeclaration, raw: str) -
 
 
 def _check_commands(element: Element, declaration: LocalDeclaration, raw: str) -> None:
-    from djust._template_bindings import EVENT_NAME, is_dynamic
+    from djust._internal.render.template_bindings import EVENT_NAME, is_dynamic
 
     try:
         commands = json.loads(raw)
@@ -191,7 +191,7 @@ def _check_commands(element: Element, declaration: LocalDeclaration, raw: str) -
 def scan(
     elements: list[Element], locate: Callable[[int], tuple[str, int]]
 ) -> list[LocalDeclaration]:
-    from djust._template_bindings import is_dynamic
+    from djust._internal.render.template_bindings import is_dynamic
 
     declarations = []
     for element in elements:

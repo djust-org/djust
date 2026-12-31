@@ -1854,7 +1854,11 @@ def test_every_django_engine_render_is_inside_the_scope_or_says_why_not():
     guarded_files = 0
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root).as_posix()
-        if "/tests/" in "/" + rel or path.name.startswith("test_") or rel == "_include_guard.py":
+        if (
+            "/tests/" in "/" + rel
+            or path.name.startswith("test_")
+            or rel == "_internal/render/include_guard.py"
+        ):
             continue
         text = path.read_text()
         if "include_guard_scope" in text:

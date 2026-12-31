@@ -50,9 +50,9 @@ from typing import Any, Callable, Dict, Optional
 from asgiref.sync import async_to_sync, sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 
-from ._exposure import ProviderContract
-from ._exposure_diagnostics import log_failure
-from ._exposure_providers import provide_context
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.diagnostics import log_failure
+from djust._internal.exposure.providers import provide_context
 from .decorators import event_handler, push_handler
 
 logger = logging.getLogger(__name__)
@@ -450,7 +450,7 @@ class LiveTaskMixin:
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        from ._exposure_providers import require_mixin_before_view
+        from djust._internal.exposure.providers import require_mixin_before_view
 
         require_mixin_before_view(cls, LiveTaskMixin)
 
@@ -469,7 +469,7 @@ class LiveTaskMixin:
         """
         from django.db import transaction
 
-        from ._surviving_work import refuse_if_disposed
+        from djust._internal.transport.surviving_work import refuse_if_disposed
 
         refuse_if_disposed(self, "start a task")
         if not getattr(getattr(task, "func", None), "_djust_live_task", False):

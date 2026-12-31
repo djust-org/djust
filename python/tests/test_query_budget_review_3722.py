@@ -329,7 +329,7 @@ class TestAnInvalidConfigValue:
 class TestOneReaderOfTheAttribute:
     """A pin on the sink: only ``_query_budget.py`` reads ``query_budget`` off a view."""
 
-    ALLOWED = {"_query_budget.py"}
+    ALLOWED = {"_internal/transport/query_budget.py"}
 
     @staticmethod
     def _reads(source):

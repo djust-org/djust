@@ -14,7 +14,7 @@ from collections import OrderedDict
 from typing import Any, Dict, Optional, Tuple
 
 from ._class_snapshot import namespace
-from ._client_ip import resolve_client_ip
+from djust._internal.transport.client_ip import resolve_client_ip
 from .security.log_sanitizer import sanitize_for_log
 
 logger = logging.getLogger(__name__)

@@ -596,7 +596,7 @@ class TestTheMechanism:
         scanned = [
             path
             for path in sorted(root.rglob("*.py"))
-            if "tests" not in path.relative_to(root).parts and path.name != "_positional_args.py"
+            if "tests" not in path.relative_to(root).parts and path.name != "positional_args.py"
         ]
         # The scan must be able to see something: a filter that matched every file would
         # pass an empty list of callers for the wrong reason.

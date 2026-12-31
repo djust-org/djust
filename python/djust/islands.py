@@ -48,9 +48,9 @@ from django.template.loader import get_template
 from django.utils.html import format_html
 from django.utils.safestring import SafeString, mark_safe
 
-from . import _held_rows
+from djust._internal.state import held_rows as _held_rows
 from ._class_snapshot import namespace
-from ._exposure import RESERVED_STATE_NAMES, ProviderContract
+from djust._internal.exposure.core import RESERVED_STATE_NAMES, ProviderContract
 from .change_detection import deep_digest, fingerprints_by_content, object_leaf
 from .turns import Turn, current_turn
 
@@ -134,7 +134,7 @@ class Island:
         poll: Union[int, float, None],
         depends_on: FrozenSet[str],
     ) -> None:
-        from ._view_hooks import is_async_hook
+        from djust._internal.transport.view_hooks import is_async_hook
 
         if not isinstance(loader, types.FunctionType):
             raise TypeError("@island decorates a method of a LiveView")
@@ -387,7 +387,7 @@ class BoundIsland:
         try:
             self._load(once=True)
         except Exception as exc:  # noqa: BLE001 - shown in the island, not as a page error
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             self._failed = True
             log_failure_for(

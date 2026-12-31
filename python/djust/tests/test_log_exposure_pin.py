@@ -46,62 +46,21 @@ GATED = {
 }
 
 FRAMEWORK_ONLY = {
-    ("_clear_live_handles", "%s failed during teardown"): (
-        "teardown step names; confirm no application hook runs there"
-    ),
     ("_attach_debug_payload", "Failed to attach debug payload: %s"): "debug payload assembly",
-    ("_scope_session_key", "failed to read the session key: %s"): "session key read",
-    ("_handle_upload_resume", "upload_resume: re-attaching the upload failed"): (
-        "upload manager re-attach; writers hold upload bytes and metadata, never view state"
-    ),
     ("_transmit_frame", "Dropping outbound frame: peer closed the WebSock"): "socket closed",
     ("close", "WebSocket close skipped: peer already closed (%r"): "socket closed",
-    ("_handle_upload_resume", "upload_resume: active-ref check failed"): "upload ref check",
     ("_transmit_frame", "Dropping outbound frame: WebSocket closed during"): "socket closed",
     ("_clear_template_caches", "Could not clear template cache for %s: %s"): "cache clear",
     ("_hotreload_view", "Template not found for hot reload: %s"): "dev-only, file-derived",
     ("_hotreload_view", "Failed to parse patches JSON: %s"): "dev-only, file-derived",
-    ("handle_live_redirect_mount", "sticky children staging failed; proceeding witho"): (
-        "outer catch of the staging block; the auth predicates and presence hooks inside it "
-        "catch their own failures (fail closed, logged under the view's policy)"
-    ),
-    ("_leave_view_groups", "Error leaving db_notify group for %s: %s"): (
-        "channel-layer group_discard; the channel name is an identifier, not state"
-    ),
 }
 
 KNOWN_OPEN = {}
 
 
-RUNTIME_GATED = {
-    ("_flush_deferred_activity_events", "dj_activity: runtime deferred-event flush raised"): (
-        "inside `if diagnostics_allowed()` after restricting to both owners"
-    ),
-    ("_dispatch_single_event_body", "Runtime deferred-activity event %r on %s raised "): (
-        "inside `if diagnostics_allowed()` after restricting to the target view"
-    ),
-    ("_notify_waiters_safely", "<Name>"): (
-        "inside `if diagnostics_allowed()` after restricting to both owners"
-    ),
-}
+RUNTIME_GATED = {}
 
-RUNTIME_FRAMEWORK_ONLY = {
-    ("_session_row_gone", "Could not tell whether the session row still exi"): (
-        "session store exists() check; logs the exception type only"
-    ),
-    ("join_listen_channels", "Error joining db_notify group for %s: %s"): (
-        "channel-layer group_add"
-    ),
-    ("leave_consumer_view_groups", "Error leaving channel group %s: %s"): (
-        "channel-layer group_discard"
-    ),
-    ("on_render_emitted", "DJE-053 diagnostic emit failed"): "diagnostic formatting",
-    ("on_event_frame", "on_event_frame debug decoration failed"): (
-        "debug payload built from the redacted debug projection"
-    ),
-    ("on_view_instantiated", "Failed to register view in observability registr"): "registry",
-    ("on_mount_render_ready", "failed to emit sticky_hold frame before mount"): "frame send",
-}
+RUNTIME_FRAMEWORK_ONLY = {}
 
 RUNTIME_KNOWN_OPEN = {}
 
@@ -109,7 +68,7 @@ RUNTIME_KNOWN_OPEN = {}
 # carrying log call there fails the test until it is classified.
 MIXIN_TABLES = {
     "live_view.py": ({}, {}),
-    "_child_lifecycle.py": ({}, {}),
+    "_internal/transport/child_lifecycle.py": ({}, {}),
     "mixins/sticky.py": ({}, {}),
     "mixins/activity.py": (
         {
@@ -897,7 +856,8 @@ MIXIN_TABLES = {
             ): "server-side offline-state utilities with fixed merge strategies; the cache is in-process server memory",
         },
     ),
-    "serialization.py": (
+    "serialization.py": ({}, {}),
+    "_internal/state/json_encoder.py": (
         {},
         {
             (
@@ -906,6 +866,85 @@ MIXIN_TABLES = {
             ): "value-free: logs the class path, the saved kwarg names and the exception type only",
         },
     ),
+    "_internal/transport/adapters.py": (
+        {},
+        {
+            ("on_render_emitted", "DJE-053 diagnostic emit failed"): "diagnostic formatting",
+            ("on_event_frame", "on_event_frame debug decoration failed"): (
+                "debug payload built from the redacted debug projection"
+            ),
+            (
+                "on_view_instantiated",
+                "Failed to register view in observability registr",
+            ): "registry",
+            (
+                "on_mount_render_ready",
+                "failed to emit sticky_hold frame before mount",
+            ): "frame send",
+        },
+    ),
+    "_internal/transport/runtime_children.py": (
+        {
+            (
+                "_flush_deferred_activity_events",
+                "dj_activity: runtime deferred-event flush raised",
+            ): ("inside `if diagnostics_allowed()` after restricting to both owners"),
+            ("_dispatch_single_event_body", "Runtime deferred-activity event %r on %s raised "): (
+                "inside `if diagnostics_allowed()` after restricting to the target view"
+            ),
+            ("_notify_waiters_safely", "<Name>"): (
+                "inside `if diagnostics_allowed()` after restricting to both owners"
+            ),
+        },
+        {},
+    ),
+    "_internal/transport/save_executor.py": (
+        {},
+        {
+            ("_session_row_gone", "Could not tell whether the session row still exi"): (
+                "session store exists() check; logs the exception type only"
+            ),
+            ("join_listen_channels", "Error joining db_notify group for %s: %s"): (
+                "channel-layer group_add"
+            ),
+            ("leave_consumer_view_groups", "Error leaving channel group %s: %s"): (
+                "channel-layer group_discard"
+            ),
+        },
+    ),
+    "_internal/transport/ws_helpers.py": (
+        {},
+        {
+            ("_clear_live_handles", "%s failed during teardown"): (
+                "teardown step names; confirm no application hook runs there"
+            ),
+        },
+    ),
+    "_internal/transport/ws_slots.py": (
+        {},
+        {
+            ("handle_live_redirect_mount", "sticky children staging failed; proceeding witho"): (
+                "outer catch of the staging block; the auth predicates and presence hooks inside it "
+                "catch their own failures (fail closed, logged under the view's policy)"
+            ),
+            ("_leave_view_groups", "Error leaving db_notify group for %s: %s"): (
+                "channel-layer group_discard; the channel name is an identifier, not state"
+            ),
+        },
+    ),
+    "_internal/transport/ws_uploads.py": (
+        {},
+        {
+            ("_scope_session_key", "failed to read the session key: %s"): "session key read",
+            ("_handle_upload_resume", "upload_resume: re-attaching the upload failed"): (
+                "upload manager re-attach; writers hold upload bytes and metadata, never view state"
+            ),
+            ("_handle_upload_resume", "upload_resume: active-ref check failed"): "upload ref check",
+        },
+    ),
+    "_internal/transport/ws_push.py": ({}, {}),
+    "_internal/transport/runtime_async.py": ({}, {}),
+    "_internal/transport/component_scope.py": ({}, {}),
     "mixins/request.py": (
         {
             ("_post_turn_body", "<Name>"): (
@@ -967,7 +1006,7 @@ MIXIN_TABLES = {
             ),
         },
     ),
-    "_turn_ports.py": ({}, {}),
+    "_internal/transport/turn_ports.py": ({}, {}),
     "multiloop.py": (
         {},
         {

@@ -579,13 +579,13 @@ _PKG = pathlib.Path(__file__).resolve().parents[1] / "djust"
 #: deliberately rather than by default.
 EXPECTED_ROUNDTRIP_SITES = {
     # #4107: a model instance in a view's saved state, as its field dict.
-    ("_automatic_state.py", "_model_as_dict"),
+    ("_internal/state/automatic_state.py", "_model_as_dict"),
     # 2.0 removed the page GET / POST session saves and the component session
     # save (``mixins/request.py``, ``mixins/components.py``).
     # ADR-033 D6: the tagged form of a plain component's state, reached only
     # from the writers above (and `StateRoundtripJSONEncoder`), so a Decimal
     # or a nested component INSIDE the state takes its tagged form too.
-    ("serialization.py", "component_for_state_roundtrip"),
+    ("_internal/state/json_encoder.py", "component_for_state_roundtrip"),
 }
 
 #: Modules holding at least one call that deliberately does NOT pass the flag —
@@ -609,8 +609,7 @@ EXPECTED_TEMPLATE_BOUND_MODULES = {
     "mixins/template.py",
     # #3036: ``navigation_title`` normalises the values a page's <title>
     # reads and renders them with the Rust template engine — template-bound.
-    "runtime.py",
-    "serialization.py",
+    "_internal/transport/save_executor.py",
     "template/rendering.py",
 }
 
@@ -763,4 +762,4 @@ class TestBoundaryInventory:
         """A recursive call that drops the flag would apply it to the top level
         and silently not to nested values."""
         forwarded = {m for m, _f, flag in _normalizer_calls() if flag == "forwarded"}
-        assert forwarded == {"serialization.py"}
+        assert forwarded == {"_internal/state/normalizer.py"}

@@ -233,7 +233,7 @@ def test_the_explicit_path_reads_the_new_names():
     import djust
 
     pkg = pathlib.Path(djust.__file__).parent
-    for rel in ("_exposure.py", "websocket.py", "mixins/context.py"):
+    for rel in ("_internal/exposure/core.py", "websocket.py", "mixins/context.py"):
         code = [
             line
             for line in (pkg / rel).read_text().splitlines()

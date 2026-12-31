@@ -47,7 +47,7 @@ def _user_liveviews() -> list[type]:
 
 def _user_handlers() -> Iterator[tuple[type, str, Any, Any]]:
     """Each declared handler function once, under the first user class that has it."""
-    from djust._parameter_metadata import declared_handlers
+    from djust._internal.transport.parameter_metadata import declared_handlers
     from djust.checks.parameters import _owner_classes
 
     seen: set[Any] = set()
@@ -241,7 +241,7 @@ def _candidate_texts(tree: ast.AST) -> Iterator[tuple[str, int]]:
 def _scan_markup_source(
     source: str, file_path: str, line_offset: int, cls: Optional[type]
 ) -> list[CheckMessage]:
-    from djust._template_bindings import markup_bindings
+    from djust._internal.render.template_bindings import markup_bindings
 
     try:
         tree = ast.parse(source)
@@ -286,7 +286,7 @@ def check_python_markup_arguments(app_configs: Any, **kwargs: Any) -> list[Check
     if _is_check_suppressed("djust.T029"):
         return []
     try:
-        from djust._template_bindings import _installed_libraries
+        from djust._internal.render.template_bindings import _installed_libraries
         from djust.components.base import Component, LiveComponent
     except Exception:  # noqa: BLE001 — djust not importable/configured: nothing to check
         return []

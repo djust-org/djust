@@ -142,7 +142,11 @@ def _has_authentication_middleware(middleware: Any) -> bool:
 def check_routed_exposure(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     """Validate concrete HTTP views using the same exposure contract as a request."""
     from django.conf import settings
-    from djust._exposure import ExposureContract, ExposureError, InheritedExposureError
+    from djust._internal.exposure.core import (
+        ExposureContract,
+        ExposureError,
+        InheritedExposureError,
+    )
 
     messages: list[CheckMessage] = []
     check_grants = not _is_check_suppressed("djust.V038")
@@ -501,7 +505,7 @@ def check_liveviews(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
         return errors
 
     from django.conf import settings
-    from djust._component_subscriptions import is_component_subscription
+    from djust._internal.state.component_subscriptions import is_component_subscription
     from djust.decorators import is_event_handler, is_push_only
 
     # Discover LiveViews from BOTH __subclasses__() (imported classes) AND the
@@ -1879,7 +1883,7 @@ def check_params_form_declarations(app_configs: Any, **kwargs: Any) -> list[Chec
     if _is_check_suppressed("djust.V023"):
         return messages
     try:
-        from djust._params_form import (
+        from djust._internal.transport.params_form import (
             FALLBACK_INITIAL,
             construction_problem,
             fallback_problem,
@@ -1964,7 +1968,7 @@ def check_query_budget_declarations(app_configs: Any, **kwargs: Any) -> list[Che
     if _is_check_suppressed("djust.V024"):
         return messages
     try:
-        from djust._query_budget import declared_budget, is_declared
+        from djust._internal.transport.query_budget import declared_budget, is_declared
         from djust.live_view import LiveView
     except Exception:  # noqa: BLE001 — djust not importable/configured: nothing to check
         return messages
@@ -2075,7 +2079,7 @@ def check_declared_authorization_names(app_configs: Any, **kwargs: Any) -> list[
     if _is_check_suppressed("djust.V027"):
         return messages
     try:
-        from djust._exposure_unsupplied import AUTHORIZATION_CONTEXT_NAMES
+        from djust._internal.exposure.unsupplied import AUTHORIZATION_CONTEXT_NAMES
         from djust.live_view import LiveView
         from djust.mixins.context import rendered_state_names
     except Exception:  # noqa: BLE001 — djust not importable/configured: nothing to check
@@ -2323,8 +2327,8 @@ def check_undeclared_handler_state(app_configs: Any, **kwargs: Any) -> list[Chec
     if _is_check_suppressed("djust.V029"):
         return messages
     try:
-        from djust._exposure import reserved_state_names
-        from djust._state import StateProperty
+        from djust._internal.exposure.core import reserved_state_names
+        from djust._internal.state.state import StateProperty
         from djust.decorators import is_action, is_event_handler
         from djust.live_view import LiveView
 
@@ -2472,7 +2476,11 @@ def _sw_template_reason(cls: type) -> Optional[str]:
     """
     sources: list[str] = []
     try:
-        from djust._template_bindings import TemplateScan, django_engine, scan_class_template
+        from djust._internal.render.template_bindings import (
+            TemplateScan,
+            django_engine,
+            scan_class_template,
+        )
 
         engine = django_engine()
         if engine is not None:
@@ -2502,7 +2510,7 @@ def check_sw_cacheable_views(app_configs: Any, **kwargs: Any) -> list[CheckMessa
     if _is_check_suppressed("djust.V037"):
         return messages
     try:
-        from djust._exposure import ExposureContract
+        from djust._internal.exposure.core import ExposureContract
         from djust.live_view import LiveView
     except Exception:  # noqa: BLE001 — djust not importable/configured: nothing to check
         return messages

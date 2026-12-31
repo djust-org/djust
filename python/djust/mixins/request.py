@@ -50,7 +50,7 @@ from ..security.csrf import ensure_csrf_cookie
 from ..security.event_guard import is_safe_event_name
 from ..decorators import is_push_only
 from ..hooks import run_on_mount_hooks
-from .._view_hooks import call_async_result_sync, call_hook_sync
+from djust._internal.transport.view_hooks import call_async_result_sync, call_hook_sync
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
@@ -97,8 +97,8 @@ def _with_render_digest_meta(view: Any, request: Any, page: Any, committed_html:
     fallback answer then carries the digest. Never raises.
     """
     try:
-        from .._http_fallback_baseline import patches_enabled
-        from .._render_digest import META_NAME, render_token
+        from djust._internal.transport.http_fallback_baseline import patches_enabled
+        from djust._internal.render.render_digest import META_NAME, render_token
         from .post_processing import _find_head_close, _mask_document_text
 
         if not patches_enabled(view) or not isinstance(committed_html, str):
@@ -115,7 +115,7 @@ def _with_render_digest_meta(view: Any, request: Any, page: Any, committed_html:
         meta = '<meta name="%s" content="%s">' % (META_NAME, escape(token))
         return text[:head_close] + meta + text[head_close:]
     except Exception as exc:  # noqa: BLE001 - a missing digest only costs one whole-page answer
-        from .._exposure_diagnostics import log_failure
+        from djust._internal.exposure.diagnostics import log_failure
 
         log_failure(
             logger,
@@ -173,7 +173,7 @@ def _run_http_handle_params(view: Any, request: Any) -> None:
     a page the browser never showed (#3624). The browser POSTs to
     ``window.location.href``, so the query string is on the POST's request.
     """
-    from .._params_form import run_handle_params_sync
+    from djust._internal.transport.params_form import run_handle_params_sync
 
     run_handle_params_sync(view, _http_url_params(request), request.get_full_path())
 
@@ -282,7 +282,7 @@ def _start_background_run(
     def body() -> None:
         from django.db import connections
 
-        from .._surviving_work import ABANDONABLE_RUN, is_surviving
+        from djust._internal.transport.surviving_work import ABANDONABLE_RUN, is_surviving
 
         # Runs in this thread's own context copy: a survivor the request
         # abandons is refused the view from then on (#4182).
@@ -355,8 +355,8 @@ def _run_http_background_work(view: Any, budget: Optional[_BackgroundBudget] = N
     """
     from asgiref.sync import async_to_sync
 
-    from .._exposure_diagnostics import log_failure_for
-    from .._surviving_work import is_surviving
+    from djust._internal.exposure.diagnostics import log_failure_for
+    from djust._internal.transport.surviving_work import is_surviving
     from ..mixins.async_work import (
         consume_async_cancel,
         finish_async_run,
@@ -500,7 +500,7 @@ def _drain_http_side_channels(
     on the socket, and what they queued joins the same answer (the HTTP turn has
     no second frame).
     """
-    from .._render_frame import RENDER, drain_effects
+    from djust._internal.render.render_frame import RENDER, drain_effects
 
     effects = drain_effects(view)
     if navigation:
@@ -519,7 +519,7 @@ def _drain_http_side_channels(
 
 def _drain_http_navigation(view: Any) -> List[Dict[str, Any]]:
     """``view``'s queued navigation, drained now, as ``navigation`` effects."""
-    from .._render_frame import drain_effects
+    from djust._internal.render.render_frame import drain_effects
 
     return drain_effects(view, kinds=("navigation",))
 
@@ -539,7 +539,7 @@ def _run_http_deferred(view: Any) -> None:
         return
     from asgiref.sync import async_to_sync
 
-    from .._exposure_diagnostics import log_failure_for
+    from djust._internal.exposure.diagnostics import log_failure_for
 
     async def _await(awaitable: Any) -> Any:
         return await awaitable
@@ -613,7 +613,7 @@ def _initial_parameter_contracts(view: Any, view_path: str) -> Optional[str]:
     ``false`` marks discovery failure: the client installs an invalid scope and
     lookups fail closed instead of guessing a contract.
     """
-    from .._parameter_metadata import parameter_contract_manifest
+    from djust._internal.transport.parameter_metadata import parameter_contract_manifest
     from ..security.json_script import escape_json_for_script  # the defining module (#3820)
 
     try:
@@ -634,7 +634,7 @@ def _http_parameter_contract_fields(view: Any, request: Any) -> Optional[Dict[st
     unchanged manifest (#4307); any other value gets the full manifest.
     None means discovery failed: the caller withholds the DOM update.
     """
-    from .._parameter_metadata import parameter_contract_manifest
+    from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 
     try:
         manifest = parameter_contract_manifest(view)
@@ -749,7 +749,7 @@ class RequestMixin:
         perms, messages) is available during template rendering. Cleanup is
         guaranteed via the context manager pattern. (#717)
         """
-        from .._exposure_providers import PROCESSOR_KEYS_ATTR
+        from djust._internal.exposure.providers import PROCESSOR_KEYS_ATTR
 
         processor_output = self._apply_context_processors({}, request)
         injected_keys = []
@@ -796,7 +796,7 @@ class RequestMixin:
                 source="page",
                 view=self,
             )
-        from .._turn_ports import run_http_turn
+        from djust._internal.transport.turn_ports import run_http_turn
 
         return run_http_turn(
             request,
@@ -901,7 +901,7 @@ class RequestMixin:
 
         # Ensure the session has its key; it is stored at its first save (#4414).
         if not request.session.session_key:
-            from .._session_merge import create_on_first_save
+            from djust._internal.state.session_merge import create_on_first_save
 
             create_on_first_save(request.session)
 
@@ -910,7 +910,7 @@ class RequestMixin:
         # sends back. Another tab on this route keeps its own state. Assigned
         # before the render: an interactive component's rendered id is bound to
         # the session, route and tab (#4046).
-        from .. import _automatic_state as _saved_state
+        from djust._internal.state import automatic_state as _saved_state
 
         self.request = request
         self.__dict__["_djust_tab"] = _saved_state.new_tab_id()
@@ -947,7 +947,7 @@ class RequestMixin:
         t0_sc = time.perf_counter()
         from django.contrib.sessions.backends.base import UpdateError
 
-        from .._exposure_sessions import save_server_state
+        from djust._internal.exposure.sessions import save_server_state
 
         try:
             save_server_state(self, request, page_load=True)
@@ -964,7 +964,7 @@ class RequestMixin:
         else:
             # The session is stored as of now: the response's save writes only
             # what changes from here on, not the same row again (#4398).
-            from .._session_merge import skip_unchanged_response_save
+            from djust._internal.state.session_merge import skip_unchanged_response_save
 
             skip_unchanged_response_save(request.session)
         t_save_components = (time.perf_counter() - t0_sc) * 1000
@@ -979,7 +979,10 @@ class RequestMixin:
         # _sync_state_to_rust() internally, so self._rust_view is ready
         # after this returns.
         t0 = time.perf_counter()
-        from .._child_rendering import render_view_full_template, render_view_with_diff
+        from djust._internal.render.child_rendering import (
+            render_view_full_template,
+            render_view_with_diff,
+        )
 
         self._prepare_child_ids()
         self._defer_lazy_registration = True
@@ -1021,15 +1024,15 @@ class RequestMixin:
             # its first digest from its first fallback answer.
             # Not computed for a view (or project) that turned the patches off
             # (#4114): nothing would ever echo it.
-            from .._http_fallback_baseline import patches_enabled
+            from djust._internal.transport.http_fallback_baseline import patches_enabled
 
             if patches_enabled(self):
-                from .._render_digest import render_token
+                from djust._internal.render.render_digest import render_token
 
                 self.__dict__["_page_render_digest"] = render_token(self, request, baseline_html)
             t_render_diff = (time.perf_counter() - t0) * 1000
             self._lazy_thunks = list(page_lazy_thunks)
-            from .._exposure_child_persistence import save_child_states
+            from djust._internal.exposure.child_persistence import save_child_states
 
             save_child_states(self, request)
             self._cached_context = None
@@ -1043,7 +1046,7 @@ class RequestMixin:
                 html = wrapper.render({"liveview_content": liveview_content}, request)
                 html = html.replace("<div dj-root></div>", liveview_content)
             except Exception as e:
-                from .._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 # The wrapper render runs the project's context processors,
                 # so its exception can carry application values (ADR-038).
@@ -1064,7 +1067,7 @@ class RequestMixin:
             # original live output's provenance, and treat wrapper bytes as
             # opaque. A duplicate or changed insertion cannot be authenticated.
             from django.core.exceptions import ImproperlyConfigured
-            from .._render_provenance import RenderedHTML
+            from djust._internal.render.render_provenance import RenderedHTML
 
             content = str(liveview_content)
             if not isinstance(liveview_content, RenderedHTML) or html.count(content) != 1:
@@ -1133,14 +1136,14 @@ class RequestMixin:
         if not getattr(self, "streaming_render", False):
             html = self._fill_lazy_slots(html)
 
-        from .._lazy_containers import finalize_lazy_containers
+        from djust._internal.state.lazy_containers import finalize_lazy_containers
 
         html = finalize_lazy_containers(self, html)
         if page_root:
             # Recheck after wrapping, stamping and lazy processing: these are
             # the bytes the browser will actually parse and mount.
             from django.core.exceptions import ImproperlyConfigured
-            from .._render_provenance import RenderedHTML
+            from djust._internal.render.render_provenance import RenderedHTML
 
             if not isinstance(html, RenderedHTML):
                 raise ImproperlyConfigured(
@@ -1160,7 +1163,7 @@ class RequestMixin:
             html = _with_render_digest_meta(self, request, html, committed_html)
             self._record_dj_model_fields_from_rust(self._rust_view)
             request._djust_timing["vdom_ms"] = round((time.perf_counter() - t0) * 1000, 2)
-            from .._exposure_child_persistence import save_child_states
+            from djust._internal.exposure.child_persistence import save_child_states
 
             save_child_states(self, request)
             self._cached_context = None
@@ -1174,7 +1177,7 @@ class RequestMixin:
             response.status_code = int(status)
         # ADR-038 D-b: the service worker must not persist an explicit page's
         # HTML in its shell cache.
-        from .._exposure import service_worker_cache_eligible
+        from djust._internal.exposure.core import service_worker_cache_eligible
         from ..security.service_worker import SW_CACHE_HEADER, SW_CACHE_NO_STORE
 
         if not service_worker_cache_eligible(self):
@@ -1277,7 +1280,7 @@ class RequestMixin:
             try:
                 envelopes.append(async_to_sync(thunk)().decode("utf-8"))
             except Exception as exc:  # noqa: BLE001 — a slot must not break the page
-                from .._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 # The thunk mounts and renders a child view, so its exception
                 # can carry application values (ADR-038).
@@ -1373,7 +1376,7 @@ class RequestMixin:
 
         if not app_chain_configured():
             return await self._aget_turn_body(request, *args, **kwargs)
-        from .._turn_ports import run_async_http_turn
+        from djust._internal.transport.turn_ports import run_async_http_turn
 
         return await run_async_http_turn(
             request,
@@ -1486,7 +1489,7 @@ class RequestMixin:
             try:
                 await self.arender_chunks(full_html, emitter)
             except Exception as exc:  # pragma: no cover — defensive
-                from .._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 # arender_chunks renders the view's templates with its context,
                 # so the exception can carry application values (ADR-038).
@@ -1598,13 +1601,13 @@ class RequestMixin:
             # Attribute-form authority comes from the coherent full page,
             # including includes/extends; the normalized diff source is not
             # an independent registration source (#3252).
-            from .._child_rendering import render_view_full_template
-            from .._lazy_containers import mount_http_lazy
+            from djust._internal.render.child_rendering import render_view_full_template
+            from djust._internal.state.lazy_containers import mount_http_lazy
 
             self.get_template()
             self._defer_lazy_registration = True
             page_html = render_view_full_template(self, request)
-            from .._lazy_containers import finalize_lazy_containers
+            from djust._internal.state.lazy_containers import finalize_lazy_containers
 
             if getattr(self, "wrapper_template", None):
                 # Passing a page back through a wrapper value is reinjection;
@@ -1623,8 +1626,8 @@ class RequestMixin:
             child = _explicit_descendant(self, view_id)
         if child is None:
             return None
-        from .._exposure import ExposureError
-        from .._exposure_children import child_event_adapter
+        from djust._internal.exposure.core import ExposureError
+        from djust._internal.exposure.children import child_event_adapter
         from ..auth.core import check_view_auth
 
         try:
@@ -1661,7 +1664,7 @@ class RequestMixin:
         try:
             async_to_sync(thunk)()
         except Exception as exc:  # noqa: BLE001 — the event is refused below
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(
                 logger,
@@ -1711,7 +1714,7 @@ class RequestMixin:
         # The explicit tree's persisted fields (a sticky child's
         # ``persist="server"`` state), and the session writes of the
         # child's handler (#4162). A transient child keeps nothing.
-        from .._exposure_child_persistence import save_child_states
+        from djust._internal.exposure.child_persistence import save_child_states
 
         save_child_states(self, request)
         response["event_name"] = event_name
@@ -1727,7 +1730,7 @@ class RequestMixin:
         anything runs (#3658). Every answer names the server's protocol in
         the same header.
         """
-        from .._protocol import (
+        from djust._internal.transport.protocol import (
             PROTOCOL_HEADER,
             PROTOCOL_VERSION,
             mismatch_response,
@@ -1760,8 +1763,8 @@ class RequestMixin:
         chained = app_chain_configured()
         if not chained and not tracing.enabled():
             return self._post_turn_body(request, *args, **kwargs)
-        from .._lazy_containers import MOUNT_EVENT
-        from .._turn_ports import run_http_turn
+        from djust._internal.state.lazy_containers import MOUNT_EVENT
+        from djust._internal.transport.turn_ports import run_http_turn
 
         event_name: Any = None
         params: Any = None
@@ -1909,8 +1912,8 @@ class RequestMixin:
             # One budget for every wait on background work in this request
             # (#3634); ``None`` unless ``http_fallback_background_timeout`` is set.
             bg_budget = _http_background_budget()
-            from .. import _automatic_state
-            from .._exposure_sessions import load_saved_view
+            from djust._internal.state import automatic_state as _automatic_state
+            from djust._internal.exposure.sessions import load_saved_view
 
             # The 1.3 rule (#4107): a view whose state is saved is REBUILT from
             # it, and mount() does not run again; mount() runs only when
@@ -1927,7 +1930,7 @@ class RequestMixin:
             # Record what this request's code writes to the session, so a
             # handler's in-place change to a value it read (which Django's
             # ``SessionMiddleware`` does not see) is stored too (#4162).
-            from .._session_merge import track_session
+            from djust._internal.state.session_merge import track_session
 
             track_session(getattr(request, "session", None))
             saved_view = load_saved_view(self, request)
@@ -1958,7 +1961,10 @@ class RequestMixin:
             # The saved state goes on first, so handle_params() can read it.
             # Interactive components' records go back once, here, through the
             # restore every transport shares (#4046).
-            from .._component_state import apply_declared_state, split_component_records
+            from djust._internal.state.component_state import (
+                apply_declared_state,
+                split_component_records,
+            )
 
             apply_declared_state(self, saved_view.declared)
             _put_saved_state_back()
@@ -2075,7 +2081,7 @@ class RequestMixin:
                 # work: discard it, so the work that runs after the child's
                 # handler is only what the handler queued.
                 _take_queued_background_work(self)
-                from .._lazy_containers import MOUNT_EVENT
+                from djust._internal.state.lazy_containers import MOUNT_EVENT
 
                 if event_name == MOUNT_EVENT and view_id in getattr(
                     self, "_http_lazy_containers", {}
@@ -2098,7 +2104,11 @@ class RequestMixin:
             if component_id:
                 # The lookup every transport shares (#4046): it binds the
                 # declared components first (nothing has rendered yet).
-                from .._component_state import PASS_THROUGH, STALE, resolve_component_target
+                from djust._internal.state.component_state import (
+                    PASS_THROUGH,
+                    STALE,
+                    resolve_component_target,
+                )
 
                 target = resolve_component_target(self, component_id)
                 if target is STALE:
@@ -2260,7 +2270,7 @@ class RequestMixin:
                 # request: the client stores that answer's patches and replays
                 # them later without asking, which no digest can vouch for.
                 if owner is self and not reused_renderer and not params.get("_cacheRequestId"):
-                    from .._http_fallback_baseline import prepare_baseline
+                    from djust._internal.transport.http_fallback_baseline import prepare_baseline
 
                     baseline_matched = prepare_baseline(self, request)
                 from ..components._interactive import DropdownMenu
@@ -2291,7 +2301,7 @@ class RequestMixin:
                     # a 500. Nothing is saved; this request's view is dropped.
                     # The refusal's text goes to the server log only, never to
                     # the client: every view answers the generic message.
-                    from .._exposure_diagnostics import log_failure_for
+                    from djust._internal.exposure.diagnostics import log_failure_for
 
                     log_failure_for(
                         logger,
@@ -2355,7 +2365,7 @@ class RequestMixin:
             reset_form = bool(getattr(self, "_should_reset_form", False))
 
             # Every view (#4107).
-            from .._exposure_sessions import StateLimitExceeded, save_server_state
+            from djust._internal.exposure.sessions import StateLimitExceeded, save_server_state
 
             from ..state_store import StateStoreError
 
@@ -2426,7 +2436,7 @@ class RequestMixin:
             # fallback returns logged-out HTML. Fixes #705.
             # Unified via _processor_context context manager (#717).
             with self._processor_context(request):
-                from .._child_rendering import render_view_with_diff
+                from djust._internal.render.child_rendering import render_view_with_diff
 
                 t0_render = time.perf_counter()
                 self._prepare_child_ids()
@@ -2447,7 +2457,7 @@ class RequestMixin:
                 self._rust_view.reset()
                 return _contract_error_response()
 
-            from .._exposure_child_persistence import save_child_states
+            from djust._internal.exposure.child_persistence import save_child_states
 
             save_child_states(self, request)
 
@@ -2458,8 +2468,8 @@ class RequestMixin:
             # #4108: every render answer names the digest of the render it
             # delivers; the client echoes it with its next fallback POST.
             # Skipped when the patches are off for this view or project (#4114).
-            from .._http_fallback_baseline import patches_enabled
-            from .._render_digest import answer_shape
+            from djust._internal.transport.http_fallback_baseline import patches_enabled
+            from djust._internal.render.render_digest import answer_shape
 
             # One walk of the answer, for its token and the touch check below
             # (None when the patches are off: the touch check then picks the
@@ -2467,7 +2477,7 @@ class RequestMixin:
             answer_patches = patches_enabled(self)
             answer_found = answer_shape(request, html) if answer_patches else None
             if answer_patches:
-                from .._render_digest import ANSWER_FIELD, render_token
+                from djust._internal.render.render_digest import ANSWER_FIELD, render_token
 
                 answer_digest = render_token(self, request, html, answer_found)
                 if answer_digest:
@@ -2492,7 +2502,7 @@ class RequestMixin:
                         logger.debug("Failed to inject debug info", exc_info=True)
 
             if patches_json:
-                from .._http_fallback_baseline import patches_touch_opaque
+                from djust._internal.transport.http_fallback_baseline import patches_touch_opaque
 
                 patches = json_module.loads(patches_json)
                 patch_count = len(patches)
@@ -2522,7 +2532,7 @@ class RequestMixin:
                     and 0 <= patch_count <= PATCH_THRESHOLD
                     and not patches_touch_opaque(self, patches, after=answer_found)
                 ):
-                    from .._render_digest import path_addressed
+                    from djust._internal.render.render_digest import path_addressed
 
                     response_data = {
                         "patches": path_addressed(patches),
@@ -2573,8 +2583,8 @@ class RequestMixin:
             import traceback
             from django.conf import settings
 
-            from .._exposure import ExposureConfigurationError
-            from .._exposure_diagnostics import diagnostics_policy_allows
+            from djust._internal.exposure.core import ExposureConfigurationError
+            from djust._internal.exposure.diagnostics import diagnostics_policy_allows
 
             if isinstance(e, ExposureConfigurationError):
                 # A configuration error is framework-authored and value-free:
@@ -2586,7 +2596,7 @@ class RequestMixin:
                 # its traceback and the posted params, so in production a
                 # view gets the value-free log line and the generic
                 # response. Under DEBUG it gets Django-like detail (D-a).
-                from .._exposure_diagnostics import (
+                from djust._internal.exposure.diagnostics import (
                     log_failure_for,
                     send_request_exception,
                     server_exception_detail_enabled,
@@ -2619,7 +2629,7 @@ class RequestMixin:
             error_msg += f": {type(e).__name__}: {str(e)}"
 
             logger.error(error_msg, exc_info=True)
-            from .._exposure_diagnostics import (
+            from djust._internal.exposure.diagnostics import (
                 send_request_exception,
                 server_exception_detail_enabled,
             )

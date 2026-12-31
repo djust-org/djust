@@ -27,7 +27,7 @@ def test_no_framework_channel_names_a_prefix_of_its_own():
         for path in PACKAGE.rglob("*.py")
         if "tests" not in path.parts and "new_channel(" in (text := path.read_text("utf-8"))
     }
-    assert {"_live_queries.py", "_sse_channels.py"} <= set(calls)
+    assert {"_internal/state/live_queries.py", "_internal/transport/sse_channels.py"} <= set(calls)
     named = {name: args for name, args in calls.items() if any(args)}
     assert not named, "a prefix of its own starves the process's WebSockets on Redis: %s" % named
 

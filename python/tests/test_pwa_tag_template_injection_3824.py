@@ -273,7 +273,7 @@ class TestOnlyKnownTemplateSourceBuildersExist:
         "template_tags/pwa.py": "source is constants; values go in the context (_tag_source_and_context)",
         "template_tags/_django_expr.py": "compiles the empty template, a constant",
         "templatetags/live_tags.py": "a child view's own `template` attribute, author source",
-        "_template_bindings.py": "scans a view's declared `template` / `template_name`",
+        "_internal/render/template_bindings.py": "scans a view's declared `template` / `template_name`",
         "streaming.py": "the view's own `template` attribute",
         "websocket.py": "a child view's `get_template()` source",
         "management/commands/generate_sw.py": "the service-worker template, a string constant",

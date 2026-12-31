@@ -22,7 +22,7 @@ class WidgetDeclaration:
 def read_widget(
     node: Any, file: str, line: int, branches: tuple[tuple[int, int], ...], repeated: bool
 ) -> WidgetDeclaration:
-    from djust._template_bindings import _DYNAMIC, _LITERAL, _tag_argument
+    from djust._internal.render.template_bindings import _DYNAMIC, _LITERAL, _tag_argument
 
     entry = WidgetDeclaration(file, line, branches=branches, repeated=repeated)
     name_kind, name = _tag_argument(node, "name")

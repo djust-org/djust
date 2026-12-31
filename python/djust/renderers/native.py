@@ -28,7 +28,7 @@ from typing import Any, Optional, Tuple
 
 from django.template.loader import render_to_string
 
-from .._include_guard import include_guard_scope
+from djust._internal.render.include_guard import include_guard_scope
 
 __all__ = ["NativeRenderer", "SwiftUIRenderer", "ComposeRenderer"]
 

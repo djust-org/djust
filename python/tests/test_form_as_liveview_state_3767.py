@@ -1078,4 +1078,8 @@ class TestEveryEntryThatSyncsAContextHonoursTheDecision:
                 continue
             if re.search(r"render_form_value\(", path.read_text()):
                 callers.add(str(path.relative_to(self.ROOT)))
-        assert callers == {"serialization.py", "template/serialization.py"}, callers
+        assert callers == {
+            "_internal/state/form_sidecar.py",
+            "_internal/state/normalizer.py",
+            "template/serialization.py",
+        }, callers

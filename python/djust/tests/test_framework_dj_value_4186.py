@@ -80,7 +80,7 @@ NON_ARGUMENTS: Dict[str, Tuple[str, Optional[Tuple[str, ...]]]] = {
     ),
     "data-theme-mode": (
         "read by theme-toggle.js; the argument is dj-value-value",
-        ("components/templatetags/djust_components.py",),
+        ("components/templatetags/_layout.py",),
     ),
     "data-theme-modal-close": (
         "the theming modal's close control, which theming components.js closes on the "

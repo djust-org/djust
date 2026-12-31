@@ -51,10 +51,15 @@ from django.db import models
 from django.shortcuts import resolve_url
 from django.utils.text import capfirst
 
-from . import _form_data_bounds
-from ._exposure import ProviderContract
-from ._exposure_providers import provide_context_items
-from ._params_form import _bindable, _cleaned_values, _error_messages, fallback_values
+from djust._internal.transport import form_data_bounds as _form_data_bounds
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.providers import provide_context_items
+from djust._internal.transport.params_form import (
+    _bindable,
+    _cleaned_values,
+    _error_messages,
+    fallback_values,
+)
 from .decorators import event_handler
 from .forms import FormMixin, ModelFormMixin, SingleObjectMixin, configured_queryset
 from .live_view import LiveView
@@ -455,7 +460,7 @@ class LiveListView(_GenericViewMixin, LiveView, Generic[_ModelT]):
         self._generic_params = params
         if any(isinstance(value, (list, tuple)) for value in params.values()):
             # ``live_patch(params=...)`` writes one value per name; a repeated name goes in the path.
-            from ._automatic_state import note_patched_url
+            from djust._internal.state.automatic_state import note_patched_url
 
             path = getattr(self, "_generic_path", "") or self.request.path
             self.live_patch(path="%s?%s" % (path, urlencode(params, doseq=True)), replace=replace)

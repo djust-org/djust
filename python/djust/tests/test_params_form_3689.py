@@ -988,7 +988,7 @@ class TestNoPathCallsHandleParamsDirectly:
 
     #: The helper itself, and the default ``handle_invalid_params`` that hands
     #: ``handle_params`` the initial values.
-    ALLOWED = {"_params_form.py", "mixins/navigation.py"}
+    ALLOWED = {"_internal/transport/params_form.py", "mixins/navigation.py"}
 
     def test_only_the_shared_helper_names_the_hook(self):
         import pathlib

@@ -98,7 +98,16 @@ from djust.serialization import DjangoJSONEncoder as DjustEncoder
 from djust.serialization import django_json_datetime, normalize_django_value
 from djust.template.serialization import serialize_value
 
-SER_PY = pathlib.Path(__file__).resolve().parents[2] / "python" / "djust" / "serialization.py"
+_STATE_INTERNAL = (
+    pathlib.Path(__file__).resolve().parents[2] / "python" / "djust" / "_internal" / "state"
+)
+SER_PY = _STATE_INTERNAL / "json_encoder.py"
+SER_PARTS = (
+    _STATE_INTERNAL / "json_encoder.py",
+    _STATE_INTERNAL / "sidecar.py",
+    _STATE_INTERNAL / "form_sidecar.py",
+    _STATE_INTERNAL / "normalizer.py",
+)
 TSER_PY = (
     pathlib.Path(__file__).resolve().parents[2]
     / "python"
@@ -418,7 +427,12 @@ class TestTheSinkSetIsPinned:
 
     def _sources(self) -> str:
         client, _codec = self._split_state_codec(SER_PY.read_text(encoding="utf-8"))
-        return self._production(client) + self._production(TSER_PY.read_text(encoding="utf-8"))
+        rest = "\n".join(p.read_text(encoding="utf-8") for p in SER_PARTS[1:])
+        return (
+            self._production(client)
+            + self._production(rest)
+            + self._production(TSER_PY.read_text(encoding="utf-8"))
+        )
 
     def test_the_saved_state_codec_keeps_its_exact_spellings(self) -> None:
         """The codec's own set: one ``isoformat()`` each for datetime, date and

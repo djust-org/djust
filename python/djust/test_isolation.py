@@ -545,7 +545,7 @@ def _reset_render_caches() -> None:
     path, which a cache kept for the whole worker would serve to the second.
     """
     try:
-        from djust._render_caches import clear_render_caches
+        from djust._internal.render.render_caches import clear_render_caches
 
         clear_render_caches()
     except Exception:  # noqa: BLE001 — never error the fixture

@@ -18,11 +18,11 @@ from djust import LiveView
 PACKAGE = pathlib.Path(djust.__file__).resolve().parent
 
 WALK_CHILD_FILES = (
-    "_lazy_containers.py",
+    "_internal/state/lazy_containers.py",
     "mixins/sticky.py",
-    "_child_lifecycle.py",
-    "_child_async.py",
-    "_child_rendering.py",
+    "_internal/transport/child_lifecycle.py",
+    "_internal/transport/child_async.py",
+    "_internal/render/child_rendering.py",
     "templatetags/live_tags.py",
     "mixins/waiters.py",
     "audio.py",

@@ -142,7 +142,7 @@ def register_with_rust_engine() -> None:
     """
     from djust._rust import has_tag_handler, register_tag_handler
 
-    from djust._positional_args import with_argument_contract
+    from djust._internal.render.positional_args import with_argument_contract
     from djust.components.rust_handlers import _with_typed_operands
 
     from .templatetags.theme_tags import register as _tag_library

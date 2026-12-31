@@ -586,9 +586,9 @@ class TestEveryOtherTypeIsUntouched:
 #: path at all.
 EXPECTED_DECODE_SITES = {
     # #4107: a view's saved state, read back from the session.
-    ("_automatic_state.py", "_read"),
+    ("_internal/state/automatic_state.py", "_read"),
     # ... and the in-memory copy an over-limit refusal rolls back to.
-    ("_automatic_state.py", "_decoded"),
+    ("_internal/state/automatic_state.py", "_decoded"),
     # 2.0 removed the page-POST fallback's session restore and the component
     # session restore, with their decodes (``mixins/request.py``,
     # ``mixins/components.py``).
@@ -604,7 +604,7 @@ def _decode_call_sites():
         if "tests" in path.parts:
             continue
         # The defining module's own recursive self-calls are not call SITES.
-        if path.name == "serialization.py" and path.parent == _PKG:
+        if path.relative_to(_PKG).as_posix() == "_internal/state/json_encoder.py":
             continue
         try:
             tree = ast.parse(path.read_text())
@@ -695,7 +695,7 @@ class TestTheDecodeSiteInventory:
             rel = path.relative_to(_PKG).as_posix()
             # ``_state_restore.restore_public_state`` is the shared sink: it
             # applies what its caller passes, so the CALLER must decode.
-            if rel != "_state_restore.py" and "restore_public_state(" in src:
+            if rel != "_internal/state/state_restore.py" and "restore_public_state(" in src:
                 restoring.add(rel)
                 continue
             if "safe_setattr(" not in src:
@@ -704,10 +704,11 @@ class TestTheDecodeSiteInventory:
                 "security/attribute_guard.py",
                 "security/__init__.py",
                 "websocket.py",
-                "_state_restore.py",
+                "_internal/transport/ws_push.py",
+                "_internal/state/state_restore.py",
             ):
                 continue
-            if rel == "_component_state.py":
+            if rel == "_internal/state/component_state.py":
                 # The one restore of explicit declared state (#4046): JSON
                 # primitives from the explicit codecs, exempted by exact call
                 # shape. ``runtime.py`` and ``templatetags/live_tags.py`` call
@@ -751,7 +752,7 @@ class TestTheDecodeSiteInventory:
         assert not restoring <= decoding
 
     def test_shared_codec_exception_does_not_hide_an_added_assignment(self) -> None:
-        source = (_PKG / "_component_state.py").read_text()
+        source = (_PKG / "_internal/state/component_state.py").read_text()
         tree = ast.parse(source + "\nsafe_setattr(view, key, restored_value)\n")
         exempt = _explicit_shared_json_assignments(tree)
         calls = {
