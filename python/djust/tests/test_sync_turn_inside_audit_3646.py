@@ -762,6 +762,74 @@ def _generic_cell(mp):
 
 
 # --------------------------------------------------------------------------- #
+# Record locking & offline mutation queue (#4531)
+# --------------------------------------------------------------------------- #
+
+from djust.presence import PresenceManager  # noqa: E402
+from djust.pwa.offline_queue import OfflineQueueMixin, offline_safe  # noqa: E402
+from djust.record_locking import RecordLockMixin  # noqa: E402
+
+
+class _AuditRecordLockView(RecordLockMixin, LiveView):
+    exposure_policy = "explicit"
+    record_lock_mode = "exclusive"
+    allow_lock_takeover = True
+    presence_key = "audit:record-lock:1"
+    template = "<div dj-root><span>{{ record_lock.message }}</span></div>"
+
+    def mount(self, request, **kwargs):
+        self.object = type("Obj", (), {"pk": 1})()
+        super().mount(request, **kwargs)
+
+
+@scenario("RecordLockMixin.can_take_over_lock")
+def _record_lock_can_take_over(mp):
+    key = "audit:record-lock:1"
+    # Another editor already holds the exclusive lock with higher priority.
+    PresenceManager.join_connection(
+        key,
+        "other-editor",
+        "conn-other",
+        {"name": "Other Editor", "lock_priority": 10.0},
+    )
+    try:
+        watch(mp, _AuditRecordLockView, "can_take_over_lock", "RecordLockMixin.can_take_over_lock")
+        get(_AuditRecordLockView)
+        post(_AuditRecordLockView, "take_over_lock", after_get=False)
+    finally:
+        for rec in list(PresenceManager.list_presences(key)):
+            PresenceManager.leave_presence(key, str(rec.get("id", "")))
+
+
+class _AuditOfflineQueueView(OfflineQueueMixin, LiveView):
+    exposure_policy = "explicit"
+    template = "<div dj-root><span>{{ count }}</span></div>"
+    count = state(0)
+
+    def get_offline_version(self):
+        return self.count
+
+    @offline_safe
+    @event_handler
+    def bump(self):
+        self.count += 1
+
+
+@scenario("OfflineQueueMixin.get_offline_version")
+def _offline_queue_version(mp):
+    watch(
+        mp, _AuditOfflineQueueView, "get_offline_version", "OfflineQueueMixin.get_offline_version"
+    )
+    get(_AuditOfflineQueueView)
+    post(
+        _AuditOfflineQueueView,
+        "offline_replay",
+        {"mutation_id": "audit-m1", "event": "bump", "params": {}, "base_version": 0},
+        after_get=False,
+    )
+
+
+# --------------------------------------------------------------------------- #
 # get_template (template-time), and the teardown hooks (covered by the lifecycle tests)
 # --------------------------------------------------------------------------- #
 

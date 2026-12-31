@@ -938,8 +938,8 @@ HOOKS: Dict[str, str] = {
     "PresenceMixin.handle_presence_join": "inside:mount@presence.py::PresenceMixin.track_presence",
     "PresenceMixin.handle_presence_leave": "inside:hook@presence.py::PresenceMixin.untrack_presence",
     "PresenceMixin._on_presence_change": "inside:hook@presence.py::PresenceMixin._broadcast_presence_change",
-    "RecordLockMixin.can_take_over_lock": "inside:render|event@record_locking.py::RecordLockMixin.get_record_lock_state",
-    "OfflineQueueMixin.get_offline_version": "inside:mount|event@pwa/offline_queue.py::OfflineQueueMixin.get_offline_queue_config",
+    "RecordLockMixin.can_take_over_lock": "inside:mount|render|event@record_locking.py::RecordLockMixin.get_record_lock_state",
+    "OfflineQueueMixin.get_offline_version": "inside:mount|render|event@pwa/offline_queue.py::OfflineQueueMixin.get_offline_queue_config",
     # ---- tenancy ----
     "TenantMixin.resolve_tenant": (
         "unwrapped:scope-input:the tenant is the input of the scope, resolved before it can open"
