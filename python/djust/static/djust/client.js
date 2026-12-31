@@ -13347,6 +13347,7 @@ function _applyPatchesInnerRaw(patches, rootEl = null) {
 if (typeof globalThis !== 'undefined') {
     globalThis.djust = globalThis.djust || {};
     globalThis.djust.applyPatches = applyPatches;
+    globalThis.djust._applyPatches = applyPatches;
     globalThis.djust._summarizeMutations = _summarizeMutations;
     globalThis.djust._ambientReset = _ambientReset;
 }

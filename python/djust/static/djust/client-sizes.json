@@ -3,15 +3,15 @@
   "pipeline": "typescript+esbuild",
   "shipped": {
     "artifact": "client.min.js.gz",
-    "bytes": 99375,
+    "bytes": 99377,
     "kb": 97,
     "note": "The FULL bundle: every module, no chunk loading. What client.min.js serves and what DJUST_CONFIG['client_bundle'] = 'full' injects. A claim about it may carry <!-- size-claim: full --> (the default marker)."
   },
   "core": {
     "artifact": "client-core.min.js.gz",
-    "bytes": 61400,
+    "bytes": 61402,
     "kb": 60,
-    "minified_raw_bytes": 211450,
+    "minified_raw_bytes": 211483,
     "note": "The default injected bundle (#4007): every module except the chunks below. A page downloads this plus only the chunks it uses. Claims about it need <!-- size-claim: core --> on the line."
   },
   "chunks": {
@@ -211,13 +211,13 @@
   "chunks_total_kb": 51,
   "minified_raw": {
     "artifact": "client.min.js",
-    "bytes": 348753
+    "bytes": 348786
   },
   "unminified": {
     "artifact": "client.js",
-    "bytes": 1201421,
-    "gz_bytes": 322916,
-    "gz_kb": 315.3,
+    "bytes": 1201472,
+    "gz_bytes": 322920,
+    "gz_kb": 315.4,
     "modules": 65,
     "ts_modules": 13,
     "js_modules": 52,
