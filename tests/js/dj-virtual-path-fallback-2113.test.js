@@ -5,7 +5,7 @@
  *   DIFFERENT node — silently.
  *
  * `getNodeByPath` resolves by dj-id first and falls back to the path when the
- * id is not found (12-vdom-patch.js). That fallback is correct for its original
+ * id is not found (12-vdom-patch.ts). That fallback is correct for its original
  * purpose: an id-less patch, or a node whose id changed. It is WRONG when the
  * id is absent specifically because the element is detached off-window — the
  * server addressed a known item, and silently retargeting a different element

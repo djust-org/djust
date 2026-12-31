@@ -34,7 +34,7 @@ const BUNDLE_OUTPUTS = new Set([
 // Standalone assets: NOT in the bundle, but each has a real loader.
 const STANDALONE_WITH_LOADER = {
     // Opt-in audio asset loaded only when a view declares an audio manifest.
-    'audio.js': 'python/djust/static/djust/src/51-audio-loader.js',
+    'audio.js': 'python/djust/static/djust/src/51-audio-loader.ts',
     // Registered as a service worker by the PWA views (python/djust/pwa/).
     'service-worker.js': 'python/djust/pwa',
     // Extension asset resolved by python/djust/extensions.py ("chart").
@@ -93,7 +93,7 @@ describe('no test imports a static/djust JS file that is not shipped (#2659)', (
         // because nothing ever served the file, while two docs taught it as
         // "available globally"; and the protections it offered are already
         // applied by the bundle at the real sinks (UNSAFE_KEYS in
-        // src/00-namespace.js and six more guards). Docs corrected with it.
+        // src/00-namespace.ts and six more guards). Docs corrected with it.
         expect(fs.existsSync(path.join(STATIC_DIR, 'security.js'))).toBe(false);
     });
 

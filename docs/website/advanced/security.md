@@ -137,7 +137,7 @@ nothing loaded the file, so it was `undefined` in every browser.)
 
 - DOM updates arrive as VDOM patches, not as `innerHTML` of a server string.
 - Keys that could pollute a prototype are refused where untrusted keys are
-  written — see `UNSAFE_KEYS` in `static/djust/src/00-namespace.js` and the
+  written — see `UNSAFE_KEYS` in `static/djust/src/00-namespace.ts` and the
   guards in the event-parsing, form-data, draft-manager and VDOM-patch modules.
 
 Writing your own inline JS against untrusted input? Use `textContent` over
@@ -481,7 +481,7 @@ The component then writes data attributes instead of `style`:
 
 and every LiveView page (and `{% djust_client_config %}`) carries
 `<meta name="djust-styles" content="attrs">` in its head. The client bundle
-(`54-dj-style.js`) applies the values with `element.style.setProperty(...)`
+(`54-dj-style.ts`) applies the values with `element.style.setProperty(...)`
 only on a page with that meta: it is the CSSOM, which a strict policy allows,
 and `setProperty` sets one property, so a value cannot add a second
 declaration. The client does not trust the attribute text either: it applies

@@ -380,7 +380,7 @@ class StreamingMixin:
         # DISCARDED for the wire — this path bypasses ``_send_update`` and sends
         # frames directly, but it is a client-CHECKED send path (the client
         # writes ``clientVdomVersion = data.version`` at
-        # 02-response-handler.js:77), so both frames MUST stamp the
+        # 02-response-handler.ts:77), so both frames MUST stamp the
         # consumer-owned monotonic counter (#1788, HIDDEN #2). Over SSE the
         # client is calibrated to the Rust counter (#1858), so the transport's
         # ``next_client_version`` returns the Rust version (#4256).

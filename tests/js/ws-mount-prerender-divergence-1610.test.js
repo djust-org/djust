@@ -2,7 +2,7 @@
  * Regression tests for #1610 — WS-mount HTML must be applied to the
  * pre-rendered DOM, not silently dropped.
  *
- * BEFORE this fix, the `skipMountHtml` branch in `03-websocket.js` only
+ * BEFORE this fix, the `skipMountHtml` branch in `03-websocket.ts` only
  * stamped `dj-id` attributes onto the existing prerender DOM via
  * `_stampDjIds(data.html)`. Any content that diverged between
  * HTTP-prerender context and WS-mount context (presence counts,
@@ -24,9 +24,10 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
-const clientSource = readFileSync('./python/djust/static/djust/src/03-websocket.js', 'utf-8');
-const vdomSource = readFileSync('./python/djust/static/djust/src/12-vdom-patch.js', 'utf-8');
+const clientSource = readClientSource('./python/djust/static/djust/src/03-websocket.ts');
+const vdomSource = readClientSource('./python/djust/static/djust/src/12-vdom-patch.ts');
 
 // The branch delegates the morph to _morphPrerenderedMount, which the SSE
 // mount path shares (#1646), and that helper parses the HTML with
@@ -49,7 +50,7 @@ function getSkipMountHtmlBranch(source) {
     const skipIdx = source.indexOf('if (this.skipMountHtml) {');
     const elseIfIdx = source.indexOf('} else if (data.html) {', skipIdx);
     if (skipIdx < 0 || elseIfIdx < 0) {
-        throw new Error('skipMountHtml branch boundaries not found in 03-websocket.js');
+        throw new Error('skipMountHtml branch boundaries not found in 03-websocket.ts');
     }
     return source.slice(skipIdx, elseIfIdx);
 }
@@ -141,7 +142,7 @@ describe('#1610 — WS-mount HTML applied to prerendered DOM via morphChildren',
 
     it('the branch and the SSE mount both call the shared morph helper (#1646)', () => {
         expect(getSkipMountHtmlBranch(source)).toMatch(/_morphPrerenderedMount\(_morphContainer, data\.html/);
-        const sse = readFileSync('./python/djust/static/djust/src/03b-sse.js', 'utf-8');
+        const sse = readClientSource('./python/djust/static/djust/src/03b-sse.ts');
         expect(sse).toMatch(/_morphPrerenderedMount\(container, data\.html/);
     });
 

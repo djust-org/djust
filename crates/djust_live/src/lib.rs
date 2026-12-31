@@ -4855,7 +4855,9 @@ fn needs_lazy_tree_uncached(
             lazy_dependencies(&layer.nodes, &mut parents);
             for parent in parents {
                 watch_lazy_selector(&parent.operand, selectors)?;
-                if let Ok(Value::String(name) | Value::SafeString(name) | Value::ModelName(name)) =
+                if let Ok(
+                    Value::String(name) | Value::SafeString(name) | Value::ModelName(name, _),
+                ) =
                     djust_templates::renderer::resolve_template_reference(&parent.operand, context)
                 {
                     for dir in dirs {
@@ -4902,7 +4904,7 @@ fn needs_lazy_tree_uncached(
             return Ok(true);
         };
         let candidates = match value {
-            Value::String(name) | Value::SafeString(name) | Value::ModelName(name) => vec![name],
+            Value::String(name) | Value::SafeString(name) | Value::ModelName(name, _) => vec![name],
             Value::List(values) => values.iter().map(|v| v.to_string()).collect(),
             _ => Vec::new(),
         };
@@ -6763,6 +6765,13 @@ fn is_manager_or_queryset(value: &Bound<'_, PyAny>) -> bool {
         .unwrap_or(false)
 }
 
+/// Is `value` a model instance, not a model class? Asked as `queryset_template_value` asks.
+fn is_model_instance(value: &Bound<'_, PyAny>) -> bool {
+    !value.is_instance_of::<pyo3::types::PyType>()
+        && value.hasattr("_meta").unwrap_or(false)
+        && value.hasattr("pk").unwrap_or(false)
+}
+
 /// `djust.serialization.model_identity`, resolved once per process (#3911).
 fn row_identity(py: Python<'_>) -> PyResult<&Py<PyAny>> {
     static FN: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
@@ -6932,6 +6941,21 @@ fn serialize_object_with_paths(
             continue;
         }
 
+        // `team.__str__` alone: the template compares `team` and reads no field of it
+        // (#4502). A related model carries its identity map; anything else is the plain
+        // value it is without the comparison.
+        let compared = match node {
+            PathNode::Object(nested)
+                if nested.len() == 1 && nested.contains_key(ROW_TEXT_KEY) && attr_name != "all" =>
+            {
+                Some(nested)
+            }
+            _ => None,
+        };
+        let node = match compared {
+            Some(_) if !is_model_instance(&attr_value) => &PathNode::Leaf,
+            _ => node,
+        };
         match node {
             PathNode::Leaf => {
                 // Check if it's a callable (method) - try calling it first
@@ -6953,6 +6977,15 @@ fn serialize_object_with_paths(
                     // It's a method - try calling it
                     match attr_value.call0() {
                         Ok(method_result) => {
+                            if let Some(nested) =
+                                compared.filter(|_| is_model_instance(&method_result))
+                            {
+                                result.set_item(
+                                    attr_name,
+                                    value_by_tree(py, &method_result, nested, gate, rules, 0)?,
+                                )?;
+                                continue;
+                            }
                             // `u.groups.all` named whole (`|length`, `{% if %}`,
                             // `{{ g }}` in the loop) is a sequence of rows. A
                             // QuerySet is not a list/tuple, so it fell through

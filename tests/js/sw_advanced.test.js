@@ -2,7 +2,7 @@
  * Tests for v0.6.0 Service Worker advanced features:
  *   - VDOM cache (VDOM_CACHE / VDOM_CACHE_LOOKUP / TTL expiry)
  *   - State snapshot (STATE_SNAPSHOT / STATE_SNAPSHOT_LOOKUP)
- *   - Mount-batch response handler (case 'mount_batch' in 03-websocket.js)
+ *   - Mount-batch response handler (case 'mount_batch' in 03-websocket.ts)
  *
  * The SW script is evaluated in a mock worker environment via vm; the
  * client bundle is evaluated in a JSDOM window. The SW's message router
@@ -550,7 +550,7 @@ describe('client: state snapshot capture wiring (Fix #1, Fix #9)', () => {
             calls.push({ url: url, slug: slug, json: json });
         };
         // Fire the event with a fromUrl in detail (simulating
-        // 18-navigation.js's outbound live_redirect dispatch).
+        // 18-navigation.ts's outbound live_redirect dispatch).
         const evt = new window.CustomEvent('djust:before-navigate', {
             detail: { fromUrl: '/orders', toUrl: '/inbox' },
         });

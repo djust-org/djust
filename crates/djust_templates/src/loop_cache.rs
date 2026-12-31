@@ -1046,9 +1046,11 @@ fn hash_value(value: &djust_core::Value, hasher: &mut DefaultHasher) {
         }
         // Tag 14 (#3947): a model marker and a plain string of the same text make a map a model
         // or a dict, so a fragment cached for one must not be served for the other.
-        Value::ModelName(s) => {
+        // The label too (#4502): `==` tells two apps' models of one name apart by it.
+        Value::ModelName(s, label) => {
             14u8.hash(hasher);
             s.hash(hasher);
+            label.hash(hasher);
         }
         Value::String(s) => {
             4u8.hash(hasher);
@@ -2284,7 +2286,10 @@ mod item_store_one_walk_4325 {
         }
         // Not plain data: refused by both.
         let mut map = IndexMap::new();
-        map.insert(ObjectKey::Str("m".into()), Value::ModelName("app.M".into()));
+        map.insert(
+            ObjectKey::Str("m".into()),
+            Value::ModelName("app.M".into(), None),
+        );
         let model = Value::Object(Box::new(map));
         assert_eq!(store.item_hash(&model), two_walks(&store, &model));
     }

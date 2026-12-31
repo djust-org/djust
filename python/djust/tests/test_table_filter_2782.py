@@ -157,7 +157,7 @@ def _client_input_params(tag: str, typed: str) -> Dict[str, Any]:
     """The params the client sends for a ``dj-input`` on ``tag`` after the user
     typed ``typed``: every ``dj-value-*`` as a snake_case key (``buildFormEventParams``
     collects no ``data-*`` under either policy, #4186), ``data-component-id``
-    → ``component_id``, and ``value`` = the input's text (``09-event-binding.js``
+    → ``component_id``, and ``value`` = the input's text (``09-event-binding.ts``
     ``value: e.target.value``)."""
     params: Dict[str, Any] = {}
     for name, value in _attrs(tag).items():

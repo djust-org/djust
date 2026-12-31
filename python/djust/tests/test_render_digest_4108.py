@@ -505,7 +505,7 @@ def test_path_addressed_removes_the_id_hints_and_nothing_else():
 def _client_skipped_lists() -> tuple[set[str], tuple[str, ...]]:
     """``_SHAPE_SKIPPED`` and ``_SHAPE_SKIPPED_PREFIX`` as the client source spells them."""
     source = (
-        Path(__file__).resolve().parents[1] / "static" / "djust" / "src" / "12-vdom-patch.js"
+        Path(__file__).resolve().parents[1] / "static" / "djust" / "src" / "12-vdom-patch.ts"
     ).read_text(encoding="utf-8")
     block = re.search(r"const _SHAPE_SKIPPED = new Set\(\((.*?)\)\.split", source, re.DOTALL)
     prefixes = re.search(r"const _SHAPE_SKIPPED_PREFIX = /\^\(([^)]*)\)/;", source)

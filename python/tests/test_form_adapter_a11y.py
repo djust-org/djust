@@ -378,7 +378,7 @@ def _field(view: OrderView, name: str) -> str:
 
 class TestRadioRoundTrip:
     def test_validate_field_with_the_payload_a_radio_change_sends(self):
-        # 09-event-binding.js ``buildFormEventParams``: {value: the checked
+        # 09-event-binding.ts ``buildFormEventParams``: {value: the checked
         # radio's value, field: its name}.
         view = _mounted()
         view.validate_field(field="size", value="l")

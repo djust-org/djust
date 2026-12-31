@@ -132,7 +132,7 @@ def test_every_accepted_subsystem_key_is_read():
 def test_every_default_key_is_read():
     source = "\n".join(
         path.read_text(encoding="utf-8")
-        for pattern in ("*.py", "static/djust/src/**/*.js")
+        for pattern in ("*.py", "static/djust/src/**/*.ts")
         for path in PACKAGE.rglob(pattern)
         if "tests" not in path.parts and path.name not in ("config.py", "_removed_settings.py")
     )

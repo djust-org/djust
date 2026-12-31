@@ -171,7 +171,7 @@ def test_dj_view_transitions_is_not_a_dj_view(tmp_path, settings):
 
 def _client_attributes():
     src = Path(djust.__file__).parent / "static" / "djust" / "src"
-    source = "\n".join(p.read_text(encoding="utf-8") for p in sorted(src.glob("*.js")))
+    source = "\n".join(p.read_text(encoding="utf-8") for p in sorted(src.glob("*.[jt]s")))
     read = set(re.findall(r"""(?:get|has)Attribute\(\s*['"](dj-[a-z-]+)['"]""", source))
     read |= set(re.findall(r"\[(dj-[a-z-]+)\]", source))
     return read
@@ -214,7 +214,7 @@ def test_every_trigger_attribute_is_matched_by_the_regex():
 @pytest.mark.parametrize(
     "markup",
     [
-        '<canvas dj-hook="Chart"></canvas>',  # hooks mount page-wide (14-init.js)
+        '<canvas dj-hook="Chart"></canvas>',  # hooks mount page-wide (14-init.ts)
         '<ul dj-update="append"></ul>',
         '<ul dj-stream-mode="append"></ul>',
     ],

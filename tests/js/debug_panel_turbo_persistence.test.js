@@ -2,7 +2,7 @@
  * Unit tests for debug panel TurboNav persistence via sessionStorage
  *
  * Since the debug panel is an IIFE, we test the persistence logic by
- * replicating the save/restore behavior from 15-panel-controls.js.
+ * replicating the save/restore behavior from 15-panel-controls.ts.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';

@@ -220,7 +220,7 @@ def render_modal(kw: Any, content: Any) -> SafeString:
 
     if _truthy_flag(kw.get("native", False)):
         # A native <dialog>: the client opens it with showModal()
-        # (35-dj-dialog.js), which gives it the top layer, makes the rest of
+        # (35-dj-dialog.ts), which gives it the top layer, makes the rest of
         # the page inert and closes it on Escape. A close from the browser
         # (Escape) sends close_event back to the server through
         # dj-dialog-close-event. The focus trap and return focus come from
@@ -386,7 +386,7 @@ class TabsNode(template.Node):
         e_tabs_id = escape(tabs_id)
 
         # WAI-ARIA tabs: one Tab stop, the selected tab (roving tabindex; the
-        # arrow keys move between tabs in 51-keyboard-nav.js). When `active`
+        # arrow keys move between tabs in 51-keyboard-nav.ts). When `active`
         # names no tab, the first tab is the stop, so the list stays reachable.
         stop = tab_ids.index(active) if active in tab_ids else 0
 
