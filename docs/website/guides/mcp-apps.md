@@ -141,24 +141,23 @@ The page has no address bar, so djust keeps the view's URL on the server.
 - `dj-patch`, `live_patch()` and links to the URL of the view shown change the
   view's parameters and call `handle_params()`.
 - `dj-navigate`, `live_redirect()` and links to another LiveView show that view,
-  if you list it:
-
-  ```python
-  add_live_view(
-      server,
-      "shop.views.OrderList",
-      name="show_orders",
-      url="/orders/",
-      views=["shop.views.OrderDetail"],
-  )
-  ```
-
-  Which view a URL shows, and with which arguments, comes from your URLconf.
-  The view checks its user as it does on the site. If it refuses, the login page
-  opens outside the chat and the page returns to the first view.
+  if you list it in `views`. Which view a URL shows, and with which arguments,
+  comes from your URLconf. The view checks its user as it does on the site. If it
+  refuses, the login page opens outside the chat and the page returns to the
+  first view.
 - Every other link opens outside the chat, through the chat client. So do links
   with `download`, `target="_blank"`, `rel="external"` or `data-no-navigate`,
   and clicks with a modifier key.
+
+```python
+add_live_view(
+    server,
+    "shop.views.OrderList",
+    name="show_orders",
+    url="/orders/",
+    views=["shop.views.OrderDetail"],
+)
+```
 
 Set `url` to the view's real URL if it has links. There is no history: a view
 that needs a way back has to show a link.
