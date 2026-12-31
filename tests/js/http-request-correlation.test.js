@@ -92,36 +92,23 @@ it.each([false, true])('HTTP completion releases only its own loading request (f
     }
 });
 
-it('a cache hit cannot clear a concurrent HTTP request on the same control', async () => {
-    const dom = new JSDOM('<!doctype html><body><button id="save" dj-click="save" dj-loading.disable>Save</button></body>', {
+
+it('a repeated event is sent again: the client keeps no responses (#4501)', async () => {
+    const dom = new JSDOM('<!doctype html><body><button id="save" dj-click="save">Save</button></body>', {
         url: 'http://localhost/', runScripts: 'dangerously',
     });
     try {
         dom.window.eval(client);
-        const transport = new dom.window.djust.LiveViewWebSocket();
-        await transport.handleMessage({type: 'mount', version: 1, cache_config: {save: {ttl: 60, key_params: ['value']}}});
-        let fetches = 0;
+        const bodies = [];
         dom.window.fetch = async (_url, options) => {
-            fetches += 1;
-            return {ok: true, json: async () => ({
-                cache_request_id: JSON.parse(options.body)._cacheRequestId, patches: [],
-            })};
+            bodies.push(JSON.parse(options.body));
+            return {ok: true, json: async () => ({patches: []})};
         };
-        const button = dom.window.document.getElementById('save');
-        dom.window.djust.globalLoadingManager.scanAndRegister();
-        await dom.window.djust.handleEvent('save', {_targetElement: button, value: 'cached'});
-        let release;
-        dom.window.fetch = () => {
-            fetches += 1;
-            return new Promise(resolve => { release = resolve; });
-        };
-        const pending = dom.window.djust.handleEvent('save', {_targetElement: button, value: 'uncached'});
-        await dom.window.djust.handleEvent('save', {_targetElement: button, value: 'cached'});
-        expect(fetches).toBe(2);
-        expect(button.disabled).toBe(true);
-        release({ok: true, json: async () => ({})});
-        await pending;
-        expect(button.disabled).toBe(false);
-        expect(dom.window.djust._getEventSeqState().pendingEventRefs).toEqual([]);
+        await dom.window.djust.handleEvent('save', {value: 'same'});
+        await dom.window.djust.handleEvent('save', {value: 'same'});
+        expect(bodies).toEqual([{value: 'same'}, {value: 'same'}]);
+        for (const name of ['setCacheConfig', 'clearCache', 'invalidateCache']) {
+            expect(dom.window.djust[name]).toBeUndefined();
+        }
     } finally { dom.window.close(); }
 });

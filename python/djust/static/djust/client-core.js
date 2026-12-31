@@ -591,24 +591,6 @@ function _releaseControls() {
 
 async function handleServerResponse(data, eventName, triggerElement, transport = null) {
     try {
-        // Handle cache storage (from @cache decorator)
-        if (data.cache_request_id && pendingCacheRequests.has(data.cache_request_id)) {
-            const { cacheKey, ttl, timeoutId } = pendingCacheRequests.get(data.cache_request_id);
-            // Clear the cleanup timeout since we received a response
-            if (timeoutId) {
-                clearTimeout(timeoutId);
-            }
-            const expiresAt = Date.now() + (ttl * 1000);
-            addToCache(cacheKey, {
-                patches: data.patches,
-                expiresAt
-            });
-            if (globalThis.djustDebug) {
-                djLog(`[LiveView:cache] Cached patches: ${cacheKey} (TTL: ${ttl}s)`);
-            }
-            pendingCacheRequests.delete(data.cache_request_id);
-        }
-
         // Handle version tracking and mismatch
         if (data.version !== undefined) {
             if (clientVdomVersion === null) {
@@ -2894,7 +2876,7 @@ class LiveViewWebSocket {
      * ``live_redirect`` never re-runs ``autoMount``: its mount reply echoes
      * the NEW view's path, which cannot equal the recorded one, so the reply
      * took the ADDITIVE (sibling) branch — view A's ``@debounce`` /
-     * ``@throttle`` / ``@cache`` config and optimistic rules kept governing
+     * ``@throttle`` config and optimistic rules kept governing
      * view B, and a timer armed on A before the navigation fired against B.
      *
      * Two things happen here, once per navigation, never per event:
@@ -4256,175 +4238,6 @@ const debounceTimers = new Map(); // Map<handlerName, {timerId, firstCallTime}>
 const throttleState = new Map();  // Map<handlerName, {lastCall, timeoutId, pendingData}>
 const optimisticUpdates = new Map(); // Map<eventName, {element, originalState}>
 const pendingEvents = new Set(); // Set<eventName> (for loading indicators)
-const resultCache = new Map(); // Map<cacheKey, {patches, expiresAt}>
-const pendingCacheRequests = new Map(); // Map<requestId, {cacheKey, ttl, timeoutId}>
-const CACHE_MAX_SIZE = 100; // Maximum number of cached entries (LRU eviction)
-const PENDING_CACHE_TIMEOUT = 30000; // Cleanup pending cache requests after 30 seconds
-
-// Cache configuration from server (event_name -> {ttl, key_params})
-const cacheConfig = new Map();
-
-/**
- * Add entry to cache with LRU eviction
- * @param {string} cacheKey - Cache key
- * @param {Object} value - Value to cache {patches, expiresAt}
- */
-function addToCache(cacheKey, value) {
-    // If key exists, delete it first to update insertion order (for LRU)
-    if (resultCache.has(cacheKey)) {
-        resultCache.delete(cacheKey);
-    }
-
-    // Evict oldest entries if cache is full
-    while (resultCache.size >= CACHE_MAX_SIZE) {
-        const oldestKey = resultCache.keys().next().value;
-        resultCache.delete(oldestKey);
-        if (globalThis.djustDebug) {
-            djLog(`[LiveView:cache] Evicted (LRU): ${oldestKey}`);
-        }
-    }
-
-    resultCache.set(cacheKey, value);
-}
-
-/**
- * Set cache configuration for handlers (called during mount)
- * @param {Object} config - Map of handler names to cache config {ttl, key_params}
- */
-function setCacheConfig(config) {
-    if (!config) return;
-
-    Object.entries(config).forEach(([handlerName, handlerConfig]) => {
-        cacheConfig.set(handlerName, handlerConfig);
-        if (globalThis.djustDebug) {
-            djLog(`[LiveView:cache] Configured cache for ${handlerName}:`, handlerConfig);
-        }
-    });
-}
-
-// Expose setCacheConfig under djust namespace
-window.djust.setCacheConfig = setCacheConfig;
-
-/**
- * Build a cache key from event name and parameters.
- *
- * Cache keys are deterministic: the same event name + params will always produce
- * the same key. This is intentional - it allows caching across repeated requests.
- *
- * Cache keys are NOT namespaced per view. The page view's own mount clears the
- * cache (`installMountEventConfig`, 05-handler-rate-limit.ts), so entries do not
- * survive a navigation — but within one page they are shared: sticky children,
- * components, and lazily-hydrated sibling views all mount onto the same socket
- * and keep their entries (#2721). Two views on one page whose handlers share a
- * name and are called with the same params therefore share a cache entry. Use
- * `key_params` in the `@cache` decorator to disambiguate if needed.
- *
- * @param {string} eventName - The event handler name
- * @param {Object} params - Event parameters
- * @param {Array<string>} keyParams - Which params to include in key (if specified)
- * @returns {string} Cache key in format "eventName:param1=value1:param2=value2"
- */
-function buildCacheKey(eventName, params, keyParams = null) {
-    // Filter out internal params (starting with _)
-    const cacheParams = {};
-    let usedKeyParams = false;
-
-    if (keyParams && keyParams.length > 0) {
-        // Try to use specified key params
-        keyParams.forEach(key => {
-            if (Object.prototype.hasOwnProperty.call(params, key)) {
-                // eslint-disable-next-line security/detect-object-injection
-                cacheParams[key] = params[key];
-                usedKeyParams = true;
-            }
-        });
-    }
-
-    // If no keyParams specified OR none of the keyParams were found in params,
-    // fall back to using all non-internal params for the cache key
-    if (!usedKeyParams) {
-        Object.keys(params).forEach(key => {
-            if (!key.startsWith('_')) {
-                // eslint-disable-next-line security/detect-object-injection
-                cacheParams[key] = params[key];
-            }
-        });
-    }
-
-    // Build key: eventName:param1=value1:param2=value2
-    const paramParts = Object.keys(cacheParams)
-        .sort()
-        // eslint-disable-next-line security/detect-object-injection
-        .map(k => `${k}=${JSON.stringify(cacheParams[k])}`)
-        .join(':');
-
-    return paramParts ? `${eventName}:${paramParts}` : eventName;
-}
-
-/**
- * Check if there's a valid cached result for this request
- * @param {string} cacheKey - The cache key to check
- * @returns {Object|null} Cached data if valid, null otherwise
- */
-function getCachedResult(cacheKey) {
-    const cached = resultCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-        return cached;
-    }
-    // Clean up expired entry
-    if (cached) {
-        resultCache.delete(cacheKey);
-    }
-    return null;
-}
-
-/**
- * Clear all cached results.
- * Useful when data has changed and cached responses are stale.
- */
-function clearCache() {
-    const size = resultCache.size;
-    resultCache.clear();
-    if (globalThis.djustDebug) {
-        djLog(`[LiveView:cache] Cleared all ${size} cached entries`);
-    }
-}
-
-/**
- * Invalidate cache entries matching a pattern.
- * @param {string|RegExp} pattern - Event name prefix or regex to match against cache keys
- * @returns {number} Number of entries invalidated
- *
- * @example
- * // Invalidate all cache entries for "search" handler
- * window.djust.invalidateCache('search');
- *
- * @example
- * // Invalidate using regex pattern
- * window.djust.invalidateCache(/^user_/);
- */
-function invalidateCache(pattern) {
-    let count = 0;
-    const isRegex = pattern instanceof RegExp;
-
-    for (const key of resultCache.keys()) {
-        const matches = isRegex ? pattern.test(key) : key.startsWith(pattern);
-        if (matches) {
-            resultCache.delete(key);
-            count++;
-        }
-    }
-
-    if (globalThis.djustDebug) {
-        djLog(`[LiveView:cache] Invalidated ${count} entries matching: ${pattern}`);
-    }
-
-    return count;
-}
-
-// Expose cache invalidation API under djust namespace
-window.djust.clearCache = clearCache;
-window.djust.invalidateCache = invalidateCache;
 
 // Event sequencing (#560): expose accessors for testing
 window.djust._getEventSeqState = function() {
@@ -4453,9 +4266,7 @@ window.djust._pushTickBuffer = function(data, transport) {
 // `mixins/template.py` — had zero readers. A decorated handler fired on
 // every event exactly as an undecorated one did.
 //
-// Transport. The config arrives on the MOUNT FRAME as `handler_config`,
-// the same route `@cache` already uses for `cache_config`
-// (runtime.py `_extract_cache_config` -> 03-websocket.ts `setCacheConfig`).
+// Transport. The config arrives on the MOUNT FRAME as `handler_config`.
 // That route is CSP-strict by construction (#1175/#2183): no inline
 // <script>, so nothing depends on a script tag surviving the #1610 mount
 // morph, and it works identically over WebSocket and SSE.
@@ -4524,37 +4335,31 @@ window.addEventListener('pagehide', flushPendingRateLimits);
 
 // The PAGE-LEVEL view's mount replaces the complete configuration, including
 // omitted/empty maps. Share this between WS and SSE to avoid cross-view rules
-// and cached patches surviving a navigation.
+// surviving a navigation.
 //
 // #2721: call this ONLY for the page view's own mount frame. `case 'mount'`
 // is the reply to EVERY mount request on the socket — per-element lazy
 // hydration (13-lazy-hydration.ts `mountElement`), `hydrateAll()`, and the
 // `mount_batch` fallback (#1031) all mount ADDITIONAL views onto the same
 // page over the SAME socket. Resetting on one of those wiped the primary
-// view's @debounce/@throttle/@cache config and its optimistic rules, silently
+// view's @debounce/@throttle config and its optimistic rules, silently
 // turning the decorators into no-ops. Sibling mounts take
 // `installAdditionalMountEventConfig` instead.
 function installMountEventConfig(data) {
     cancelPendingRateLimits();
     handlerRateConfig.clear();
-    cacheConfig.clear();
-    resultCache.clear();
-    pendingCacheRequests.forEach(state => clearTimeout(state.timeoutId));
-    pendingCacheRequests.clear();
     optimisticUpdates.clear();
     window.djust._optimisticRules = data.optimistic_rules || {};
     handlerMountConfigured = true;
     setHandlerConfig(data.handler_config);
-    setCacheConfig(data.cache_config);
 }
 
 // An ADDITIONAL view mounting onto the page the primary view already owns
 // (lazy hydration / mount_batch fallback). Its config is ADDITIVE: it adds
-// its own handlers and cache rules and must not disturb any sibling's.
+// its own handlers' rules and must not disturb any sibling's.
 function installAdditionalMountEventConfig(data) {
     handlerMountConfigured = true;
     setHandlerConfig(data.handler_config);
-    setCacheConfig(data.cache_config);
     if (data.optimistic_rules) {
         window.djust._optimisticRules = data.optimistic_rules;
     }
@@ -8576,12 +8381,6 @@ const globalLoadingManager = {
 // Expose globalLoadingManager under djust namespace
 window.djust.globalLoadingManager = globalLoadingManager;
 
-// Generate unique request ID for cache tracking
-let cacheRequestCounter = 0;
-function generateCacheRequestId() {
-    return `cache_${Date.now()}_${++cacheRequestCounter}`;
-}
-
 // One-time guard so the actionable HTTP-fallback warning (#1674) fires once
 // per session, not on every degraded event. Function-scoped within the bundle
 // IIFE (#1635).
@@ -9017,8 +8816,8 @@ async function _handleEvent(eventName, params, _rateBypass) {
     }
 
     // @debounce / @throttle: collapse or cap the outbound send. Runs before
-    // anything else so a deferred event costs no loading state, no cache
-    // lookup and no DOM work.
+    // anything else so a deferred event costs no loading state
+    // and no DOM work.
     if (!teardown && !_rateBypass && applyHandlerRateLimit(eventName, params, handleEvent)) {
         return;
     }
@@ -9056,8 +8855,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
                     hiddenAncestor.getAttribute('data-djust-activity')
                 );
             }
-            // Match the contract of an early-return in cached path:
-            // stop loading state if we started any, then bail.
+            // Stop the loading state if we started any, then bail.
             if (!skipLoading) globalLoadingManager.stopLoading(eventName, triggerElement);
             return;
         }
@@ -9121,77 +8919,15 @@ async function _handleEvent(eventName, params, _rateBypass) {
         }
     }
 
-    // Check client-side cache first
-    const config = cacheConfig.get(eventName);
-    const keyParams = config?.key_params || null;
-    const cacheKey = buildCacheKey(eventName, serverParams, keyParams);
-    const cached = getCachedResult(cacheKey);
-
-    if (cached && !teardown) {
-        // Cache hit! Apply cached patches without server round-trip
-        if (globalThis.djustDebug) {
-            djLog(`[LiveView:cache] Cache hit: ${cacheKey}`);
-        }
-
-        // Still show brief loading state for UX consistency
-        if (!skipLoading) globalLoadingManager.startLoading(eventName, triggerElement);
-
-        const cachedRequest = registerEventRequest(_localEventTransport, eventName, triggerElement);
-        _trackGuesses(params, cachedRequest.ref);
-        try {
-            // Apply cached patches
-            if (cached.patches && cached.patches.length > 0) {
-                // The DOM changes without an answer from the server (#4108).
-                _setRenderToken(null);
-                await applyPatches(cached.patches);
-                reinitAfterDOMUpdate();
-            }
-        } finally {
-            cancelEventRequests(_localEventTransport, cachedRequest.ref, {status: 'ok'});
-        }
-        return;
-    }
-
-    // Cache miss - need to fetch from server
-    if (globalThis.djustDebug && cacheConfig.has(eventName)) {
-        djLog(`[LiveView:cache] Cache miss: ${cacheKey}`);
-    }
-
     if (!skipLoading) globalLoadingManager.startLoading(eventName, triggerElement);
-
-    // Prepare server-bound params (already stripped of client-only properties)
-    let paramsToSend = serverParams;
-
-    // Only set up caching for events with @cache decorator
-    if (config && !teardown) {
-        // Generate cache request ID for cacheable events
-        const cacheRequestId = generateCacheRequestId();
-        const ttl = config.ttl || 60;
-
-        // Set up cleanup timeout to prevent memory leaks if request fails
-        const timeoutId = setTimeout(() => {
-            if (pendingCacheRequests.has(cacheRequestId)) {
-                pendingCacheRequests.delete(cacheRequestId);
-                if (globalThis.djustDebug) {
-                    djLog(`[LiveView:cache] Cleaned up stale pending request: ${cacheRequestId}`);
-                }
-            }
-        }, PENDING_CACHE_TIMEOUT);
-
-        // Store pending cache request (will be fulfilled when response arrives)
-        pendingCacheRequests.set(cacheRequestId, { cacheKey, ttl, timeoutId });
-
-        // Add cache request ID to params
-        paramsToSend = { ...serverParams, _cacheRequestId: cacheRequestId };
-    }
 
     // Try WebSocket first
     // #1315: sendEvent now returns a Promise that resolves when the server
     // responds (patch, noop, or error with matching ref). Await it so callers
     // can run post-response logic (e.g. _setFormPending(false) in finally).
     const wsPromise = liveViewWS && (teardown
-        ? (liveViewWS.sendTeardownEvent && liveViewWS.sendTeardownEvent(eventName, paramsToSend, triggerElement))
-        : liveViewWS.sendEvent(eventName, paramsToSend, triggerElement, params._slotId));
+        ? (liveViewWS.sendTeardownEvent && liveViewWS.sendTeardownEvent(eventName, serverParams, triggerElement))
+        : liveViewWS.sendEvent(eventName, serverParams, triggerElement, params._slotId));
     if (wsPromise) {
         _trackGuesses(params, wsPromise.ref);
         await wsPromise;
@@ -9305,7 +9041,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
                 ..._parameterContractHeader(),
                 ...(sentDigest ? {'X-Djust-Render-Digest': sentDigest} : {})
             },
-            body: JSON.stringify(paramsToSend)
+            body: JSON.stringify(serverParams)
         });
 
         if (!response.ok) {
@@ -9352,7 +9088,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
         }
         const data = await response.json();
         // Parsing can yield after headers arrived; navigation during either
-        // await invalidates every response effect, including metadata/cache.
+        // await invalidates every response effect, including metadata.
         if (!ownsHttpResponse()) return;
         // Same client-owned-flag strip as the WebSocket and SSE transports
         // (#2829) — the HTTP fallback dispatches straight into
@@ -12854,9 +12590,8 @@ function applySinglePatch(patch, rootEl = null) {
                     return false;
                 }
                 // The node is passed alongside the patch rather than stamped
-                // ONTO it: patch arrays are stored in the @cache LRU and
-                // replayed, so stamping would pin a detached DOM subtree for
-                // the entry's lifetime.
+                // ONTO it: whoever holds the patch array would then pin a
+                // detached DOM subtree.
                 let insertNode = null;
                 if (patch.type === 'VirtualInsert') {
                     // Materialise the row here rather than in the pool module:

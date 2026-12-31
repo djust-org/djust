@@ -3438,9 +3438,8 @@ function applySinglePatch(patch: Patch, rootEl: any = null) {
                     return false;
                 }
                 // The node is passed alongside the patch rather than stamped
-                // ONTO it: patch arrays are stored in the @cache LRU and
-                // replayed, so stamping would pin a detached DOM subtree for
-                // the entry's lifetime.
+                // ONTO it: whoever holds the patch array would then pin a
+                // detached DOM subtree.
                 let insertNode = null;
                 if (patch.type === 'VirtualInsert') {
                     // Materialise the row here rather than in the pool module:

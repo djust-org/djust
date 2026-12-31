@@ -362,7 +362,7 @@ describe('#2656 — @throttle client gate', () => {
 describe('#2656 — mount-frame transport', () => {
     it('15. a mount frame carrying handler_config installs the gate', async () => {
         // The CSP-strict transport: no inline <script>, config rides the
-        // mount frame like `cache_config` does. This drives the REAL socket
+        // mount frame. This drives the REAL socket
         // message handler rather than calling setHandlerConfig directly.
         const { window, sent, clock } = createHarness(null);
         const ws = window.djust.liveViewInstance;
@@ -477,7 +477,6 @@ describe('#2705 — pending edits survive teardown without crossing mounts', () 
         };
         window.handlerMetadata = {search: {debounce: {wait: 5}}};
         await mount({handler_config: window.handlerMetadata,
-            cache_config: {search: {ttl: 60}},
             optimistic_rules: {search: {action: 'hide', selector: '#btn'}}});
         await window.djust.handleEvent('search', {query: 'old-view'});
         await mount({});
@@ -525,11 +524,11 @@ describe('#2705 — element and SSE lifecycle parity', () => {
         expect(http).toHaveLength(1);
     });
 
-    it('SSE mounts replace the same handler, cache and optimistic config', async () => {
+    it('SSE mounts replace the same handler and optimistic config', async () => {
         const {window, sent, clock} = createHarness(null);
         const sse = new window.djust.LiveViewSSE();
         await sse.handleMessage({type: 'mount', handler_config: {search: {debounce: {wait: 5}}},
-            cache_config: {search: {ttl: 30}}, optimistic_rules: {search: {action: 'hide'}}});
+            optimistic_rules: {search: {action: 'hide'}}});
         await window.djust.handleEvent('search', {query: 'old'});
         await sse.handleMessage({type: 'mount'});
         await window.djust.handleEvent('search', {query: 'new'});
@@ -637,7 +636,6 @@ describe('#2721 — a sibling mount is not a view-replacement boundary', () => {
             await h.deliverMount({
                 view: 'test.V',
                 handler_config: {search: {debounce: {wait: 5}}},
-                cache_config: {search: {ttl: 60}},
                 optimistic_rules: OPTIMISTIC,
             });
         };
@@ -663,9 +661,6 @@ describe('#2721 — a sibling mount is not a view-replacement boundary', () => {
         clock.advance(10_000);
         expect(sent).toHaveLength(1);
         expect(sent[0].params.query).toBe('c');
-        // The page view's `@cache` config survived the sibling mount too —
-        // a cacheable send carries a cache request id (pre-fix: absent).
-        expect(sent[0].params._cacheRequestId).toBeTruthy();
         expect(http).toHaveLength(0);
         expect(window.djust._optimisticRules).toEqual(OPTIMISTIC);   // pre-fix: {}
     });
@@ -789,7 +784,6 @@ describe('#2705 — live_redirect is the view-replacement boundary', () => {
             await h.deliver({type: 'connect', protocol: PROTOCOL, session_id: 's2705'});
             await h.deliver({type: 'mount', version: 1, view: 'test.V',
                 handler_config: {search: {debounce: {wait: 5}}},
-                cache_config: {search: {ttl: 60}},
                 optimistic_rules: OPTIMISTIC_A});
         };
         h.redirectToB = async () => {
@@ -813,11 +807,10 @@ describe('#2705 — live_redirect is the view-replacement boundary', () => {
         await deliver({type: 'mount', version: 2, view: 'test.B'});
         expect(window.djust._optimisticRules).toEqual({});   // pre-fix: OPTIMISTIC_A
 
-        // View A's `@debounce`/`@cache` must not govern view B: dispatch is
-        // immediate (asserted BEFORE the clock moves, #2721 M5) and uncached.
+        // View A's `@debounce` must not govern view B: dispatch is
+        // immediate (asserted BEFORE the clock moves, #2721 M5).
         await window.djust.handleEvent('search', {query: 'view-b'});
         expect(sent).toHaveLength(1);   // pre-fix: 0 (still debounced by A)
-        expect(sent[0].params._cacheRequestId).toBeUndefined();
         clock.advance(10_000);
         expect(sent).toHaveLength(1);
         expect(http).toHaveLength(0);

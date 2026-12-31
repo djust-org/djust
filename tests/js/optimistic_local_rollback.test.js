@@ -295,19 +295,6 @@ describe('optimistic local writes over the socket', () => {
         expect(p.liked()).toBe('false');
     });
 
-    it('a cached answer settles the guess to its declaration', async () => {
-        const p = await page();
-        p.djust.setCacheConfig({ toggle_like: { ttl: 60 } });
-        await p.like();
-        const { ref, params } = p.events()[0];
-        await p.reply(ref, { patches: declares(true), cache_request_id: params._cacheRequestId });
-        await p.djust.js.setLocal('liked', false).exec(p.get('like'));
-        await (await p.like()).done;
-        expect(p.events()).toHaveLength(1);
-        expect(p.liked()).toBe('true');
-        expect(p.rollbacks).toEqual([]);
-    });
-
     it('reserves no payload key', async () => {
         const p = await page();
         p.djust.handleEvent('x', { _guesses: 5 });
