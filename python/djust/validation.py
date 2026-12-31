@@ -253,14 +253,18 @@ async def avalidate_handler_params(
     """:func:`validate_handler_params` for async callers.
 
     A Django form or a dataclass runs its own code, which may query the database
-    (a ``ModelChoiceField`` does), so it is validated in a worker thread.
+    (a ``ModelChoiceField`` does), so it is validated in a worker thread, as an
+    ``"event"`` step of the handler's view (``sync_turn_wrapper``).
     """
     contract = get_strict_handler_contract(handler)
     threaded = any(spec.runs_app_code for _name, spec in contract.types)
     if threaded:
         from asgiref.sync import sync_to_async
 
-        return await sync_to_async(validate_handler_params)(
+        from .sync_turn import sync_step
+
+        view = getattr(handler, "__self__", None)
+        return await sync_to_async(sync_step(view, "event", validate_handler_params))(
             handler, params, event_name, coerce, positional_args
         )
     return validate_handler_params(handler, params, event_name, coerce, positional_args)

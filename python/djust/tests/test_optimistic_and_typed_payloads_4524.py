@@ -693,6 +693,44 @@ async def test_a_form_that_queries_the_database_works_over_websocket(routes):
     assert span["validation_details"]["field_errors"] == {"high": ["Must not be below low."]}
 
 
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_a_form_is_validated_inside_the_sync_turn_wrapper(routes):
+    """Its queries need what the wrapper sets for the caller, as the handler's do."""
+    from contextlib import contextmanager
+
+    from djust.config import config
+
+    group = await Group.objects.acreate(name="staff")
+    inside = []
+    seen = []
+
+    @contextmanager
+    def wrapper(view, step, turn):
+        inside.append(step)
+        try:
+            yield
+        finally:
+            inside.pop()
+
+    def clean_group(form):
+        seen.append(list(inside))
+        return form.cleaned_data["group"]
+
+    previous = config.get("sync_turn_wrapper")
+    key = await sync_to_async(harness.new_session_key)()
+    comm, _mount = await harness.mount_view(DatabaseFormView, key)
+    GroupForm.clean_group = clean_group
+    config.set("sync_turn_wrapper", wrapper)
+    try:
+        await harness.event(comm, "pick", {"group": str(group.pk)})
+    finally:
+        config.set("sync_turn_wrapper", previous)
+        del GroupForm.clean_group
+        await comm.disconnect()
+    assert seen == [["event"]]
+
+
 def test_form_errors_do_not_repeat_the_submitted_value():
     class View:
         def save(self, form: EchoForm) -> None: ...
