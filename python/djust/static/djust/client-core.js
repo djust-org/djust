@@ -9328,6 +9328,21 @@ async function _handleEvent(eventName, params, _rateBypass) {
         }
     }
 
+    // Offline mutation queue (#4531): when offline and this event opted in
+    // via `dj-offline-queue` or server `offline_queue:config`, persist the
+    // typed event in IndexedDB and hold any claimed optimistic local writes
+    // instead of failing or rolling back prematurely.
+    if (!teardown && window.djust.offlineQueue &&
+        typeof window.djust.offlineQueue.shouldQueue === 'function' &&
+        window.djust.offlineQueue.shouldQueue(eventName, triggerElement)) {
+        await window.djust.offlineQueue.enqueue(eventName, serverParams, {
+            triggerElement: triggerElement,
+            rawParams: params,
+        });
+        if (!skipLoading) globalLoadingManager.stopLoading(eventName, triggerElement);
+        return;
+    }
+
     // Check client-side cache first
     const config = cacheConfig.get(eventName);
     const keyParams = config?.key_params || null;
@@ -9601,16 +9616,36 @@ async function _handleEvent(eventName, params, _rateBypass) {
 
     } catch (error) {
         if (!httpController?.signal.aborted) {
-            console.error('[LiveView] HTTP fallback failed:', error);
-            // Not delivered (a network failure), or a broken answer.
-            if (!httpOutcome && ownsHttpResponse()) {
-                httpOutcome = error && error.name === 'TypeError' ? {status: 'disconnected'}
-                    : eventErrorOutcome({error: String(error && error.message)});
+            if (!teardown && error && error.name === 'TypeError' &&
+                window.djust.offlineQueue &&
+                typeof window.djust.offlineQueue.isEligible === 'function' &&
+                window.djust.offlineQueue.isEligible(eventName, triggerElement)) {
+                await window.djust.offlineQueue.enqueue(eventName, serverParams, {
+                    triggerElement: triggerElement,
+                    rawParams: params,
+                });
+                httpOutcome = {status: 'queued'};
+            } else {
+                console.error('[LiveView] HTTP fallback failed:', error);
+                // Not delivered (a network failure), or a broken answer.
+                if (!httpOutcome && ownsHttpResponse()) {
+                    httpOutcome = error && error.name === 'TypeError' ? {status: 'disconnected'}
+                        : eventErrorOutcome({error: String(error && error.message)});
+                }
             }
         }
     } finally {
         if (httpController) _pendingHttpControllers.delete(httpController);
-        if (httpRequest) cancelEventRequests(_localEventTransport, httpRequest.ref, httpOutcome);
+        if (httpRequest) {
+            if (httpOutcome && httpOutcome.status === 'queued') {
+                // Keep held optimistic local writes alive while queued offline;
+                // clear only the HTTP request entry and loading state.
+                _pendingEventRefs.delete(httpRequest.ref);
+                if (!skipLoading) globalLoadingManager.stopLoading(eventName, triggerElement);
+            } else {
+                cancelEventRequests(_localEventTransport, httpRequest.ref, httpOutcome);
+            }
+        }
         if (releaseHttpEvent) releaseHttpEvent();
     }
 }
@@ -14185,6 +14220,7 @@ window.djust.viewSlots = {
 //   prefetch             a[dj-prefetch], or a service worker controls the page
 //   track-static         [dj-track-static]
 //   dialog               dialog[dj-dialog]
+//   offline-queue        [dj-offline-queue] or an offline_queue:config push event
 //
 // The SSE transport (03b-sse.js) stays in core: see
 // docs/website/guides/client-bundle.md, "What stays in core".
@@ -14222,6 +14258,7 @@ const _DJUST_CHUNK_SELECTORS = {
     'prefetch': 'a[dj-prefetch]',
     'track-static': '[dj-track-static]',
     'dialog': 'dialog[dj-dialog]',
+    'offline-queue': '[dj-offline-queue]',
 };
 
 function _djustSwControlled() {
@@ -14503,6 +14540,11 @@ function _djustLoadChunksFor(scope, changes) {
 const _djustHeldUploadPushEvents = [];
 
 function _djustDispatchPushEvent(event, payload) {
+    if (event === 'offline_queue:config' &&
+        (!window.djust.offlineQueue || window.djust.offlineQueue._djustStub)) {
+        window.djust._offlineQueueInitialConfig = payload;
+        _djustBackgroundLoad('offline-queue');
+    }
     if (typeof event === 'string' && event.indexOf('upload') !== -1 &&
         window.djust.uploads && window.djust.uploads._djustStub &&
         _djustChunkPromises['uploads']) {
@@ -14551,6 +14593,20 @@ if (!window.djust.uploads) {
 if (!window.djust.registerServiceWorker) {
     const getDjust = function () { return window.djust; };
     window.djust.registerServiceWorker = _djustForwardAfterLoad('service-worker', getDjust, 'registerServiceWorker');
+}
+
+if (!window.djust.offlineQueue) {
+    const getOfflineQueue = function () { return window.djust.offlineQueue; };
+    window.djust.offlineQueue = {
+        _djustStub: true,
+        isEligible: function () { return false; },
+        shouldQueue: function () { return false; },
+        configure: _djustForwardAfterLoad('offline-queue', getOfflineQueue, 'configure'),
+        enqueue: _djustForwardAfterLoad('offline-queue', getOfflineQueue, 'enqueue'),
+        flush: _djustForwardAfterLoad('offline-queue', getOfflineQueue, 'flush'),
+        getPending: _djustForwardAfterLoad('offline-queue', getOfflineQueue, 'getPending'),
+        clear: _djustForwardAfterLoad('offline-queue', getOfflineQueue, 'clear'),
+    };
 }
 
 if (!window.djust._sw) {
@@ -14614,6 +14670,7 @@ const _DJUST_CHUNK_READY = {
     'prefetch': function () {},
     'track-static': function () {},
     'dialog': function () {},
+    'offline-queue': function () {},
     'infinite-scroll': function () {
         if (window.djustInitialized) window.djust.initInfiniteScroll(document);
     },
@@ -20001,6 +20058,18 @@ globalThis.djust.djLayout = {
         return true;
     }
 
+    /** Hold claimed writes while their event waits in the offline queue (#4531). */
+    function hold(params, key) {
+        const guesses = claims.get(params);
+        if (!guesses) return false;
+        for (const guess of guesses) {
+            guess.sent = true;
+            clearTimeout(guess.timer);
+        }
+        awaiting.set(key, guesses);
+        return true;
+    }
+
     /** `ref` (an event ref or an async batch token) is over. */
     function settle(ref, status) {
         const guesses = awaiting.get(ref);
@@ -20035,7 +20104,7 @@ globalThis.djust.djLayout = {
 
     window.addEventListener('djust:before-navigate', () => { pageEpoch += 1; });
     window.djust._localBindings = {
-        sync, capture, captureMorph, write, claim, track, settle, answered, release,
+        sync, capture, captureMorph, write, claim, track, hold, settle, answered, release,
         drop: (params) => release(claims.get(params)),
         claimed: (params) => claims.has(params),
     };

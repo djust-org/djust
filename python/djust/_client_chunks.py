@@ -46,6 +46,7 @@ CLIENT_CHUNKS: Tuple[str, ...] = (
     "prefetch",
     "track-static",
     "dialog",
+    "offline-queue",
 )
 
 
@@ -173,6 +174,7 @@ _VIEWPORT = _attr("dj-viewport-top", "dj-viewport-bottom")
 _PREFETCH = _attr("dj-prefetch")
 _TRACK_STATIC = _attr("dj-track-static")
 _DIALOG = _attr("dj-dialog")
+_OFFLINE_QUEUE = _attr("dj-offline-queue")
 
 # name -> (the marker as a whole word anywhere in the page, as a regex source,
 # test on (lower-cased tag name, attrs)). The regex documents the marker; the
@@ -216,6 +218,10 @@ _MARKERS: Dict[str, Tuple[str, _Matcher]] = {
         _words(["dj-dialog"]),
         lambda tag, attrs: tag == "dialog" and bool(_DIALOG.search(attrs)),
     ),
+    "offline-queue": (
+        _words(["dj-offline-queue"]),
+        lambda tag, attrs: bool(_OFFLINE_QUEUE.search(attrs)),
+    ),
 }
 
 # The pre-check (#4363): per chunk, literal words, any of which the page must
@@ -238,6 +244,7 @@ _NEEDLES: Dict[str, Tuple[str, ...]] = {
     "prefetch": ("dj-prefetch",),
     "track-static": ("dj-track-static",),
     "dialog": ("dj-dialog",),
+    "offline-queue": ("dj-offline-queue",),
 }
 
 

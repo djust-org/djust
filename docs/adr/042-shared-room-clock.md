@@ -1,7 +1,7 @@
 # ADR-042: A shared room clock
 
-**Status**: Partially Accepted — process-local Phases 1–3; Phase 4 deferred
-**Target version**: v1.3.x experimental (unreleased); distributed ownership deferred
+**Status**: Accepted — Phases 1–4 implemented (`SharedRoomClock` + Redis leases graduated to Extra in v2.0.0)
+**Shipped in**: v1.3.x experimental (Phases 1–3); v2.0.0 GA Extra tier (Phase 4 multi-process Redis leases, #4531)
 **Date**: 2026-10-04
 **Deciders**: Project maintainers
 **Related**:

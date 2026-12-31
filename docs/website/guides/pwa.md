@@ -364,3 +364,76 @@ again after an upgrade of djust: the file on disk does not change by itself.
 - Validate data in the sync queue before sending to the server.
 - Consider authentication token expiry when designing offline flows.
 - Test offline behavior in Chrome DevTools (Application > Service Workers > Offline).
+
+## Offline Mutation Queue (`OfflineQueueMixin`)
+
+Pair `OfflineQueueMixin` and `@offline_safe` on the server with
+`dj-offline-queue` on the client to persist safe typed mutations in IndexedDB
+while offline, hold optimistic local UI writes (`data-dj-local`), and replay
+them in strict FIFO order on reconnect with a server conflict callback:
+
+```python
+from djust import (
+    LiveView,
+    OfflineConflictError,
+    OfflineConflictResolution,
+    OfflineQueueMixin,
+    event_handler,
+    offline_safe,
+    state,
+)
+
+class TaskBoardView(OfflineQueueMixin, LiveView):
+    exposure_policy = "explicit"
+    version = state(1)
+    completed = state(False)
+
+    def get_offline_version(self) -> int:
+        return int(self.version)
+
+    @offline_safe
+    @event_handler
+    def toggle_complete(self) -> None:
+        self.completed = not self.completed
+        self.version += 1
+
+    def handle_offline_conflict(
+        self,
+        *,
+        event,
+        params,
+        base_version,
+        current_version,
+        mutation_id,
+        reason="version_mismatch",
+    ):
+        # Return REJECT (rolls back client optimistic state), APPLY (accept as-is),
+        # {"action": "apply", "params": merged} (apply merged params), or RETRY.
+        return OfflineConflictResolution.REJECT
+```
+
+```html
+<div dj-root dj-offline-queue>
+    <span data-dj-offline-queue-count>0</span> pending
+    <button dj-click="toggle_complete">Toggle</button>
+</div>
+```
+
+- **Fail-closed allowlist**: Only handlers decorated with `@offline_safe` (or
+  listed in `offline_safe_events`) can replay through `offline_replay`, and
+  every replayed payload passes through djust's strict typed parameter coercion
+  (`validate_handler_params`).
+- **Idempotent replay**: Applied `mutation_id`s are deduplicated in a bounded
+  LRU window so retried frames never double-apply.
+- **Optimistic rollback pairing**: When an offline-queued event carries a
+  claimed optimistic local write (`55-local-bindings.js`), the client holds the
+  optimistic value until reconnect. A clean ack commits it; a server
+  `offline_queue:conflict` response rolls the DOM back and dispatches
+  `djust:offline-conflict` (alongside `djust:offline-queued` and
+  `djust:offline-synced`).
+- **Optional chunk & Background Sync**: `chunks/offline-queue.min.js` (~3 KB
+  gzipped) loads lazily only on pages with `dj-offline-queue` or an
+  `offline_queue:config` push event. The bundled Service Worker registers and
+  handles `sync` tag `djust-offline-queue`, broadcasting `DJUST_OFFLINE_FLUSH`
+  to open clients when connectivity returns (with `online` and
+  `djust:ws-reconnected` fallbacks for Safari/Firefox).

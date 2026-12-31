@@ -22,7 +22,9 @@ const STATIC = path.resolve('python/djust/static/djust');
 const CHUNKS = ['uploads', 'virtual-list', 'cursor-overlay', 'tutorial', 'service-worker',
     // #4320
     'component-behaviors', 'keyboard-nav', 'error-overlay', 'dj-style', 'flip', 'transitions',
-    'infinite-scroll', 'prefetch', 'track-static', 'dialog'];
+    'infinite-scroll', 'prefetch', 'track-static', 'dialog',
+    // #4531
+    'offline-queue'];
 const NONCE = 'n0nce-4007';
 
 // Serves python/djust/static/djust/** for /static/djust/** (and /hashed/**,

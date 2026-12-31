@@ -249,6 +249,14 @@ A detail template reads `object`; a form template reads what `FormMixin` provide
 authorized for this event. A list view that overrides `handle_params()` must call
 `super().handle_params(params, uri)`.
 
+## Collaborative editing (`RecordLockMixin`)
+
+Add `RecordLockMixin` before `LiveUpdateView` to show live editors
+(`"Alice is editing this record"`) or enforce exclusive record locks with
+built-in takeover and disconnect auto-release. `djust/generic/form.html`
+renders the accessible banner and disables submit automatically when locked by
+another editor. See [Record Locking in the Presence guide](presence.md#record-locking-recordlockmixin).
+
 ## Without a WebSocket
 
 The pages also work in [HTTP-only mode](http-only-mode.md): events use the HTTP fallback, and

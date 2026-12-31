@@ -423,3 +423,37 @@ connection the restored view makes. If the user closes that tab inside the
 window they stay listed, with no `handle_presence_leave` and no peer
 notification, until it expires. Expiry has never run the hook, and a rolling
 deploy makes this routine for a minute, so expect it.
+
+## Record Locking (`RecordLockMixin`)
+
+For collaborative forms built on `LiveUpdateView` (or any `ModelFormMixin`
+view), drop `RecordLockMixin` in before `LiveUpdateView` to get automatic
+per-record presence tracking, live peer editor indicators, and optional
+exclusive edit locking:
+
+```python
+from djust import RecordLockMixin
+from djust.generic import LiveUpdateView
+
+class EditArticleView(RecordLockMixin, LiveUpdateView):
+    model = Article
+    fields = ["title", "body"]
+    record_lock_mode = "advisory"   # or "exclusive"
+    allow_lock_takeover = True      # exclusive mode: allow authorized takeover
+```
+
+- **Automatic tenant-scoped key**: Derives `record_lock:<app>.<model>:<pk>`
+  from `self.object` (with `presence_broadcast_scoped = True`), so peers on
+  different records never interfere.
+- **Advisory mode (default)**: Displays live editors (e.g.
+  `"Alice is editing this record"` or `"Alice is editing title"` when wired
+  with `dj-focus="set_editing_field"`) inside a polite `role="status"` banner
+  without blocking saves.
+- **Exclusive mode**: Grants the edit lock to the first active editor (or
+  whoever takes over via `take_over_lock`), renders an assertive `role="alert"`
+  read-only banner in `djust/generic/form.html`, disables the submit button,
+  and enforces the lock server-side inside `form_valid()`. Override
+  `can_take_over_lock()` to restrict takeover (for example, to staff or owners).
+- **Multi-process ready**: Works across workers automatically when
+  `DJUST_CONFIG["PRESENCE_BACKEND"] = "redis"` is configured, releasing the
+  lock automatically on disconnect or heartbeat expiry.

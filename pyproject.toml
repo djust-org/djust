@@ -417,6 +417,9 @@ module = [
     "djust.performance",
     "djust.profiler",
     "djust.presence",
+    "djust._clock_redis",
+    "djust.record_locking",
+    "djust.pwa.offline_queue",
 ]
 ignore_errors = false
 disallow_untyped_defs = true

@@ -279,6 +279,18 @@
         return true;
     }
 
+    /** Hold claimed writes while their event waits in the offline queue (#4531). */
+    function hold(params, key) {
+        const guesses = claims.get(params);
+        if (!guesses) return false;
+        for (const guess of guesses) {
+            guess.sent = true;
+            clearTimeout(guess.timer);
+        }
+        awaiting.set(key, guesses);
+        return true;
+    }
+
     /** `ref` (an event ref or an async batch token) is over. */
     function settle(ref, status) {
         const guesses = awaiting.get(ref);
@@ -313,7 +325,7 @@
 
     window.addEventListener('djust:before-navigate', () => { pageEpoch += 1; });
     window.djust._localBindings = {
-        sync, capture, captureMorph, write, claim, track, settle, answered, release,
+        sync, capture, captureMorph, write, claim, track, hold, settle, answered, release,
         drop: (params) => release(claims.get(params)),
         claimed: (params) => claims.has(params),
     };

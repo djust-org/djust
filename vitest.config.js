@@ -69,6 +69,8 @@ const SPLIT_BUILD_TESTS = [
   'tests/js/dj_track_static.test.js',
   'tests/js/dj_dialog.test.js',
   'tests/js/dialog_morph_keep_open_4286.test.js',
+  // #4531: offline mutation queue chunk.
+  'tests/js/offline-queue-4531.test.js',
   // #3656: the hook lifecycle contract is core, but it must hold with chunks loaded too.
   'tests/js/hook-lifecycle-contract-3656.test.js',
 ];
@@ -86,7 +88,7 @@ export default defineConfig({
     // `.django-src/` is the same situation (#2637): the gitignored Django
     // checkout `make django-template-suite` creates carries Django's own
     // QUnit admin tests, which cannot run under vitest and are not ours.
-    exclude: [...configDefaults.exclude, '**/.claude/**', '**/.django-src/**'],
+    exclude: [...configDefaults.exclude, '**/.claude/**', '**/.django-src/**', '**/.venv/**'],
     // #4007: the tests of the modules built as client chunks run twice: once
     // against the full bundle (client.js) and once, in `split-build`, against
     // client-core.js followed by the chunks (tests/js/_split_build_setup.js).

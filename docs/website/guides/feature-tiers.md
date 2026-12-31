@@ -42,7 +42,8 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 | A page that updates when the data it shows is saved | [Live Queries](live-queries.md) |
 | Updates when Postgres reports a change | [Database Notifications](database-notifications.md) |
 | Text or items that arrive bit by bit | [Streaming](streaming.md), [Streaming Markdown](streaming-markdown.md) |
-| Who else is on the page | [Presence](presence.md) |
+| Who else is on the page, or record-level edit locking | [Presence](presence.md) |
+| One clock or shared poll per room across processes | [Shared Room Clocks](shared-room-clock.md) |
 
 ### Bigger pages and lists
 
@@ -83,7 +84,7 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 | An HTTP API or calls without a render | [HTTP API](http-api.md), [Server Functions](server-functions.md) |
 | Jobs that outlive a deploy or a reload, with progress and cancel | [Background Tasks with Progress](live-tasks.md) |
 | Other services | [External Services](services.md) |
-| An installable app | [PWA](pwa.md), [Service Worker](service-worker.md) |
+| An installable app, or an offline action queue | [PWA](pwa.md), [Service Worker](service-worker.md) |
 | Live parts in a page that uses htmx | [Add a LiveView to an htmx Page](htmx.md) |
 | Code that runs around every event | [Turn Middleware](turn-middleware.md), [on_mount Hooks](on-mount-hooks.md) |
 
@@ -105,4 +106,3 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 | Feature | What may change |
 |---|---|
 | [LiveViews in AI Chat Apps (MCP Apps)](mcp-apps.md) | The API, and what clients allow. No uploads or navigation yet. |
-| [Shared Room Clocks](shared-room-clock.md) | The API. Clocks run inside one process; sharing one between processes is not built. |

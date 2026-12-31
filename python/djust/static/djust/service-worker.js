@@ -81,6 +81,24 @@ self.addEventListener('activate', (event) => {
     event.waitUntil(self.clients.claim());
 });
 
+// Background Sync (#4531): ask controlled window clients to flush their
+// IndexedDB offline mutation queue as soon as connectivity returns.
+self.addEventListener('sync', (event) => {
+    if (event.tag !== 'djust-offline-queue') return;
+    if (typeof self.clients === 'undefined' || typeof self.clients.matchAll !== 'function') return;
+    event.waitUntil(
+        self.clients.matchAll({ includeUncontrolled: false }).then((clients) => {
+            for (const client of clients) {
+                try {
+                    client.postMessage({ type: 'DJUST_OFFLINE_FLUSH' });
+                } catch (_e) {
+                    // Best-effort per-client notification.
+                }
+            }
+        })
+    );
+});
+
 // ---------------------------------------------------------------------------
 // Instant shell
 // ---------------------------------------------------------------------------

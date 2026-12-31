@@ -17,7 +17,7 @@ const FULL = path.join(STATIC, 'client.js');
 const CHUNKS = ['uploads', 'virtual-list', 'cursor-overlay', 'tutorial', 'service-worker',
     // #4320
     'component-behaviors', 'keyboard-nav', 'error-overlay', 'dj-style', 'flip', 'transitions',
-    'infinite-scroll', 'prefetch', 'track-static', 'dialog'];
+    'infinite-scroll', 'prefetch', 'track-static', 'dialog', 'offline-queue'];
 
 const realRead = fs.readFileSync;
 let splitSource = null;

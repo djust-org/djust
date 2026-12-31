@@ -4,21 +4,24 @@ slug: shared-room-clock
 section: guides
 order: 13.5
 level: advanced
-description: "Run one process-local step or poll per tenant and room, with presence-driven lifecycle."
+description: "Run one shared step or poll per tenant and room — single-process or multi-process with Redis leases and monotonic fencing."
 ---
 
 # Shared Room Clocks
 
-`djust.clocks` is **experimental**, opt-in in 1.3.x, for at least one minor
-release. A `RoomClock` runs a function once per interval for a room, regardless
-of how many tabs watch it. `tick_every` and `handle_tick` still run per
-session; existing views create no clock tasks, pool or membership polls.
+`djust.clocks` is a stable **Extra**-tier feature (graduated from experimental
+in 2.0.0 with multi-process Redis lease support). A `RoomClock` runs a function
+once per interval for a room, regardless of how many tabs watch it. `tick_every`
+and `handle_tick` still run per session; existing views create no clock tasks,
+pool or membership polls.
 
-**These clocks are process-local.** Route a room and its in-memory state to
-one process. Multiple event loops in that process are supported with
-`MultiLoopInMemoryChannelLayer`. Redis transport does not elect an owner:
-sessions spanning processes or `uvicorn --workers N` can double-step a room.
-Distributed ownership, fencing and Redis leases are deferred (ADR-042 Phase 4).
+Use `RoomClock` for single-process deployments (including multiple event loops
+with `MultiLoopInMemoryChannelLayer`), or `SharedRoomClock` when running
+multiple worker processes or pods (`uvicorn --workers N`, Kubernetes replicas).
+`SharedRoomClock` coordinates ownership across processes with atomic Redis Lua
+leases and strictly monotonic fencing tokens (`tick.fence`), so only one leader
+steps a room at a time and standby processes automatically take over if the
+leader stops, pauses, or crashes (ADR-042 Phase 4).
 
 ## Quick start: presence starts and stops the clock
 
@@ -133,8 +136,55 @@ The fixed-rate schedule uses monotonic time. `on_overrun="skip"` drops missed
 slots, supplies their count in `tick.skipped`, and uses
 `dt = interval * (skipped + 1)`. `"catch_up"` runs at most `max_catch_up` steps
 (default three), each with `dt = interval`, dropping the rest. `seq` counts
-attempted steps within `run_id`; restart creates a new run ID. `fence` is always
-`None`. Seeds and authoritative room state belong to the application.
+attempted steps within `run_id`; restart creates a new run ID. `tick.fence` is
+`None` on a process-local `RoomClock` and a strictly monotonic positive integer
+(`1, 2, 3, ...`) on `SharedRoomClock` (or any `RoomClock` configured with
+`lease=`). Seeds and authoritative room state belong to the application.
+
+## Multi-process rooms (`SharedRoomClock`)
+
+When multiple ASGI worker processes or pods serve the same room, replace
+`RoomClock` with `SharedRoomClock`:
+
+```python
+from djust import LiveView, PresenceMixin, SharedRoomClock, state
+from djust.clocks import ClockTick, Publish
+
+def step_auction(tick: ClockTick):
+    # tick.fence is a strictly monotonic integer (1, 2, 3, ...) across failovers.
+    # Guard external writes with tick.fence or clock.lease_backend.fenced_set(...)
+    # so a paused or partitioned former leader can never overwrite newer state.
+    return advance_auction(tick.scope, fence=tick.fence)
+
+auction_clock = SharedRoomClock(
+    name="auction",
+    interval=1.0,
+    step=step_auction,
+    publish=Publish("myapp.views.AuctionView", handler="handle_refresh"),
+    lease_ttl=15.0,
+    takeover_poll=1.0,
+)
+```
+
+`SharedRoomClock` resolves Redis automatically from
+`DJUST_CONFIG["CLOCK_REDIS_URL"]`, falling back to
+`DJUST_CONFIG["PRESENCE_REDIS_URL"]`, `DJUST_CONFIG["REDIS_URL"]`, and
+`CHANNEL_LAYERS["default"]["CONFIG"]["hosts"]` (or pass `redis_url=` /
+`redis_client=` / `lease=` directly).
+
+- **Single active leader per room**: Atomic Redis Lua scripts ensure at most
+  one process owns the lease for `(tenant, name, room)` at a time. Standby
+  processes skip `step()` while another leader holds the lease.
+- **Fail-stopped safety**: If the leader pauses (`pause()`), stops (`stop()`),
+  loses its lease, or loses Redis connectivity, it stops stepping immediately
+  rather than running uncoordinated ticks.
+- **Automatic failover with fencing**: On graceful release or TTL expiry after
+  a crash, a standby acquires the lease with `fence + 1`. Pass `tick.fence` to
+  `clock.lease_backend.fenced_set(tick.scope, tick.fence, key, value)` (or a
+  database `WHERE fence <= tick.fence` condition) to reject stale writes.
+- **Deterministic tests**: Pass `lease=InMemoryClockLease(time_source=manual_clock)`
+  with `ManualClock` and `DeterministicClockExecutor` to test leader election,
+  failover, pause handoff, and Redis outage recovery without wall-clock sleeps.
 
 The doorbell uses a payload built once from the raw key (default `{"key": key}`).
 A custom `Publish.payload` factory runs in the shared clock worker pool, once

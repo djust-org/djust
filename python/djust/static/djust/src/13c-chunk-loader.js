@@ -27,6 +27,7 @@
 //   prefetch             a[dj-prefetch], or a service worker controls the page
 //   track-static         [dj-track-static]
 //   dialog               dialog[dj-dialog]
+//   offline-queue        [dj-offline-queue] or an offline_queue:config push event
 //
 // The SSE transport (03b-sse.js) stays in core: see
 // docs/website/guides/client-bundle.md, "What stays in core".
@@ -64,6 +65,7 @@ const _DJUST_CHUNK_SELECTORS = {
     'prefetch': 'a[dj-prefetch]',
     'track-static': '[dj-track-static]',
     'dialog': 'dialog[dj-dialog]',
+    'offline-queue': '[dj-offline-queue]',
 };
 
 function _djustSwControlled() {
@@ -345,6 +347,11 @@ function _djustLoadChunksFor(scope, changes) {
 const _djustHeldUploadPushEvents = [];
 
 function _djustDispatchPushEvent(event, payload) {
+    if (event === 'offline_queue:config' &&
+        (!window.djust.offlineQueue || window.djust.offlineQueue._djustStub)) {
+        window.djust._offlineQueueInitialConfig = payload;
+        _djustBackgroundLoad('offline-queue');
+    }
     if (typeof event === 'string' && event.indexOf('upload') !== -1 &&
         window.djust.uploads && window.djust.uploads._djustStub &&
         _djustChunkPromises['uploads']) {
@@ -393,6 +400,20 @@ if (!window.djust.uploads) {
 if (!window.djust.registerServiceWorker) {
     const getDjust = function () { return window.djust; };
     window.djust.registerServiceWorker = _djustForwardAfterLoad('service-worker', getDjust, 'registerServiceWorker');
+}
+
+if (!window.djust.offlineQueue) {
+    const getOfflineQueue = function () { return window.djust.offlineQueue; };
+    window.djust.offlineQueue = {
+        _djustStub: true,
+        isEligible: function () { return false; },
+        shouldQueue: function () { return false; },
+        configure: _djustForwardAfterLoad('offline-queue', getOfflineQueue, 'configure'),
+        enqueue: _djustForwardAfterLoad('offline-queue', getOfflineQueue, 'enqueue'),
+        flush: _djustForwardAfterLoad('offline-queue', getOfflineQueue, 'flush'),
+        getPending: _djustForwardAfterLoad('offline-queue', getOfflineQueue, 'getPending'),
+        clear: _djustForwardAfterLoad('offline-queue', getOfflineQueue, 'clear'),
+    };
 }
 
 if (!window.djust._sw) {
@@ -456,6 +477,7 @@ const _DJUST_CHUNK_READY = {
     'prefetch': function () {},
     'track-static': function () {},
     'dialog': function () {},
+    'offline-queue': function () {},
     'infinite-scroll': function () {
         if (window.djustInitialized) window.djust.initInfiniteScroll(document);
     },

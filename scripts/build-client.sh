@@ -162,6 +162,7 @@ CHUNK_SPECS=(
     "prefetch|22-prefetch.js|"
     "track-static|39-dj-track-static.js|"
     "dialog|35-dj-dialog.js|"
+    "offline-queue|52b-offline-queue.js|"
 )
 CHUNK_DIR="$STATIC_DIR/chunks"
 

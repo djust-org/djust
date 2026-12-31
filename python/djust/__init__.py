@@ -78,6 +78,14 @@ if TYPE_CHECKING:
     from .drafts import DraftModeMixin
     from .push import push_to_view, apush_to_view
     from .presence import PresenceMixin, LiveCursorMixin, PresenceManager, CursorTracker
+    from .clocks import SharedRoomClock
+    from .record_locking import RecordLockMixin
+    from .pwa.offline_queue import (
+        OfflineConflictError,
+        OfflineConflictResolution,
+        OfflineQueueMixin,
+        offline_safe,
+    )
     from .live_tasks import LiveTaskMixin, live_task
     from .routing import live_session, get_route_map_script, DjustMiddlewareStack
     from .streaming import StreamingMixin
@@ -146,6 +154,12 @@ _LAZY: dict[str, tuple[str, str]] = {
     "LiveCursorMixin": ("djust.presence", "LiveCursorMixin"),
     "PresenceManager": ("djust.presence", "PresenceManager"),
     "CursorTracker": ("djust.presence", "CursorTracker"),
+    "SharedRoomClock": ("djust.clocks", "SharedRoomClock"),
+    "RecordLockMixin": ("djust.record_locking", "RecordLockMixin"),
+    "OfflineQueueMixin": ("djust.pwa.offline_queue", "OfflineQueueMixin"),
+    "OfflineConflictError": ("djust.pwa.offline_queue", "OfflineConflictError"),
+    "OfflineConflictResolution": ("djust.pwa.offline_queue", "OfflineConflictResolution"),
+    "offline_safe": ("djust.pwa.offline_queue", "offline_safe"),
     "LiveTaskMixin": ("djust.live_tasks", "LiveTaskMixin"),
     "live_task": ("djust.live_tasks", "live_task"),
     "live_session": ("djust.routing", "live_session"),
@@ -448,11 +462,18 @@ __all__ = [
     "enable_hot_reload",
     "get_template_dirs",
     "clear_template_dirs_cache",
-    # Presence tracking
+    # Presence tracking & collaboration
     "PresenceMixin",
     "LiveCursorMixin",
     "PresenceManager",
     "CursorTracker",
+    "SharedRoomClock",
+    "RecordLockMixin",
+    # Offline mutation queue
+    "OfflineQueueMixin",
+    "OfflineConflictError",
+    "OfflineConflictResolution",
+    "offline_safe",
     "LiveTaskMixin",
     "live_task",
     # Navigation & URL state

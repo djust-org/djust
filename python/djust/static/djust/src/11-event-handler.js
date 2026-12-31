@@ -517,6 +517,21 @@ async function _handleEvent(eventName, params, _rateBypass) {
         }
     }
 
+    // Offline mutation queue (#4531): when offline and this event opted in
+    // via `dj-offline-queue` or server `offline_queue:config`, persist the
+    // typed event in IndexedDB and hold any claimed optimistic local writes
+    // instead of failing or rolling back prematurely.
+    if (!teardown && window.djust.offlineQueue &&
+        typeof window.djust.offlineQueue.shouldQueue === 'function' &&
+        window.djust.offlineQueue.shouldQueue(eventName, triggerElement)) {
+        await window.djust.offlineQueue.enqueue(eventName, serverParams, {
+            triggerElement: triggerElement,
+            rawParams: params,
+        });
+        if (!skipLoading) globalLoadingManager.stopLoading(eventName, triggerElement);
+        return;
+    }
+
     // Check client-side cache first
     const config = cacheConfig.get(eventName);
     const keyParams = config?.key_params || null;
@@ -790,16 +805,36 @@ async function _handleEvent(eventName, params, _rateBypass) {
 
     } catch (error) {
         if (!httpController?.signal.aborted) {
-            console.error('[LiveView] HTTP fallback failed:', error);
-            // Not delivered (a network failure), or a broken answer.
-            if (!httpOutcome && ownsHttpResponse()) {
-                httpOutcome = error && error.name === 'TypeError' ? {status: 'disconnected'}
-                    : eventErrorOutcome({error: String(error && error.message)});
+            if (!teardown && error && error.name === 'TypeError' &&
+                window.djust.offlineQueue &&
+                typeof window.djust.offlineQueue.isEligible === 'function' &&
+                window.djust.offlineQueue.isEligible(eventName, triggerElement)) {
+                await window.djust.offlineQueue.enqueue(eventName, serverParams, {
+                    triggerElement: triggerElement,
+                    rawParams: params,
+                });
+                httpOutcome = {status: 'queued'};
+            } else {
+                console.error('[LiveView] HTTP fallback failed:', error);
+                // Not delivered (a network failure), or a broken answer.
+                if (!httpOutcome && ownsHttpResponse()) {
+                    httpOutcome = error && error.name === 'TypeError' ? {status: 'disconnected'}
+                        : eventErrorOutcome({error: String(error && error.message)});
+                }
             }
         }
     } finally {
         if (httpController) _pendingHttpControllers.delete(httpController);
-        if (httpRequest) cancelEventRequests(_localEventTransport, httpRequest.ref, httpOutcome);
+        if (httpRequest) {
+            if (httpOutcome && httpOutcome.status === 'queued') {
+                // Keep held optimistic local writes alive while queued offline;
+                // clear only the HTTP request entry and loading state.
+                _pendingEventRefs.delete(httpRequest.ref);
+                if (!skipLoading) globalLoadingManager.stopLoading(eventName, triggerElement);
+            } else {
+                cancelEventRequests(_localEventTransport, httpRequest.ref, httpOutcome);
+            }
+        }
         if (releaseHttpEvent) releaseHttpEvent();
     }
 }
