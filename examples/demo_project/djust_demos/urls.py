@@ -8,6 +8,7 @@ from .views.widget_spike import SvelteWidgetSpikeView, VueWidgetSpikeView, Widge
 from .views.live_query_demo import LiveQueryDemoView
 from .views.local_tabs_demo import LocalTabsDemoView
 from .views.optimistic_likes_demo import OptimisticLikesDemoView
+from .views.generic_demo import GenericProductListView
 
 app_name = "demos"
 
@@ -29,6 +30,8 @@ urlpatterns = [
     path("optimistic-likes/", OptimisticLikesDemoView.as_view(), name="optimistic-likes"),
     # Live queries: tests/playwright/test_live_query_demo.py.
     path("live-query/", LiveQueryDemoView.as_view(), name="live-query"),
+    # djust.generic power-ups showcase (#4522): bulk actions, inline editing, drawer CRUD.
+    path("generic/", GenericProductListView.as_view(), name="generic"),
     # Nav Demo (#1742) — dj-navigate cross-view SPA flow dogfood.
     # Two plain LiveViews linked by dj-navigate; the route map auto-derives
     # from these URLconf entries (no live_session wiring needed — #1733).
@@ -46,7 +49,11 @@ urlpatterns = [
     # ADR-034 C2 live surface (tests/playwright/test_interactive_dropdown.py).
     path("interactive-dropdown/", InteractiveDropdownView.as_view(), name="interactive-dropdown"),
     # ADR-034 C3 live surface (tests/playwright/test_interactive_collection.py).
-    path("interactive-acceptance/", InteractiveAcceptanceView.as_view(), name="interactive-acceptance"),
+    path(
+        "interactive-acceptance/",
+        InteractiveAcceptanceView.as_view(),
+        name="interactive-acceptance",
+    ),
     # ADR-037 row 20 live surface (tests/playwright/test_embedded_directives.py).
     path("embedded-directives/", EmbeddedDirectivesView.as_view(), name="embedded-directives"),
     # #3252 live surface (tests/playwright/test_multi_view.py).

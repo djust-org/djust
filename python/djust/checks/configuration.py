@@ -541,7 +541,7 @@ def _check_explicit_state_save_timeout(errors: list[CheckMessage]) -> None:
     """
     from django.conf import settings
 
-    from .._exposure_sessions import valid_explicit_state_save_timeout
+    from djust._internal.exposure.sessions import valid_explicit_state_save_timeout
 
     if _is_check_suppressed("djust.C024"):
         return
@@ -618,7 +618,7 @@ def _check_unsupplied_names_mode(errors: list[CheckMessage]) -> None:
     """
     from django.conf import settings
 
-    from djust._exposure_unsupplied import SETTING, _normalised_mode, invalid_mode_message
+    from djust._internal.exposure.unsupplied import SETTING, _normalised_mode, invalid_mode_message
 
     if _is_check_suppressed("djust.C043"):
         return
@@ -773,7 +773,7 @@ def _check_query_budget_mode(errors: list[CheckMessage]) -> None:
     request path, which says so once in the log; a project that wrote
     ``"query_budget": True`` meaning "on, as errors" would never learn it (#3701).
     """
-    from .._query_budget import MODES, _shown, valid_mode
+    from djust._internal.transport.query_budget import MODES, _shown, valid_mode
     from ..config import config
 
     if _is_check_suppressed("djust.C029"):
@@ -815,7 +815,7 @@ def _check_server_state_session_engine(errors: list[CheckMessage]) -> None:
 
     Server state is kept in the session, so a store that cannot hold it (the
     signed-cookies engine, a custom engine) fails every request of such a view.
-    The runtime refuses with :class:`~djust._exposure_sessions.UnsupportedSessionEngine`;
+    The runtime refuses with :class:`~djust._internal.exposure.sessions.UnsupportedSessionEngine`;
     this reports the combination at startup. Django's server-side stores and
     their subclasses count, as at runtime (#4128).
     """
@@ -824,8 +824,8 @@ def _check_server_state_session_engine(errors: list[CheckMessage]) -> None:
     if _is_check_suppressed("djust.C030"):
         return
     try:
-        from djust._exposure import ExposureContract
-        from djust._exposure_sessions import (
+        from djust._internal.exposure.core import ExposureContract
+        from djust._internal.exposure.sessions import (
             SUPPORTED_SESSION_ENGINES,
             session_engine_store,
             session_store_supported,
@@ -866,7 +866,7 @@ def _check_server_state_session_engine(errors: list[CheckMessage]) -> None:
 def _views_saving_state(LiveView: type) -> tuple[list[str], list[str]]:
     """Project LiveViews whose state is saved between requests, and those whose
     ``automatic_state`` is not ``True``, ``False`` or ``None`` (C034 / C035)."""
-    from djust import _automatic_state
+    from djust._internal.state import automatic_state as _automatic_state
 
     saving, invalid = [], []
     for cls in _walk_subclasses(LiveView):
@@ -900,8 +900,8 @@ def _check_automatic_state_session_engine(errors: list[CheckMessage]) -> None:
     if _is_check_suppressed("djust.C034"):
         return
     try:
-        from djust._automatic_state import SETTING
-        from djust._exposure_sessions import (
+        from djust._internal.state.automatic_state import SETTING
+        from djust._internal.exposure.sessions import (
             SUPPORTED_SESSION_ENGINES,
             session_engine_store,
             session_store_supported,
@@ -948,7 +948,7 @@ def _check_automatic_state_switch(errors: list[CheckMessage]) -> None:
     if _is_check_suppressed("djust.C035"):
         return
     try:
-        from djust._automatic_state import SETTING, VIEW_ATTRIBUTE
+        from djust._internal.state.automatic_state import SETTING, VIEW_ATTRIBUTE
         from djust.live_view import LiveView
     except ImportError:
         return
@@ -990,7 +990,7 @@ def _check_database_side_writes(errors: list[CheckMessage]) -> None:
     from django.apps import apps
     from django.conf import settings
 
-    from djust._held_rows import ANY_WRITE_SETTING
+    from djust._internal.state.held_rows import ANY_WRITE_SETTING
 
     if getattr(settings, ANY_WRITE_SETTING, False) or _is_check_suppressed("djust.C042"):
         return
@@ -1044,7 +1044,7 @@ def _check_state_save_interval(errors: list[CheckMessage]) -> None:
     from django.conf import settings
 
     try:
-        from djust import _save_policy
+        from djust._internal.state import save_policy as _save_policy
         from djust.live_view import LiveView
     except ImportError:
         return
@@ -1245,7 +1245,7 @@ def _check_process_local_session_cache(errors: list[CheckMessage]) -> None:
     from django.contrib.sessions.backends.cache import SessionStore as _CacheStore
     from django.contrib.sessions.backends.cached_db import SessionStore as _CachedDBStore
 
-    from djust._exposure_sessions import session_engine_store
+    from djust._internal.exposure.sessions import session_engine_store
 
     store = session_engine_store(engine)
     if not isinstance(store, type) or not issubclass(store, (_CacheStore, _CachedDBStore)):
@@ -1349,6 +1349,14 @@ def _check_in_memory_channel_layer(errors: list[CheckMessage]) -> None:
     )
 
 
+def _is_http_only_mode() -> bool:
+    """Return True when ``DJUST_CONFIG['use_websocket']`` is explicitly False (WSGI/HTTP-only)."""
+    from django.conf import settings
+
+    raw = getattr(settings, "DJUST_CONFIG", None)
+    return isinstance(raw, dict) and raw.get("use_websocket") is False
+
+
 def _check_state_flush_reach(errors: list[CheckMessage]) -> None:
     """C046 (info) — a reconnect cannot ask another process to save (#4164).
 
@@ -1364,10 +1372,10 @@ def _check_state_flush_reach(errors: list[CheckMessage]) -> None:
     """
     from django.conf import settings
 
-    if _is_check_suppressed("djust.C046") or not _is_production():
+    if _is_check_suppressed("djust.C046") or not _is_production() or _is_http_only_mode():
         return
     try:
-        from djust import _save_policy
+        from djust._internal.state import save_policy as _save_policy
     except ImportError:
         return
     if _save_policy.state_save_interval() <= 0:
@@ -1942,6 +1950,24 @@ def _s005_source_facts(
     return facts
 
 
+def _check_unrecognized_top_level_settings(errors: list[CheckMessage]) -> None:
+    """C048 — unrecognized top-level ``DJUST_*`` attribute in Django settings (#4516)."""
+    if _is_check_suppressed("djust.C048"):
+        return
+    from django.conf import settings
+
+    from djust._config_keys import unrecognized_top_level_settings
+
+    for _name, message, hint in unrecognized_top_level_settings(settings):
+        errors.append(
+            DjustWarning(
+                message,
+                hint=hint,
+                id="djust.C048",
+            )
+        )
+
+
 # ---------------------------------------------------------------------------
 # Configuration checks (C0xx)
 # ---------------------------------------------------------------------------
@@ -1953,26 +1979,29 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     from django.conf import settings
 
     errors: list[CheckMessage] = []
+    http_only = _is_http_only_mode()
 
-    # C001 -- ASGI_APPLICATION not set
-    if not getattr(settings, "ASGI_APPLICATION", None):
+    # C001 -- ASGI_APPLICATION not set (skipped in explicit HTTP-only / Day-1 WSGI mode, #4523)
+    if not http_only and not getattr(settings, "ASGI_APPLICATION", None):
         errors.append(
             DjustError(
                 "ASGI_APPLICATION is not set.",
-                hint="Add ASGI_APPLICATION to your settings (e.g. 'myproject.asgi.application').",
+                hint="Add ASGI_APPLICATION to your settings (e.g. 'myproject.asgi.application'), "
+                "or set DJUST_CONFIG = {'use_websocket': False} for HTTP-only WSGI mode.",
                 id="djust.C001",
                 fix_hint="Add `ASGI_APPLICATION = 'myproject.asgi.application'` to your Django settings file.",
             )
         )
 
-    # C002 -- CHANNEL_LAYERS not configured
+    # C002 -- CHANNEL_LAYERS not configured (skipped in explicit HTTP-only / Day-1 WSGI mode, #4523)
     channel_layers = getattr(settings, "CHANNEL_LAYERS", None)
-    if not channel_layers:
+    if not http_only and not channel_layers:
         errors.append(
             DjustError(
                 "CHANNEL_LAYERS is not configured.",
                 hint=(
-                    "djust requires Django Channels. Add CHANNEL_LAYERS to your settings. "
+                    "djust WebSockets require Django Channels. Add CHANNEL_LAYERS to your settings "
+                    "(or set DJUST_CONFIG = {'use_websocket': False} for HTTP-only WSGI mode). "
                     "For development: CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}"
                 ),
                 id="djust.C002",
@@ -2001,7 +2030,7 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
                     ),
                 )
             )
-    elif not has_daphne and not _is_check_suppressed("djust.C003"):
+    elif not has_daphne and not http_only and not _is_check_suppressed("djust.C003"):
         # #1630: only fire C003 when NO ASGI server is detected. djust's
         # canonical recommendation is uvicorn (README + djust-start), not
         # daphne — so projects with uvicorn or hypercorn installed should
@@ -2106,6 +2135,9 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     _check_memory_presence_backend(errors)
     # C046 -- a reconnect cannot ask another process to save (#4164)
     _check_state_flush_reach(errors)
+
+    # C048 -- unrecognized top-level DJUST_* setting (#4516)
+    _check_unrecognized_top_level_settings(errors)
 
     # C005 -- WebSocket routes missing AuthMiddlewareStack
     # A001 -- WebSocket routes missing AllowedHostsOriginValidator (#659)

@@ -20,7 +20,8 @@ already have with another. Both paths set up the pieces described in
 | Starting point | Follow this path |
 | --- | --- |
 | New project | [Create a new project](#create-a-new-project) |
-| Existing Django project | [Add djust to an existing project](#add-djust-to-an-existing-project) |
+| Existing WSGI Django project (no ASGI/Redis yet) | [Progressive Adoption (WSGI → SSE → WS)](../guides/progressive-adoption.md) |
+| Existing Django project (ASGI) | [Add djust to an existing project](#add-djust-to-an-existing-project) |
 | Set up each piece yourself | [Configure by hand](#configure-by-hand) |
 
 ## Requirements
@@ -121,6 +122,7 @@ uvx djust@latest new myproject --with-auth --with-db
 
 | Flag | Adds |
 | --- | --- |
+| `--template <kit>` | Curated 2.0 starter kit: `minimal-wsgi` (Gunicorn + patched HTTP, no ASGI/Redis), `saas` (auth + workspace dashboard), `ai-chat` (streaming `start_async` chat), or `crud-generic` (`djust.generic` CRUD) |
 | `--with-auth` | Login/logout views and authentication settings |
 | `--with-db` | Django models, admin, and database-backed views |
 | `--with-presence` | Online-user presence example |

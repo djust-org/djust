@@ -21,7 +21,9 @@ from asgiref.sync import sync_to_async
 from django.test import override_settings
 from django.urls import path as _path
 
-from djust import LiveView, _automatic_state, _save_policy, runtime
+from djust import LiveView, runtime
+from djust._internal.state import automatic_state as _automatic_state
+from djust._internal.state import save_policy as _save_policy
 from djust.decorators import background, event_handler
 from djust.tests import _per_turn_harness as harness
 from djust.tests import _save_frequency as sf

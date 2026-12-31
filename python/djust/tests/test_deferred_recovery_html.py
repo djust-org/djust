@@ -15,7 +15,7 @@ import pytest
 from asgiref.sync import sync_to_async
 
 from djust import LiveView, state
-from djust import _deferred_html
+from djust._internal.render import deferred_html as _deferred_html
 from djust.decorators import event_handler
 from djust.tests._frames import legacy_type
 

@@ -26,7 +26,7 @@ from django.urls import path
 
 from djust import LiveView
 from djust.decorators import event_handler, state
-from djust._http_fallback_baseline import _holds_other_views
+from djust._internal.transport.http_fallback_baseline import _holds_other_views
 from djust.tests.http_fallback_matrix import meta_digest, post_event
 
 pytestmark = [pytest.mark.django_db(transaction=True)]

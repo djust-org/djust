@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional
 import pytest
 from django import forms
 
-from djust import _form_data_bounds as bounds
+from djust._internal.transport import form_data_bounds as bounds
 
 pytestmark = [pytest.mark.pr_tier]
 

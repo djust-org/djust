@@ -16,9 +16,9 @@ from django.template import Context, Engine
 from django.test import override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure import explicit_debug_projection
-from djust._exposure_sessions import server_state_adapter
-from djust._exposure_snapshots import snapshot_codec
+from djust._internal.exposure.core import explicit_debug_projection
+from djust._internal.exposure.sessions import server_state_adapter
+from djust._internal.exposure.snapshots import snapshot_codec
 from djust.decorators import state
 from djust.observability.registry import register_view, unregister_view
 from djust.observability.views import view_assigns

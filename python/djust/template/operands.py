@@ -5,7 +5,7 @@ from typing import Any
 from django.template import Context, Template
 from django.template.backends.django import Template as BackendTemplate
 
-from djust._template_guards import refused_marker, warn_refused_once
+from djust._internal.render.template_guards import refused_marker, warn_refused_once
 
 
 def template_source(value: Any) -> tuple[str, str | None, str, Any] | None:

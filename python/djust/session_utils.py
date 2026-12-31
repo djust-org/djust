@@ -296,7 +296,7 @@ class Stream:
 
         Scope note: ``StreamsMixin``'s ops are not delivered to a transport
         today — ``_get_stream_operations()`` has no callers, and the client's
-        ``17-streaming.js`` speaks ``StreamingMixin``'s separate
+        ``17-streaming.ts`` speaks ``StreamingMixin``'s separate
         ``{op, target, html}`` protocol. So this fixes an internal contract
         (the op-dict shape ``LiveViewTestClient`` reads, and correctness for
         whenever the ops ARE wired), not a live on-screen symptom.
@@ -328,7 +328,7 @@ class Stream:
             except Exception as exc:
                 if not allow_factory_fallback:
                     raise
-                from ._exposure_diagnostics import log_failure
+                from djust._internal.exposure.diagnostics import log_failure
 
                 # Never swallowed — logged with the traceback, then handled.
                 # The line quotes the row itself, so it is value-free inside a

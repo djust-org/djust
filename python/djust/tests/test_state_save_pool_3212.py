@@ -27,7 +27,8 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import override_settings
 from django.urls import path
 
-from djust import LiveView, _exposure_sessions, event_handler
+from djust import LiveView, event_handler
+from djust._internal.exposure import sessions as _exposure_sessions
 from djust import runtime as runtime_module
 from djust.decorators import state
 from djust.sse import DjustSSEMessageView, DjustSSEStreamView, _sse_sessions
@@ -122,7 +123,7 @@ async def settled_saves(monkeypatch):
         if self._explicit_catch_up is not None:
             catch_ups.append(self._explicit_catch_up)
 
-    monkeypatch.setattr(runtime_module, "_spawn_save", recording_spawn)
+    monkeypatch.setattr("djust._internal.transport.save_executor._spawn_save", recording_spawn)
     monkeypatch.setattr(
         runtime_module.ViewRuntime, "_schedule_explicit_catch_up", recording_schedule
     )
@@ -186,8 +187,8 @@ async def test_a_save_that_cannot_get_a_thread_is_deferred(monkeypatch):
     """Every thread busy: the turn is deferred at the start bound instead of
     waiting indefinitely, and the queued save still runs later, ordered."""
     one = runtime_module._SaveExecutor(max_workers=1, thread_name_prefix="test-3212-save")
-    monkeypatch.setattr(runtime_module, "_save_executor", one)
-    monkeypatch.setattr(runtime_module, "_SAVE_START_TIMEOUT_S", 0.2)
+    monkeypatch.setattr("djust._internal.transport.save_executor._save_executor", one)
+    monkeypatch.setattr("djust._internal.transport.save_executor._SAVE_START_TIMEOUT_S", 0.2)
     gate = threading.Event()
     one.submit(gate.wait, 30)  # the only thread is busy
     ran = []
@@ -387,8 +388,8 @@ async def test_a_pool_queued_deferral_is_transient_not_terminal(monkeypatch):
     running; the start bound and the stuck cap are made EQUAL here to show
     they are independent (the review's probe)."""
     one = runtime_module._SaveExecutor(max_workers=1, thread_name_prefix="test-3212-r1")
-    monkeypatch.setattr(runtime_module, "_save_executor", one)
-    monkeypatch.setattr(runtime_module, "_SAVE_START_TIMEOUT_S", 0.3)
+    monkeypatch.setattr("djust._internal.transport.save_executor._save_executor", one)
+    monkeypatch.setattr("djust._internal.transport.save_executor._SAVE_START_TIMEOUT_S", 0.3)
     monkeypatch.setattr(_exposure_sessions, "MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S", 0.3)
     runtime, transport = await _mount_runtime(CountPage)
     gate = threading.Event()
@@ -414,7 +415,7 @@ async def test_a_websocket_save_keeps_its_unbounded_queue_wait(monkeypatch):
     """R1: outside a request's executors (a WebSocket session) there is no
     start bound, as #3206 defined: a save queued behind the session's busy
     sync thread waits, and is acknowledged once it runs."""
-    monkeypatch.setattr(runtime_module, "_SAVE_START_TIMEOUT_S", 0.05)
+    monkeypatch.setattr("djust._internal.transport.save_executor._SAVE_START_TIMEOUT_S", 0.05)
     monkeypatch.setattr(_exposure_sessions, "MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S", 0.05)
     runtime, transport = await _mount_runtime(CountPage)
     gate = threading.Event()
@@ -431,7 +432,7 @@ async def test_a_websocket_save_keeps_its_unbounded_queue_wait(monkeypatch):
         blockers.append(asyncio.ensure_future(sync_to_async(hold)()))
         return original(run)
 
-    monkeypatch.setattr(runtime_module, "_spawn_save", spawn)
+    monkeypatch.setattr("djust._internal.transport.save_executor._spawn_save", spawn)
     dispatch = asyncio.ensure_future(runtime.dispatch_event(dict(INCREMENT)))
     try:
         for _ in range(500):

@@ -649,30 +649,3 @@ describe('elements moved or replaced without changing the layout', () => {
         } finally { page.close(); }
     });
 });
-
-describe('a client cache hit', () => {
-    it('changes the DOM with no answer from the server: the token is forgotten', async () => {
-        const page = await loadPage(PAGE('d0'));
-        try {
-            const {win} = page;
-            win.djust.setCacheConfig({bump: {ttl: 60}});
-            const cached = (request) => ({
-                patches: [{type: 'SetText', path: [0, 0], text: 'cached'}],
-                cache_request_id: JSON.parse(request.body)._cacheRequestId,
-                render_digest: token('d1', 'cached'),
-            });
-            const first = await bump(page, cached);
-            expect(first.token).toBe(token('d0'));
-            expect(shown(page)).toBe('cached');
-            win.document.getElementById('n').textContent = 'changed since';
-            // The same event again: answered from the cache, with no request.
-            await bump(page, () => { throw new Error('the cache should have answered'); });
-            expect(page.requests.length).toBe(1);
-            expect(shown(page)).toBe('cached');
-            // Text only, so the DOM's shape is the same; the token still must
-            // not be sent, because no server render stands behind this DOM.
-            const other = await page.send('other', {}, whole(5, 'd5'), win.document.getElementById('go'));
-            expect(other.token).toBe(null);
-        } finally { page.close(); }
-    });
-});

@@ -41,7 +41,7 @@ from uuid import UUID
 
 from django.utils.safestring import SafeString
 
-from . import _per_turn
+from djust._internal.state import per_turn as _per_turn
 
 from .change_detection import (
     _BARE,

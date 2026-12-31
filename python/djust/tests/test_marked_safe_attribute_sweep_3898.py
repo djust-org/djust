@@ -2786,7 +2786,7 @@ STATIC_SINK_ALLOWED: dict[str, str] = {
     "components/templatetags/_charts.py:render: escape(str(self.COLORS[idx % len(self.COLORS)]))": CONST,
     "components/templatetags/_dev_tools.py:render: escape(prefix)": CONST,
     "components/templatetags/_dev_tools.py:render: escape(suffix)": CONST,
-    "components/templatetags/djust_components.py:render: escape(tid)": CHILD_SCALAR,
+    "components/templatetags/_overlays.py:render: escape(tid)": CHILD_SCALAR,
 }
 
 

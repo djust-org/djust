@@ -18,7 +18,7 @@ aimed at the old view was handled by the new one, and the membership outlived
 the disconnect), its waiters were left for the garbage collector ("Task was
 destroyed but it is pending!"), and its children were never unregistered. The
 stock client sends these frames: lazy hydration mounts each ``dj-lazy`` view
-with its own ``mount`` frame, or one ``mount_batch`` (13-lazy-hydration.js).
+with its own ``mount`` frame, or one ``mount_batch`` (13-lazy-hydration.ts).
 
 Both transports are driven through their real entry points: a
 ``WebsocketCommunicator`` against ``LiveViewConsumer``, and the SSE stream and

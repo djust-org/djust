@@ -570,7 +570,7 @@ describe('dj-virtual', () => {
         container.innerHTML = rawRows(20);
         expect(container.querySelector('[data-dj-virtual-shell]')).toBeNull();
 
-        // The framework's post-morph reconcile (mirrors 09-event-binding.js:
+        // The framework's post-morph reconcile (mirrors 09-event-binding.ts:
         // initVirtualLists(scope) then refreshVirtualList per [dj-virtual]).
         dom.window.djust.initVirtualLists(dom.window.document);
         dom.window.djust.refreshVirtualList(container);

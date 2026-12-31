@@ -40,7 +40,11 @@ from html import unescape
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple, TypeVar
 from urllib.parse import parse_qs, urlsplit
 
-from ._protocol import PROTOCOL_HEADER, PROTOCOL_QUERY_PARAM, PROTOCOL_VERSION
+from djust._internal.transport.protocol import (
+    PROTOCOL_HEADER,
+    PROTOCOL_QUERY_PARAM,
+    PROTOCOL_VERSION,
+)
 
 __all__ = [
     "LivePage",
@@ -91,7 +95,7 @@ def _frame_is(frame: Dict[str, Any], types: Optional[Tuple[str, ...]]) -> bool:
         return True
     if frame.get("type") != "render":
         return False
-    from ._render_frame import dom_part
+    from djust._internal.render.render_frame import dom_part
 
     part = dom_part(frame)
     if part is not None and _DOM_PART_NAMES[part] in types:
@@ -130,7 +134,7 @@ def _default_store() -> Any:
     from django.conf import settings
     from django.core.exceptions import ImproperlyConfigured
 
-    from ._exposure_sessions import SUPPORTED_SESSION_ENGINES, session_store_supported
+    from djust._internal.exposure.sessions import SUPPORTED_SESSION_ENGINES, session_store_supported
     from .utils import get_session_store_class
 
     store = get_session_store_class()
@@ -209,7 +213,7 @@ def _live_session_from_any_context(user: Any) -> Any:
 
 
 def _has_live_session(session: Any) -> bool:
-    from ._exposure_sessions import session_store_supported
+    from djust._internal.exposure.sessions import session_store_supported
 
     return session_store_supported(type(session)) and bool(getattr(session, "session_key", None))
 
@@ -257,7 +261,9 @@ def with_live_session(target: T, user: Any = _UNSET) -> T:
 
 #: The page's render digest (``mixins/request.py``), echoed by the fallback client.
 _DIGEST_META = re.compile(r'<meta name="djust-render-digest" content="([^"]*)">')
-#: Where the page tells its client the CSRF cookie's name and the token (00-namespace.js).
+#: What the islands the page streamed left for its mount (03-websocket.ts).
+_ISLANDS_META = re.compile(r'<meta name="djust-islands" content="([^"]*)">')
+#: Where the page tells its client the CSRF cookie's name and the token (00-namespace.ts).
 _CSRF_COOKIE_META = re.compile(r'<meta name="djust-csrf-cookie" content="([^"]*)">')
 _CSRF_TOKEN_META = re.compile(r'<meta name="djust-csrf-token" content="([^"]*)">')
 _CSRF_INPUT = re.compile(r"""<[^>]*\bname=["']?csrfmiddlewaretoken["']?[^>]*>""", re.IGNORECASE)
@@ -266,7 +272,7 @@ _VALUE_ATTR = re.compile(r"""\bvalue=(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
 _WS_PATH_META = re.compile(r'<meta name="djust-ws-path" content="([^"]*)">')
 _SSE_PREFIX_META = re.compile(r'<meta name="djust-sse-prefix" content="([^"]*)">')
 #: How many whole-page answers in a row make the client stop sending its
-#: digest, and for how many requests (``11-event-handler.js``).
+#: digest, and for how many requests (``11-event-handler.ts``).
 _DIGEST_HOLD = 8
 _SSE_ROUTING_HINT = (
     "Route them in the project's URLconf, as the browser's client expects them "
@@ -451,6 +457,7 @@ class LivePage:
             "params": _query_params(self.url) if params is None else dict(params),
             "tab": self.tab,
             "has_prerendered": True,
+            "islands": _meta(_ISLANDS_META, self.html) or None,
             # The client names its wire protocol (#3658).
             "protocol": PROTOCOL_VERSION,
         }
@@ -466,7 +473,7 @@ class LivePage:
         return self.render_digest
 
     def _note_answer(self, answer: Dict[str, Any], sent: Optional[str]) -> None:
-        """The client's digest bookkeeping after an answer (``11-event-handler.js``)."""
+        """The client's digest bookkeeping after an answer (``11-event-handler.ts``)."""
         whole = isinstance(answer.get("html"), str)
         changed = whole or bool(answer.get("patches"))
         if answer.get("render_digest"):

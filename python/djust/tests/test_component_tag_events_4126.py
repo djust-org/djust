@@ -261,7 +261,7 @@ def test_announcement_bar_draws_no_event_unless_dismissible():
 
 
 def _findings(cls):
-    from djust._template_bindings import django_engine
+    from djust._internal.render.template_bindings import django_engine
     from djust.checks.bindings import scan_owner
 
     report = scan_owner(cls, "view", django_engine(), {})

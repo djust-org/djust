@@ -18,7 +18,7 @@ import pytest
 from django.test import override_settings
 
 from djust import LiveView
-from djust._track_static import MAX_TRACKED_URLS, stale_static_urls
+from djust._internal.render.track_static import MAX_TRACKED_URLS, stale_static_urls
 from djust.testing import with_live_session
 
 _MOD = "djust.tests.test_track_static_stale_2966"
@@ -101,7 +101,7 @@ class TestStaleStaticUrls:
 
     def test_the_current_name_set_is_built_once_per_manifest(self, tmp_path):
         # Review of #3163 (M2): not rebuilt on every reconnecting mount.
-        from djust import _track_static
+        from djust._internal.render import track_static as _track_static
 
         with _manifest_settings(tmp_path, _PATHS):
             manifest = _track_static._manifest()

@@ -1956,7 +1956,7 @@ def check_object_permission_for_event(view_instance: Any, request: Any, handler:
             if reuse(handler, request):
                 return
         except Exception as exc:  # noqa: BLE001 — the hook is app code; a failure means "check in full"
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(
                 logger,
@@ -2103,7 +2103,7 @@ def enforce_object_permission(view_instance: Any, request: Any) -> None:
     except PermissionDenied:
         raise
     except Exception as exc:  # noqa: BLE001 — fail-closed by design
-        from .._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,
@@ -2215,7 +2215,7 @@ def has_async_check_permissions(view_instance: Any) -> bool:
     """
     if not _has_custom_check_permissions(view_instance):
         return False
-    from .._view_hooks import is_async_hook
+    from djust._internal.transport.view_hooks import is_async_hook
 
     return is_async_hook(getattr(view_instance, "check_permissions", None))
 

@@ -140,7 +140,7 @@ class TagHandler:
     #   the tag keeps (#3664). A handler reads the RESOLVED operands, where a
     #   positional value and a keyword are the same text; this is where it can
     #   still tell them apart, e.g. to name each positional operand after a
-    #   parameter (``djust._positional_args``).
+    #   parameter (``djust._internal.render.positional_args``).
 
     #: 0-based arg positions the Rust engine should resolve against the render
     #: context before calling ``render``; the rest arrive as literal tokens.

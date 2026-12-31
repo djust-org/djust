@@ -53,10 +53,67 @@ See ``docs/website/guides/js-commands.md`` for the full reference.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
 from django.utils.safestring import mark_safe
+
+_SAFE_TAG_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+_DISALLOWED_TAGS = frozenset({"script", "style", "iframe", "object", "embed", "link", "meta"})
+_SAFE_ATTR_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_:-]*$")
+_DISALLOWED_ATTRS = frozenset({"style", "srcdoc", "href", "src", "action", "formaction"})
+
+
+def _validate_optimistic_insert_args(
+    *,
+    to: Optional[str],
+    inner: Optional[str],
+    closest: Optional[str],
+    text: Optional[str],
+    template: Optional[str],
+    fields: Optional[Dict[str, str]],
+    from_input: Optional[str],
+    tag: str,
+    class_name: str,
+    attrs: Optional[Dict[str, str]],
+    clear_input: bool,
+) -> Dict[str, Any]:
+    args = _normalise_target(to=to, inner=inner, closest=closest)
+    if template is not None:
+        if not isinstance(template, str) or not template.strip():
+            raise ValueError("template must be a non-empty CSS selector for a <template> element.")
+        args["template"] = template
+    else:
+        tag_lower = str(tag).lower()
+        if not _SAFE_TAG_RE.match(tag_lower) or tag_lower in _DISALLOWED_TAGS:
+            raise ValueError(f"Unsafe or invalid HTML tag for optimistic list item: {tag!r}")
+        args["tag"] = tag_lower
+    if text is not None:
+        args["text"] = str(text)
+    if from_input is not None:
+        args["from_input"] = str(from_input)
+    if fields is not None:
+        if not isinstance(fields, dict) or any(
+            not isinstance(k, str) or not isinstance(v, str) for k, v in fields.items()
+        ):
+            raise ValueError(
+                "fields must be a dict[str, str] mapping field names to selectors or literals."
+            )
+        args["fields"] = dict(fields)
+    if class_name:
+        args["class_name"] = str(class_name)
+    if attrs is not None:
+        clean_attrs: Dict[str, str] = {}
+        for k, v in attrs.items():
+            kl = str(k).lower()
+            if not _SAFE_ATTR_RE.match(str(k)) or kl.startswith("on") or kl in _DISALLOWED_ATTRS:
+                raise ValueError(f"Disallowed attribute on optimistic list item: {k!r}")
+            clean_attrs[str(k)] = str(v)
+        args["attrs"] = clean_attrs
+    if clear_input:
+        args["clear_input"] = True
+    return args
 
 
 def _normalise_target(
@@ -128,6 +185,100 @@ class JSChain:
         if optimistic:
             args["optimistic"] = True
         return self._append("toggle_local", args)
+
+    # ------------------------------------------------------------------
+    # Optimistic list mutations (#4524)
+    # ------------------------------------------------------------------
+
+    def optimistic_append(
+        self,
+        to: Optional[str] = None,
+        *,
+        inner: Optional[str] = None,
+        closest: Optional[str] = None,
+        text: Optional[str] = None,
+        template: Optional[str] = None,
+        fields: Optional[Dict[str, str]] = None,
+        from_input: Optional[str] = None,
+        tag: str = "li",
+        class_name: str = "",
+        attrs: Optional[Dict[str, str]] = None,
+        clear_input: bool = False,
+    ) -> "JSChain":
+        """Optimistically append a pending list item to the target container.
+
+        Must be followed by ``.push(...)`` in the chain. The pending element
+        uses ``textContent`` (never raw HTML injection), reconciles cleanly
+        when the server answers, and rolls back automatically on error, rate
+        limit, timeout, or disconnect (dispatching ``djust:optimistic-rollback``).
+        """
+        args = _validate_optimistic_insert_args(
+            to=to,
+            inner=inner,
+            closest=closest,
+            text=text,
+            template=template,
+            fields=fields,
+            from_input=from_input,
+            tag=tag,
+            class_name=class_name,
+            attrs=attrs,
+            clear_input=clear_input,
+        )
+        return self._append("optimistic_append", args)
+
+    def optimistic_prepend(
+        self,
+        to: Optional[str] = None,
+        *,
+        inner: Optional[str] = None,
+        closest: Optional[str] = None,
+        text: Optional[str] = None,
+        template: Optional[str] = None,
+        fields: Optional[Dict[str, str]] = None,
+        from_input: Optional[str] = None,
+        tag: str = "li",
+        class_name: str = "",
+        attrs: Optional[Dict[str, str]] = None,
+        clear_input: bool = False,
+    ) -> "JSChain":
+        """Optimistically prepend a pending list item to the target container.
+
+        Reconciliation and rollback work identically to :meth:`optimistic_append`.
+        """
+        args = _validate_optimistic_insert_args(
+            to=to,
+            inner=inner,
+            closest=closest,
+            text=text,
+            template=template,
+            fields=fields,
+            from_input=from_input,
+            tag=tag,
+            class_name=class_name,
+            attrs=attrs,
+            clear_input=clear_input,
+        )
+        return self._append("optimistic_prepend", args)
+
+    def optimistic_remove(
+        self,
+        to: Optional[str] = None,
+        *,
+        inner: Optional[str] = None,
+        closest: Optional[str] = None,
+        pending_class: str = "dj-optimistic-pending",
+    ) -> "JSChain":
+        """Optimistically hide/remove the target list item until the chain's ``push()`` settles.
+
+        Keeps DOM child indices intact for VDOM patches while in flight and
+        restores the element automatically on error, rate limit, timeout, or
+        disconnect (dispatching ``djust:optimistic-rollback``).
+        """
+        args = _normalise_target(to=to, inner=inner, closest=closest)
+        if pending_class and pending_class != "dj-optimistic-pending":
+            args["pending_class"] = str(pending_class)
+        return self._append("optimistic_remove", args)
 
     # ------------------------------------------------------------------
     # Visibility
@@ -480,6 +631,15 @@ class _JSFactory:
     def toggle_local(self, key: str, *, optimistic: bool = False) -> JSChain:
         return JSChain().toggle_local(key, optimistic=optimistic)
 
+    def optimistic_append(self, *args: Any, **kwargs: Any) -> JSChain:
+        return JSChain().optimistic_append(*args, **kwargs)
+
+    def optimistic_prepend(self, *args: Any, **kwargs: Any) -> JSChain:
+        return JSChain().optimistic_prepend(*args, **kwargs)
+
+    def optimistic_remove(self, *args: Any, **kwargs: Any) -> JSChain:
+        return JSChain().optimistic_remove(*args, **kwargs)
+
     @property
     def ext(self) -> _JSExt:
         """Start a chain with a custom command: ``JS.ext.scroll_to(to="#top")``."""
@@ -505,6 +665,9 @@ _BUILTIN_OPS = frozenset(
         "push",
         "set_local",
         "toggle_local",
+        "optimistic_append",
+        "optimistic_prepend",
+        "optimistic_remove",
     }
 )
 

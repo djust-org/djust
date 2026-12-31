@@ -56,7 +56,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PKG = "python/djust/"
 TT = PKG + "components/templatetags/"
-DC = TT + "djust_components.py"
+OV = TT + "_overlays.py"
+IN = TT + "_inputs.py"
+LA = TT + "_layout.py"
+DD = TT + "_data_display.py"
+WF = TT + "_workflows.py"
+CO = TT + "_core_helpers.py"
 ADV = TT + "_advanced.py"
 CH = TT + "_charts.py"
 FM = TT + "_forms.py"
@@ -230,12 +235,12 @@ AUDITED: dict[tuple[str, str], Audit] = {
             "ConfirmDialogNode.render",
         ),
     ),
-    (DC, "render_filter_bar"): S(
+    (DD, "render_filter_bar"): S(
         1,
         "bar id, class, event and clear_event, every control's name, label, option value and label, date and search value and placeholder are escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); debounce is int(); `extra_html` is whatever else the template put in the bar, the Rust block handler's already-rendered children (autoescaped by the engine) with the filter comments removed, and empty for the Django tag",
-        (DC, "e_event = attr_text(event)"),
-        (DC, "e_clear = attr_text(clear_event)"),
-        (DC, 'dj-debounce="{int(debounce)}"'),
+        (DD, "e_event = attr_text(event)"),
+        (DD, "e_clear = attr_text(clear_event)"),
+        (DD, 'dj-debounce="{int(debounce)}"'),
         (
             PKG + "components/rust_handlers.py",
             'extra_html=rest if rest.strip() else ""',
@@ -264,85 +269,107 @@ AUDITED: dict[tuple[str, str], Audit] = {
         (ADV, "preview_text = conditional_escape(str(tmpl))"),
         (ADV, "e_v = conditional_escape(v)"),
     ),
-    (DC, "render_modal_description"): S(
+    (OV, "render_modal_description"): S(
         1,
         "`content` is the rendered {% modal_description %} body (nodelist.render / the Rust block handler)",
-        (DC, 'f"{_MODAL_DESCRIPTION_MARKER}{_MODAL_DESCRIPTION_OPEN}{content}</div>"'),
+        (OV, 'f"{_MODAL_DESCRIPTION_MARKER}{_MODAL_DESCRIPTION_OPEN}{content}</div>"'),
         (
-            DC,
+            OV,
             "return render_modal_description(self.nodelist.render(context))",
             "ModalDescriptionNode.render",
         ),
     ),
-    (DC, "otp_input"): S(
+    (IN, "otp_input"): S(
         1,
         "uid is _render_id(...): a constant prefix, a hex digest of the arguments and an integer occurrence suffix; name, label and event escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); digits int() in 1..12",
-        (DC, 'uid = _render_id("otp", name, digits, event, label, disabled)'),
-        (DC, 'return base if n == 1 else f"{base}-{n}"', "_render_id"),
-        (DC, 'return f"{prefix}-{digest[:6]}"', "_stable_id"),
-        (DC, "digits = max(1, min(12, digits))"),
+        (IN, 'uid = _render_id("otp", name, digits, event, label, disabled)'),
+        (CO, 'return base if n == 1 else f"{base}-{n}"', "_render_id"),
+        (CO, 'return f"{prefix}-{digest[:6]}"', "_stable_id"),
+        (IN, "digits = max(1, min(12, digits))"),
     ),
-    (DC, "tag_input"): S(
+    (IN, "combobox"): S(
+        1,
+        "every value is escaped here (attr_text / escape / conditional_escape); the one fragment the "
+        "guard cannot follow into another file is field_aria_attrs, which escapes the ids it joins",
+        (
+            CO,
+            'attrs = f\' aria-describedby="{conditional_escape(" ".join(ids))}"\' if ids else ""',
+            "field_aria_attrs",
+        ),
+        (IN, "aria = field_aria_attrs(str(id or name), error, helper, describedby, invalid)"),
+    ),
+    (OV, "dj_radio_group"): S(
+        1,
+        "every value is escaped here (attr_text / escape / conditional_escape); the one fragment the "
+        "guard cannot follow into another file is field_aria_attrs, which escapes the ids it joins",
+        (
+            CO,
+            'attrs = f\' aria-describedby="{conditional_escape(" ".join(ids))}"\' if ids else ""',
+            "field_aria_attrs",
+        ),
+        (OV, "group_attrs += field_aria_attrs(str(group_id), error, helper, describedby, invalid)"),
+    ),
+    (IN, "tag_input"): S(
         1,
         "uid is _render_id(...): a constant prefix, a hex digest of the arguments and an integer occurrence suffix; name, label, placeholder, event and each tag escaped (attr_text / escape in an attribute, conditional_escape in text: #4009) / attr_text'd",
-        (DC, 'uid = _render_id("ti", name, event, placeholder, label, disabled)'),
-        (DC, 'return base if n == 1 else f"{base}-{n}"', "_render_id"),
-        (DC, 'return f"{prefix}-{digest[:6]}"', "_stable_id"),
+        (IN, 'uid = _render_id("ti", name, event, placeholder, label, disabled)'),
+        (CO, 'return base if n == 1 else f"{base}-{n}"', "_render_id"),
+        (CO, 'return f"{prefix}-{digest[:6]}"', "_stable_id"),
     ),
-    (DC, "render_modal"): S(
+    (OV, "render_modal"): S(
         2,
         "title, close event and ids escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); size from a four-key dict, role from a two-way test, heading level int() in 2..6; `content` is the rendered tag body",
-        (DC, "modal_id = attr_text(raw_id)"),
-        (DC, "if not 2 <= level <= 6:"),
-        (DC, 'content = str(content).replace(_MODAL_DESCRIPTION_MARKER, "")'),
-        (DC, "return render_modal(kw, self.nodelist.render(context))", "ModalNode.render"),
+        (OV, "modal_id = attr_text(raw_id)"),
+        (OV, "if not 2 <= level <= 6:"),
+        (OV, 'content = str(content).replace(_MODAL_DESCRIPTION_MARKER, "")'),
+        (OV, "return render_modal(kw, self.nodelist.render(context))", "ModalNode.render"),
     ),
-    (DC, "TooltipNode.render"): S(
+    (OV, "TooltipNode.render"): S(
         1,
         "text, position and component_id escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); tip_id is the escaped component id or a counter; content is the rendered body",
-        (DC, 'tip_id = f"{attr_text(component_id)}-tip"'),
-        (DC, "_tooltip_id_counter = itertools.count(1)", "<module>"),
+        (OV, 'tip_id = f"{attr_text(component_id)}-tip"'),
+        (OV, "_tooltip_id_counter = itertools.count(1)", "<module>"),
     ),
-    (DC, "code_block"): S(
+    (OV, "code_block"): S(
         1,
         "theme must match [A-Za-z0-9_-]+ and is escaped; language, filename and code escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); the stylesheet tag is asset_tags (format_html); the hljs JSON is escaped into data-hljs",
-        (DC, "safe_theme = theme if _re.match("),
-        (DC, 'data-hljs="{attr_text(hljs_json)}"'),
+        (OV, "safe_theme = theme if _re.match("),
+        (OV, 'data-hljs="{attr_text(hljs_json)}"'),
     ),
-    (DC, "render_popover"): S(
+    (IN, "render_popover"): S(
         1,
         "trigger, placement, title and ids escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); `content` is the rendered tag body",
-        (DC, "e_placement = attr_text(placement)"),
-        (DC, "return render_popover(kw, self.nodelist.render(context))", "PopoverNode.render"),
+        (IN, "e_placement = attr_text(placement)"),
+        (IN, "return render_popover(kw, self.nodelist.render(context))", "PopoverNode.render"),
     ),
-    (DC, "render_collapsible"): S(
+    (IN, "render_collapsible"): S(
         1,
         "trigger, event and ids escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); `content` is the rendered tag body",
         (
-            DC,
+            IN,
             "return render_collapsible(kw, self.nodelist.render(context))",
             "CollapsibleNode.render",
         ),
-        (DC, "f'<span class=\"collapsible-label\">{conditional_escape(trigger)}</span>'"),
+        (IN, "f'<span class=\"collapsible-label\">{conditional_escape(trigger)}</span>'"),
     ),
-    (DC, "render_context_menu"): S(
+    (IN, "render_context_menu"): S(
         1,
         "label and id escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); `content` is the rendered tag body",
         (
-            DC,
+            IN,
             "return render_context_menu(kw, self.nodelist.render(context))",
             "ContextMenuNode.render",
         ),
-        (DC, "f'<div class=\"ctx-trigger\">{conditional_escape(label)}</div>'"),
+        (IN, "f'<div class=\"ctx-trigger\">{conditional_escape(label)}</div>'"),
     ),
-    (DC, "date_picker"): S(
+    (IN, "date_picker"): S(
         1,
         "year and month are ints from calendar_month (int() of each, bounded, else today's; month_name is calendar's, #4134); the selected, range, label, error and event values escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); date_str is built from ints",
-        (DC, "year, month = calendar_month(year, month, today)"),
+        (IN, "year, month = calendar_month(year, month, today)"),
         (PKG + "components/utils.py", "number = int(value)", "calendar_month.whole"),
-        (DC, "e_selected = conditional_escape(selected)"),
+        (IN, "e_selected = conditional_escape(selected)"),
     ),
-    (DC, "rich_select"): S(
+    (LA, "rich_select"): S(
         1,
         "variant names match ^[a-z0-9][a-z0-9-]{0,31}$ (_VARIANT_NAME_RE); ids, names, values, labels, placeholder escaped; aria from field_aria_attrs; option bodies from _rich_select_option_html, which escapes",
         (
@@ -350,28 +377,28 @@ AUDITED: dict[tuple[str, str], Audit] = {
             '_VARIANT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")',
         ),
         (
-            DC,
+            LA,
             "def _rich_select_option_html(opt: Any, is_display: Any = False) -> Any:",
             "_rich_select_option_html",
         ),
-        (DC, 'uid = attr_text(id or f"rs-{name}")'),
+        (LA, 'uid = attr_text(id or f"rs-{name}")'),
     ),
-    (DC, "render_theme_toggle"): S(
+    (LA, "render_theme_toggle"): S(
         1,
         "mode, icon and label come from the constant _THEME_TOGGLE_MODES; current, event, class and id escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); the icons are render_icon output",
-        (DC, "_THEME_TOGGLE_MODES = (", "<module>"),
-        (DC, "e_current = attr_text(current)"),
+        (LA, "_THEME_TOGGLE_MODES = (", "<module>"),
+        (LA, "e_current = attr_text(current)"),
     ),
-    (DC, "render_dropdown_menu"): S(
+    (WF, "render_dropdown_menu"): S(
         1,
         "label, event, class and align escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); items come from render_menu_item (labels escaped, href through url_attr); a block body is the rendered tag body",
-        (DC, "e_label = conditional_escape(str(label))"),
+        (WF, "e_label = conditional_escape(str(label))"),
         (
-            DC,
+            WF,
             "def render_menu_item(item: Any, event_attrs: Any = None) -> str:",
             "render_menu_item",
         ),
-        (DC, 'href="{data_url_attr(item["href"])}"', "render_menu_item"),
+        (WF, 'href="{data_url_attr(item["href"])}"', "render_menu_item"),
     ),
     # --- the Rust-native handlers (#3820): `_safe(...)` is a sink since the wrapper sinks, so
     # these are the handlers whose markup the guard still cannot prove. Every other handler
@@ -462,7 +489,7 @@ AUDITED: dict[tuple[str, str], Audit] = {
         (RH, "cell = row_bodies[i]"),
         (RH, "e_name = attr_text(name)"),
         (RH, "e_class = attr_text(custom_class)"),
-        (DC, "row_bodies.append(self.nodelist.render(context))", "FormArrayNode.render"),
+        (WF, "row_bodies.append(self.nodelist.render(context))", "FormArrayNode.render"),
     ),
     (RH, "NavMenuHandler.render_kwargs"): S(
         1,

@@ -4,7 +4,7 @@
  * djust dj-ids are base62 (`0-9a-zA-Z`) drawn from a monotonic counter, so any
  * render past ~38 nodes emits sibling ids that differ only by case (e.g. `c`
  * and `C`). The client resolves structural ops by
- * `node.querySelector(':scope > [dj-id="C"]')` (12-vdom-patch.js: RemoveChild /
+ * `node.querySelector(':scope > [dj-id="C"]')` (12-vdom-patch.ts: RemoveChild /
  * InsertChild ref / MoveChild, and getNodeByPath Strategy-1).
  *
  * Real browsers match custom-attribute VALUES case-sensitively (per the HTML
@@ -26,6 +26,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import { createHarnessDom } from './_significant_tree.js';
+import { clientModules, readClientSource } from '../../scripts/client-source.mjs';
 
 const CASE_COLLIDING_HTML =
     '<div id="root">' +
@@ -78,9 +79,8 @@ describe('harness dj-id resolution is case-sensitive (real-browser fidelity)', (
         // loudly HERE, prompting the shim to be extended.
         const srcDir = './python/djust/static/djust/src';
         const offenders = [];
-        for (const file of fs.readdirSync(srcDir)) {
-            if (!file.endsWith('.js')) continue;
-            const src = fs.readFileSync(`${srcDir}/${file}`, 'utf-8');
+        for (const file of clientModules(srcDir)) {
+            const src = readClientSource(`${srcDir}/${file}`);
             src.split('\n').forEach((line, i) => {
                 // dj-id VALUE selector reached through a non-querySelector API...
                 if (/\.(querySelectorAll|closest|matches)\([^)]*dj-id="/.test(line)) {

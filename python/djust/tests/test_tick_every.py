@@ -55,7 +55,10 @@ async def test_the_declared_seconds_reach_the_tick_loop_unconverted():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("module, owner", [("websocket", "LiveViewConsumer"), ("runtime", None)])
+@pytest.mark.parametrize(
+    "module, owner",
+    [("websocket", "LiveViewConsumer"), ("_internal.transport.runtime_async", None)],
+)
 async def test_each_tick_loop_sleeps_that_many_seconds(module, owner, monkeypatch):
     import importlib
     import inspect

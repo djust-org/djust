@@ -138,7 +138,7 @@ async def test_deferred_turn_saves_and_signs_declared_state_only(transport, quie
         assert successes, frames
         # Read fresh storage, not the in-memory mounted instance/session cache.
         fresh = await sync_to_async(make_request)(request.session.session_key)
-        from djust._exposure_sessions import server_state_adapter
+        from djust._internal.exposure.sessions import server_state_adapter
 
         stored = await sync_to_async(lambda: server_state_adapter(cls(), fresh).load())()
         assert stored["count"] == 1, frames
@@ -158,7 +158,7 @@ async def test_deferred_explicit_waits_for_storage(monkeypatch, quiet, outcome):
     import asyncio
     import threading
 
-    from djust._exposure_sessions import server_state_adapter
+    from djust._internal.exposure.sessions import server_state_adapter
 
     request = await sync_to_async(make_request)()
     session = await mount_sse(request, DeferredExplicit)

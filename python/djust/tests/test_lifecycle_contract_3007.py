@@ -478,7 +478,7 @@ async def test_a_member_that_is_not_a_hook_is_skipped_with_one_warning_per_class
     """Code that carried these names before the contract keeps working: the
     mount succeeds, the member is not run, and the class is warned about once
     per hook name (value-free), not once per mount."""
-    with caplog.at_level(logging.WARNING, logger="djust._child_lifecycle"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.transport.child_lifecycle"):
         for _ in range(2):
             communicator = await _ws_connect()
             frame = await _ws_mount(communicator, cls)
@@ -505,7 +505,7 @@ async def test_static_and_class_method_hooks_run():
 
 
 async def test_a_view_with_neither_hook_is_not_marked_and_pays_no_thread_hop(monkeypatch):
-    from djust import _child_lifecycle
+    from djust._internal.transport import child_lifecycle as _child_lifecycle
 
     hops = []
     real = _child_lifecycle.sync_to_async
@@ -574,7 +574,7 @@ async def test_disconnect_runs_disconnected_once_on_a_worker_thread():
     assert _order(tag) == ["mount", "handle_params", "connected", "disconnected"]
     assert SEEN[("disconnected", tag)]["on_loop"] is False
     # Exactly once: it cannot be run again for the same view.
-    from djust._child_lifecycle import fire_view_disconnected
+    from djust._internal.transport.child_lifecycle import fire_view_disconnected
 
     await fire_view_disconnected(VIEWS[tag])
     assert _calls("disconnected") == [tag]
@@ -670,7 +670,7 @@ async def test_a_disconnected_that_raises_is_logged_and_the_teardown_goes_on(cap
     await _ws_mount(communicator, Lazy, target_id="lazy-1")
     bad, good = _one(FailsToDisconnect), _one(Lazy)
 
-    with caplog.at_level(logging.WARNING, logger="djust._child_lifecycle"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.transport.child_lifecycle"):
         await communicator.disconnect()
 
     # Both hooks ran, and the views were still released afterwards.

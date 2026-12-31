@@ -10,7 +10,7 @@ const seam = 'window.djust._installPageParameterContracts = _installPageParamete
 if (source.split(seam).length !== 2) throw new Error('Missing page contract test seam');
 
 // The shape the server renders: data-component-id, popover id and manifest key
-// all carry the same tagged id (python/djust/_component_state.py wire_id).
+// all carry the same tagged id (python/djust/_internal/state/component_state.py wire_id).
 const WIRE = 'cmp_' + 'a'.repeat(32) + '.' + '0123456789abcdef'.repeat(2);
 const select = {policy: 'strict', coerce_types: false, parameters: [
     {name: 'value', type: 'str', kind: 'positional_or_keyword', required: true, reduced_checking: false},

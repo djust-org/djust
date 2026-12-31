@@ -268,7 +268,7 @@ def test_validate_field_accepts_the_legacy_field_name_parameter():
 
 
 def test_validate_field_leaves_a_bounds_refusal_in_place():
-    from djust import _form_data_bounds
+    from djust._internal.transport import form_data_bounds as _form_data_bounds
 
     client = _client()
     view = client.view_instance

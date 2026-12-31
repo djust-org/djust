@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 from djust.runtime import ViewRuntime
 from djust.tests.test_parameter_metadata import StrictOwner
 
@@ -70,7 +70,9 @@ async def test_invalid_render_contract_does_not_emit_dom_or_sensitive_error(monk
     def broken(_root):
         raise ValueError("SECRET_DECLARATION")
 
-    monkeypatch.setattr("djust._parameter_metadata.parameter_contract_manifest", broken)
+    monkeypatch.setattr(
+        "djust._internal.transport.parameter_metadata.parameter_contract_manifest", broken
+    )
     await owner._send_render_frame({"type": "patch"})
     transport.send.assert_not_awaited()
     transport.send_error.assert_awaited_once_with(

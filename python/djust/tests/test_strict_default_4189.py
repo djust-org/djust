@@ -16,7 +16,7 @@ from django.urls import path
 from djust import LiveView
 from djust.decorators import event_handler, state
 from djust.testing import open_live_page
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 
 pytestmark = [pytest.mark.django_db(transaction=True)]
 

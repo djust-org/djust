@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import pytest
 
-from djust import _render_caches, template_libraries
+from djust import template_libraries
+from djust._internal.render import render_caches as _render_caches
 from djust._rust import RustLiveView, clear_dj_model_fields_cache, set_dj_model_gate_shared
 
 pytestmark = pytest.mark.django_db

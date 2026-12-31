@@ -761,6 +761,84 @@ def _generic_cell(mp):
     assert b"audited" in response.content
 
 
+@scenario("LiveListView.get_inline_form_class")
+def _generic_inline_form_class(mp):
+    from django.contrib.auth.models import Group
+
+    from djust.generic import LiveListView
+
+    class EditableGroupList(LiveListView):
+        model = Group
+        list_display = ["name"]
+        list_editable = ["name"]
+
+    EditableGroupList.__module__ = MOD
+    row = Group.objects.create(name="inline-form-" + uuid.uuid4().hex[:8])
+    watch(mp, EditableGroupList, "get_inline_form_class", "LiveListView.get_inline_form_class")
+    # start_inline_edit triggers get_inline_form_class inside the render step;
+    # save_inline_edit triggers get_inline_form_class inside the event step.
+    post(EditableGroupList, "start_inline_edit", {"pk": str(row.pk)}, after_get=False)
+    post(
+        EditableGroupList,
+        "save_inline_edit",
+        {"pk": str(row.pk), "name": "inline-saved-" + uuid.uuid4().hex[:8]},
+        after_get=False,
+    )
+
+
+@scenario("LiveListView.save_inline_row")
+def _generic_save_inline_row(mp):
+    from django.contrib.auth.models import Group
+
+    from djust.generic import LiveListView
+
+    class EditableGroupList(LiveListView):
+        model = Group
+        list_display = ["name"]
+        list_editable = ["name"]
+
+    EditableGroupList.__module__ = MOD
+    row = Group.objects.create(name="inline-save-" + uuid.uuid4().hex[:8])
+    watch(mp, EditableGroupList, "save_inline_row", "LiveListView.save_inline_row")
+    post(
+        EditableGroupList,
+        "save_inline_edit",
+        {"pk": str(row.pk), "name": "inline-updated-" + uuid.uuid4().hex[:8]},
+        after_get=False,
+    )
+
+
+@scenario("LiveListView.modal_form_valid")
+def _generic_modal_form_valid(mp):
+    from django.contrib.auth.models import Group
+
+    from djust.generic import LiveListView
+
+    class ModalGroupList(LiveListView):
+        model = Group
+        list_display = ["name"]
+        modal_fields = ["name"]
+
+    ModalGroupList.__module__ = MOD
+    watch(mp, ModalGroupList, "modal_form_valid", "LiveListView.modal_form_valid")
+    with override_settings(LIVEVIEW_ALLOWED_MODULES=[MOD]):
+        request = RequestFactory().post(
+            "/audit/?modal=new",
+            data=json.dumps(
+                {
+                    "event": "submit_modal",
+                    "params": {"name": "modal-created-" + uuid.uuid4().hex[:8]},
+                }
+            ),
+            content_type="application/json",
+            HTTP_X_DJUST_EVENT="submit_modal",
+        )
+        request.user = AnonymousUser()
+        SessionMiddleware(lambda r: None).process_request(request)
+        request.session.save()
+        ModalGroupList.as_view()(request)
+
+
 # --------------------------------------------------------------------------- #
 # get_template (template-time), and the teardown hooks (covered by the lifecycle tests)
 # --------------------------------------------------------------------------- #

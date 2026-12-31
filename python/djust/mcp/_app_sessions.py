@@ -25,7 +25,7 @@ import secrets
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 
-from .._exposure_diagnostics import log_failure
+from djust._internal.exposure.diagnostics import log_failure
 
 logger = logging.getLogger(__name__)
 

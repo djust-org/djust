@@ -13,7 +13,7 @@ import itertools
 from django.contrib.staticfiles.storage import StaticFilesStorage
 from django.test import override_settings
 
-from djust._track_static import stale_static_urls
+from djust._internal.render.track_static import stale_static_urls
 
 VERSION = {"v": "new"}
 

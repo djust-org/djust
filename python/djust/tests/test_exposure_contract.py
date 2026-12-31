@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from djust._exposure import (
+from djust._internal.exposure.core import (
     ExposureContract,
     ExposureError,
     FieldExposure,

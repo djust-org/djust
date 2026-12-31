@@ -69,6 +69,8 @@ async function buildEsbuild(bundle) {
     // Keep Markdown hard-break spaces in escaped strings, not trailing whitespace.
     supported: { "template-literal": false },
     legalComments: "none",
+    // Not the repository's tsconfig.json: esbuild would read its `strict` and add "use strict" here.
+    tsconfigRaw: {},
     banner: { js: `/* djust vendored asset "${bundle.asset}". Third-party licenses: see the adjacent .LICENSE.txt */` },
   });
   const packages = new Map();

@@ -32,7 +32,7 @@ FORBIDDEN = [
 ]
 
 #: All client chunks built by ``scripts/build-client.sh`` (pinned equal to
-#: ``djust._client_chunks.CLIENT_CHUNKS`` by ``test_package_excludes.py``).
+#: ``djust._internal.transport.client_chunks.CLIENT_CHUNKS`` by ``test_package_excludes.py``).
 REQUIRED_CHUNKS = (
     "uploads",
     "virtual-list",

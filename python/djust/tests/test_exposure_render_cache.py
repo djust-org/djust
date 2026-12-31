@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from djust import LiveView
-from djust._exposure import ExposureError
+from djust._internal.exposure.core import ExposureError
 from djust.state_backends.memory import InMemoryStateBackend
 
 

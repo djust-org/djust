@@ -14,7 +14,7 @@ from django.template.backends.base import BaseEngine
 from django.templatetags.static import static
 from django.utils.html import escape
 
-from djust._include_guard import include_guard_scope
+from djust._internal.render.include_guard import include_guard_scope
 from djust._log_utils import sanitize_for_log
 
 from .access import gallery_access

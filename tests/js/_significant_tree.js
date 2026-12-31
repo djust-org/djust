@@ -57,7 +57,7 @@ export function createHarnessDom(initialHtml) {
  * djust dj-ids are base62 (`0-9a-zA-Z`) from a monotonic counter, so any render
  * past ~38 nodes emits sibling ids that differ only by case (`c` vs `C`). The
  * client resolves structural ops with `node.querySelector(':scope >
- * [dj-id="C"]')` (12-vdom-patch.js). Real browsers match custom-attribute VALUES
+ * [dj-id="C"]')` (12-vdom-patch.ts). Real browsers match custom-attribute VALUES
  * case-sensitively (`dj-id` is not in the HTML spec's ASCII-case-insensitive
  * attribute set), so `[dj-id="C"]` never matches `dj-id="c"`. jsdom's selector
  * engine (nwsapi) matches them case-INSENSITIVELY, so without this shim the

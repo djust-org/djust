@@ -233,7 +233,7 @@ class, and leaves the event budget in force.
 
 **At run time.** The same declaration is measured while the app runs. With `DEBUG` on (or
 under pytest), a view that declares a `query_budget` has the queries of each phase counted
-and a phase over its number is logged as a warning on the `djust._query_budget` logger:
+and a phase over its number is logged as a warning on the `djust._internal.transport.query_budget` logger:
 
 ```text
 SearchView: event export ran 24 queries, over its query_budget of 20

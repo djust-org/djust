@@ -16,7 +16,7 @@ already warmed its HTTP cache, and the navigation feels instant.
 
 This layers on top of the existing service-worker-mediated prefetch
 shipped with the PWA/service-worker module. The SW path (also in
-`static/djust/src/22-prefetch.js`) fires `PREFETCH` messages for *every*
+`static/djust/src/22-prefetch.ts`) fires `PREFETCH` messages for *every*
 same-origin link the pointer enters and caches via the service worker.
 The new intent path is smaller, SW-independent, and opt-in per link —
 use it on the handful of links that dominate your in-app navigation.
@@ -123,7 +123,7 @@ work.
   more).
 - **Don't put it on state-changing links.** `dj-prefetch` is for
   author-controlled navigation links only. See the module header in
-  `python/djust/static/djust/src/22-prefetch.js` for the full safety
+  `python/djust/static/djust/src/22-prefetch.ts` for the full safety
   contract.
 
 ---

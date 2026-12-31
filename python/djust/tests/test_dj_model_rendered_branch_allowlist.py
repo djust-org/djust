@@ -272,7 +272,7 @@ class TestEmbeddedChildRender:
 
 class TestTextNodeRecorder:
     def test_scan_matches_the_template_walker(self):
-        from djust._dj_model_bindings import scan_dj_model_bindings
+        from djust._internal.render.dj_model_bindings import scan_dj_model_bindings
 
         assert scan_dj_model_bindings('<input dj-model="a"><i data-dj-model="b">') == ["a"]
         assert scan_dj_model_bindings("<input dj-model='a' x dj-model=\"\">") == ["a"]
@@ -281,7 +281,7 @@ class TestTextNodeRecorder:
     def test_records_only_the_text_that_rendered(self):
         from django.template import Context, Template
 
-        from djust._dj_model_bindings import record_bindings
+        from djust._internal.render.dj_model_bindings import record_bindings
 
         tpl = Template('<input dj-model="a">{% if f %}<input dj-model="b">{% endif %}{{ v|safe }}')
         with record_bindings() as fields:
@@ -537,7 +537,7 @@ class TestDjangoEngineCustomNodes:
     def test_custom_node_that_discards_its_body(self):
         from django.template import Context
 
-        from djust._dj_model_bindings import record_bindings
+        from djust._internal.render.dj_model_bindings import record_bindings
 
         tpl = self._engine().from_string(
             '{% load gate %}<input dj-model="search">'
@@ -551,7 +551,7 @@ class TestDjangoEngineCustomNodes:
     def test_inclusion_tag_template_is_not_recorded(self):
         from django.template import Context
 
-        from djust._dj_model_bindings import record_bindings
+        from djust._internal.render.dj_model_bindings import record_bindings
 
         tpl = self._engine().from_string(
             '{% load gate %}<input dj-model="search">{% gate_inclusion %}'

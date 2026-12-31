@@ -140,11 +140,11 @@ describe('check-cross-iife-refs #1706 — bare cross-IIFE reference guard', () =
             '00-open.js':
                 'window.djust = window.djust || {};\n' +
                 'if (window._djustClientLoaded) {\n} else {\n',
-            '12-vdom-patch.js':
+            '12-vdom-patch.ts':
                 'async function applyPatches(p, r) { return [p, r]; }\n' +
                 'window.djust.applyPatches = applyPatches;\n',
             '21-close.js': '}\n',
-            '45-child-view.js':
+            '45-child-view.ts':
                 '(function () {\n' +
                 '    const djust = window.djust;\n' +
                 '    if (typeof applyPatches === "function" && !djust._applyPatches) {\n' +
@@ -156,7 +156,7 @@ describe('check-cross-iife-refs #1706 — bare cross-IIFE reference guard', () =
         const res = runCheck({ srcDir: src });
         expect(res.code).toBe(1);
         expect(res.stderr).toMatch(/BARE-CROSS-IIFE-REF: applyPatches/);
-        expect(res.stderr).toMatch(/45-child-view\.js/);
+        expect(res.stderr).toMatch(/45-child-view\.ts/);
         expect(res.stderr).toMatch(/published via globalThis\.djust\.applyPatches/);
     });
 
@@ -293,7 +293,7 @@ describe('check-cross-iife-refs #1706 — bare cross-IIFE reference guard', () =
     });
 
     it('does NOT flag a bare ref to a PROGRAM-SCOPE top-level function (maybeDeferRemoval shape)', () => {
-        // `42-dj-remove.js` declares `maybeDeferRemoval` at PROGRAM scope
+        // `42-dj-remove.ts` declares `maybeDeferRemoval` at PROGRAM scope
         // (NOT inside an IIFE) and publishes it. A program-scope function
         // declaration is a true global — visible from every sibling module,
         // even minified. A bare reference to it is NOT a bug and must not be

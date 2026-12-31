@@ -32,7 +32,7 @@ from django.utils.functional import Promise
 from django.utils.html import conditional_escape
 from django.utils.safestring import SafeData, mark_safe
 
-from .._exposure_diagnostics import log_failure
+from djust._internal.exposure.diagnostics import log_failure
 
 logger = logging.getLogger(__name__)
 

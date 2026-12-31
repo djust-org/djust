@@ -3243,7 +3243,7 @@ def register_with_rust_engine() -> None:
         unregister_raw_block_tag_handler,
         unregister_tag_handler,
     )
-    from djust._positional_args import with_argument_contract
+    from djust._internal.render.positional_args import with_argument_contract
 
     from .templatetags.djust_components import register as library
 

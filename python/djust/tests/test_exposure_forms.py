@@ -31,9 +31,9 @@ from django.test import RequestFactory, override_settings
 from django.urls import path
 
 from djust import LiveView
-from djust._exposure import ExposureConfigurationError, ExposureContract
-from djust._exposure_sessions import server_state_adapter
-from djust._exposure_snapshots import snapshot_codec
+from djust._internal.exposure.core import ExposureConfigurationError, ExposureContract
+from djust._internal.exposure.sessions import server_state_adapter
+from djust._internal.exposure.snapshots import snapshot_codec
 from djust.decorators import event_handler, state
 from djust.forms import FormMixin, ModelFormMixin, persisted_form_input
 from djust.runtime import ViewRuntime

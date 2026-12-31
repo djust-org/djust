@@ -42,7 +42,7 @@ from .test_exposure_sse_resilience_3200 import _fresh_key, _request
 def _session_read_every_event(monkeypatch):
     """Revocation reaches the very next event here: the socket's session is
     read on every event (``session_recheck_interval`` 0, #4399)."""
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
 
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -533,9 +533,9 @@ async def test_a_close_that_races_a_join_leaves_what_the_join_added():
 async def test_a_db_notify_that_finds_the_sse_view_busy_is_dropped(monkeypatch):
     """Best-effort, as on the WebSocket (#813): once its bounded wait for the
     lock is over (0 here), it is dropped, not queued behind the turn."""
-    from djust import websocket
 
-    monkeypatch.setattr(websocket, "_SERVER_TURN_LOCK_WAIT_S", 0)
+    for module in ("djust._internal.transport.ws_push", "djust.websocket"):
+        monkeypatch.setattr(f"{module}._SERVER_TURN_LOCK_WAIT_S", 0)
     session, _key = await _sse("NotifyPage", "/notify/")
     view = session.view_instance
     await session._render_lock.acquire()
@@ -732,7 +732,7 @@ MEMBERS = []
 @pytest.fixture
 def members(monkeypatch):
     """Every SSE channel member created during the test, in order."""
-    from djust import _sse_channels
+    from djust._internal.transport import sse_channels as _sse_channels
 
     real_init = _sse_channels.SSEChannelMember.__init__
 
@@ -951,9 +951,9 @@ async def test_a_db_notify_waits_for_a_held_lock_and_then_runs(monkeypatch):
     """As the WebSocket's NOTIFY turn: it waits (bounded; long here, so the
     test does not depend on the bound) for a held lock, and pushes queued
     meanwhile do not make it drop."""
-    from djust import websocket
 
-    monkeypatch.setattr(websocket, "_SERVER_TURN_LOCK_WAIT_S", 60)
+    for module in ("djust._internal.transport.ws_push", "djust.websocket"):
+        monkeypatch.setattr(f"{module}._SERVER_TURN_LOCK_WAIT_S", 60)
     session, _key = await _sse("NotifyPage", "/notify/")
     view = session.view_instance
     lock = session._render_lock

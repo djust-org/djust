@@ -15,7 +15,11 @@ import pytest
 from asgiref.sync import async_to_sync, sync_to_async
 
 from djust import LiveView
-from djust._parameter_contract import ContractError, ParameterContract, ParameterError
+from djust._internal.transport.parameter_contract import (
+    ContractError,
+    ParameterContract,
+    ParameterError,
+)
 from djust.decorators import event_handler, server_function
 from djust.validation import get_strict_handler_contract
 

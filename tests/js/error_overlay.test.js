@@ -2,7 +2,7 @@
  * Tests for the dev-mode error overlay (v0.5.1 P2).
  *
  * The overlay is driven by the `djust:error` CustomEvent that
- * 03-websocket.js / 03b-sse.js dispatch when the server sends
+ * 03-websocket.ts / 03b-sse.ts dispatch when the server sends
  * `type: "error"`. The overlay only renders when `window.DEBUG_MODE`
  * is true.
  */

@@ -73,7 +73,7 @@ def test_every_settled_type_is_one_the_long_way_returns_unchanged(monkeypatch):
         form["pin"],
     ]
     assert {type(value) for value in samples} == S._WALK_SETTLED
-    monkeypatch.setattr(S, "_WALK_SETTLED", frozenset())
+    monkeypatch.setattr("djust._internal.state.sidecar._WALK_SETTLED", frozenset())
     for value in samples:
         assert S._protect_sidecar_walk(value) is value, type(value)
 
@@ -81,7 +81,8 @@ def test_every_settled_type_is_one_the_long_way_returns_unchanged(monkeypatch):
 @pytest.mark.parametrize("value", ["text", 1, b"raw", S.date(2026, 1, 2), S.Decimal("1.5"), [1]])
 def test_the_floor_is_still_asked_about_plain_data(monkeypatch, value):
     asked = []
-    monkeypatch.setattr(S, "_protect_sidecar_value", lambda v: asked.append(v) or v)
+    for module in ("djust._internal.state.sidecar", "djust.serialization"):
+        monkeypatch.setattr(f"{module}._protect_sidecar_value", lambda v: asked.append(v) or v)
     assert S._protect_sidecar_walk(value) is value
     assert asked == [value]
 

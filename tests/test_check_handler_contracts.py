@@ -274,9 +274,11 @@ class TestKwGetDefaultsAndDescriptorMeta:
         finally:
             sys.path.pop(0)
         root = _SELF.parents[1]
-        defaults = mod.extract_event_defaults(
-            root / "python/djust/components/templatetags/djust_components.py"
-        )
+        defaults: dict = {}
+        for part in ("_overlays", "_inputs", "_layout", "_data_display", "_workflows"):
+            path = root / f"python/djust/components/templatetags/{part}.py"
+            for name, sites in mod.extract_event_defaults(path).items():
+                defaults.setdefault(name, []).extend(sites)
         # #4331: the native handlers hold the defaults of the tags they now render alone.
         for name, sites in mod.extract_event_defaults(
             root / "python/djust/components/rust_handlers.py"
@@ -319,9 +321,11 @@ class TestUiStateEvents4126:
     def _scan(self):
         mod = _load_linter()
         root = _SELF.parents[1]
-        defaults = mod.extract_event_defaults(
-            root / "python/djust/components/templatetags/djust_components.py"
-        )
+        defaults: dict = {}
+        for part in ("_overlays", "_inputs", "_layout", "_data_display", "_workflows"):
+            path = root / f"python/djust/components/templatetags/{part}.py"
+            for name, sites in mod.extract_event_defaults(path).items():
+                defaults.setdefault(name, []).extend(sites)
         # #4331: the native handlers hold the defaults of the tags they now render alone.
         for name, sites in mod.extract_event_defaults(
             root / "python/djust/components/rust_handlers.py"

@@ -19,7 +19,11 @@ import pytest
 from django.test import RequestFactory, override_settings
 
 import djust
-from djust._client_chunks import CLIENT_CHUNKS, chunks_for_first_render, chunks_in_markup
+from djust._internal.transport.client_chunks import (
+    CLIENT_CHUNKS,
+    chunks_for_first_render,
+    chunks_in_markup,
+)
 from djust.config import config
 from djust.mixins.post_processing import PostProcessingMixin, _mask_document_text
 
@@ -147,7 +151,7 @@ def test_attribute_names_match_in_any_case():
     ],
 )
 def test_a_featureless_page_skips_the_tag_scan(monkeypatch, page):
-    import djust._client_chunks as cc
+    import djust._internal.transport.client_chunks as cc
 
     class _NoScan:
         def finditer(self, *_a: Any) -> Any:
@@ -253,15 +257,15 @@ def test_page_triggers_and_order():
 
 def test_python_markers_cover_every_loader_trigger():
     """Every chunk the loader can need from the page has a server-side rule, or is browser/runtime-only."""
-    loader = (ROOT / "python/djust/static/djust/src/13c-chunk-loader.js").read_text()
-    sel = loader[loader.index("const _DJUST_CHUNK_SELECTORS = {") :]
+    loader = (ROOT / "python/djust/static/djust/src/13c-chunk-loader.ts").read_text()
+    sel = loader[loader.index("const _DJUST_CHUNK_SELECTORS: Params = {") :]
     sel = sel[: sel.index("\n};")]
-    page = loader[loader.index("const _DJUST_CHUNK_PAGE_TRIGGERS = {") :]
+    page = loader[loader.index("const _DJUST_CHUNK_PAGE_TRIGGERS: Params = {") :]
     page = page[: page.index("\n};")]
     runtime_only = {"server-functions", "dj-layout"}  # loaded on API call or server frame
     names = set(re.findall(r"^    '([\w-]+)':", sel + "\n" + page, re.MULTILINE))
     assert names | runtime_only == set(CLIENT_CHUNKS)
-    from djust._client_chunks import _MARKERS
+    from djust._internal.transport.client_chunks import _MARKERS
 
     browser_only = {"service-worker"}  # a worker's control of the page
     page_level = {"error-overlay", "dj-style", "colocated-hooks"}  # settings or raw <script> scan

@@ -1,10 +1,10 @@
 import { readScript } from './coverage-support/instrument.js';
 /**
  * Tests for the shared client-side navigation scheme/origin guard
- * (src/02b-safe-nav.js) and its application at every location.href sink:
- *   - the `navigate` effect of the render frame both transports share (src/02c-frame-dispatch.js)
- *   - WS  `nav.to` mount_batch fallback (src/03-websocket.js)
- *   - handleLivePatch  cross-origin fallback (src/18-navigation.js)
+ * (src/02b-safe-nav.ts) and its application at every location.href sink:
+ *   - the `navigate` effect of the render frame both transports share (src/02c-frame-dispatch.ts)
+ *   - WS  `nav.to` mount_batch fallback (src/03-websocket.ts)
+ *   - handleLivePatch  cross-origin fallback (src/18-navigation.ts)
  *   - handleLiveRedirect cross-origin + unresolved-view fallbacks
  *
  * Security finding #16 (CWE-601 open-redirect + CWE-79 javascript:/data:
@@ -21,19 +21,20 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(__dirname, '../../python/djust/static/djust/src');
 
-const safeNavSrc = readScript(resolve(SRC, '02b-safe-nav.js'));
-const navSrc = readScript(resolve(SRC, '18-navigation.js'));
-const sseSrc = readScript(resolve(SRC, '03b-sse.js'));
-const frameDispatchSrc = readScript(resolve(SRC, '02c-frame-dispatch.js'));
-// The page-mount hold both transports share (#4434): 03b-sse.js mixes in the
-// one defined in 03-websocket.js, so an isolated SSE scope needs it too. The
+const safeNavSrc = readScript(resolve(SRC, '02b-safe-nav.ts'));
+const navSrc = readScript(resolve(SRC, '18-navigation.ts'));
+const sseSrc = readScript(resolve(SRC, '03b-sse.ts'));
+const frameDispatchSrc = readScript(resolve(SRC, '02c-frame-dispatch.ts'));
+// The page-mount hold both transports share (#4434): 03b-sse.ts mixes in the
+// one defined in 03-websocket.ts, so an isolated SSE scope needs it too. The
 // fragment is cut from the RAW file: under coverage readScript returns
 // instrumented code, where these text markers no longer exist (#4416).
-const wsSrc = readFileSync(resolve(SRC, '03-websocket.js'), 'utf8');
+const wsSrc = readClientSource(resolve(SRC, '03-websocket.ts'));
 const pageMountHoldSrc = wsSrc.slice(
     wsSrc.indexOf('const PAGE_MOUNT_HOLD_MS'), wsSrc.indexOf('\n};\n', wsSrc.indexOf('const _pageMountHold')) + 4,
 );
@@ -179,7 +180,7 @@ describe('safeNavigationTarget', () => {
 });
 
 // ===========================================================================
-// 2. SSE `navigate` sink (src/03b-sse.js)
+// 2. SSE `navigate` sink (src/03b-sse.ts)
 // ===========================================================================
 describe('SSE navigate handler — scheme guard (finding #16)', () => {
     function makeSse() {
@@ -205,11 +206,10 @@ describe('SSE navigate handler — scheme guard (finding #16)', () => {
             URL,
             EventSource: EventSourceStub,
             clientVdomVersion: 0,
-            setCacheConfig: () => {},
             _stampDjIds: () => {},
             bindLiveViewEvents: () => {},
             handleServerResponse: () => {},
-            // Sibling from 02-response-handler.js. This harness runs each
+            // Sibling from 02-response-handler.ts. This harness runs each
             // module in an isolated scope, so a new cross-module free variable
             // must be provided here or the call throws ReferenceError — which
             // is exactly how this file caught the #2829 strip (#2836 review).
@@ -222,7 +222,7 @@ describe('SSE navigate handler — scheme guard (finding #16)', () => {
             storeSignedSnapshot: () => {},
             globalLoadingManager: { stopLoading: () => {} },
             dispatchPushEventToHooks: () => {},
-            // The request registry (04-cache.js): a navigate effect answers none.
+            // The request registry (04-cache.ts): a navigate effect answers none.
             acknowledgeEventRequest: () => null,
             hasPendingEventRequests: () => false,
             _tickBuffer: [],
@@ -278,7 +278,7 @@ describe('SSE navigate handler — scheme guard (finding #16)', () => {
 });
 
 // ===========================================================================
-// 3. Navigation sinks (src/18-navigation.js) — handleLivePatch / handleLiveRedirect
+// 3. Navigation sinks (src/18-navigation.ts) — handleLivePatch / handleLiveRedirect
 // ===========================================================================
 describe('18-navigation handleLivePatch / handleLiveRedirect — scheme guard', () => {
     function makeNav() {
@@ -301,7 +301,7 @@ describe('18-navigation handleLivePatch / handleLiveRedirect — scheme guard', 
             set(v) { hrefAssigned = v; },
         });
 
-        // Minimal document stub: only the load-time surface 18-navigation.js
+        // Minimal document stub: only the load-time surface 18-navigation.ts
         // touches (delegated change-listener install + auto-navigate probe).
         const document = {
             readyState: 'complete',
@@ -381,8 +381,8 @@ describe('18-navigation handleLivePatch / handleLiveRedirect — scheme guard', 
 // ===========================================================================
 describe('WS and SSE navigate route through the same helper (#1646)', () => {
     it('both transports reject a javascript: target via window.djust.safeNavigationTarget', () => {
-        // The WS mount_batch fallback (03-websocket.js) and the `navigate`
-        // frame both transports share (02c-frame-dispatch.js) call
+        // The WS mount_batch fallback (03-websocket.ts) and the `navigate`
+        // frame both transports share (02c-frame-dispatch.ts) call
         // window.djust.safeNavigationTarget(...). Grep-pin the shared call
         // sites so a future edit that re-inlines a divergent guard fails.
         expect(wsSrc).toContain('window.djust.safeNavigationTarget(nav.to)');

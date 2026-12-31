@@ -20,18 +20,18 @@ from typing import (
 from django.utils.datastructures import MultiValueDict
 from django.utils.safestring import SafeData
 
-from .._held_rows import recorded_render
+from djust._internal.state.held_rows import recorded_render
 from .._rust import RustLiveView
 from .._mapping import mapping_values
-from .._plain_columns import column_rows, plain_column_loops
-from .._exposure_providers import (
+from djust._internal.render.plain_columns import column_rows, plain_column_loops
+from djust._internal.exposure.providers import (
     RUST_RENDER_PROVIDER,
     ExplicitRenderContext,
     registered_components,
     require_no_provider_keys,
 )
-from .._accumulating_containers import view_accumulating_container_ids
-from .. import _shared_render
+from djust._internal.state.accumulating_containers import view_accumulating_container_ids
+from djust._internal.render import shared_render as _shared_render
 from ..decorators import push_handler
 from ..change_detection import (
     ChangedKeys,
@@ -41,6 +41,7 @@ from ..change_detection import (
     fingerprints_by_content,
     native_digest,
     retained_fingerprint,
+    structural_digest,
     warn_fingerprint_truncated,
 )
 from ..serialization import holds_form, normalize_django_value
@@ -49,7 +50,7 @@ from ..template_filters import _ensure_custom_filters_bridged
 from ..utils import get_template_dirs
 from ..render_env import apply_render_env
 from ..request_scoped import is_request_scoped_data
-from .. import _per_turn
+from djust._internal.state import per_turn as _per_turn
 from .context import PROCESSOR_RECORD_ATTR, PROCESSOR_REPLAY_ATTR, _keeps_out_of_state
 from .context import _holds_db_value, _state_model_values
 from .context import _request_scoped_keys as request_scoped_keys
@@ -306,7 +307,7 @@ def _render_handles(
 
     Rows the ``view``'s template reads only plain columns off are bound as those
     columns, read through the same floor once, instead of as one proxy per row
-    (:mod:`djust._plain_columns`).
+    (:mod:`djust._internal.render.plain_columns`).
     """
     if not raw:
         return {}
@@ -621,6 +622,60 @@ def _plain_by_snapshot(walks: Optional[Dict[int, SnapshotEntry]], key: str, valu
 
 #: A list shorter than this is sent whole: the delta saves nothing there.
 _ITEM_DELTA_MIN_LEN = 16
+
+
+def _list_structural_delta(
+    key: str, value: Any, post: Any, pre: Any, previous: Any
+) -> Optional[Tuple[str, Any]]:
+    """Classify a single-slice insert/remove or rich-row replace delta for *value* (#4528).
+
+    Returns ``("replace", (indices, rows))``, ``("ops", rust_ops)`` for
+    ``RustLiveView.apply_list_deltas``, or ``None`` to send the list whole.
+    """
+    if (
+        post is None
+        or pre is None
+        or post[0] is not value
+        or pre[0] is not value
+        or not (post[2] and pre[2])
+    ):
+        return None
+    post_rows, pre_rows = post[4], pre[4]
+    if post[3] is None or pre[3] is None or post_rows is None or pre_rows is None:
+        return None
+    if len(post_rows) != 16 * len(value) or previous != pre[3]:
+        return None
+    if max(len(value), len(pre_rows) // 16) < _ITEM_DELTA_MIN_LEN:
+        return None
+    from .._rust import digest_rows_diff
+
+    diff = digest_rows_diff(pre_rows, post_rows)
+    if diff is None:
+        return None
+    kind, idx, count, indices = diff
+    if kind == "replace":
+        if not indices or 4 * len(indices) > len(value):
+            return None
+        rows: List[Any] = []
+        for i in indices:
+            converted = convert_for_render(value[i], "%s.%d" % (key, i))
+            if converted is None or converted[0]:
+                return None
+            rows.append(converted[1])
+        return "replace", (indices, rows)
+    if kind == "insert":
+        rust_ops: List[Tuple[Any, ...]] = []
+        for offset in range(count):
+            pos = idx + offset
+            converted = convert_for_render(value[pos], "%s.%d" % (key, pos))
+            if converted is None or converted[0]:
+                return None
+            rust_ops.append(("insert", pos, converted[1]))
+        return "ops", rust_ops
+    if kind == "remove":
+        # Remove `count` consecutive items starting at `idx` (each removes at `idx`).
+        return "ops", [("remove", idx) for _ in range(count)]
+    return None
 
 
 def _list_item_delta(
@@ -1070,7 +1125,7 @@ class RustBridgeMixin:
     def _initialize_rust_view(self, request: Any = None) -> None:
         """Initialize the Rust LiveView backend"""
 
-        from .._exposure import ExposureError
+        from djust._internal.exposure.core import ExposureError
 
         try:
             policy = getattr(self, "exposure_policy", None)
@@ -1256,15 +1311,15 @@ class RustBridgeMixin:
             def order_shipped(self, **payload):
                 self.rows_changed(Order)   # another process wrote the orders
         """
-        from .._held_rows import mark_tree, named_tables
+        from djust._internal.state.held_rows import mark_tree, named_tables
 
         mark_tree(self, named_tables(tables))
 
     @push_handler
     def _on_live_change(self, tables: Any = None, **_kwargs: Any) -> None:
-        """A table this ``live_queries`` view reads was written (:mod:`djust._live_queries`)."""
-        from .._live_queries import live_nodes
-        from .._view_hooks import call_hook_sync
+        """A table this ``live_queries`` view reads was written (:mod:`djust._internal.state.live_queries`)."""
+        from djust._internal.state.live_queries import live_nodes
+        from djust._internal.transport.view_hooks import call_hook_sync
 
         self.rows_changed(*(tables or ()))
         for view in live_nodes(self):
@@ -1411,7 +1466,7 @@ class RustBridgeMixin:
                 except Exception as exc:  # noqa: BLE001 - the normalize pass serializes it
                     if "djust:recursive-partial" in template_content:
                         raise
-                    from .._exposure_diagnostics import log_failure_for
+                    from djust._internal.exposure.diagnostics import log_failure_for
 
                     log_failure_for(
                         logger,
@@ -1435,7 +1490,7 @@ class RustBridgeMixin:
         except Exception as exc:  # noqa: BLE001 - the normalize pass serializes what is left
             if template_content and "djust:recursive-partial" in template_content:
                 raise
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             # Value-free on an explicit owner: the exception text can carry row data.
             log_failure_for(
@@ -1874,6 +1929,15 @@ class RustBridgeMixin:
                             if converted_walk is not None:
                                 converted_by_fp[key] = converted_walk
                         return fp
+                    struct = structural_digest(value)
+                    if struct is not None:
+                        fp = struct[0]
+                        new_fps[key] = fp
+                        if convert:
+                            converted_walk = convert_for_render(value, key)
+                            if converted_walk is not None:
+                                converted_by_fp[key] = converted_walk
+                        return fp
                     if convert:
                         fp, truncated, converted = fingerprint_and_convert(value, key)
                         if converted is not None:
@@ -2135,20 +2199,33 @@ class RustBridgeMixin:
                 and hasattr(self._rust_view, "update_state_items")
             ):
                 pre_walks = getattr(turn_changed_keys, "pre_fingerprints", None) or {}
+                can_apply_ops = hasattr(self._rust_view, "apply_list_deltas")
                 for key, value in context.items():
                     if type(value) is not list or key in _request_scoped_keys:
                         continue
-                    delta = _list_item_delta(
-                        key,
-                        value,
-                        _snapshot_walk(key, value),
-                        pre_walks.get(id(value)),
-                        prev_fps.get(key, _MISSING),
-                    )
+                    post_entry = _snapshot_walk(key, value)
+                    pre_entry = pre_walks.get(id(value))
+                    prev_key_fp = prev_fps.get(key, _MISSING)
+                    delta = _list_item_delta(key, value, post_entry, pre_entry, prev_key_fp)
                     if delta is not None and self._rust_view.update_state_items(
                         key, delta[0], delta[1]
                     ):
                         item_deltas[key] = delta
+                        continue
+                    if can_apply_ops:
+                        sdelta = _list_structural_delta(
+                            key, value, post_entry, pre_entry, prev_key_fp
+                        )
+                        if sdelta is not None:
+                            skind, spayload = sdelta
+                            if skind == "replace" and self._rust_view.update_state_items(
+                                key, spayload[0], spayload[1]
+                            ):
+                                item_deltas[key] = spayload
+                            elif skind == "ops" and self._rust_view.apply_list_deltas(
+                                key, spayload
+                            ):
+                                item_deltas[key] = ([], [])
 
             # A key already known to be sent (first render, a new key, a
             # changed name, ...) has not been fingerprinted yet: take the

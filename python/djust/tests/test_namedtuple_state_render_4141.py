@@ -25,7 +25,8 @@ from django.template import Context, Engine
 from django.test import RequestFactory
 
 import djust.components
-from djust import LiveView, _automatic_state, event_handler
+from djust import LiveView, event_handler
+from djust._internal.state import automatic_state as _automatic_state
 from djust.serialization import normalize_django_value
 from djust.tests import _per_turn_harness as harness
 

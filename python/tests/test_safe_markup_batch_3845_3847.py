@@ -135,7 +135,7 @@ class TestTheAuditEntriesAreGone:
     def test_the_four_functions_have_no_audit_entry(self):
         gone = {
             (audit.ADV, "OrgChartNode.render"),
-            (audit.DC, "FeedbackWidgetNode.render"),
+            (audit.DD, "FeedbackWidgetNode.render"),
             (audit.DT, "FileTreeNode.render"),
             (audit.RH, "ProgressHandler.render"),
         }
