@@ -55,7 +55,7 @@ from ._exposure import RESERVED_STATE_NAMES, ProviderContract
 from .change_detection import deep_digest, fingerprints_by_content, object_leaf
 from .turns import Turn, current_turn
 
-__all__ = ["BoundIsland", "Island", "island"]
+__all__ = ["BoundIsland", "Island", "has_streaming_islands", "island"]
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +90,8 @@ def island(
     poll: Union[int, float, None] = None,
     depends_on: Iterable[str] = (),
     shared: bool = False,
+    stream: bool = False,
+    stream_timeout: float = 5.0,
 ) -> Callable[[Callable[..., Any]], "Island"]:
     """Declare a method of a LiveView as an island of its page.
 
@@ -113,21 +115,39 @@ def island(
             (``{{ user }}``). Renders for each viewer when the island reads
             private request state (user, session, cookies, headers) or emits a
             CSRF token.
+        stream: Load it while the page is being sent, and send it at the end of
+            the same response (:mod:`djust._island_stream`). Needs ``lazy=True``.
+        stream_timeout: Seconds the response is held open for this island. One
+            that takes longer loads over the connection, as any lazy one does.
     """
     if not isinstance(template_name, str) or not template_name:
         raise TypeError("@island needs the name of the island's template: @island('app/_box.html')")
     if placeholder is not None and not lazy:
         raise TypeError("@island(placeholder=...) needs lazy=True")
+    if stream and not lazy:
+        raise TypeError("@island(stream=True) needs lazy=True")
     if poll is not None and (isinstance(poll, bool) or not poll > 0):
         raise ValueError("@island(poll=...) takes a number of seconds above zero")
     if not isinstance(shared, bool):
         raise TypeError("@island(shared=...) takes a bool")
+    if isinstance(stream_timeout, bool) or not stream_timeout > 0:
+        raise ValueError("@island(stream_timeout=...) takes a number of seconds above zero")
     if isinstance(depends_on, str):
         depends_on = (depends_on,)
     names = frozenset(depends_on)
 
     def declare(loader: Callable[..., Any]) -> "Island":
-        return Island(loader, template_name, lazy, placeholder, poll, names, shared)
+        return Island(
+            loader,
+            template_name,
+            lazy,
+            placeholder,
+            poll,
+            names,
+            shared,
+            stream=stream,
+            stream_timeout=float(stream_timeout),
+        )
 
     return declare
 
@@ -144,6 +164,9 @@ class Island:
         poll: Union[int, float, None],
         depends_on: FrozenSet[str],
         shared: bool = False,
+        *,
+        stream: bool = False,
+        stream_timeout: float = 5.0,
     ) -> None:
         from ._view_hooks import is_async_hook
 
@@ -158,6 +181,8 @@ class Island:
         self.poll = poll
         self.depends_on = depends_on
         self.shared = shared
+        self.stream = stream
+        self.stream_timeout = stream_timeout
         _templates.update(t.partition("#")[0] for t in (template_name, placeholder) if t)
         self.name = loader.__name__
         self._read_names: "weakref.WeakKeyDictionary[type, FrozenSet[str]]" = (
@@ -432,7 +457,25 @@ class BoundIsland:
 
     # -- markup -------------------------------------------------------------
 
+    def _is_streaming_initial_get(self) -> bool:
+        """Whether the page being rendered sends this island after itself."""
+        return (
+            self.declaration.stream
+            and self._html is None
+            and not self._failed
+            and bool(self._view.__dict__.get("_djust_streaming_get", False))
+            and not _connected(self._view)
+        )
+
     def _markup(self) -> SafeString:
+        markup = self._plain_markup()
+        if not self._is_streaming_initial_get():
+            return markup
+        from ._island_stream import register
+
+        return register(self, markup)
+
+    def _plain_markup(self) -> SafeString:
         declaration = self.declaration
         content = self._html
         if content is None:
@@ -487,6 +530,14 @@ def declared(view_class: type) -> Dict[str, Island]:
     return found
 
 
+def has_streaming_islands(view_or_class: Any) -> bool:
+    """Whether ``view_or_class`` declares any ``@island(..., lazy=True, stream=True)``."""
+    view_class = view_or_class if isinstance(view_or_class, type) else type(view_or_class)
+    if not _has_islands(view_class):
+        return False
+    return any(spec.stream for spec in declared(view_class).values())
+
+
 def _provider(owner: type, view_class: type) -> ProviderContract:
     """The context provider (ADR-038 E2-0) of the islands ``owner`` is the first to declare."""
     mro = view_class.__mro__
@@ -500,10 +551,14 @@ def _provider(owner: type, view_class: type) -> ProviderContract:
 
 def provide(view: Any, context: Any) -> None:
     """Write the view's islands into its render context, loading the stale ones."""
+    from . import _island_stream
+
     if not _has_islands(type(view)):
         return
     for name in declared(type(view)):
         bound = getattr(view, name)
+        if bound.declaration.stream and _connected(view):
+            _island_stream.adopt(bound)
         markup = bound.render()
         bound._shown = markup
         context._provide(context._djust_manifest[name], name, markup)

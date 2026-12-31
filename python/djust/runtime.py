@@ -3876,6 +3876,7 @@ class ViewRuntime(RuntimeTurnPort):
         view_instance._websocket_query_string = ""
 
         # Optional client timezone (validate IANA string).
+        view_instance.__dict__["_island_fills"] = data.get("islands")
         view_instance.client_timezone = None
         if client_timezone:
             try:

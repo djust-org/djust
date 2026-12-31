@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     # types (PEP 562 alone types every lazy name as ``Any`` and reds the
     # ADR-023 strict-island gate, #1960). Never executed at runtime.
     from .async_result import AsyncResult
-    from .live_view import LiveView, live_view
+    from .live_view import LiveView, StickyLiveView, live_view
     from .components.base import Component, LiveComponent
     from .components.assigns import Assign, AssignValidationError, Slot
     from .components.function_component import component, clear_components
@@ -78,7 +78,13 @@ if TYPE_CHECKING:
     from .drafts import DraftModeMixin
     from .push import push_to_view, apush_to_view
     from .presence import PresenceMixin, LiveCursorMixin, PresenceManager, CursorTracker
-    from .live_tasks import LiveTaskMixin, live_task
+    from .live_tasks import (
+        LiveTaskMixin,
+        LiveTaskTrayView,
+        TaskArtifact,
+        TaskResult,
+        live_task,
+    )
     from .routing import live_session, get_route_map_script, DjustMiddlewareStack
     from .streaming import StreamingMixin
     from .uploads import UploadMixin
@@ -109,6 +115,7 @@ except ImportError:
 _LAZY: dict[str, tuple[str, str]] = {
     "AsyncResult": ("djust.async_result", "AsyncResult"),
     "LiveView": ("djust.live_view", "LiveView"),
+    "StickyLiveView": ("djust.live_view", "StickyLiveView"),
     "live_view": ("djust.live_view", "live_view"),
     "Component": ("djust.components.base", "Component"),
     "LiveComponent": ("djust.components.base", "LiveComponent"),
@@ -147,6 +154,9 @@ _LAZY: dict[str, tuple[str, str]] = {
     "PresenceManager": ("djust.presence", "PresenceManager"),
     "CursorTracker": ("djust.presence", "CursorTracker"),
     "LiveTaskMixin": ("djust.live_tasks", "LiveTaskMixin"),
+    "LiveTaskTrayView": ("djust.live_tasks", "LiveTaskTrayView"),
+    "TaskArtifact": ("djust.live_tasks", "TaskArtifact"),
+    "TaskResult": ("djust.live_tasks", "TaskResult"),
     "live_task": ("djust.live_tasks", "live_task"),
     "live_session": ("djust.routing", "live_session"),
     "get_route_map_script": ("djust.routing", "get_route_map_script"),
@@ -411,6 +421,7 @@ def enable_hot_reload():
 
 __all__ = [
     "LiveView",
+    "StickyLiveView",
     "live_view",
     "AsyncResult",
     "Component",
@@ -454,6 +465,9 @@ __all__ = [
     "PresenceManager",
     "CursorTracker",
     "LiveTaskMixin",
+    "LiveTaskTrayView",
+    "TaskArtifact",
+    "TaskResult",
     "live_task",
     # Navigation & URL state
     "live_session",

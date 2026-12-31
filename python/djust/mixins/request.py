@@ -941,7 +941,15 @@ class RequestMixin:
                     state[key] = normalize_django_value(value)
             return state
 
-        state_serializable = run_sync_step(self, "render", _context_and_state)
+        from ..islands import has_streaming_islands
+
+        streaming = bool(getattr(self, "streaming_render", False) or has_streaming_islands(self))
+        if streaming:
+            self.__dict__["_djust_streaming_get"] = True
+        try:
+            state_serializable = run_sync_step(self, "render", _context_and_state)
+        finally:
+            self.__dict__.pop("_djust_streaming_get", None)
         t_get_context = (time.perf_counter() - t0) * 1000
 
         t0_sc = time.perf_counter()
@@ -1130,7 +1138,7 @@ class RequestMixin:
         # streaming path flushes their thunks through the chunk emitter; here
         # nothing ran them, so a browser with neither WebSocket nor EventSource
         # got an empty <dj-lazy-slot>. See `_fill_lazy_slots`.
-        if not getattr(self, "streaming_render", False):
+        if not streaming:
             html = self._fill_lazy_slots(html)
 
         from .._lazy_containers import finalize_lazy_containers
@@ -1165,7 +1173,7 @@ class RequestMixin:
             save_child_states(self, request)
             self._cached_context = None
         response: HttpResponse
-        if getattr(self, "streaming_render", False):
+        if streaming:
             response = self._make_streaming_response(html)
         else:
             response = HttpResponse(html)
@@ -1179,7 +1187,7 @@ class RequestMixin:
 
         if not service_worker_cache_eligible(self):
             response[SW_CACHE_HEADER] = SW_CACHE_NO_STORE
-        if not getattr(self, "streaming_render", False):
+        if not streaming:
             # The page is rendered. An object of the context that holds the view
             # would keep both alive through the renderer (`_clear_live_handles`).
             from ..websocket import _clear_live_handles
@@ -1320,14 +1328,31 @@ class RequestMixin:
         :returns: ``StreamingHttpResponse`` with ``text/html`` content type.
         """
         shell_open, main, shell_close = self._split_for_streaming(full_html)
+        # On WSGI ``aget`` and its ChunkEmitter do not run, so the islands that
+        # stream (``@island(..., stream=True)``) follow the page from here.
+        fills: List[Any] = []
+        if not self._is_asgi_context(getattr(self, "request", None)):
+            from .._island_stream import take_fills
 
-        def _iter() -> Iterator[str]:
-            if shell_open:
-                yield shell_open
-            if main:
-                yield main
-            if shell_close:
-                yield shell_close
+            fills = take_fills(self)
+
+        def _iter() -> Iterator[Any]:
+            try:
+                if shell_open:
+                    yield shell_open
+                if main:
+                    yield main
+                if shell_close:
+                    yield shell_close
+                if fills:
+                    from .._island_stream import flush
+
+                    yield from flush(fills)
+            finally:
+                if not self._is_asgi_context(getattr(self, "request", None)):
+                    from ..websocket import _clear_live_handles
+
+                    _clear_live_handles(self)
 
         response = StreamingHttpResponse(_iter(), content_type="text/html; charset=utf-8")
         # Explicitly DO NOT set Content-Length — chunked transfer. Middleware
@@ -1443,8 +1468,10 @@ class RequestMixin:
 
         # If streaming wasn't requested, deliver the plain HttpResponse
         # untouched. (aget should only be reached when streaming_render
-        # is True, but be defensive.)
-        if not getattr(self, "streaming_render", False):
+        # or streaming @islands are enabled, but be defensive.)
+        from ..islands import has_streaming_islands
+
+        if not (getattr(self, "streaming_render", False) or has_streaming_islands(self)):
             return sync_response
 
         # Pull the rendered HTML out of the response. For an HttpResponse
@@ -1545,6 +1572,9 @@ class RequestMixin:
                 # reference that PR-B would mistake for the current
                 # render.
                 self._chunk_emitter = None
+                from ..websocket import _clear_live_handles
+
+                _clear_live_handles(self)
 
         response = StreamingHttpResponse(
             _streaming_iter(),

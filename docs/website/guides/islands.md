@@ -132,6 +132,61 @@ rendered again with `failed` set, so it can say so and offer another try:
 
 A later load that fails keeps the last good markup.
 
+### Load with the page: `stream=True`
+
+A lazy island starts to load once the page has connected and the island is in
+view. With `stream=True` it starts when the page is requested. The page is sent
+at once with the placeholder, and the island follows at the end of the same
+response:
+
+```python
+from djust import LiveView, state
+from djust.islands import island
+
+
+class StreamingDashboardView(LiveView):
+    template_name = "shop/dashboard.html"
+    login_required = True
+
+    period = state("week")
+
+    @island(
+        "shop/_revenue.html",
+        lazy=True,
+        stream=True,
+        stream_timeout=3,
+        placeholder="shop/_revenue_wait.html",
+    )
+    def revenue(self):
+        return {"rows": Order.objects.revenue_by_day(self.period)}
+```
+
+The islands of a page load at the same time and appear in the order they finish,
+under ASGI and WSGI.
+
+**Keep these loads short.** The browser starts djust when the whole response has
+arrived, so the page shows its islands early but answers no click until the last
+one is in. `stream_timeout` (5 seconds unless you set it) limits that wait: an
+island that takes longer keeps its placeholder, and the connection loads it as any
+lazy island. For a load that often takes seconds, leave `stream` off.
+
+When the page connects, it keeps what it was sent: the island is not loaded again.
+Its markup waits up to a minute in Django's default cache for that. With several
+server processes, use a cache they share (Redis, Memcached or the database). With
+the per-process default the connection may reach another process, which shows the
+placeholder again and loads the island a second time.
+
+Things to know about the method of such an island:
+
+- It runs on a thread of its own, with its own database connections. Return the
+  data; do not set state on `self` in it, as the connected page would not have it.
+- A [`sync_turn_wrapper`](turn-middleware.md) is entered for it with the step
+  `"render"` and no turn, because the request's transaction has ended by then.
+- If it raises, the placeholder is rendered with `failed` set, as above.
+
+A proxy that collects responses before it passes them on (nginx does unless
+`proxy_buffering` is off) holds the page back until the last island is in.
+
 An island that is not lazy loads with the page, and an exception in it is the
 page's error.
 
