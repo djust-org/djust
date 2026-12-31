@@ -1,0 +1,127 @@
+{
+  "name": "djust-vscode",
+  "displayName": "djust — Django LiveView",
+  "description": "Inline diagnostics, Go-to-Definition, autocomplete, hover docs, syntax highlighting, and snippets for djust LiveView templates and Python views via `djust lsp`.",
+  "version": "0.1.0",
+  "publisher": "djust-org",
+  "license": "MIT",
+  "homepage": "https://djust.org",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/djust-org/djust"
+  },
+  "bugs": {
+    "url": "https://github.com/djust-org/djust/issues"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Snippets"
+  ],
+  "keywords": [
+    "djust",
+    "django",
+    "liveview",
+    "lsp",
+    "html",
+    "python",
+    "cursor",
+    "templates"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/manage.py",
+    "onLanguage:html",
+    "onLanguage:django-html",
+    "onLanguage:jinja-html",
+    "onLanguage:python"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "djust.restartServer",
+        "title": "djust: Restart Language Server"
+      },
+      {
+        "command": "djust.showOutput",
+        "title": "djust: Show Language Server Output"
+      }
+    ],
+    "configuration": {
+      "title": "djust Language Server",
+      "properties": {
+        "djust.lsp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the djust Language Server (`djust lsp --stdio`)."
+        },
+        "djust.lsp.pythonPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the Python interpreter with `djust` installed. Leave empty to auto-detect workspace `.venv` / `venv` or the active Python extension interpreter."
+        },
+        "djust.lsp.command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Optional explicit command override to launch the language server (for example `[\"uv\", \"run\", \"djust\", \"lsp\", \"--stdio\"]`)."
+        },
+        "djust.lsp.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace JSON-RPC communication between VS Code / Cursor and `djust lsp`."
+        }
+      }
+    },
+    "grammars": [
+      {
+        "scopeName": "djust.html.injection",
+        "path": "./syntaxes/djust-html.tmLanguage.json",
+        "injectTo": [
+          "text.html.basic",
+          "text.html.django",
+          "text.html.jinja"
+        ]
+      }
+    ],
+    "snippets": [
+      {
+        "language": "python",
+        "path": "./snippets/djust.json"
+      },
+      {
+        "language": "html",
+        "path": "./snippets/djust.json"
+      },
+      {
+        "language": "django-html",
+        "path": "./snippets/djust.json"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.1",
+    "typescript": "^5.4.5"
+  }
+}

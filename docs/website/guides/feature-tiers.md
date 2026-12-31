@@ -95,7 +95,7 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 | One render for many viewers of the same page | [Shared Render](shared-render.md) |
 | Control over where and when state is saved | [The State Store](../state/state-store.md), [How Often State Is Saved](../state/save-frequency.md) |
 | A faster first paint or a smaller client | [Streaming Initial Render](streaming-render.md), [Client Bundle](client-bundle.md) |
-| Checks for templates, security and accessibility | [Template Validation](typecheck.md), [djust Audit](djust-audit.md), [Accessibility](accessibility.md) |
+| Checks for templates, security and accessibility | [Template Validation](typecheck.md), [Editor Support (LSP)](editor-support.md), [djust Audit](djust-audit.md), [Accessibility](accessibility.md) |
 | Help from an AI assistant | [MCP Server](mcp-server.md), [AI Guardrails](ai-guardrails.md) |
 | Where the time of a turn goes | [Tracing and Metrics](tracing.md) |
 | Debugging tools | [Debug Panel](../advanced/debug-panel.md), [Bug Capture](bug-capture.md) |

@@ -21,6 +21,8 @@ Usage:
 
     djust serve <module:app> --loops N     Serve with uvicorn on N event loops (3.14t)
 
+    djust lsp [--stdio | --tcp H:P]        Start the djust Language Server (LSP 3.17)
+
     djust replay <blob>                    Open a bug capture in the browser
     djust replay --inspect <blob>          Print the decoded capture as JSON
     djust replay --diff <blob>             Diff state_before against state_after
@@ -1344,9 +1346,19 @@ def cmd_ai(rest: list[str]) -> int:
         return 1
 
 
+def cmd_lsp(rest: list[str]) -> int:
+    """Start the djust Language Server (LSP 3.17) over stdio or TCP (#4532)."""
+    from djust.lsp.__main__ import main as lsp_main
+
+    return lsp_main(rest)
+
+
 def main() -> None:
     if len(sys.argv) >= 2 and sys.argv[1] == "ai":
         sys.exit(cmd_ai(sys.argv[2:]))
+
+    if len(sys.argv) >= 2 and sys.argv[1] == "lsp":
+        sys.exit(cmd_lsp(sys.argv[2:]))
 
     # `deploy` is detected before argparse so the Click subcommand owns its
     # own argv (flags, prompts, streaming output) without argparse interference.
@@ -1500,6 +1512,13 @@ def main() -> None:
 
     # serve command (#3128)
     add_serve_parser(subparsers)
+
+    # lsp command (#4532, intercepted before argparse — listed here for --help discovery)
+    subparsers.add_parser(
+        "lsp",
+        help="Start the djust Language Server for VS Code / Cursor (run `djust lsp --help`)",
+        add_help=False,
+    )
 
     # clear command
     clear_parser = subparsers.add_parser(
