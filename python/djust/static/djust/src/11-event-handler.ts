@@ -1,3 +1,32 @@
+import { djustTabId } from './00b-core-constants.ts';
+import { getComponentId, getEmbeddedViewId } from './01-dom-helpers-turbo.ts';
+import { handleServerResponse, stripClientOwnedFrameFlags } from './02-response-handler.ts';
+import { applyRenderFrame, protocolDiffers, protocolMismatch } from './02c-frame-dispatch.ts';
+import { PAGE_MOUNT_HOLD_MS, findPageViewContainer, liveViewWS } from './03-websocket.ts';
+import {
+    _pendingEventRefs,
+    cancelEventRequests,
+    eventErrorOutcome,
+    registerEventRequest,
+    setClientVdomVersion,
+} from './04-cache.ts';
+import {
+    applyHandlerRateLimit,
+    collectTeardownEvent,
+    isRateLimitPending,
+    teardownEventTransport,
+} from './05-handler-rate-limit.ts';
+import {
+    _collectStrictEventParams,
+    _installParameterContracts,
+    _recordParameterContractFrame,
+} from './08-event-parsing.ts';
+import { UNTICKED_BOX, addEventContext, getLiveViewRoot } from './09-event-binding.ts';
+import { globalLoadingManager } from './10-loading-states.ts';
+import { domShape } from './12-vdom-patch.ts';
+import { slotContainer, slotIdFor } from './13b-view-slots.ts';
+import { notifyHooksReconnected } from './19-hooks.ts';
+
 
 // One-time guard so the actionable HTTP-fallback warning (#1674) fires once
 // per session, not on every degraded event. Function-scoped within the bundle
@@ -6,7 +35,7 @@ let _djustHttpFallbackWarned = false;
 
 // Local operations share request bookkeeping with socket transports. Their
 // completion is owned by the awaited operation, never by a server-supplied ref.
-const _localEventTransport: Params = {};
+export const _localEventTransport: Params = {};
 let _httpPageGeneration = 0;
 const _pendingHttpControllers = new Set();
 // HTTP fallback events run one at a time, in dispatch order, like frames on
@@ -83,7 +112,7 @@ function _renderTokenToSend() {
 // written here, while the DOM is known to be the render: numbered from 1 in
 // document order, as a fresh render numbers them (to_base62, djust_vdom). A
 // server that sends the HTML after all overwrites them.
-function _mountRenderToken() {
+export function _mountRenderToken() {
     const root = getLiveViewRoot();
     const meta = document.querySelector(_RENDER_DIGEST_META);
     const token = meta && meta.getAttribute('content');
@@ -146,7 +175,7 @@ function _receiveHttpAnswer(data: ServerFrame) {
 // no handler and keeps the state) and morph it in. The page GET is no
 // substitute: it is a new page load, which mounts the view again and saves
 // that. Reload only when the request cannot be made or answered.
-async function _httpFallbackResync() {
+export async function _httpFallbackResync() {
     const url = window.location.href;
     _setRenderToken(null);
     try {
@@ -168,7 +197,7 @@ async function _httpFallbackResync() {
         if (typeof data.html !== 'string' || url !== window.location.href) throw new Error('no page');
         _receiveHttpAnswer(data);
         _noteRenderDigest(data, null);
-        clientVdomVersion = null;
+        setClientVdomVersion(null);
         await handleServerResponse(data, null, null, _localEventTransport);
     } catch (_e) {
         window.location.reload();
@@ -188,7 +217,7 @@ for (const event of ['djust:before-navigate', 'turbo:before-visit', 'pagehide'])
 // HTTP fallback responses refresh them like WS/SSE render frames. A page whose
 // data block names another view (a socket live_redirect replaced the root)
 // leaves the scope unknown rather than applying a stale mount's rules.
-function _installPageParameterContracts() {
+export function _installPageParameterContracts() {
     _readPageRenderDigest();
     const root = findPageViewContainer();
     const path = root ? root.getAttribute('dj-view') : null;
@@ -228,7 +257,7 @@ function _eventContractTransport() {
 
 // A socket mount of the page's root also refreshes the page scope, so an HTTP
 // fallback after a socket live_redirect uses the current mount's contracts.
-function _mirrorPageParameterContracts(manifest: Params, viewPath: string) {
+export function _mirrorPageParameterContracts(manifest: Params, viewPath: string) {
     // The socket's mount render is on the page now, not the GET's (#4108).
     _setRenderToken(null);
     if (typeof viewPath !== 'string' || !viewPath) return;
@@ -253,7 +282,7 @@ function _mirrorPageParameterContracts(manifest: Params, viewPath: string) {
 // `pageOwner` is for a binding the client sends without owner context
 // (dj-auto-recover): the server routes it to the page's view wherever the
 // element sits, so its contract is the page view's.
-function _resolveParameterContract(element: HTMLElement, eventName: string, pageOwner = false) {
+export function _resolveParameterContract(element: HTMLElement, eventName: string, pageOwner = false) {
     const transport: any = _eventContractTransport();
     const container = (element && element.closest &&
         element.closest('[dj-view]:not([data-djust-embedded])')) || findPageViewContainer();
@@ -285,7 +314,7 @@ const _WIRE_HINT_TYPES: Params = {int: 'int float Decimal', integer: 'int float 
 // arguments and positional arguments are sent. A rejected binding is reported
 // value-free (N1) and returns false: the caller must stop. `pageOwner`: see
 // _resolveParameterContract.
-function _strictBinding(element: HTMLElement, eventName: string, generated: Params = {}, positional = [], contextElement: any = null,
+export function _strictBinding(element: HTMLElement, eventName: string, generated: Params = {}, positional = [], contextElement: any = null,
     pageOwner = false) {
     try {
         const resolved = _resolveParameterContract(element, eventName, pageOwner);
@@ -369,7 +398,7 @@ const HOLD_EXPIRED = Symbol('expired');
 // re-defer its own timer's dispatch. It is a THIRD ARGUMENT rather than a
 // params key on purpose — anything written into `params` would have to be
 // stripped again before the payload is serialized to the server.
-async function handleEvent(eventName: string, params = {}, _rateBypass = false) {
+export async function handleEvent(eventName: string, params = {}, _rateBypass = false) {
     const local = window.djust._localBindings;
     if (!local?.claimed(params)) return _handleEvent(eventName, params, _rateBypass);
     // The event carries optimistic local writes: undo them if it ends here
@@ -733,7 +762,7 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
         // version is still checked against the cursor.
         if (data.view_id === undefined && typeof data.html === 'string' &&
                 data.patches === undefined && data.version !== undefined) {
-            clientVdomVersion = null;
+            setClientVdomVersion(null);
         }
         // The answer is a `render` frame (#3658), applied as the socket
         // transports apply theirs: the DOM part (an embedded child's own HTML

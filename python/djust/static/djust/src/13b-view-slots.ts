@@ -1,3 +1,17 @@
+import { _morphPrerenderedMount, _runInsertedScripts, _warnDeadScripts, liveViewWS } from './03-websocket.ts';
+import {
+    _activeSlot,
+    _mountedSlots,
+    _slotVersions,
+    clientVdomVersion,
+    setActiveSlot,
+    setClientVdomVersion,
+} from './04-cache.ts';
+import { installAdditionalMountEventConfig } from './05-handler-rate-limit.ts';
+import { _installParameterContracts } from './08-event-parsing.ts';
+import { installDelegatedListeners, reinitAfterDOMUpdate } from './09-event-binding.ts';
+import { teardownPollsIn } from './12-vdom-patch.ts';
+
 
 // ============================================================================
 // Views mounted beside the page view (#3252)
@@ -25,7 +39,7 @@
 // The frames the server addresses to a slot with ``target_id``. The others
 // (errors, upload progress, ...) do not depend on a view's container, and a
 // `render` frame's effects are page-level (handleSlotFrame).
-const _SLOT_FRAME_TYPES = new Set([
+export const _SLOT_FRAME_TYPES = new Set([
     'mount', 'render', 'html_recovery', 'child_update', 'sticky_update',
 ]);
 
@@ -43,7 +57,7 @@ function _slotSelector(targetId: string) {
 }
 
 /** The container of the slot `targetId`, or null. */
-function slotContainer(targetId: string) {
+export function slotContainer(targetId: string) {
     if (typeof targetId !== 'string' || !targetId) return null;
     return document.querySelector(_slotSelector(targetId));
 }
@@ -55,7 +69,7 @@ function slotContainer(targetId: string) {
  * to it with this; if its view was unmounted, the server refuses the address,
  * where leaving it off would run the event on the page view.
  */
-function slotIdFor(element: HTMLElement | null) {
+export function slotIdFor(element: HTMLElement | null) {
     if (!element || typeof element.closest !== 'function') return null;
     const container = element.closest('[dj-view][data-djust-target]');
     const id = container && container.getAttribute('data-djust-target');
@@ -69,18 +83,18 @@ function slotIdFor(element: HTMLElement | null) {
  * this: without it the event would run on the page view. No-op for an element
  * of the page view. Returns `params`.
  */
-function markSlotOf(params: Params, element: HTMLElement) {
+export function markSlotOf(params: Params, element: HTMLElement) {
     const id = slotIdFor(element);
     if (id) params._slotId = id;
     return params;
 }
 
 /** `{target_id}` while addressing a slot, else `{}`: spread into outbound frames. */
-function slotFrameFields(targetId: string) {
+export function slotFrameFields(targetId: string) {
     return targetId ? { target_id: targetId } : {};
 }
 
-function registerSlot(targetId: string, viewPath: string, version: number | null) {
+export function registerSlot(targetId: string, viewPath: string, version: number | null) {
     // `socket`: the connection the view was asked for on, see remountSlots().
     _mountedSlots.set(targetId, { viewPath: viewPath, socket: liveViewWS && liveViewWS.ws });
     _slotVersions.set(targetId, typeof version === 'number' ? version : null);
@@ -150,7 +164,7 @@ function watchSlotContainers() {
     _slotWatcher.observe(document.documentElement, { childList: true, subtree: true });
 }
 
-function forgetSlot(targetId: string) {
+export function forgetSlot(targetId: string) {
     // Gone for good, not reconnecting: a container later inserted under the same
     // id is a first mount again (it restores its draft).
     _slotsMountedBefore.delete(targetId);
@@ -159,11 +173,11 @@ function forgetSlot(targetId: string) {
 }
 
 /** Forget every slot (the page is replaced, or the socket is gone). */
-function clearSlots() {
+export function clearSlots() {
     _slotsMountedBefore.clear();
     _mountedSlots.clear();
     _slotVersions.clear();
-    _activeSlot = null;
+    setActiveSlot(null);
 }
 
 /**
@@ -172,19 +186,19 @@ function clearSlots() {
  * Resolves to `undefined` without running `fn` when the slot has no container
  * (the page replaced it, or it was never hydrated).
  */
-async function withSlot(targetId: string, fn: (...args: any[]) => any) {
+export async function withSlot(targetId: string, fn: (...args: any[]) => any) {
     const root = slotContainer(targetId);
     if (!root) return undefined;
     const outerSlot = _activeSlot;
     const outerVersion = clientVdomVersion;
-    _activeSlot = { id: targetId, root: root, viewPath: root.getAttribute('dj-view') };
-    clientVdomVersion = _slotVersions.has(targetId) ? _slotVersions.get(targetId) : null;
+    setActiveSlot({ id: targetId, root: root, viewPath: root.getAttribute('dj-view') });
+    setClientVdomVersion(_slotVersions.has(targetId) ? _slotVersions.get(targetId) : null);
     try {
         return await fn(root);
     } finally {
         _slotVersions.set(targetId, clientVdomVersion);
-        _activeSlot = outerSlot;
-        clientVdomVersion = outerVersion;
+        setActiveSlot(outerSlot);
+        setClientVdomVersion(outerVersion);
     }
 }
 
@@ -193,7 +207,7 @@ async function withSlot(targetId: string, fn: (...args: any[]) => any) {
  * enclosing view's already cover it (installing here too would send every
  * event twice).
  */
-function installSlotListeners(container: HTMLElement) {
+export function installSlotListeners(container: HTMLElement) {
     if (!container || typeof installDelegatedListeners !== 'function') return;
     const outer = container.parentElement &&
         container.parentElement.closest('[dj-view]:not([dj-sticky-root]):not([data-djust-embedded])');
@@ -218,7 +232,7 @@ function installSlotListeners(container: HTMLElement) {
  *                            already applied it).
  * @returns {boolean} whether the slot's container was found.
  */
-function applySlotMount(transport: EventOwner, data: Params, options: Params = {}): boolean {
+export function applySlotMount(transport: EventOwner, data: Params, options: Params = {}): boolean {
     const container = slotContainer(data.target_id);
     if (!container) {
         if (globalThis.djustDebug) {
@@ -290,7 +304,7 @@ const _REFUSAL_LINK_TEXT = new Map([
  *                       reply's `refused[]`: `{target_id, reason, code, to?, view?}`.
  * @returns {boolean} whether the view's container was found.
  */
-function applyViewRefusal(data: Params): boolean {
+export function applyViewRefusal(data: Params): boolean {
     const targetId = data && data.target_id;
     if (typeof targetId !== 'string' || !targetId) {
         // A batch entry that named no container: nowhere to show it.

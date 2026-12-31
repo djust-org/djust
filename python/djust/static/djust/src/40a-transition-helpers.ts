@@ -26,7 +26,7 @@ function _parseTimeMs(s: any) {
     return 0;
 }
 
-function _computeTransitionTiming(el: HTMLElement) {
+export function _computeTransitionTiming(el: HTMLElement) {
     // Inspect `transition-property`, `transition-duration`, `transition-delay`
     // and return {maxMs, propsCount}. CSS spec: when *-duration / *-delay
     // have fewer comma-separated values than -property, they cycle. When

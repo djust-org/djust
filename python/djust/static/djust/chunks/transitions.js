@@ -55,6 +55,8 @@ function _computeTransitionTiming(el) {
     return { maxMs: maxMs, propsCount: props.length };
 }
 
+
+
 // dj-transition — declarative CSS enter/leave transitions (v0.6.0)
 //
 // Phoenix JS.transition parity. Orchestrates a three-phase CSS class
@@ -298,6 +300,9 @@ globalThis.djust.djTransition = {
     _runTransition,
     _installDjTransitionFor,
 };
+
+
+
 
 // dj-remove — declarative CSS exit transitions (v0.6.0, phase 2a)
 //

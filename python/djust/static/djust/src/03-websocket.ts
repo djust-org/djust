@@ -1,3 +1,77 @@
+import { djustQueryParams, djustTabId } from './00b-core-constants.ts';
+import {
+    _releaseControls,
+    applyEmbeddedUpdate,
+    clearOptimisticPending,
+    stripClientOwnedFrameFlags,
+} from './02-response-handler.ts';
+import {
+    _PROTOCOL_VERBS,
+    _SERVER_TURN_SOURCES,
+    applyRenderFrame,
+    dispatchCommonFrame,
+    handleSlotFrame,
+    protocolMismatch,
+    routeInboundFrame,
+    settleRateLimitedEvent,
+} from './02c-frame-dispatch.ts';
+import {
+    _mountedSlots,
+    _pendingEventOwners,
+    _pendingEventRefs,
+    _slotVersions,
+    _tickBuffer,
+    bufferServerUpdate,
+    cancelEventRequests,
+    clientVdomVersion,
+    eventErrorOutcome,
+    flushServerUpdates,
+    hasHeldServerUpdates,
+    hasPendingEventRequests,
+    optimisticUpdates,
+    pendingEvents,
+    registerEventRequest,
+    setClientVdomVersion,
+    takeServerUpdates,
+} from './04-cache.ts';
+import {
+    cancelPendingRateLimits,
+    flushPendingRateLimits,
+    installAdditionalMountEventConfig,
+    installMountEventConfig,
+} from './05-handler-rate-limit.ts';
+import {
+    _installParameterContracts,
+    _recordParameterContractFrame,
+    _refreshRenderParameterContracts,
+} from './08-event-parsing.ts';
+import { getLiveViewRoot, reinitAfterDOMUpdate } from './09-event-binding.ts';
+import { globalLoadingManager } from './10-loading-states.ts';
+import { _mountRenderToken } from './11-event-handler.ts';
+import {
+    _parseRootFrameHtml,
+    _parseRootHtmlLive,
+    _stampDjIds,
+    _withOwnedChildMount,
+    applyRootPoll,
+    isForeignBodyChild,
+    markBodyStamped,
+    morphChildren,
+    pageRootIsBody,
+    replaceContainerHtml,
+    teardownPollsIn,
+} from './12-vdom-patch.ts';
+import {
+    applySlotMount,
+    applyViewRefusal,
+    clearSlots,
+    forgetSlot,
+    slotContainer,
+    slotFrameFields,
+    slotIdFor,
+} from './13b-view-slots.ts';
+import { notifyHooksDisconnected, notifyHooksReconnected } from './19-hooks.ts';
+
 
 // ============================================================================
 // WebSocket LiveView Client
@@ -8,7 +82,7 @@
  * falls back to HTTP. Long enough for a slow mount over a working socket;
  * short enough that a mount that never answers does not swallow a submit.
  */
-const PAGE_MOUNT_HOLD_MS = 10000;
+export const PAGE_MOUNT_HOLD_MS = 10000;
 
 /**
  * The page-mount hold, shared by both socket transports (#4425, #4434): the
@@ -17,7 +91,7 @@ const PAGE_MOUNT_HOLD_MS = 10000;
  * overwritten on screen by the older mount HTML. One implementation, mixed
  * into both classes, so the two cannot drift (#1646).
  */
-const _pageMountHold: PageMountHold = {
+export const _pageMountHold: PageMountHold = {
     /** Start holding page actions; a no-op while a hold is already pending. */
     _beginPageMount() {
         if (!this.pendingPageMount) {
@@ -74,7 +148,7 @@ const _pageMountHold: PageMountHold = {
  *
  * @returns {Element|null}
  */
-function findPageViewContainer(): Element|null {
+export function findPageViewContainer(): Element|null {
     // Not a view that hydrates beside the page view (`dj-lazy`, or mounted at a
     // `data-djust-target`, #3252): it is not the page.
     return document.querySelector(
@@ -177,7 +251,7 @@ function _containerScripts(container: HTMLElement) {
 // this distinct from the marker on scripts djust actually reinserted to run.
 const _retainedMountScripts = new WeakSet();
 
-function _runInsertedScripts(container: HTMLElement, retainedBefore?: Set<Element> | null) {
+export function _runInsertedScripts(container: HTMLElement, retainedBefore?: Set<Element> | null) {
     if (!container || typeof container.querySelectorAll !== 'function') return;
     let scripts;
     try {
@@ -250,7 +324,7 @@ function _runInsertedScripts(container: HTMLElement, retainedBefore?: Set<Elemen
  *
  * @param {Element|DocumentFragment|null} root - the just-mutated subtree.
  */
-function _warnDeadScripts(root: Element|DocumentFragment|null) {
+export function _warnDeadScripts(root: Element|DocumentFragment|null) {
     if (!window.DEBUG_MODE) return;
     if (!root || typeof root.querySelectorAll !== 'function') return;
     let scripts;
@@ -294,7 +368,7 @@ function _warnDeadScripts(root: Element|DocumentFragment|null) {
     }
 }
 
-function storeSignedSnapshot(data: ServerFrame, primaryViewPath: string | null) {
+export function storeSignedSnapshot(data: ServerFrame, primaryViewPath: string | null) {
     // A view mounted beside the page view (#3252) shares the page's route and
     // its view class: its frames must neither replace nor revoke the page
     // view's token. The server ships none for it either.
@@ -348,7 +422,7 @@ function storeSignedSnapshot(data: ServerFrame, primaryViewPath: string | null) 
 // Only a reconnect sends it: a first mount has no earlier state to bring back.
 // #4164: the turn serial a reconnecting page view sends with its mount frame
 // (the last one a frame showed it), or null on a first mount.
-function reconnectStateSerial(viewPath: string) {
+export function reconnectStateSerial(viewPath: string) {
     if (!(window.djust && window.djust._isReconnect)) return null;
     const serials = window.djust._stateSerial;
     if (!serials || typeof viewPath !== 'string' || !viewPath ||
@@ -358,7 +432,7 @@ function reconnectStateSerial(viewPath: string) {
     return Number.isInteger(serial) && serial > 0 ? serial : null;
 }
 
-function reconnectStateSnapshot(viewPath: string) {
+export function reconnectStateSnapshot(viewPath: string) {
     if (!(window.djust && window.djust._isReconnect)) return null;
     const bag = window.djust._clientState;
     if (!bag || typeof viewPath !== 'string' || !viewPath ||
@@ -373,7 +447,7 @@ function reconnectStateSnapshot(viewPath: string) {
 // mount-context state (per-connection values, and ADR-034's per-instance
 // component identities) reaches the page. Shared by the WebSocket and SSE
 // mount paths (#1646: one path, not two).
-function _morphPrerenderedMount(container: HTMLElement, html: string, formRecoverySnapshot: any, restoreDraft: boolean | undefined, ownedChildren: any) {
+export function _morphPrerenderedMount(container: HTMLElement, html: string, formRecoverySnapshot: any, restoreDraft: boolean | undefined, ownedChildren: any) {
     // Parsed as the page parses the container's children: an SVG / MathML
     // root keeps its children SVG / MathML (_parseRootHtmlLive).
     const temp = _parseRootHtmlLive(html, container);
@@ -407,7 +481,17 @@ function _morphPrerenderedMount(container: HTMLElement, html: string, formRecove
     _warnDeadScripts(container);
 }
 
-class LiveViewWebSocket {
+/** Members added from outside the class, next to its own. */
+export interface LiveViewWebSocket extends PageMountHold {
+    eventSource?: undefined;
+    httpOnly?: boolean;
+    transportName?: string;
+    sendTeardownEvent?: any;
+    _parameterManifest?: any;
+    _parameterManifests?: any;
+}
+
+export class LiveViewWebSocket {
     declare ws: WebSocket | null;
     declare sessionId: string | null;
     declare reconnectAttempts: number;
@@ -954,7 +1038,7 @@ class LiveViewWebSocket {
 
                 // Initialize VDOM version from mount response (critical for patch generation)
                 if (data.version !== undefined) {
-                    clientVdomVersion = data.version!;
+                    setClientVdomVersion(data.version!);
                     if (globalThis.djustDebug) console.log('[LiveView] VDOM version initialized:', clientVdomVersion);
                 }
 
@@ -1287,7 +1371,7 @@ class LiveViewWebSocket {
                 // classic <script> re-created by this morph is silently
                 // dead exactly like #1848. Loud DEBUG-mode warning.
                 _warnDeadScripts(liveviewRoot);
-                clientVdomVersion = data.version!;
+                setClientVdomVersion(data.version!);
                 _refreshRenderParameterContracts(this, data);
                 reinitAfterDOMUpdate();
                 if (globalThis.djustDebug) {
@@ -1532,7 +1616,7 @@ class LiveViewWebSocket {
         // the closing frame, or via the flush when the window closed with an
         // acknowledgement that carries no DOM part.
         if (contiguous) {
-            clientVdomVersion = data.version!;
+            setClientVdomVersion(data.version!);
         }
         if (globalThis.djustDebug) {
             djLog('[LiveView] Buffered %s frame (v%s) — waiting for %d pending event(s)', String(data.source), String(data.version), _pendingEventRefs.size);
@@ -1938,7 +2022,9 @@ window.djust._warnDeadScripts = _warnDeadScripts;
 // transport-switch path; tests relied on this rebinding (#1351). ESLint
 // can't see the cross-file reassignment from per-file analysis.
 // eslint-disable-next-line prefer-const
-let liveViewWS: Transport | null = null;
+export let liveViewWS: Transport | null = null;
+/** Other modules cannot assign an import, so they call this. */
+export function setLiveViewWS(value: typeof liveViewWS) { liveViewWS = value; }
 
 /**
  * The back/forward cache, which closes our socket for us.

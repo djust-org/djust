@@ -1,3 +1,6 @@
+import { debounceTimers, optimisticUpdates, throttleState } from './04-cache.ts';
+import { cancelModelUpdates, flushModelUpdates } from './20-model-binding.ts';
+
 
 // === Handler-level rate limiting: the client half of @debounce / @throttle ===
 //
@@ -30,10 +33,10 @@
 const handlerRateConfig = new Map();
 let handlerMountConfigured = false;
 // Active element wrappers only; settled/cancelled timers release DOM references.
-const pendingElementRateLimits = new Set();
-let teardownEventTransport: any = null;
+export const pendingElementRateLimits = new Set();
+export let teardownEventTransport: any = null;
 
-function cancelPendingRateLimits() {
+export function cancelPendingRateLimits() {
     pendingElementRateLimits.forEach((wrapper: any) => wrapper.cancel());
     cancelModelUpdates();
     const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
@@ -45,7 +48,7 @@ function cancelPendingRateLimits() {
     held.forEach(params => { if (params) window.djust._localBindings?.drop(params); });
 }
 
-function flushPendingRateLimits() {
+export function flushPendingRateLimits() {
     const previous = teardownEventTransport;
     teardownEventTransport = { url: window.location.href, collecting: true, pending: [] };
     try {
@@ -66,7 +69,7 @@ function flushPendingRateLimits() {
 }
 
 /** Keep one event per source for the teardown send; a newer one replaces it. */
-function collectTeardownEvent(eventName: string, params: Params) {
+export function collectTeardownEvent(eventName: string, params: Params) {
     const pending = teardownEventTransport.pending;
     const at = pending.findIndex(([name, held]: any) => name === eventName
         && held?._targetElement === params?._targetElement && held?.field === params?.field);
@@ -87,7 +90,7 @@ window.addEventListener('pagehide', flushPendingRateLimits);
 // view's @debounce/@throttle config and its optimistic rules, silently
 // turning the decorators into no-ops. Sibling mounts take
 // `installAdditionalMountEventConfig` instead.
-function installMountEventConfig(data: ServerFrame) {
+export function installMountEventConfig(data: ServerFrame) {
     cancelPendingRateLimits();
     handlerRateConfig.clear();
     optimisticUpdates.clear();
@@ -99,7 +102,7 @@ function installMountEventConfig(data: ServerFrame) {
 // An ADDITIONAL view mounting onto the page the primary view already owns
 // (lazy hydration / mount_batch fallback). Its config is ADDITIVE: it adds
 // its own handlers' rules and must not disturb any sibling's.
-function installAdditionalMountEventConfig(data: ServerFrame) {
+export function installAdditionalMountEventConfig(data: ServerFrame) {
     handlerMountConfigured = true;
     setHandlerConfig(data.handler_config);
     if (data.optimistic_rules) {
@@ -113,7 +116,7 @@ function installAdditionalMountEventConfig(data: ServerFrame) {
  *
  * @param {Object} config - Map of handler name -> `_djust_decorators` dict.
  */
-function setHandlerConfig(config: Params) {
+export function setHandlerConfig(config: Params) {
     if (!config) return;
     Object.entries(config).forEach(([handlerName, handlerCfg]) => {
         handlerRateConfig.set(handlerName, handlerCfg || {});
@@ -289,7 +292,7 @@ function _handlerThrottleGate(eventName: string, params: Params, dispatch: (...a
  * @param {Function} dispatch - re-entry point, called as (name, params, true)
  * @returns {boolean} true when the caller must STOP (deferred or dropped).
  */
-function applyHandlerRateLimit(eventName: string, params: Params, dispatch: (...args: any[]) => any): boolean {
+export function applyHandlerRateLimit(eventName: string, params: Params, dispatch: (...args: any[]) => any): boolean {
     const cfg = _configFor(eventName);
     if (!cfg) return false;
     if (cfg.debounce) _sendOtherSource(eventName, params, dispatch);
@@ -320,7 +323,7 @@ function _heldParams(eventName: string) {
 }
 
 /** True while the gate holds exactly this payload for a later send. */
-function isRateLimitPending(eventName: string, params: Params) {
+export function isRateLimitPending(eventName: string, params: Params) {
     return _heldParams(eventName) === params;
 }
 
@@ -350,7 +353,7 @@ window.djust.applyHandlerRateLimit = applyHandlerRateLimit;
  * handler's trailing call is a rate-limited stream, not an edit, and its
  * window must survive the click.
  */
-function flushHandlerRateLimit(debounceOnly = false) {
+export function flushHandlerRateLimit(debounceOnly = false) {
     // Validate BEFORE destroying anything (#2700 review). The clears below are
     // irreversible: bailing out after them would drop every pending event
     // instead of flushing it. Unreachable in the shipped bundle —

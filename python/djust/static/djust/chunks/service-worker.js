@@ -595,6 +595,8 @@ const __djScope = window.djust._chunkScope;
 // Non-invasive: this module only wires listeners and reads/writes one
 // globalThis slot. It never mutates the DOM or WebSocket directly.
 
+
+
 (function () {
     globalThis.djust = globalThis.djust || {};
 

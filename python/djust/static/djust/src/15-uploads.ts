@@ -13,6 +13,10 @@
 //                              bar is bound to the running upload; if it is
 //                              empty the client renders a <progress> per file.
 
+
+import { isWSConnected } from './02-response-handler.ts';
+import { liveViewWS } from './03-websocket.ts';
+import { slotFrameFields, slotIdFor } from './13b-view-slots.ts';
 (function() {
 
 

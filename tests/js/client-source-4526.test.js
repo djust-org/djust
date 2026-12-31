@@ -1,7 +1,10 @@
 /** The build removes types without changing the code (#4526). */
 import { describe, it, expect } from 'vitest';
-import { readdirSync } from 'node:fs';
-import { clientModules, readClientSource, stripTypes } from '../../scripts/client-source.mjs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { clientImports, clientModules, readClientSource, stripTypes, unwrapModule } from '../../scripts/client-source.mjs';
 
 const SRC = 'python/djust/static/djust/src';
 
@@ -38,11 +41,57 @@ describe('stripTypes', () => {
     });
 });
 
+describe('unwrapModule', () => {
+    it('removes imports and exports and keeps the lines', () => {
+        const { code, imports, declares } = unwrapModule(
+            "import {\n    a,\n    b,\n} from './01-x.ts';\nexport let c = a;\nexport async function d() { return b; }\n");
+        expect(code).toBe('\n\n\n\nlet c = a;\nasync function d() { return b; }\n');
+        expect(imports).toEqual([{ from: '01-x.ts', name: 'a' }, { from: '01-x.ts', name: 'b' }]);
+        expect(declares).toEqual(['c', 'd']);
+    });
+
+    it('leaves the word import inside a string alone', () => {
+        const code = 'const s = `\nimport { a } from "./b.ts";\nexport const c = 1;\n`;\n';
+        expect(unwrapModule(code).code).toBe(code);
+    });
+
+    it.each([
+        "import { a as b } from './x.ts';", "import a from './x.ts';", "import * as a from './x.ts';",
+        "import { a } from 'package';", 'const a = 1; export { a };', 'export default 1;', "export * from './x.ts';",
+    ])('refuses %s', (code) => {
+        expect(() => unwrapModule(code, 'm.ts')).toThrow(/^m\.ts:1: /);
+    });
+});
+
+describe('the build', () => {
+    it('refuses a top-level name that two modules declare', () => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'djust-src-'));
+        try {
+            writeFileSync(path.join(dir, '01-a.ts'), 'export function same() {}\n');
+            writeFileSync(path.join(dir, '02-b.ts'), 'function same() {}\n');
+            const run = spawnSync('node', ['scripts/client-source.mjs', dir, path.join(dir, 'out')], { encoding: 'utf8' });
+            expect(run.status).toBe(1);
+            expect(run.stderr).toContain('same is declared in both 01-a.ts and 02-b.ts');
+        } finally {
+            rmSync(dir, { recursive: true });
+        }
+    });
+});
+
 describe('the client modules', () => {
-    it.each(['', '/debug'])('src%s: only block delimiters are left in .js', (dir) => {
-        const js = readdirSync(SRC + dir).filter((f) => f.endsWith('.js'));
-        for (const name of js) expect(name).toMatch(/-guard(-open|-close)?\.js$/);
-        expect(clientModules(SRC + dir).length).toBeGreaterThan(20);
+    it.each(['', '/debug'])('src%s: every module is TypeScript', (dir) => {
+        expect(readdirSync(SRC + dir).filter((f) => f.endsWith('.js'))).toEqual([]);
+        expect(clientModules(SRC + dir).length).toBeGreaterThan(15);
+    });
+
+    it.each(['', '/debug'])('src%s: every import names a module and is used', (dir) => {
+        for (const name of clientModules(SRC + dir)) {
+            const code = readClientSource(`${SRC}${dir}/${name}`);
+            for (const i of clientImports(`${SRC}${dir}/${name}`)) {
+                expect(existsSync(`${SRC}${dir}/${i.from}`), `${name}: ${i.from}`).toBe(true);
+                expect(new RegExp(`(?<![\\w$]|[^.]\\.)${i.name.replace(/\$/g, '\\$')}(?![\\w$])`).test(code), `${name}: ${i.name}`).toBe(true);
+            }
+        }
     });
 
     it('declares class fields, so none reaches the bundle', () => {

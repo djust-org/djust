@@ -1,3 +1,5 @@
+import { UNSAFE_KEYS } from './00b-core-constants.ts';
+
 
 /**
  * A password field (or one the page marks as holding a password) is never
@@ -8,7 +10,7 @@
  * `_formRecoveryFields` call it. A live `dj-input` / `dj-change` event and a
  * `dj-submit` still send the value the user typed, as a native post would.
  */
-function _isSecretControl(field: FormField) {
+export function _isSecretControl(field: FormField) {
     if (field.type === 'password') return true;
     const autocomplete = (field.getAttribute('autocomplete') || '').toLowerCase();
     return /(^|\s)(new|current)-password(\s|$)/.test(autocomplete);
@@ -27,7 +29,7 @@ function _isSecretControl(field: FormField) {
  * Shared by the draft manager, `_collectFormData` and the `dj-auto-recover`
  * envelope, so they read a group the same way.
  */
-function _readControls(fields: any) {
+export function _readControls(fields: any) {
     const data: Params = {};
     const checkboxCount = new Map();
     fields = fields.filter((field: FormField) => !_isSecretControl(field));
@@ -70,7 +72,7 @@ function _readControls(fields: any) {
  * boolean (a lone checkbox, or a group saved before #3978) sets `checked`; a
  * radio is checked when its value is the saved one.
  */
-function _writeControl(field: FormField, value: any) {
+export function _writeControl(field: FormField, value: any) {
     if (_isSecretControl(field)) return;
     if (field.type === 'checkbox') {
         field.checked = Array.isArray(value) ? value.includes(field.value) : !!value;

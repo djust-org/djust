@@ -1,3 +1,37 @@
+import { djustQueryParams, djustTabId } from './00b-core-constants.ts';
+import { stripClientOwnedFrameFlags } from './02-response-handler.ts';
+import {
+    _PROTOCOL_VERBS,
+    applyRenderFrame,
+    dispatchCommonFrame,
+    handleSlotFrame,
+    protocolMismatch,
+    routeInboundFrame,
+} from './02c-frame-dispatch.ts';
+import {
+    _morphPrerenderedMount,
+    _pageMountHold,
+    _warnDeadScripts,
+    findPageViewContainer,
+    reconnectStateSerial,
+    reconnectStateSnapshot,
+} from './03-websocket.ts';
+import {
+    _mountedSlots,
+    _slotVersions,
+    cancelEventRequests,
+    eventErrorOutcome,
+    registerEventRequest,
+    setClientVdomVersion,
+} from './04-cache.ts';
+import { cancelPendingRateLimits, installMountEventConfig } from './05-handler-rate-limit.ts';
+import { _installParameterContracts, _recordParameterContractFrame } from './08-event-parsing.ts';
+import { reinitAfterDOMUpdate } from './09-event-binding.ts';
+import { globalLoadingManager } from './10-loading-states.ts';
+import { applyRootPoll, replaceContainerHtml } from './12-vdom-patch.ts';
+import { clearSlots, forgetSlot, slotContainer, slotFrameFields, slotIdFor } from './13b-view-slots.ts';
+import { notifyHooksDisconnected, notifyHooksReconnected } from './19-hooks.ts';
+
 
 // ============================================================================
 // SSE (Server-Sent Events) Transport for djust LiveView
@@ -18,7 +52,18 @@
 // the same way, and the shared slot code in 13b-view-slots.ts applies them.
 // ============================================================================
 
-class LiveViewSSE {
+/** Members added from outside the class, next to its own. */
+export interface LiveViewSSE extends PageMountHold {
+    ws?: undefined;
+    _protocolReloadSocket?: any;
+    reconnectAttempts?: number;
+    _holdServerFrame?: undefined;
+    httpOnly?: boolean;
+    _parameterManifest?: any;
+    _parameterManifests?: any;
+}
+
+export class LiveViewSSE {
     declare sessionId: string | null;
     declare eventSource: EventSource | null;
     declare sseBaseUrl: string | null;
@@ -345,7 +390,7 @@ class LiveViewSSE {
                 if (window.djust.pageLoading) window.djust.pageLoading.finish();
 
                 if (data.version !== undefined) {
-                    clientVdomVersion = data.version;
+                    setClientVdomVersion(data.version);
                 }
                 installMountEventConfig(data);
                 // A reconnect's mount replaces the page's markup: keep what the

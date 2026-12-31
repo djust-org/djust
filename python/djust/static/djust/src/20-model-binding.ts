@@ -1,3 +1,7 @@
+import { teardownEventTransport } from './05-handler-rate-limit.ts';
+import { handleEvent } from './11-event-handler.ts';
+import { markSlotOf, slotIdFor } from './13b-view-slots.ts';
+
 // ============================================================================
 // dj-model — Two-Way Data Binding
 // ============================================================================
@@ -29,14 +33,14 @@
 const _modelDebounceTimers = new Map();
 
 /** Send every debounced dj-model edit still waiting, in the order it was made. */
-function flushModelUpdates() {
+export function flushModelUpdates() {
     const waiting = Array.from(_modelDebounceTimers.values());
     cancelModelUpdates();
     waiting.forEach(({ field, value, el }) => _sendModelUpdate(field, value, el));
 }
 
 /** Drop them: the view they belong to is gone. */
-function cancelModelUpdates() {
+export function cancelModelUpdates() {
     _modelDebounceTimers.forEach(({ timer }) => clearTimeout(timer));
     _modelDebounceTimers.clear();
 }
@@ -236,7 +240,7 @@ const _MODEL_NUMBERED_CANDIDATES = ['input', 'textarea', 'select', '[contentedit
  * of already-bound inputs costs the native selector matches and a few property
  * reads per element, not an attribute walk (#3355).
  */
-function bindModelElements(root?: Root, changes?: ChangeSet) {
+export function bindModelElements(root?: Root, changes?: ChangeSet) {
     if (changes && changes.scoped) {
         // #4001: after a patch batch, only what it inserted or re-attributed
         // can hold a new or changed binding.

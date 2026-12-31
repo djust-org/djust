@@ -1,9 +1,7 @@
 // Shared types of the djust browser client (#4526).
 //
-// The modules in src/ are plain scripts (no import/export): the build
-// concatenates them into one function, so a top-level name in one module is
-// visible in every later one. TypeScript models that as global scripts, which
-// is why these declarations are ambient. Nothing here reaches the browser.
+// These files declare no import or export of their own, so what they declare is
+// visible in every module of src/. Nothing here reaches the browser.
 
 /** A value sent to or received from the server. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -61,7 +59,7 @@ type FormField = HTMLElement & {
 type Root = Document | HTMLElement | DocumentFragment;
 
 /** The socket transports. Code that serves both takes this type. */
-type Transport = LiveViewWebSocket | LiveViewSSE;
+type Transport = import('../03-websocket.ts').LiveViewWebSocket | import('../03b-sse.ts').LiveViewSSE;
 
 /** Whatever a pending event belongs to: a transport, or the HTTP fallback's own record. */
 type EventOwner = Transport | Params;
@@ -166,23 +164,6 @@ interface PageMountHold {
     _beginPageMount(): void;
     waitForPageMount(): any;
     _finishPageMount(deliver: boolean): void;
-}
-interface LiveViewWebSocket extends PageMountHold {
-    eventSource?: undefined;
-    httpOnly?: boolean;
-    transportName?: string;
-    sendTeardownEvent?: any;
-    _parameterManifest?: any;
-    _parameterManifests?: any;
-}
-interface LiveViewSSE extends PageMountHold {
-    ws?: undefined;
-    _protocolReloadSocket?: any;
-    reconnectAttempts?: number;
-    _holdServerFrame?: undefined;
-    httpOnly?: boolean;
-    _parameterManifest?: any;
-    _parameterManifests?: any;
 }
 interface Document {
     _djustComponentBehaviors?: any;

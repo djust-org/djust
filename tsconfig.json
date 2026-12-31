@@ -4,10 +4,11 @@
   "compilerOptions": {
     "target": "es2022",
     "lib": ["es2023", "dom", "dom.iterable"],
-    // The modules are plain scripts that share one scope once concatenated.
     "module": "esnext",
     "moduleResolution": "bundler",
-    "moduleDetection": "legacy",
+    // Every source file is an ES module, whether or not it imports something.
+    "moduleDetection": "force",
+    "allowImportingTsExtensions": true,
     "types": [],
     "strict": true,
     // Only syntax that can be removed without generating code.

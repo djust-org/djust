@@ -18,6 +18,10 @@ const __djScope = window.djust._chunkScope;
 //                              bar is bound to the running upload; if it is
 //                              empty the client renders a <progress> per file.
 
+
+
+
+
 (function() {
 
 

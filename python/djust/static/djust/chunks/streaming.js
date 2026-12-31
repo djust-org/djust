@@ -4,6 +4,10 @@
 if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !window.djust._chunkShouldRun('streaming')) return;
 const __djScope = window.djust._chunkScope;
 
+
+
+
+
 // ============================================================================
 // Streaming — Real-time partial DOM updates (LLM chat, live feeds, etc.)
 // ============================================================================

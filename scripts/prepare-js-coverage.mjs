@@ -13,7 +13,7 @@ for (const name of ['client.js', 'debug-panel.js']) {
   fs.writeFileSync(path.join(output, name), code);
   const mapped = await createSourceMapStore().transformCoverage(createCoverageMap({ [filename]: coverage }));
   for (const source of sources) {
-    // Delimiter-only fragments (e.g. the double-load guard's closing brace)
+    // Delimiter-only fragments (or a module of types only)
     // have no executable locations. Keep an empty record instead of asking
     // the provider to parse them as independent JavaScript programs.
     if (!mapped.files().includes(source)) mapped.addFileCoverage(createFileCoverage(source));

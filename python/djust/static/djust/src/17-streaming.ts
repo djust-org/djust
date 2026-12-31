@@ -1,3 +1,7 @@
+import { _warnDeadScripts } from './03-websocket.ts';
+import { reinitAfterDOMUpdate } from './09-event-binding.ts';
+import { teardownPollsIn } from './12-vdom-patch.ts';
+
 
 // ============================================================================
 // Streaming — Real-time partial DOM updates (LLM chat, live feeds, etc.)
@@ -50,7 +54,7 @@ function _virtualPruneOp(el: HTMLElement, limit: number, edge: string) {
     return globalThis.djust._virtualPrune(el, limit, edge);
 }
 
-function handleStreamMessage(data: ServerFrame) {
+export function handleStreamMessage(data: ServerFrame) {
     const ops = data.ops;
     if (!ops || !Array.isArray(ops)) return;
 
@@ -285,7 +289,7 @@ function _autoScroll(el: HTMLElement) {
 /**
  * Get info about active streams (for debugging).
  */
-function getActiveStreams() {
+export function getActiveStreams() {
     const result: Params = {};
     for (const [name, info] of _activeStreams) {
         // eslint-disable-next-line security/detect-object-injection

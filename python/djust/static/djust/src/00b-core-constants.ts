@@ -3,7 +3,7 @@
 // Security Constants
 // ============================================================================
 // Dangerous keys that could cause prototype pollution attacks
-const UNSAFE_KEYS = ['__proto__', 'constructor', 'prototype'];
+export const UNSAFE_KEYS = ['__proto__', 'constructor', 'prototype'];
 
 // ============================================================================
 // dj-cloak CSS injection — hide [dj-cloak] elements until mount completes
@@ -21,7 +21,7 @@ const UNSAFE_KEYS = ['__proto__', 'constructor', 'prototype'];
 // client sends it back on the socket and SSE mount frames and on every
 // fallback POST, and the server keeps one saved state per tab under it. An
 // empty string when the page carries none: the server then saves nothing.
-function djustTabId() {
+export function djustTabId() {
     // The LAST one: a navigation that merges a new page's <head> into the
     // document may leave the previous page's tag in front of the new one.
     // Inside <head> only: a <meta> in the body is page content, not the id.
@@ -38,7 +38,7 @@ function djustTabId() {
 // handle_params() (``_http_url_params``), so every mount, live_redirect and
 // url_change frame sends this shape. `Object.fromEntries` kept only the last
 // value of a repeated key.
-function djustQueryParams(search: string) {
+export function djustQueryParams(search: string) {
     const params: Params = {};
     for (const [key, value] of new URLSearchParams(search)) {
         if (!Object.prototype.hasOwnProperty.call(params, key)) {

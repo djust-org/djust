@@ -546,7 +546,7 @@ struct RustLiveView {
 
 The BUNDLED client is built from the TypeScript modules under
 `python/djust/static/djust/src/` (e.g. debounce/throttle logic in
-`src/09-event-binding.ts`). `scripts/build-client.sh` removes the types, then concatenates
+`src/09-event-binding.ts`). `scripts/build-client.sh` removes the types and imports, then concatenates
 `src/[0-9]*` (in filename order) into `static/djust/client.js` and the
 minified+gzipped `client.min.js(.gz)` that actually ships. Do not hand-edit
 `client.js` / `client.min.js`; they are build artifacts.
@@ -579,9 +579,18 @@ list — so a new never-shipped-but-tested file cannot reappear silently.
 - Building the client needs `npm ci`: `amaro` removes the types and `typescript`
   checks them. `scripts/client-source.mjs` does the removal, without compiling,
   so the bundle holds the code as you wrote it.
-- The modules are plain scripts that share one scope once concatenated. Do not
-  use `import` or `export`: a name declared at the top of one module is visible
-  in every later one, to the type checker too.
+- The modules are ES modules: `import { applyPatches } from './12-vdom-patch.ts';`.
+  The type checker reports a name that is used without its import.
+- There is no bundler. The build removes `import` and `export` and puts the
+  modules in one function, in file-name order. So module code runs in that order,
+  not in import order: at the top level, use only what an earlier file declares
+  (`scripts/check-bundle-init-order.mjs` checks this). Two modules may not
+  declare the same top-level name, and an import may not rename (the build
+  refuses both).
+- An imported `let` cannot be assigned. Call the setter beside its declaration,
+  such as `setLiveViewWS(value)`.
+- What a client chunk imports from the core goes through
+  `window.djust._chunkScope` in `13c-chunk-loader.ts`: list a new name there.
 - Use only syntax that disappears with the types. `enum`, `namespace` and
   constructor parameter properties are errors.
 - Declare a class field with `declare count: number;`. A plain `count: number;`
@@ -589,12 +598,10 @@ list — so a new never-shipped-but-tested file cannot reappear silently.
 - Types several modules use (`Patch`, `ServerFrame`, the `window.djust` API) are
   in `src/types/`. A new public `window.djust` function goes in
   `src/types/djust-client.d.ts`.
-- The four `.js` files left in `src/` and `src/debug/` only open or close
-  a block across files, which TypeScript cannot parse alone.
 - A debug panel module (`src/debug/`) adds its methods with
   `extendPanel(class extends DjustDebugPanel { ... })`.
 - A test that reads a module uses `readClientSource()` from
-  `scripts/client-source.mjs`, which returns it without types.
+  `scripts/client-source.mjs`, which returns it without types, imports and exports.
 
 ### Testing Strategy
 

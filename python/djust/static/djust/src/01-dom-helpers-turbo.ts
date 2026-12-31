@@ -1,3 +1,17 @@
+import { liveViewWS, setLiveViewWS } from './03-websocket.ts';
+import { setClientVdomVersion } from './04-cache.ts';
+import {
+    _cleanupScopedListeners,
+    _scopedListenerElements,
+    _scopedRegistry,
+    reinitAfterDOMUpdate,
+} from './09-event-binding.ts';
+import { globalLoadingManager } from './10-loading-states.ts';
+import { _sweepOrphanedPolls, teardownPollsIn } from './12-vdom-patch.ts';
+import { clearSlots } from './13b-view-slots.ts';
+import { _djustWithChunks } from './13c-chunk-loader.ts';
+import { _startPageTransport, autoStampRootAttributes } from './14-init.ts';
+
 
 // ============================================================================
 // DOM Helper Functions
@@ -9,7 +23,7 @@
  * @param {HTMLElement} element - Starting element
  * @returns {string|null} - Component ID or null if not found
  */
-function getComponentId(element: HTMLElement): string|null {
+export function getComponentId(element: HTMLElement): string|null {
     let currentElement: HTMLElement | null = element;
     while (currentElement && currentElement !== document.body) {
         if (currentElement.dataset.componentId) {
@@ -26,7 +40,7 @@ function getComponentId(element: HTMLElement): string|null {
  * @param {HTMLElement} element - Starting element
  * @returns {string|null} - Embedded view ID or null if not found
  */
-function getEmbeddedViewId(element: HTMLElement): string|null {
+export function getEmbeddedViewId(element: HTMLElement): string|null {
     let currentElement: HTMLElement | null = element;
     while (currentElement && currentElement !== document.body) {
         if (currentElement.dataset.djustEmbedded) {
@@ -48,8 +62,12 @@ function getEmbeddedViewId(element: HTMLElement): string|null {
 window.djustInitialized = false;
 
 // Track pending turbo:load reinit
-let pendingTurboReinit = false;
-let _djustTurboSwapping = false;
+export let pendingTurboReinit = false;
+/** Other modules cannot assign an import, so they call this. */
+export function setPendingTurboReinit(value: typeof pendingTurboReinit) { pendingTurboReinit = value; }
+export let _djustTurboSwapping = false;
+/** Other modules cannot assign an import, so they call this. */
+export function setTurboSwapping(value: typeof _djustTurboSwapping) { _djustTurboSwapping = value; }
 
 window.addEventListener('turbo:load', function(_event) {
     if (globalThis.djustDebug) console.log('[LiveView:TurboNav] turbo:load event received!');
@@ -75,7 +93,7 @@ window.addEventListener('turbo:load', function(_event) {
 });
 
 // Reinitialize LiveView after TurboNav navigation
-function reinitLiveViewForTurboNav() {
+export function reinitLiveViewForTurboNav() {
     if (globalThis.djustDebug) console.log('[LiveView:TurboNav] Reinitializing LiveView...');
 
     // Forget the old page's dj-window-* / dj-document-* elements; re-binding
@@ -90,11 +108,11 @@ function reinitLiveViewForTurboNav() {
     if (liveViewWS) {
         if (globalThis.djustDebug) console.log('[LiveView:TurboNav] Disconnecting existing WebSocket');
         liveViewWS.disconnect();
-        liveViewWS = null;
+        setLiveViewWS(null);
     }
 
     // Reset client VDOM version
-    clientVdomVersion = null;
+    setClientVdomVersion(null);
     // The views hydrated beside the old page view went with it (#3252).
     clearSlots();
 

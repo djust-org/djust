@@ -2,7 +2,6 @@
 // Loaded by the core bundle (client-core.js) when the page needs it.
 ;(function () {
 if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !window.djust._chunkShouldRun('js-commands')) return;
-const __djScope = window.djust._chunkScope;
 // ============================================================================
 // JS Commands — client-side interpreter + fluent chain API
 // ============================================================================
@@ -603,14 +602,14 @@ const __djScope = window.djust._chunkScope;
             // module ordering puts 26-js-commands.ts before this file in the
             // build, but be defensive).
             if (globalThis.djustDebug) {
-                __djScope.djLog('[djust:exec] js commands module not loaded; skipping exec chain');
+                djLog('[djust:exec] js commands module not loaded; skipping exec chain');
             }
             return;
         }
 
         if (!payload || !Array.isArray(payload.ops)) {
             if (globalThis.djustDebug) {
-                __djScope.djLog('[djust:exec] malformed payload (expected {ops: [...]}):', payload);
+                djLog('[djust:exec] malformed payload (expected {ops: [...]}):', payload);
             }
             return;
         }
@@ -626,7 +625,7 @@ const __djScope = window.djust._chunkScope;
             // Don't let one bad op break the whole event pipeline. Log in debug
             // mode and swallow — downstream chains keep working.
             if (globalThis.djustDebug) {
-                __djScope.djLog('[djust:exec] op execution failed:', err);
+                djLog('[djust:exec] op execution failed:', err);
             }
         }
     }
