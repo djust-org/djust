@@ -316,6 +316,7 @@ class TestSocket:
                 reply = await _socket(client, connection=connection)
                 frames += reply["frames"]
         assert "finished" in json.dumps(frames)
+        # A call that gave up waiting would ask the page to poll.
         assert reply["poll"] is None
 
     async def test_poll_interval_is_announced(self):
@@ -688,10 +689,9 @@ class TestUploads:
     async def test_a_chunk_without_an_answer_ends_its_call(self):
         async with _client(_server(FilesApp)) as client:
             connection, _ = await _open(client)
-            start = time.monotonic()
             await _socket(client, connection=connection, frames=[self._register(100_000)])
             reply = await _socket(client, connection=connection, frames=[self._chunk(0, b"x")])
-        assert reply["poll"] is None and time.monotonic() - start < 2
+        assert reply["poll"] is None
 
     async def test_the_slot_s_rules_hold(self):
         async with _client(_server(FilesApp)) as client:
