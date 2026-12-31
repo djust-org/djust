@@ -1199,7 +1199,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
 
         # ADR-036: public input contracts retain their dispatch owner rather
         # than being merged into the global handler-name rate-limit map.
-        from djust._internal.transport.parameter_metadata import parameter_contract_manifest
+        from djust._parameter_metadata import parameter_contract_manifest
 
         parameter_contracts = parameter_contract_manifest(view_instance)
         self._parameter_contracts_active = parameter_contracts is not None
@@ -3898,7 +3898,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
         Mount-path identity is separate from an embedded frame's child view_id.
         No owner objects or mutable manifests are cached between renders.
         """
-        from djust._internal.transport.parameter_metadata import parameter_contract_manifest
+        from djust._parameter_metadata import parameter_contract_manifest
 
         try:
             manifest = parameter_contract_manifest(self.view_instance)

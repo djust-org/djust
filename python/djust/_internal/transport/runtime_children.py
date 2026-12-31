@@ -195,7 +195,11 @@ class _RuntimeChildrenMixin:
         view = self.view_instance
         if view is None or not hasattr(view, "_flush_deferred_activity_events"):
             return
-        from djust._internal.exposure.diagnostics import diagnostics_allowed, restrict_diagnostics
+        from djust._internal.exposure.diagnostics import (
+            diagnostic_scope,
+            diagnostics_allowed,
+            restrict_diagnostics,
+        )
 
         try:
             # Owned embedded children too (#4179): snapshot first, so a child a
@@ -208,12 +212,13 @@ class _RuntimeChildrenMixin:
                 ):
                     await child._flush_deferred_activity_events(self)
         except Exception:  # noqa: BLE001 — never fail the event for a drain bug
-            restrict_diagnostics(view)
-            restrict_diagnostics(self.view_instance)
-            if diagnostics_allowed():
-                logger.exception("dj_activity: runtime deferred-event flush raised")
-            else:
-                logger.error("Protected deferred-event flush failed")
+            with diagnostic_scope():
+                restrict_diagnostics(view)
+                restrict_diagnostics(self.view_instance)
+                if diagnostics_allowed():
+                    logger.exception("dj_activity: runtime deferred-event flush raised")
+                else:
+                    logger.error("Protected deferred-event flush failed")
 
     async def _dispatch_single_event(
         self,

@@ -209,10 +209,16 @@ class TestBothCallSitesValidate:
         """
         import inspect
 
+        import djust._internal.transport.ws_helpers as ws_helpers
+        import djust._internal.transport.ws_push as ws_push
+        import djust._internal.transport.ws_slots as ws_slots
+        import djust._internal.transport.ws_uploads as ws_uploads
         import djust.runtime as rt_mod
         import djust.websocket as ws_mod
 
-        ws_src = inspect.getsource(ws_mod)
+        ws_src = "\n".join(
+            inspect.getsource(m) for m in (ws_mod, ws_helpers, ws_slots, ws_push, ws_uploads)
+        )
         rt_src = inspect.getsource(rt_mod)
         # No RequestFactory mount site may read the raw client url unvalidated.
         assert 'page_url = data.get("url"' not in ws_src, (

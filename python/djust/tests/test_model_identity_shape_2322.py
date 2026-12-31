@@ -59,6 +59,8 @@ from djust.serialization import (
 )
 
 SER_PY = Path(ser.__file__)
+JSON_ENCODER_PY = SER_PY.parent / "_internal" / "state" / "json_encoder.py"
+NORMALIZER_PY = SER_PY.parent / "_internal" / "state" / "normalizer.py"
 JIT_PY = SER_PY.parent / "mixins" / "jit.py"
 RENDERING_PY = SER_PY.parent / "template" / "rendering.py"
 
@@ -385,7 +387,7 @@ class TestOneProducerNotSix:
     def _stamp_sites(self) -> list[str]:
         """Every ``"__str__": str(...)`` dict-literal stamp, as file:line."""
         out = []
-        for path in (SER_PY, JIT_PY, RENDERING_PY):
+        for path in (SER_PY, JSON_ENCODER_PY, NORMALIZER_PY, JIT_PY, RENDERING_PY):
             for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if re.search(r'"__str__":\s*str\(', line):
                     out.append(f"{path.name}:{i}")
@@ -399,10 +401,10 @@ class TestOneProducerNotSix:
             f"producer must call it. This is the #1646 cure #2322 chose over "
             f"stamping the key at six sites that can drift again."
         )
-        assert sites[0].startswith("serialization.py:"), sites
+        assert sites[0].startswith(("serialization.py:", "json_encoder.py:")), sites
 
     def test_that_one_site_is_inside_model_identity(self) -> None:
-        src = SER_PY.read_text(encoding="utf-8")
+        src = JSON_ENCODER_PY.read_text(encoding="utf-8")
         body = src.split("def model_identity(", 1)
         assert len(body) == 2, "`model_identity` is gone — update this pin"
         body = body[1].split("\ndef ", 1)[0]
@@ -412,17 +414,23 @@ class TestOneProducerNotSix:
 
     def test_every_other_producer_calls_the_helper(self) -> None:
         callers = {
-            path.name: len(re.findall(r"\bmodel_identity\(", path.read_text(encoding="utf-8")))
-            for path in (SER_PY, JIT_PY, RENDERING_PY)
+            "serialization": sum(
+                len(re.findall(r"\bmodel_identity\(", p.read_text(encoding="utf-8")))
+                for p in (SER_PY, JSON_ENCODER_PY, NORMALIZER_PY)
+            ),
+            "jit.py": len(re.findall(r"\bmodel_identity\(", JIT_PY.read_text(encoding="utf-8"))),
+            "rendering.py": len(
+                re.findall(r"\bmodel_identity\(", RENDERING_PY.read_text(encoding="utf-8"))
+            ),
         }
-        # serialization.py: the def, the main path, the FK shorthand, the
-        # max-depth shorthand. jit.py: the identity-only subset, and the
-        # identity rows of a QuerySet read only through its methods (#4272),
+        # serialization (json_encoder + normalizer): the def, the main path, the
+        # FK shorthand, the max-depth shorthand. jit.py: the identity-only subset,
+        # and the identity rows of a QuerySet read only through its methods (#4272),
         # and the same for a nested QuerySet's rows (#4326).
         # rendering.py: the serialization-raised fallback (the JIT-unavailable
         # one went with the optional extension in 2.0).
         assert callers == {
-            "serialization.py": 4,
+            "serialization": 4,
             "jit.py": 3,
             "rendering.py": 1,
         }, (

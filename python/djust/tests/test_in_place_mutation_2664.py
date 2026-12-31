@@ -314,9 +314,13 @@ def test_all_change_detection_paths_share_one_fingerprint():
             "djust.mixins.rust_bridge",
         )
     ]
+    import djust._internal.transport.ws_helpers as ws_helpers
+
     rust_bridge = modules[-1]
     for module in modules:
         src = inspect.getsource(module)
+        if module.__name__ == "djust.websocket":
+            src = src + "\n" + inspect.getsource(ws_helpers)
         # ``deep_digest`` is ``deep_fingerprint`` plus the digest kept (#3998).
         assert "deep_fingerprint(" in src or "deep_digest(" in src, (
             f"{module.__name__} must use deep_fingerprint"

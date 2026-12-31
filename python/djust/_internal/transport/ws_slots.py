@@ -932,7 +932,7 @@ class _ConsumerSlotsMixin:
         runtime = getattr(self, "_runtime", None)
 
         def contract_snapshot() -> Optional[str]:
-            from djust._internal.transport.parameter_metadata import parameter_contract_manifest
+            from djust._parameter_metadata import parameter_contract_manifest
 
             manifest = parameter_contract_manifest(view)
             if manifest is not None or getattr(runtime, "_parameter_contracts_active", False):

@@ -99,7 +99,7 @@ def render_contract_fields(view: Any, runtime: Any) -> dict[str, Any] | None:
     never accompany a DOM frame (the caller withholds or replaces the frame).
     """
     try:
-        from djust._internal.transport.parameter_metadata import parameter_contract_manifest
+        from djust._parameter_metadata import parameter_contract_manifest
 
         manifest = parameter_contract_manifest(view)
         if manifest is None and not getattr(runtime, "_parameter_contracts_active", False):

@@ -8,6 +8,8 @@ or standalone import/subclass compatibility of the source mixins.
 
 from typing import Iterable, Tuple, Type
 
+from djust._class_snapshot import namespace
+
 _SKIP_ATTRS = frozenset(
     {
         "__dict__",
@@ -32,9 +34,9 @@ def compose_mixins(target_cls: Type[object], sources: Iterable[Type[object]]) ->
     MRO resolution order.
     """
     source_tuple: Tuple[Type[object], ...] = tuple(sources)
-    bound = set(target_cls.__dict__)
+    bound = set(namespace(target_cls))
     for src in source_tuple:
-        for name, obj in src.__dict__.items():
+        for name, obj in namespace(src).items():
             if name in _SKIP_ATTRS or name in bound:
                 continue
             setattr(target_cls, name, obj)

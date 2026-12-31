@@ -61,7 +61,8 @@ from djust.serialization import normalize_django_value  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 CORE_RS = REPO / "crates" / "djust_core" / "src" / "lib.rs"
 LIVE_RS = REPO / "crates" / "djust_live" / "src" / "lib.rs"
-SERIALIZATION_PY = REPO / "python" / "djust" / "serialization.py"
+SERIALIZATION_PY = REPO / "python" / "djust" / "_internal" / "state" / "form_sidecar.py"
+NORMALIZER_PY = REPO / "python" / "djust" / "_internal" / "state" / "normalizer.py"
 
 #: A payload in every value that can carry one, so the sweep reads the ESCAPING
 #: as well as the shape — an items list that reached the page raw would be a
@@ -825,7 +826,7 @@ class TestTheGateHasOneStatement:
         arm (#2899 — a dict subclass with its own spelling stays raw for the
         renderer) and the final fallback (#2477/#2489) — a fourth asker is a
         new policy and has to come here and say so."""
-        source = SERIALIZATION_PY.read_text(encoding="utf-8")
+        source = NORMALIZER_PY.read_text(encoding="utf-8")
         body = source.split("def normalize_django_value", 1)[1]
         assert body.count("_crosses_as_encoded(value)") == 3, (
             "expected exactly three call sites inside `normalize_django_value`: the "

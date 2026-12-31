@@ -613,7 +613,7 @@ def _initial_parameter_contracts(view: Any, view_path: str) -> Optional[str]:
     ``false`` marks discovery failure: the client installs an invalid scope and
     lookups fail closed instead of guessing a contract.
     """
-    from djust._internal.transport.parameter_metadata import parameter_contract_manifest
+    from djust._parameter_metadata import parameter_contract_manifest
     from ..security.json_script import escape_json_for_script  # the defining module (#3820)
 
     try:
@@ -634,7 +634,7 @@ def _http_parameter_contract_fields(view: Any, request: Any) -> Optional[Dict[st
     unchanged manifest (#4307); any other value gets the full manifest.
     None means discovery failed: the caller withholds the DOM update.
     """
-    from djust._internal.transport.parameter_metadata import parameter_contract_manifest
+    from djust._parameter_metadata import parameter_contract_manifest
 
     try:
         manifest = parameter_contract_manifest(view)

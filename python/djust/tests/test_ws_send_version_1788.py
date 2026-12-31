@@ -635,9 +635,14 @@ def test_the_pin_does_not_count_prose_that_names_the_pattern():
     counted shape. The raw-source counts are asserted to rise, so the canary
     cannot pass by failing to apply (#2129).
     """
+    import djust._internal.transport.ws_push as ws_push_mod
+    import djust._internal.transport.ws_slots as ws_slots_mod
+    import djust._internal.transport.ws_uploads as ws_uploads_mod
     import djust.websocket as ws_mod
 
-    ws_src = inspect.getsource(ws_mod)
+    ws_src = "\n".join(
+        inspect.getsource(m) for m in (ws_mod, ws_uploads_mod, ws_slots_mod, ws_push_mod)
+    )
     helper_src = inspect.getsource(ws_mod.LiveViewConsumer._next_version_armed)
     baseline = _count_version_sites(ws_src, helper_src)
 
@@ -682,9 +687,14 @@ def test_the_pin_notices_a_render_send_path_that_was_commented_out():
     asserted UNCHANGED (that IS the old bug) while the prose-stripped count must
     drop, so the pin's own assertion goes red.
     """
+    import djust._internal.transport.ws_push as ws_push_mod
+    import djust._internal.transport.ws_slots as ws_slots_mod
+    import djust._internal.transport.ws_uploads as ws_uploads_mod
     import djust.websocket as ws_mod
 
-    ws_src = inspect.getsource(ws_mod)
+    ws_src = "\n".join(
+        inspect.getsource(m) for m in (ws_mod, ws_uploads_mod, ws_slots_mod, ws_push_mod)
+    )
     helper_src = inspect.getsource(ws_mod.LiveViewConsumer._next_version_armed)
     baseline = _count_version_sites(ws_src, helper_src)
 
