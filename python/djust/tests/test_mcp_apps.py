@@ -725,4 +725,4 @@ def _held(monkeypatch):
 
 async def _record(connection):
     scope = "show_socket:%s.CounterApp" % __name__
-    return await sync_to_async(_app_sessions.AppRecord.load)(scope, connection)
+    return await sync_to_async(_app_sessions.AppRecord.load_record)(scope, connection)
