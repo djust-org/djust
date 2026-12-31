@@ -311,7 +311,7 @@ class _Connection:
         """The channel-layer name this connection is reached by; "" without a layer."""
         return getattr(self._consumer, "channel_name", None) or ""
 
-    async def save(self) -> None:
+    async def save_view(self) -> None:
         """Store the view's unsaved state: the next call may reach another process."""
         runtime = getattr(self._consumer, "_runtime", None)
         if runtime is None or self.closed is not None:
@@ -486,6 +486,10 @@ def _open_session(user: Any) -> Tuple[Any, Any]:
     return session, get_user(SimpleNamespace(session=session))
 
 
+def _session_for(user: Any, session_key: str) -> Tuple[Any, Any]:
+    return _stored_session(session_key) if session_key else _open_session(user)
+
+
 def _stored_session(key: str) -> Tuple[Any, Any]:
     """The session of an open view, and the user it holds now; no session when
     it is gone (logged out, expired)."""
@@ -629,14 +633,16 @@ class _App:
         page: Page,
         open_session: Callable[[], Tuple[Any, Any]],
         *,
-        new_session: bool,
+        user: Any = None,
+        session_key: str = "",
     ) -> _Connection:
+        """Open a socket, in a new session of ``user`` or in the stored one."""
         self._expire()
         if len(self._connections) + self._opening >= self.max_connections:
             raise _Refused("too many open views; close one and try again")
         self._opening += 1
         try:
-            session, principal = await sync_to_async(open_session)()
+            session, principal = await sync_to_async(_session_for)(user, session_key)
             if session is None:
                 raise _Gone()
             host = self.host.encode("ascii")
@@ -657,7 +663,7 @@ class _App:
             try:
                 await connection.open()
             except BaseException:
-                self._disconnect(connection, delete=new_session)
+                self._disconnect(connection, delete=not session_key)
                 raise
         finally:
             self._opening -= 1
@@ -675,7 +681,7 @@ class _App:
 
         def forget() -> None:
             if key:
-                record = AppRecord.load(self._record_scope, key)
+                record = AppRecord.load_record(self._record_scope, key)
                 if record is not None and record.holder != connection.channel:
                     return  # moved to another process, which uses the session
                 if record is not None:
@@ -729,7 +735,7 @@ class _App:
         return lock
 
     async def _record(self, key: str) -> Optional[AppRecord]:
-        return await sync_to_async(AppRecord.load)(self._record_scope, key)
+        return await sync_to_async(AppRecord.load_record)(self._record_scope, key)
 
     async def _answer(self, key: str, connection: _Connection, message: Dict[str, Any]) -> None:
         """Run a call another process handed over, if this one still holds the view."""
@@ -766,7 +772,7 @@ class _App:
             new_session=False,
         )
         try:
-            if not await sync_to_async(record.update)(
+            if not await sync_to_async(record.update_record)(
                 holder=connection.channel, epoch=record.epoch + 1
             ):
                 raise _Gone()
@@ -917,7 +923,7 @@ class _App:
             "holder": opened.channel,
         }
         try:
-            await sync_to_async(AppRecord.create)(self._record_scope, key, data)
+            await sync_to_async(AppRecord.create_record)(self._record_scope, key, data)
         except BaseException:
             self._disconnect(opened)
             raise
@@ -947,14 +953,14 @@ class _App:
         checked, tell = self._checked(call.frames, current)
         await current.exchange(checked)
         current.push(tell)
-        await current.save()
+        await current.save_view()
         for frame in checked:
             timezone = frame.get("client_timezone")
             if frame["type"] == "mount" and timezone != record.timezone:
                 if isinstance(timezone, str) and len(timezone) <= 64:
-                    await sync_to_async(record.update)(timezone=timezone)
+                    await sync_to_async(record.update_record)(timezone=timezone)
         if asdict(current.page) != record.page:
-            await sync_to_async(record.update)(page=asdict(current.page))
+            await sync_to_async(record.update_record)(page=asdict(current.page))
         return None
 
     async def _reply(self, key: str, current: _Connection, call: Call) -> Dict[str, Any]:
@@ -963,7 +969,7 @@ class _App:
         ended = ""
         if call.wait:
             ended = await current.listen(call.wait / 1000)
-            await current.save()
+            await current.save_view()
         first, frames = current.take()
         result = {
             "connection": key,
