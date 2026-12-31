@@ -86,6 +86,7 @@ __all__ = [
     "deep_digest",
     "content_digest",
     "native_digest",
+    "structural_digest",
     "DIGEST_SIZE",
     "warn_fingerprint_truncated",
     "DEFAULT_BUDGET",
@@ -385,6 +386,11 @@ try:
 except ImportError:  # pragma: no cover - an extension built before #4325
     _plain_digest = None
 
+try:
+    from ._rust import structural_digest as _structural_digest
+except ImportError:  # pragma: no cover - an extension built before #4528
+    _structural_digest = None
+
 _NATIVE_TYPES = (dict, list, tuple)
 
 
@@ -419,17 +425,53 @@ def native_digest(
     return out[0], out[2]
 
 
-def content_digest(value: Any, budget: int = DEFAULT_BUDGET) -> Tuple[Any, bool]:
-    """``(retained fingerprint, truncated)`` of *value*: THE producer (#4325).
+def structural_digest(
+    value: Any, budget: int = DEFAULT_BUDGET, rows: bool = False
+) -> Optional[Tuple[bytes, bool, Optional[bytes]]]:
+    """``(digest, is_plain, row_digests)`` of ANY container natively in Rust, or None (#4528).
 
-    The native digest when :func:`native_digest` accepts *value*, else the
-    digest of its tree (:func:`retained_fingerprint`). On a truncated walk
-    the first item is a fresh ``object()``: an incomplete fingerprint proves
-    nothing, so it is equal to nothing.
+    Walks ``dict`` / ``list`` / ``tuple`` / ``set`` / ``frozenset`` /
+    subclasses / ``STATE_MARKER`` objects and all standard value
+    leaves (``Decimal``, ``date``, ``datetime``, ``time``, ``timedelta``,
+    ``UUID``, scalar subclasses, cycles, opaque objects via
+    :func:`_identity_serial`) directly in Rust without allocating intermediate
+    Python tuple trees.
+
+    For plain data, produces the **bit-for-bit same** digest and row digests as
+    :func:`native_digest`. Returns ``None`` only for non-container scalar roots,
+    when *budget* is exceeded (so Python's truncation warning runs unchanged),
+    or when ``native_fingerprints`` / ``digest_fingerprints`` is off.
+    """
+    if (
+        _structural_digest is None
+        or not _per_turn.on("native_fingerprints")
+        or not _per_turn.on("digest_fingerprints")
+        or not fingerprints_by_content(value)
+    ):
+        return None
+    out = _structural_digest(value, budget, rows, _identity_serial)
+    if out is None:
+        return None
+    return out[0], out[2], out[3]
+
+
+def content_digest(value: Any, budget: int = DEFAULT_BUDGET) -> Tuple[Any, bool]:
+    """``(retained fingerprint, truncated)`` of *value*: THE producer (#4325, #4528).
+
+    Uses :func:`native_digest` for plain containers, :func:`structural_digest`
+    for rich containers (``set``, ``frozenset``, ``Decimal``, ``datetime``,
+    ``UUID``, ``SafeString``, ``STATE_MARKER``, objects), and
+    falls back to Python :func:`deep_fingerprint` only for scalar roots,
+    budget truncation, or when native/digest shortcuts are disabled.
+    On a truncated walk the first item is a fresh ``object()``: an incomplete
+    fingerprint proves nothing, so it is equal to nothing.
     """
     native = native_digest(value, budget)
     if native is not None:
         return native[0], False
+    struct = structural_digest(value, budget)
+    if struct is not None:
+        return struct[0], False
     fp, truncated = deep_fingerprint(value, budget)
     if truncated:
         return object(), True

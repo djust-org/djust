@@ -461,6 +461,10 @@ class TestSync:
         assert "<u>new</u>" in new_html[2]
 
     def test_the_walk_actually_runs_in_the_sync(self, monkeypatch):
+        """With Rust structural_digest (#4528), rich keys (`rows`, `meta`, `pair`)
+        fingerprint in Rust and convert once via `convert_for_render` without
+        allocating a Python fingerprint tree; with `native_fingerprints` off,
+        they take the fused `fingerprint_and_convert` walk."""
         calls = {"fused": [], "convert": []}
         real_fused, real_convert = (
             rust_bridge.fingerprint_and_convert,
@@ -477,18 +481,34 @@ class TestSync:
 
         monkeypatch.setattr(rust_bridge, "fingerprint_and_convert", fused)
         monkeypatch.setattr(rust_bridge, "convert_for_render", convert)
+
+        # Default (native_fingerprints ON): structural_digest fingerprints in
+        # Rust and convert_for_render scans + converts once per sent key.
         view = _make_view()
         view._sync_state_to_rust()
-        # First render: every structured key is fingerprinted, scanned and
-        # converted in one walk, and none needs a second one.
-        assert {"rows", "meta", "pair"} <= set(calls["fused"])
-        assert not {"rows", "meta", "pair"} & set(calls["convert"])
-        calls["fused"].clear()
+        assert {"rows", "meta", "pair"} <= set(calls["convert"])
+        assert not {"rows", "meta", "pair"} & set(calls["fused"])
+        calls["convert"].clear()
         view.rows[0]["name"] = "changed"
         view._changed_keys = {"picked"}
         view._sync_state_to_rust()
-        # An event: rows is fingerprinted to compare (no conversion, it may be
-        # unchanged), found changed, then scanned and converted in one walk.
+        assert calls["convert"].count("rows") == 1
+        assert "meta" not in calls["convert"]  # unchanged: never converted
+
+        # Fallback (native_fingerprints OFF): fused fingerprint_and_convert
+        # handles all three in one walk on first render, convert_for_render on
+        # subsequent changed keys.
+        calls["fused"].clear()
+        calls["convert"].clear()
+        monkeypatch.setattr("djust._per_turn.disabled", frozenset({"native_fingerprints"}))
+        fallback_view = _make_view()
+        fallback_view._sync_state_to_rust()
+        assert {"rows", "meta", "pair"} <= set(calls["fused"])
+        assert not {"rows", "meta", "pair"} & set(calls["convert"])
+        calls["fused"].clear()
+        fallback_view.rows[0]["name"] = "changed"
+        fallback_view._changed_keys = {"picked"}
+        fallback_view._sync_state_to_rust()
         assert "rows" not in calls["fused"]
         assert calls["convert"].count("rows") == 1
         assert "meta" not in calls["convert"]  # unchanged: never converted
