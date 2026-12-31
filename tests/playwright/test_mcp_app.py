@@ -64,12 +64,16 @@ PROJECT = {
         body { font: 14px system-ui; margin: 0; padding: 12px; }
         #count { color: rgb(1, 2, 3); }
     """,
+    "mcpapp/static/mcpapp/badge.svg": """
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#2563eb"/></svg>
+    """,
     "mcpapp/views.py": '''
         import time
         from pathlib import Path
 
         from djust import LiveView, state
         from djust.decorators import event_handler
+        from djust.mcp.apps import agent_action
 
         LOG = Path(__file__).with_name("log")
 
@@ -77,7 +81,9 @@ PROJECT = {
             template = """
             <div dj-root>
               <h1>{{ who }}</h1>
+              <img id="badge" src="/static/mcpapp/badge.svg" width="16" height="16" alt="badge">
               <span id="count">{{ count }}</span> <button id="add" dj-click="add">+</button>
+              <a id="tab-details" href="?tab=details" dj-patch>Details</a> <span id="tab">{{ tab }}</span>
               <input id="q" dj-model="query"><span id="echo">{{ query }}</span>
               <form dj-submit="save"><input id="name" name="name"><button id="save">Save</button></form>
               <ul>{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul>
@@ -85,8 +91,10 @@ PROJECT = {
               <a id="out" href="https://djust.org/">djust</a>
             </div>
             """
+            mcp_context_fields = ("who", "count", "tab")
             who = state("")
             count = state(0)
+            tab = state("main")
             query = state("")
             items = state(default_factory=list)
             status = state("idle")
@@ -95,9 +103,18 @@ PROJECT = {
             def mount(self, request, who: str = "nobody", **kwargs):
                 self.who = who
 
+            def handle_params(self, params, uri):
+                if "tab" in params:
+                    self.tab = params["tab"]
+
             @event_handler()
             def add(self):
                 self.count += 1
+
+            @agent_action(scope="click", description="Reset the board counter.")
+            @event_handler()
+            def reset_count(self):
+                self.count = 0
 
             @event_handler()
             def save(self, name: str = ""):
@@ -161,13 +178,16 @@ async function rpc(method, params) {
   return reply.result;
 }
 async function startHost(sandbox, tool, args) {
-  window.seen = {links: [], sizes: [], calls: []};
+  window.seen = {links: [], sizes: [], calls: [], contexts: [], messages: []};
   const tools = (await rpc('tools/list', {})).tools;
   const uri = tools.find(t => t.name === tool)._meta.ui.resourceUri;
   const page = (await rpc('resources/read', {uri})).contents[0];
   const frame = document.createElement('iframe');
   frame.style.cssText = 'width:600px;height:400px';
   const post = message => frame.contentWindow.postMessage({jsonrpc: '2.0', ...message}, '*');
+  window.callModelTool = (name, toolArgs) => rpc('tools/call', {name, arguments: toolArgs});
+  window.notifyResourceUpdated = streamUri =>
+    post({method: 'notifications/resources/updated', params: {uri: streamUri}});
   window.teardown = () => new Promise(done => {
     window.tornDown = done;
     post({id: 'teardown', method: 'ui/resource-teardown', params: {reason: 'closed'}});
@@ -192,6 +212,12 @@ async function startHost(sandbox, tool, args) {
       catch (error) { post({id, error: {code: -32000, message: error.message}}); }
     } else if (method === 'ui/open-link') {
       seen.links.push(params.url);
+      post({id, result: {}});
+    } else if (method === 'ui/update-model-context') {
+      seen.contexts.push(params);
+      post({id, result: {}});
+    } else if (method === 'ui/message') {
+      seen.messages.push(params);
       post({id, result: {}});
     } else if (method === 'ui/notifications/size-changed') {
       seen.sizes.push(params);
@@ -349,6 +375,18 @@ def main():
                 look == ["dark", "red", "rgb(1, 2, 3)", "null"],
                 look,
             )
+            badge = inner.evaluate(
+                "() => { const img = document.querySelector('#badge');"
+                " return [img && img.src.startsWith('data:image/svg+xml;base64,'),"
+                " Boolean(img && img.complete && img.naturalWidth > 0)]; }"
+            )
+            check(
+                "relative /static/ image automatically inlined as data URI",
+                badge == [True, True],
+                badge,
+            )
+            app.locator("#tab-details").click()
+            expect("dj-patch updates params inside opaque origin", "#tab", "details")
             app.locator("#out").click()
             page.wait_for_timeout(200)
             seen = page.evaluate("() => window.seen")
@@ -362,6 +400,13 @@ def main():
                 bool(seen["sizes"]) and seen["sizes"][-1]["height"] > 100,
                 seen["sizes"],
             )
+            check(
+                "bidirectional model context reaches the host",
+                bool(seen["contexts"])
+                and seen["contexts"][-1].get("structuredContent")
+                == {"who": "Ada", "count": 6, "tab": "details"},
+                seen["contexts"],
+            )
             check("no console error or policy violation", not console, console)
             allowed = (base, f"http://127.0.0.1:{sandbox.server_port}/", "data:", "about:")
             strays = [r for r in requests if not r[1].startswith(allowed) or r[0] == "about:srcdoc"]
@@ -369,6 +414,42 @@ def main():
             idle = len(seen["calls"])
             page.wait_for_timeout(1500)
             check("an idle page does not poll", page.evaluate("() => seen.calls.length") == idle)
+
+            # Consent-gated @agent_action via resource update push + native <dialog>
+            active_conn = next(
+                c["arguments"]["connection"]
+                for c in reversed(seen["calls"])
+                if c.get("arguments", {}).get("connection")
+            )
+            act_res = page.evaluate(
+                "([conn]) => callModelTool('show_board_act', "
+                "{connection: conn, action: 'reset_count', reason: 'Reset counter'})",
+                [active_conn],
+            )
+            act_body = json.loads(act_res["content"][0]["text"])
+            check(
+                "agent action requires consent before mutating view",
+                act_body.get("status") == "consent_required",
+                act_body,
+            )
+            page.evaluate(
+                "([conn]) => notifyResourceUpdated('ui://djust/show_board/stream/' + conn)",
+                [active_conn],
+            )
+            app.locator("dialog.djust-mcp-consent[open]").wait_for(timeout=5000)
+            focused_deny = inner.evaluate(
+                "() => document.activeElement && document.activeElement.getAttribute('value')"
+            )
+            check(
+                "consent <dialog> opens with autofocused Deny button",
+                focused_deny == "deny",
+                focused_deny,
+            )
+            app.locator("dialog.djust-mcp-consent button[value='allow_once']").click()
+            expect("approving agent action patches the live view", "#count", "0")
+            app.locator("#add").click()
+            expect("user interaction works after agent action", "#count", "1")
+            check("no console error after dj-patch and consent dialog", not console, console)
 
             page.evaluate("() => { window.loseNextCall = true; }")
             app.locator("#add").click()

@@ -26,7 +26,19 @@ describe('mcp-app-bridge', () => {
     const toolCalls = () => posted.filter((m) => m.method === 'tools/call');
     const answer = (call, reply) => fromHost({
         id: call.id,
-        result: { content: [{ type: 'text', text: JSON.stringify({ connection: 'c1', frames: [], closed: null, poll: null, ...reply }) }] },
+        result: {
+            content: [{
+                type: 'text',
+                text: JSON.stringify({
+                    connection: 'c1',
+                    frames: [],
+                    closed: null,
+                    poll: null,
+                    push: false,
+                    ...reply,
+                }),
+            }],
+        },
     });
     const open = async (reply) => {
         const socket = new window.WebSocket('ws://x/ws/live/');
@@ -41,7 +53,7 @@ describe('mcp-app-bridge', () => {
 
     beforeEach(async () => {
         const dom = new JSDOM(
-            '<!DOCTYPE html><script id="djust-mcp-app" type="application/json">{"socketTool": "show_socket"}</script>',
+            '<!DOCTYPE html><html><head></head><body><script id="djust-mcp-app" type="application/json">{"socketTool": "show_socket", "allowUploads": true}</script></body></html>',
             { url: 'http://localhost/', runScripts: 'outside-only' }
         );
         window = dom.window;
@@ -87,6 +99,154 @@ describe('mcp-app-bridge', () => {
         await answer(toolCalls()[1], { poll: null });
         await new Promise((resolve) => setTimeout(resolve, 30));
         expect(toolCalls()).toHaveLength(2);
+    });
+
+    it('starts event-driven push wait without blocking user sends', async () => {
+        const { socket } = await open({ push: true, streamUri: 'ui://djust/show/stream/c1' });
+        // Push wait call starts immediately with wait_ms > 0
+        expect(toolCalls()).toHaveLength(2);
+        expect(toolCalls()[1].params.arguments).toMatchObject({ connection: 'c1', frames: [], wait_ms: 25000 });
+        // A user click sends immediately without waiting for the parked push wait call
+        socket.send('{"type":"event","event":"add"}');
+        expect(toolCalls()).toHaveLength(3);
+        expect(toolCalls()[2].params.arguments).toEqual({
+            connection: 'c1',
+            frames: ['{"type":"event","event":"add"}'],
+        });
+    });
+
+    it('drains immediately when host forwards notifications/resources/updated', async () => {
+        await open({ push: false, streamUri: 'ui://djust/show/stream/c1' });
+        expect(toolCalls()).toHaveLength(1);
+        await fromHost({
+            method: 'notifications/resources/updated',
+            params: { uri: 'ui://djust/show/stream/c1' },
+        });
+        expect(toolCalls()).toHaveLength(2);
+        expect(toolCalls()[1].params.arguments).toEqual({ connection: 'c1', frames: [] });
+    });
+
+    it('reorders concurrent replies strictly by server seq', async () => {
+        const { socket, events } = await open({ push: true, seq: 1, frames: ['first'] });
+        const waitCall = toolCalls()[1];
+        socket.send('click');
+        const clickCall = toolCalls()[2];
+        // Reply seq 3 arrives before seq 2 while waitCall is still in flight
+        await answer(clickCall, { push: true, seq: 3, frames: ['third'] });
+        expect(events).toEqual([['open', undefined], ['message', 'first']]);
+        await answer(waitCall, { push: true, seq: 2, frames: ['second'] });
+        expect(events).toEqual([
+            ['open', undefined],
+            ['message', 'first'],
+            ['message', 'second'],
+            ['message', 'third'],
+        ]);
+    });
+
+    it('encodes binary upload frames as ordered b64: payloads', async () => {
+        const { socket } = await open({});
+        const payload = new Uint8Array([1, 2, 3, 4, 255]);
+        socket.send(payload);
+        expect(toolCalls()).toHaveLength(2);
+        expect(toolCalls()[1].params.arguments.frames).toEqual([
+            'b64:' + Buffer.from(payload).toString('base64'),
+        ]);
+    });
+
+    it('publishes modelContext and djust:mcp_context via ui/update-model-context', async () => {
+        await open({ modelContext: { selected: 42 } });
+        const update = posted.find((m) => m.method === 'ui/update-model-context');
+        expect(update).toBeDefined();
+        expect(update.params.structuredContent).toEqual({ selected: 42 });
+    });
+
+    it('forwards djust:mcp_message via ui/message', async () => {
+        const { events } = await open({
+            frames: [JSON.stringify({ type: 'push_event', event: 'djust:mcp_message', payload: { role: 'user', text: 'Hi' } })],
+        });
+        expect(events).toEqual([['open', undefined]]);
+        const msg = posted.find((m) => m.method === 'ui/message');
+        expect(msg.params).toEqual({ role: 'user', content: [{ type: 'text', text: 'Hi' }] });
+    });
+
+    it('extracts djust:mcp_context and djust:mcp_message from render.effects while preserving patches', async () => {
+        const { events } = await open({
+            frames: [
+                JSON.stringify({
+                    type: 'render',
+                    patches: [{ type: 'SetText', path: [0], text: 'ok' }],
+                    effects: [
+                        { kind: 'push_event', event: 'djust:mcp_context', payload: { structuredContent: { count: 9 } } },
+                        { kind: 'push_event', event: 'djust:mcp_message', payload: { role: 'user', text: 'Done' } },
+                        { kind: 'push_event', event: 'app:toast', payload: { msg: 'kept' } },
+                    ],
+                }),
+            ],
+        });
+        const rendered = JSON.parse(events[1][1]);
+        expect(rendered.patches).toHaveLength(1);
+        expect(rendered.effects).toEqual([{ kind: 'push_event', event: 'app:toast', payload: { msg: 'kept' } }]);
+        expect(posted.find((m) => m.method === 'ui/update-model-context').params.structuredContent).toEqual({ count: 9 });
+        expect(posted.find((m) => m.method === 'ui/message').params.content[0].text).toBe('Done');
+    });
+
+    it('shows native <dialog> consent prompt with textContent safety and sends decision', async () => {
+        await open({
+            frames: [
+                JSON.stringify({
+                    type: 'push_event',
+                    event: 'djust:mcp_consent_request',
+                    payload: {
+                        request_id: 'req_1',
+                        action: 'delete_all',
+                        scope: 'click',
+                        destructive: true,
+                        reason: '<img src=x onerror=alert(1)>',
+                        params: { id: 7 },
+                    },
+                }),
+            ],
+        });
+        const dialog = window.document.querySelector('dialog.djust-mcp-consent');
+        expect(dialog).not.toBeNull();
+        // XSS safety: untrusted reason must be rendered as text, never HTML
+        expect(dialog.querySelector('img')).toBeNull();
+        expect(dialog.textContent).toContain('<img src=x onerror=alert(1)>');
+        // Destructive prompt omits "Allow for 5 min" and places Deny first so showModal() focuses it safely
+        const firstBtn = dialog.querySelector('button');
+        expect(firstBtn.value).toBe('deny');
+        expect(dialog.querySelector('button[value="allow_session"]')).toBeNull();
+
+        dialog.querySelector('button[value="allow_once"]').click();
+        await tick();
+        const decisionCall = toolCalls().at(-1);
+        expect(JSON.parse(decisionCall.params.arguments.frames[0])).toEqual({
+            type: 'mcp_consent_decision',
+            request_id: 'req_1',
+            decision: 'allow_once',
+        });
+    });
+
+    it('shows active consent bar and sends revoke decision on click', async () => {
+        await open({
+            frames: [
+                JSON.stringify({
+                    type: 'push_event',
+                    event: 'djust:mcp_consent_status',
+                    payload: { active: true, scope: 'click', envelope_id: 'env_1' },
+                }),
+            ],
+        });
+        const bar = window.document.querySelector('.djust-mcp-consent-bar');
+        expect(bar).not.toBeNull();
+        expect(bar.textContent).toContain('scope: click');
+        bar.querySelector('button').click();
+        await tick();
+        const revokeCall = toolCalls().at(-1);
+        expect(JSON.parse(revokeCall.params.arguments.frames[0])).toEqual({
+            type: 'mcp_consent_decision',
+            decision: 'revoke',
+        });
     });
 
     it('closes as a lost connection when a call fails', async () => {

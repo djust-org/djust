@@ -1,4 +1,4 @@
-"""The demo project's counter page as an MCP App (experimental).
+"""The demo project's counter page as an MCP App.
 
 An MCP client that supports MCP Apps shows the live page in the chat; any
 other gets its text. The view is the one served at ``/demos/counter/``,

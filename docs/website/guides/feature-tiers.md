@@ -85,6 +85,7 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 | Other services | [External Services](services.md) |
 | An installable app | [PWA](pwa.md), [Service Worker](service-worker.md) |
 | Live parts in a page that uses htmx | [Add a LiveView to an htmx Page](htmx.md) |
+| Interactive LiveViews inside an AI chat client | [LiveViews in AI Chat Apps (MCP Apps)](mcp-apps.md) |
 | Code that runs around every event | [Turn Middleware](turn-middleware.md), [on_mount Hooks](on-mount-hooks.md) |
 
 ### Running and checking
@@ -104,5 +105,4 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 
 | Feature | What may change |
 |---|---|
-| [LiveViews in AI Chat Apps (MCP Apps)](mcp-apps.md) | The API, and what clients allow. No uploads or navigation yet. |
 | [Shared Room Clocks](shared-room-clock.md) | The API. Clocks run inside one process; sharing one between processes is not built. |
