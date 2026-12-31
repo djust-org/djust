@@ -767,8 +767,8 @@ window.djust._chunkReady = function (name: string) {
 // (liveViewWS) is read live. Only the core bundle exposes it: the build calls
 // this from the core bundle's last line.
 //
-// It is reached through window.djust because the full bundle has the same last
-// line and the function is only published where it is needed.
+// It is reached through window.djust: the build adds that line, so tsc and
+// ESLint would report the function as unused.
 function _djustExposeChunkScope() {
     window.djust._chunkScope = Object.freeze({
         get liveViewWS() { return liveViewWS; },
