@@ -113,6 +113,33 @@ The view's own checks run (`login_required`, `permission_required`,
 `ASGI_APPLICATION`, such as an IP allowlist, does not: the consumer is run
 directly.
 
+## Several server processes
+
+You can run the MCP server as several processes, on one machine or many, behind
+a load balancer without session affinity. They need the same `SECRET_KEY` and
+the same session store. Give them a shared channel layer (Redis) as well.
+
+An open view lives in the process that opened it. When a call reaches another
+one, that process checks the user, then hands the call over through the channel
+layer. If the holder does not take the call within two seconds, for example
+because its process was stopped, the view moves: the new process mounts it from
+its saved state, runs `handle_restore()`, and sends the page a full render. The
+page keeps going, so a deploy does not reset the views people have open. What
+is restored is what survives [a reconnect of a web page](state-survival.md).
+
+Closing a view in one process closes it in all of them. A user who is
+deactivated, or whom `get_user` no longer returns, loses it everywhere with the
+next call.
+
+Without a shared channel layer the view moves with every call that reaches
+another process. That gives the right result, but `mount()` runs each time, and
+background work that is running when the view moves is lost. Use Redis if your
+views start background work.
+
+If a process takes a call and stops before it answers, the call fails and the
+page mounts the view again from the start. djust does not repeat the call,
+because its event may already have run.
+
 ## Options
 
 | Option | Meaning |
@@ -137,16 +164,16 @@ its CSS variables (`--color-text-primary` and others) are set there too.
   Links to other sites open through the chat client.
 - **Relative URLs** in the template, such as images under `/static/`. Use
   absolute URLs and allow their origin with `csp`.
-- **Several server processes.** An open view lives in one process, as with a
-  WebSocket. If a call reaches another one, the page mounts again from the start.
 - **List arguments.** Each tool argument must be a single value.
 
 A view is mounted twice for each tool call by the model: once for the text and
 once for the page. Keep side effects out of `mount()`, as for any LiveView.
 
-Each view keeps a server session of its own. It is deleted when the page
-closes, or after five minutes without a sign of life from the page. A server
-that stops first leaves its sessions to `manage.py clearsessions`.
+Each open view keeps two rows in the session store: a session of its own, and a
+record that the server processes share. They are deleted when the page closes,
+or after five minutes without a sign of life from the page. A server that stops
+first leaves them, so that another process can continue the view;
+`manage.py clearsessions` removes the ones nobody came back to.
 
 Tested against the official host library (`@modelcontextprotocol/ext-apps`) in
 Chromium, under the specification's default policy. It has not been tried in a
