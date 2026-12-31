@@ -192,10 +192,19 @@ async def test_the_fingerprints_of_a_list_are_two_digests_not_two_trees(monkeypa
     # Digests: a few entries of a few dozen bytes, whatever the rows.
     assert fingerprints(after) < 2 * KB, fingerprints(after)
     assert fingerprints(trees) > 100 * fingerprints(after)
-    # Nothing else moved.
+    # Nothing else grew (py.view_other holds ``_djust_kept_snapshot``, whose
+    # non-plain framework attrs like ``_framework_attrs`` sets also shrink from
+    # tuple trees to 16-byte digests under #4528's ``structural_digest``).
     for owner in vm.OWNERS:
-        if owner not in ("py.dirty_baseline", "py.context_fingerprints"):
-            assert after[owner] == pytest.approx(trees[owner], rel=0.01, abs=64), owner
+        if owner in ("py.dirty_baseline", "py.context_fingerprints"):
+            continue
+        if owner == "py.view_other":
+            assert trees[owner] - 2 * KB <= after[owner] <= trees[owner] + 64, (
+                after[owner],
+                trees[owner],
+            )
+            continue
+        assert after[owner] == pytest.approx(trees[owner], rel=0.01, abs=64), owner
 
 
 async def test_the_compact_encoding_still_shrinks_the_trees_a_turn_builds(monkeypatch):

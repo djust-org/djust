@@ -1197,11 +1197,60 @@ Script = List[Tuple[Any, ...]]
 #: How many frames / responses each passing comparison covered (for the report).
 FRAMES_COMPARED: List[int] = []
 
+
+class EditedTable(LiveView):
+    """A plain list that gains and loses rows, singly and in runs (#4528)."""
+
+    exposure_policy = "explicit"
+    template = (
+        "<div dj-root><h1>{{ title }}</h1><table>"
+        '{% for row in items %}<tr id="row-{{ row.id }}"><td>{{ forloop.counter }}</td>'
+        "<td>{{ row.sku }}</td><td>{{ row.qty }}</td></tr>{% endfor %}</table></div>"
+    )
+    title = state("")
+    items = state(default_factory=list)
+
+    def _get_context_processors(self):
+        return []
+
+    def mount(self, request, **kwargs):
+        self.title = "Edited"
+        self.items = [self._row(i) for i in range(24)]
+
+    @staticmethod
+    def _row(i):
+        return {"id": i, "sku": f"K-{i:03d}", "qty": i % 7}
+
+    @event_handler()
+    def insert_rows(self, at: int = 0, first: int = 900, count: int = 1):
+        self.items[at:at] = [self._row(first + n) for n in range(count)]
+
+    @event_handler()
+    def remove_rows(self, at: int = 3, count: int = 1):
+        del self.items[at : at + count]
+
+    @event_handler()
+    def edit_and_insert(self):
+        self.items[4]["qty"] += 5
+        self.items.append(self._row(950))
+
+
+EDITED_TABLE_SCRIPT = [
+    ("event", "insert_rows", {"at": 0, "first": 900}),
+    ("event", "remove_rows", {"at": 3}),
+    ("event", "insert_rows", {"at": 10, "first": 910, "count": 3}),
+    ("event", "remove_rows", {"at": 9, "count": 4}),
+    ("event", "edit_and_insert", {}),
+    ("event", "insert_rows", {"at": 24, "first": 920}),
+]
+
+
 WS_CASES: List[Tuple[str, type, Script]] = [
     ("counter", Counter, COUNTER_SCRIPT),
     ("counter_server", ServerCounter, COUNTER_SCRIPT),
     ("counter_client", ClientCounter, COUNTER_SCRIPT),
     ("table", Table, TABLE_SCRIPT),
+    ("edited_table", EditedTable, EDITED_TABLE_SCRIPT),
     ("nested_table", NestedTable, NESTED_SCRIPT),
     ("nested_outer_table", NestedOuterTable, NESTED_OUTER_SCRIPT),
     ("derived", Derived, DERIVED_SCRIPT),
@@ -1397,6 +1446,7 @@ async def test_websocket_frames_are_identical(monkeypatch, label, view_class, sc
 #: The cases each shortcut is also turned off alone on.
 ALONE_LABELS = (
     "table",
+    "edited_table",
     "nested_table",
     "derived",
     "processors",
@@ -1997,6 +2047,19 @@ def _break_list_item_deltas(patch: Any) -> None:
     patch.setattr(rust_bridge, "_list_item_delta", short)
 
 
+def _break_list_structural_delta(patch: Any) -> None:
+    from djust.mixins import rust_bridge
+
+    # As if an insert or removal of several rows lost its last one.
+    real = rust_bridge._list_structural_delta
+
+    def short(*args: Any) -> Any:
+        delta = real(*args)
+        return ("ops", delta[1][:-1]) if delta and delta[0] == "ops" else delta
+
+    patch.setattr(rust_bridge, "_list_structural_delta", short)
+
+
 def _break_loop_item_render(patch: Any) -> None:
     from djust.mixins import rust_bridge
 
@@ -2118,6 +2181,20 @@ async def test_a_shortcut_that_served_a_stale_value_fails_the_oracle(monkeypatch
             FLIPS["n"] = 0
             broken = await observe(run)
     assert as_bytes(honest) != as_bytes(broken), f"breaking {shortcut} changed no frame"
+
+
+async def test_an_incomplete_row_delta_fails_the_oracle(monkeypatch):
+    """``list_item_deltas`` also sends inserted and removed rows (#4528): one of
+    several left out must show in a frame of the ``edited_table`` case."""
+    from django.test import override_settings
+
+    run = lambda: run_ws(EditedTable, EDITED_TABLE_SCRIPT)  # noqa: E731
+    with harness.shortcuts(monkeypatch), override_settings(DJUST_STATE_SAVE_INTERVAL=0):
+        honest = await observe(run)
+        with monkeypatch.context() as patch:
+            _break_list_structural_delta(patch)
+            broken = await observe(run)
+    assert as_bytes(honest) != as_bytes(broken), "a lost row changed no frame"
 
 
 async def test_a_nested_body_stored_without_its_read_check_fails_the_oracle(monkeypatch):
