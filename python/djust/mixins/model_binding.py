@@ -87,7 +87,7 @@ class ModelBindingMixin:
     # with a bindings-only render of the current state
     # (``RustLiveView.writable_dj_model_fields``); embedded children record
     # the ``TextNode`` runs their Django render executed
-    # (``djust._dj_model_bindings.record_bindings``).
+    # (``djust._internal.render.dj_model_bindings.record_bindings``).
     #
     # Defaults to an empty frozenset as a CLASS attribute so the attribute
     # always exists even before the first render and for non-LiveView users of
@@ -156,7 +156,7 @@ class ModelBindingMixin:
         :meth:`_record_dj_model_fields_from_rust` (Text-node literals only),
         narrowed to ``rendered_bindings``: the template-text bindings the
         child's Django render executed
-        (:func:`djust._dj_model_bindings.record_bindings`). ``None`` (nothing
+        (:func:`djust._internal.render.dj_model_bindings.record_bindings`). ``None`` (nothing
         recorded) allows nothing.
         """
         if not template_source or not rendered_bindings:

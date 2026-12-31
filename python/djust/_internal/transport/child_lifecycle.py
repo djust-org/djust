@@ -11,7 +11,7 @@ from asgiref.sync import sync_to_async
 from djust.mixins.async_work import AsyncWorkMixin
 from djust.mixins.waiters import WaiterMixin
 
-logger = logging.getLogger("djust._child_lifecycle")
+logger = logging.getLogger(__name__)
 
 #: Set on a root view when it reaches the connected phase of its live mount;
 #: popped by whoever runs ``disconnected()``, so the hook runs at most once.

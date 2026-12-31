@@ -604,7 +604,7 @@ def _decode_call_sites():
         if "tests" in path.parts:
             continue
         # The defining module's own recursive self-calls are not call SITES.
-        if path.relative_to(_PKG).as_posix() == "_internal/state/json_encoder.py":
+        if path == _PKG / "_internal/state/json_encoder.py":
             continue
         try:
             tree = ast.parse(path.read_text())
@@ -703,7 +703,6 @@ class TestTheDecodeSiteInventory:
             if rel in (
                 "security/attribute_guard.py",
                 "security/__init__.py",
-                "websocket.py",
                 "_internal/transport/ws_push.py",
                 "_internal/state/state_restore.py",
             ):
@@ -769,7 +768,8 @@ class TestTheDecodeSiteInventory:
         Redefining the encoder must change BOTH adapters."""
         import djust.serialization as ser
 
-        monkeypatch.setattr(ser, "decimal_for_state_roundtrip", lambda d: f"SENTINEL:{d}")
+        for module in ("djust._internal.state.json_encoder", "djust._internal.state.normalizer"):
+            monkeypatch.setattr(f"{module}.decimal_for_state_roundtrip", lambda d: f"SENTINEL:{d}")
         assert ser.normalize_django_value(Decimal("1.5"), state_roundtrip=True) == "SENTINEL:1.5"
         assert (
             json.loads(json.dumps(Decimal("1.5"), cls=ser.StateRoundtripJSONEncoder))

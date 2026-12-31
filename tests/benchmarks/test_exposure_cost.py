@@ -169,7 +169,7 @@ def _ws_settings() -> Iterator[None]:
     """
     from django.conf import settings
     from django.test import override_settings
-    from djust._exposure_sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
+    from djust._internal.exposure.sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
     from djust.config import config as djust_config
 
     config = {k: v for k, v in settings.DJUST_CONFIG.items() if not k.startswith("TENANT_")}
@@ -271,7 +271,7 @@ def test_ws_event(benchmark, staged):
     assert "error" not in replies, replies
     # Prove the explicit event path persisted the declared state each time.
     from django.contrib.sessions.backends.db import SessionStore
-    from djust._exposure_sessions import load_server_state
+    from djust._internal.exposure.sessions import load_server_state
 
     restored = load_server_state(ExplicitCostView(), _request(SessionStore(key)))
     assert restored is not None and restored["count"] == len(replies)
@@ -299,8 +299,8 @@ def test_a_slow_save_does_not_turn_a_round_into_a_state_error(staged, monkeypatc
 
     pytest.importorskip("channels")
     from django.contrib.sessions.backends.db import SessionStore
-    from djust import _exposure_sessions
-    from djust._exposure_sessions import load_server_state
+    from djust._internal.exposure import sessions as _exposure_sessions
+    from djust._internal.exposure.sessions import load_server_state
 
     real_save = _exposure_sessions.save_server_state
     saves: List[str] = []  # "slow" / "fast", one per save after the fault is armed
@@ -388,8 +388,8 @@ def test_repeated_mount_renderer(benchmark, staged, memory_backend, rf):
 def _adapter(engine: str):
     from django.contrib.sessions.backends.cache import SessionStore as CacheSession
     from django.contrib.sessions.backends.db import SessionStore as DBSession
-    from djust._exposure import ExposureContract
-    from djust._exposure_sessions import ServerStateSession, request_binding
+    from djust._internal.exposure.core import ExposureContract
+    from djust._internal.exposure.sessions import ServerStateSession, request_binding
 
     session = (DBSession if engine == "db" else CacheSession)()
     session.create()
@@ -416,7 +416,7 @@ def test_server_state_save(benchmark, staged, engine):
 @pytest.mark.parametrize("engine", ["db", "cache"])
 def test_server_state_load(benchmark, staged, engine):
     """Fresh session read + full envelope validation, 50-row payload."""
-    from djust._exposure_sessions import ServerStateSession
+    from djust._internal.exposure.sessions import ServerStateSession
 
     adapter = _adapter(engine)
     adapter.save(VALUES)

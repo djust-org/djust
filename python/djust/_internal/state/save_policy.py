@@ -39,7 +39,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-logger = logging.getLogger("djust._save_policy")
+logger = logging.getLogger(__name__)
 
 IMMEDIATE = "immediate"
 DEFERRED = "deferred"
@@ -241,7 +241,7 @@ def holder_claims(view: Any) -> bool:
 
     A claim is one session write at a socket mount or fallback request that
     restores the tab's state; after it, an older holder of the same tab can
-    no longer write (``djust._automatic_state._hold``). Needed only where a
+    no longer write (``djust._internal.state.automatic_state._hold``). Needed only where a
     holder can write after its last turn, which only a deferred save does, so
     only a view whose turns may be deferred claims: with the interval at 0
     no restore pays the write.

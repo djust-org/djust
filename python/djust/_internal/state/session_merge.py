@@ -54,7 +54,7 @@ Left as they were, with a plain whole-session ``save()``:
 
 - ``signed_cookies``: the client holds the whole session; there is no stored
   copy to merge into.
-- a session the store no longer holds (the check of :mod:`djust._late_save`
+- a session the store no longer holds (the check of :mod:`djust._internal.state.late_save`
   drops a pool save; elsewhere the backend answers as before);
 - a session whose store cannot be read: the failure is logged and the save goes
   ahead as before;
@@ -72,7 +72,7 @@ UPDATE`` in the same transaction as the ``UPDATE``).
 
 The holder fence (design: save frequency). A tab whose saved state may be
 written after a turn has a holder record in the session (a random token,
-``djust._automatic_state._hold``; the rule table is there). A save of a
+``djust._internal.state.automatic_state._hold``; the rule table is there). A save of a
 socket holder's state names its token (:meth:`TrackedSessionData.fence`),
 and the merge compares it with the record the store holds NOW: the write is
 refused only when a DIFFERENT, unexpired token is stored, i.e. another
@@ -101,7 +101,7 @@ from asgiref.sync import sync_to_async
 
 from djust._internal.state.late_save import _auth_user, _stored_session, check_session
 
-logger = logging.getLogger("djust._session_merge")
+logger = logging.getLogger(__name__)
 
 #: djust's own session keys: written explicitly by a save, never compared.
 _OWN_PREFIXES = ("liveview_", "_djust_")
@@ -599,7 +599,7 @@ def save_merged(session: Any, expected_key: Optional[str] = None) -> None:
     """Store ``session`` by merging this object's changes into the stored copy.
 
     Replaces ``check_session(session, key); session.save()``: the late-save
-    check (:mod:`djust._late_save`) runs first on the same read. ``expected_key``
+    check (:mod:`djust._internal.state.late_save`) runs first on the same read. ``expected_key``
     is the key the save began with. A session that was not tracked is saved whole.
     """
     data = getattr(session, "_session_cache", None)

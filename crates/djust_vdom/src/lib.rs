@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 use std::sync::OnceLock;
 
+pub mod arena;
 pub mod attrs;
 pub mod diff;
 pub mod lis;
@@ -20,6 +21,7 @@ pub mod parser;
 pub mod patch;
 pub mod retained;
 
+pub use arena::{ArenaAttr, ArenaNode, ArenaNodeRef, StaticVdomTable, StrSpan, VdomArena};
 pub use attrs::Attrs;
 pub use parser::MAX_VDOM_DEPTH;
 
@@ -721,6 +723,48 @@ pub fn splice_ignore_subtrees(old: &VNode, new: &mut VNode) {
     }
 }
 
+/// [`splice_ignore_subtrees`] reading the old tree directly from a [`VdomArena`].
+pub fn splice_ignore_subtrees_from_arena(old: &VdomArena, new: &mut VNode) {
+    if old.is_empty() {
+        return;
+    }
+    splice_ignore_subtrees_from_arena_node(old.root(), new);
+}
+
+/// [`splice_ignore_subtrees`] reading the old subtree directly from an [`ArenaNodeRef`].
+pub fn splice_ignore_subtrees_from_arena_node(old: ArenaNodeRef<'_>, new: &mut VNode) {
+    for kept in diff::kept_ignores_from_arena_node(old, new) {
+        let mut old_ref = old;
+        let mut ok = true;
+        for &i in &kept.old_path {
+            match old_ref.child(i) {
+                Some(child) => old_ref = child,
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let new_node = kept
+            .new_path
+            .iter()
+            .fold(&mut *new, |n, &i| &mut n.children[i]);
+        let old_children = old_ref.children();
+        let mut spliced = Vec::with_capacity(old_children.len());
+        for i in 0..old_children.len() {
+            if let Some(c) = old_children.get(i) {
+                spliced.push(c.to_vnode());
+            }
+        }
+        new_node.children = spliced;
+        new_node.djust_id = old_ref.djust_id().map(|id| Box::<str>::from(id.as_ref()));
+        new_node.cached_html = None;
+    }
+}
+
 /// How a `dj-update` container accumulates children across renders.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Accumulate {
@@ -787,6 +831,120 @@ pub fn splice_accumulating_subtrees(
     let mut dropped = 0;
     splice_accumulating_into(new, &stored, ids, &mut dropped);
     dropped
+}
+
+/// [`splice_accumulating_subtrees`] reading stored containers directly from a [`VdomArena`].
+pub fn splice_accumulating_subtrees_from_arena(
+    old: Option<&VdomArena>,
+    new: &mut VNode,
+    ids: &std::collections::HashSet<String>,
+) -> usize {
+    if ids.is_empty() {
+        return 0;
+    }
+    let mut stored: std::collections::HashMap<&str, Option<ArenaNodeRef<'_>>> =
+        std::collections::HashMap::new();
+    if let Some(old) = old {
+        if !old.is_empty() {
+            collect_accumulating_arena(old.root(), ids, &mut stored);
+        }
+    }
+    let mut dropped = 0;
+    splice_accumulating_from_arena_into(new, &stored, ids, &mut dropped);
+    dropped
+}
+
+fn accumulate_mode_arena(node: ArenaNodeRef<'_>) -> Option<Accumulate> {
+    match node.attr_borrowed("dj-update") {
+        Some("append") => Some(Accumulate::Append),
+        Some("prepend") => Some(Accumulate::Prepend),
+        _ => None,
+    }
+}
+
+fn collect_accumulating_arena<'a>(
+    node: ArenaNodeRef<'a>,
+    ids: &std::collections::HashSet<String>,
+    out: &mut std::collections::HashMap<&'a str, Option<ArenaNodeRef<'a>>>,
+) {
+    if accumulate_mode_arena(node).is_some() {
+        if let Some(id) = node.attr_borrowed("id").filter(|id| ids.contains(*id)) {
+            out.entry(id)
+                .and_modify(|slot| *slot = None)
+                .or_insert(Some(node));
+            return;
+        }
+    }
+    let children = node.children();
+    for i in 0..children.len() {
+        if let Some(child) = children.get(i) {
+            collect_accumulating_arena(child, ids, out);
+        }
+    }
+}
+
+fn splice_accumulating_from_arena_into(
+    new: &mut VNode,
+    stored: &std::collections::HashMap<&str, Option<ArenaNodeRef<'_>>>,
+    ids: &std::collections::HashSet<String>,
+    dropped: &mut usize,
+) {
+    if let Some(mode) = accumulate_mode(new) {
+        if let Some(id) = new.attrs.get("id").filter(|id| ids.contains(*id)).cloned() {
+            if mode == Accumulate::Prepend {
+                key_children_by_id(&mut new.children);
+            }
+            let old = match stored.get(id.as_str()) {
+                Some(Some(old))
+                    if old.tag() == new.tag.as_str()
+                        && accumulate_mode_arena(*old) == Some(mode) =>
+                {
+                    *old
+                }
+                _ => return,
+            };
+            let old_children = old.children();
+            let mut seen: std::collections::HashSet<&str> =
+                std::collections::HashSet::with_capacity(old_children.len());
+            for i in 0..old_children.len() {
+                if let Some(child) = old_children.get(i) {
+                    if let Some(cid) = child.attr_borrowed("id") {
+                        seen.insert(cid);
+                    }
+                }
+            }
+            let mut added = Vec::new();
+            for child in std::mem::take(&mut new.children) {
+                match child.attrs.get("id") {
+                    Some(id) if !seen.contains(id.as_str()) => added.push(child),
+                    Some(_) => {}
+                    None if !child.tag.starts_with('#') => *dropped += 1,
+                    None => {}
+                }
+            }
+            let mut merged = Vec::with_capacity(old_children.len() + added.len());
+            for i in 0..old_children.len() {
+                if let Some(child) = old_children.get(i) {
+                    merged.push(child.to_vnode());
+                }
+            }
+            match mode {
+                Accumulate::Append => merged.extend(added),
+                Accumulate::Prepend => {
+                    key_children_by_id(&mut merged);
+                    let mut front = added;
+                    front.extend(merged);
+                    merged = front;
+                }
+            }
+            new.children = merged;
+            new.cached_html = None;
+            return;
+        }
+    }
+    for child in &mut new.children {
+        splice_accumulating_from_arena_into(child, stored, ids, dropped);
+    }
 }
 
 fn collect_accumulating<'a>(
@@ -942,15 +1100,6 @@ pub fn key_by_id(root: &mut VNode) {
 /// True when `node`'s key was derived from its `id` by [`key_by_id`]: it
 /// starts with [`ID_KEY_PREFIX`] and the node has no explicit non-empty
 /// `dj-key` / `data-key` attribute.
-pub(crate) fn has_id_derived_key(node: &VNode) -> bool {
-    let explicit = |name: &str| node.attrs.get(name).is_some_and(|v| !v.is_empty());
-    node.key
-        .as_deref()
-        .is_some_and(|k| k.starts_with(ID_KEY_PREFIX))
-        && !explicit("dj-key")
-        && !explicit("data-key")
-}
-
 fn key_by_id_inner(node: &mut VNode, exempt: bool) {
     if node.tag.starts_with('#') {
         return;
@@ -1038,20 +1187,20 @@ pub fn cache_ignore_subtree_html_in(node: &mut VNode, ns: Namespace) {
 /// there is always escaped: the client parses with scripting disabled, so
 /// it reads the element's content as markup.
 #[derive(Clone, Copy, Debug)]
-struct Place {
+pub(crate) struct Place {
     /// The namespace the parser that reads the output gives this element.
     /// `None` when that is not known: raw-text names are then escaped.
-    read_as: Option<Namespace>,
+    pub(crate) read_as: Option<Namespace>,
     /// The namespace the element really has in the page, or `None` when the
     /// output is serialized away from that context.
-    actual: Option<Namespace>,
+    pub(crate) actual: Option<Namespace>,
     /// For a text node: does its parent write its text verbatim?
-    verbatim: bool,
+    pub(crate) verbatim: bool,
     /// Does the parser that reads the output have scripting enabled? The
     /// page's parser does; the client's `<template>.innerHTML` parse of an
     /// `InsertSubtree` payload does not, and there a `noscript` holds
     /// markup, not raw text.
-    scripting: bool,
+    pub(crate) scripting: bool,
 }
 
 impl Place {
@@ -1120,7 +1269,7 @@ impl Place {
 
 /// How an element writes its content: [`Place::content_of`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Content {
+pub(crate) enum Content {
     /// Children as usual: elements as markup, text escaped.
     Markup,
     /// Text children as they are (HTML raw text).
@@ -1176,9 +1325,9 @@ pub(crate) enum ChildContext {
 }
 
 impl Namespace {
-    /// How an element in this namespace places its children.
-    pub(crate) fn children_of(self, element: &VNode) -> ChildContext {
-        let tag = element.tag.as_str();
+    /// How an element with `tag` and optional `encoding` attr in this namespace
+    /// places its children.
+    pub(crate) fn children_of_tag(self, tag: &str, encoding: Option<&str>) -> ChildContext {
         match self {
             Namespace::Html => ChildContext::Html,
             Namespace::Svg => {
@@ -1198,7 +1347,7 @@ impl Namespace {
                 {
                     ChildContext::MathText
                 } else if tag.eq_ignore_ascii_case("annotation-xml") {
-                    let html_encoding = element.attrs.get("encoding").is_some_and(|e| {
+                    let html_encoding = encoding.is_some_and(|e| {
                         e.eq_ignore_ascii_case("text/html")
                             || e.eq_ignore_ascii_case("application/xhtml+xml")
                     });
@@ -1213,13 +1362,19 @@ impl Namespace {
             }
         }
     }
+
+    /// How an element in this namespace places its children.
+    pub(crate) fn children_of(self, element: &VNode) -> ChildContext {
+        self.children_of_tag(
+            element.tag.as_str(),
+            element.attrs.get("encoding").map(String::as_str),
+        )
+    }
 }
 
 impl ChildContext {
-    /// The namespace of `child` placed in this context. Only meaningful for
-    /// an element; text and comments pass it through unused.
-    pub(crate) fn child_namespace(self, child: &VNode) -> Namespace {
-        let tag = child.tag.as_str();
+    /// The namespace of a child element with `tag` placed in this context.
+    pub(crate) fn child_namespace_tag(self, tag: &str) -> Namespace {
         let html_rules = || {
             if tag.eq_ignore_ascii_case("svg") {
                 Namespace::Svg
@@ -1248,6 +1403,12 @@ impl ChildContext {
             }
         }
     }
+
+    /// The namespace of `child` placed in this context. Only meaningful for
+    /// an element; text and comments pass it through unused.
+    pub(crate) fn child_namespace(self, child: &VNode) -> Namespace {
+        self.child_namespace_tag(child.tag.as_str())
+    }
 }
 
 /// The namespace of the element at `path` below `root`, an element in
@@ -1264,7 +1425,7 @@ pub fn namespace_at_path(root: &VNode, root_ns: Namespace, path: &[usize]) -> Op
 }
 
 /// Does `html` hold a `noscript` tag (any ASCII case)?
-fn contains_noscript_tag(html: &str) -> bool {
+pub(crate) fn contains_noscript_tag(html: &str) -> bool {
     html.as_bytes()
         .windows(9)
         .any(|w| w[0] == b'<' && w[1..].eq_ignore_ascii_case(b"noscript"))
@@ -1276,7 +1437,7 @@ fn html_escape(text: &str) -> String {
     html
 }
 
-fn write_attribute(html: &mut String, key: &str, value: &str) {
+pub(crate) fn write_attribute(html: &mut String, key: &str, value: &str) {
     html.push(' ');
     html.push_str(key);
     html.push_str("=\"");
@@ -1314,7 +1475,7 @@ fn contains_end_tag(text: &str, tag: &str) -> bool {
 /// end tag for the element ends it; `script` is read with the script-data
 /// states, where `<!--` … `<script>` (double-escaped) hides `</script>` and
 /// also stops the next `</script>` from closing; nothing ends `plaintext`.
-fn raw_text_stays_inside(tag: &str, text: &str) -> bool {
+pub(crate) fn raw_text_stays_inside(tag: &str, text: &str) -> bool {
     if tag.eq_ignore_ascii_case("plaintext") {
         true
     } else if tag.eq_ignore_ascii_case("script") {
@@ -1418,7 +1579,7 @@ fn script_data_stays_inside(text: &[u8]) -> bool {
 
 /// Escape in one pass while copying unchanged spans directly. Text and
 /// attribute escaping deliberately differ for quotes and non-breaking spaces.
-fn write_escaped(html: &mut String, text: &str, attribute: bool) {
+pub(crate) fn write_escaped(html: &mut String, text: &str, attribute: bool) {
     let mut start = 0;
     for (index, ch) in text.char_indices() {
         let escaped = match ch {
@@ -1998,6 +2159,129 @@ pub fn try_text_only_vdom_update_inplace(vdom: &mut VNode, old_html: &str, new_h
     true
 }
 
+/// [`try_text_only_vdom_update_inplace`] operating directly on a [`VdomArena`].
+pub fn try_text_only_arena_update_inplace(
+    arena: &mut VdomArena,
+    old_html: &str,
+    new_html: &str,
+) -> bool {
+    if arena.is_empty() {
+        return false;
+    }
+    let Some(changes) = plan_text_only_update_arena(arena, old_html, new_html) else {
+        return false;
+    };
+    let paths: Vec<Vec<usize>> = changes.iter().map(|c| c.path.clone()).collect();
+    if !arena.all_mutable_text_nodes(&paths) {
+        return false;
+    }
+    vdom_trace!(
+        "text-only fast path (arena): {} text replacement(s) found",
+        changes.len()
+    );
+    for change in changes {
+        if !arena.set_text_at_path(&change.path, &change.new_text) {
+            return false;
+        }
+        arena.clear_cached_html_on_path(&change.path);
+    }
+    true
+}
+
+fn collect_text_nodes_arena(
+    node: ArenaNodeRef<'_>,
+    parent_tag: &str,
+    path: &mut Vec<usize>,
+    out: &mut Vec<(Vec<usize>, String, String)>,
+) {
+    if node.is_text() {
+        if let Some(text) = node.text() {
+            out.push((path.clone(), parent_tag.to_string(), text.to_string()));
+        }
+        return;
+    }
+    if node.is_comment() {
+        return;
+    }
+    let tag = node.tag();
+    let children = node.children();
+    for i in 0..children.len() {
+        if let Some(child) = children.get(i) {
+            path.push(i);
+            collect_text_nodes_arena(child, tag, path, out);
+            path.pop();
+        }
+    }
+}
+
+fn plan_text_only_update_arena(
+    arena: &VdomArena,
+    old_html: &str,
+    new_html: &str,
+) -> Option<Vec<TextChange>> {
+    let (old_texts, old_tags) = split_text_and_tags(old_html)?;
+    let (new_texts, new_tags) = split_text_and_tags(new_html)?;
+    if old_tags != new_tags {
+        return None;
+    }
+
+    let mut nodes = Vec::new();
+    collect_text_nodes_arena(arena.root(), "", &mut Vec::new(), &mut nodes);
+    let open = open_tags_around_runs(&old_tags)?;
+    let mut runs = old_texts
+        .iter()
+        .enumerate()
+        .filter(|(_, text)| !text.is_empty());
+    for (_, parent_tag, text) in &nodes {
+        let (index, run) = runs.next()?;
+        if html_escape(text) != *run {
+            return None;
+        }
+        if !djust_base::html_whitespace::is_html_whitespace_only(text)
+            && !open[index].is_some_and(|tag| tag.eq_ignore_ascii_case(parent_tag))
+        {
+            return None;
+        }
+    }
+    if runs.next().is_some() {
+        return None;
+    }
+
+    let mut changes = Vec::new();
+    let mut node_index = 0;
+    for (old_run, new_run) in old_texts.iter().zip(&new_texts) {
+        if old_run != new_run {
+            let (path, parent_tag, old_text) = nodes.get(node_index)?;
+            if old_run.is_empty() || djust_base::raw_text::is_raw_text_element(parent_tag) {
+                return None;
+            }
+            let new_text = html_unescape(new_run);
+            let drops_leading_newline = ["pre", "listing", "textarea"]
+                .iter()
+                .any(|tag| parent_tag.eq_ignore_ascii_case(tag));
+            if html_escape(&new_text) != *new_run
+                || new_text.contains(['\r', '\0'])
+                || (drops_leading_newline && new_text.starts_with('\n'))
+                || djust_base::html_whitespace::is_html_whitespace_only(old_text)
+                || djust_base::html_whitespace::is_html_whitespace_only(&new_text)
+            {
+                return None;
+            }
+            changes.push(TextChange {
+                path: path.clone(),
+                new_text,
+            });
+        }
+        if !old_run.is_empty() {
+            node_index += 1;
+        }
+    }
+    if changes.is_empty() {
+        return None;
+    }
+    Some(changes)
+}
+
 /// Unescape basic HTML entities back to text.
 /// Inverse of html_escape() for the entities we produce.
 fn html_unescape(s: &str) -> String {
@@ -2072,6 +2356,22 @@ fn get_text_node_at_path<'a>(vdom: &'a VNode, path: &[usize]) -> Option<&'a VNod
 /// [`VNode::to_html_in`]).
 pub fn diff_in(old: &VNode, new: &VNode, root_ns: Namespace) -> Vec<Patch> {
     diff::diff_nodes_in(old, new, &[], Some(root_ns))
+}
+
+/// Diff an existing [`VdomArena`] against a newly parsed [`VNode`] directly,
+/// without converting the arena back to a recursive [`VNode`] tree.
+pub fn diff_arena_vs_vnode_in(old: &VdomArena, new: &VNode, root_ns: Namespace) -> Vec<Patch> {
+    diff::diff_arena_vs_vnode_in(old, new, &[], Some(root_ns))
+}
+
+/// Diff two [`VdomArena`] trees directly (with O(1) skip for shared static subtrees).
+pub fn diff_arenas_in(old: &VdomArena, new: &VdomArena, root_ns: Namespace) -> Vec<Patch> {
+    diff::diff_arenas_in(old, new, &[], Some(root_ns))
+}
+
+/// Synchronize IDs from an old [`VdomArena`] onto a newly parsed [`VNode`].
+pub fn sync_ids_from_arena(old: &VdomArena, new: &mut VNode) {
+    diff::sync_ids_from_arena(old, new);
 }
 
 /// [`parse_html`], also returning the namespace of the root element: HTML,

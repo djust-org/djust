@@ -17,7 +17,7 @@ from django import forms
 from django.forms import formset_factory
 from django.test import override_settings
 
-from djust import _form_data_bounds as bounds
+from djust._internal.transport import form_data_bounds as bounds
 from djust.config import DEFAULT_MAX_FORM_FIELDS, DEFAULT_MAX_FORM_MEMBERS, config as djust_config
 from djust.formsets import FormSetHelpersMixin, remove_row
 from djust.live_view import LiveView

@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 from djust._widget_checks import WidgetDeclaration, read_widget
 
-logger = logging.getLogger("djust._template_bindings")
+logger = logging.getLogger(__name__)
 
 # Placeholders for output that is not known statically. Private-use code
 # points never occur in templates, contain no newline, and are opaque to the
@@ -46,18 +46,18 @@ _MAX_DEPTH = 24
 # The server's event-name guard (``security/event_guard.py``).
 EVENT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _IDENTIFIER = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
-# The strict collector's rule for a dj-value-* name (08-event-parsing.js).
+# The strict collector's rule for a dj-value-* name (08-event-parsing.ts).
 STRICT_VALUE_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*$")
 _UNSAFE_KEYS = frozenset({"__proto__", "constructor", "prototype"})
 # Routing context: the server routes on these, they are never arguments.
 ROUTING_KEYS = frozenset({"view_id", "component_id"})
 
-# Wire hints (08-event-parsing.js strict collector).
+# Wire hints (08-event-parsing.ts strict collector).
 LEGACY_HINTS = frozenset(
     {"int", "integer", "float", "number", "bool", "boolean", "json", "object", "array", "list"}
 )
 # The declared types each hint may produce under the strict policy
-# (11-event-handler.js ``_WIRE_HINT_TYPES``); ``json`` fits any type.
+# (11-event-handler.ts ``_WIRE_HINT_TYPES``); ``json`` fits any type.
 STRICT_HINT_TYPES = {
     "int": ("int", "float", "Decimal"),
     "integer": ("int", "float", "Decimal"),
@@ -68,7 +68,7 @@ STRICT_HINT_TYPES = {
     "array": ("list",),
     "list": ("list",),
     "json": None,
-    "object": ("Any",),
+    "object": ("Any", "dict"),
 }
 
 
@@ -96,7 +96,7 @@ class Directive:
 
 _FIELD = ("value", "field")
 DIRECTIVES: dict[str, Directive] = {
-    # 09-event-binding.js; parseEventHandler grammar.
+    # 09-event-binding.ts; parseEventHandler grammar.
     "dj-click": Directive("call", "element"),
     "dj-mouseenter": Directive("call", "element"),
     "dj-mouseleave": Directive("call", "element"),
@@ -128,7 +128,7 @@ DIRECTIVES: dict[str, Directive] = {
     "dj-dialog-close-event": Directive("raw", "fixed", owner_context=False),
     "dj-viewport-top": Directive("raw", "fixed", ("edge",), owner_context=False),
     "dj-viewport-bottom": Directive("raw", "fixed", ("edge",), owner_context=False),
-    # Every name the client may add (37-dj-mutation.js); ``_payload`` narrows
+    # Every name the client may add (37-dj-mutation.ts); ``_payload`` narrows
     # it to the set the element's dj-mutation-attr selects (#4225).
     "dj-mutation": Directive(
         "raw", "fixed", ("mutation", "attrs", "added", "removed"), owner_context=False
@@ -204,9 +204,9 @@ NON_EVENT_ATTRIBUTES = frozenset(
 )
 
 #: Only these support a JS command list (``[["push", {...}], ...]``).
-_JS_COMMAND_DIRECTIVES = frozenset({"dj-click"})
+_JS_COMMAND_DIRECTIVES = frozenset({"dj-click", "dj-submit"})
 #: dj-mutation sends ``attrs`` when dj-mutation-attr lists an attribute and
-#: ``added``/``removed`` otherwise (37-dj-mutation.js).
+#: ``added``/``removed`` otherwise (37-dj-mutation.ts).
 _MUTATION_ATTRIBUTES = ("mutation", "attrs")
 _MUTATION_CHILDREN = ("mutation", "added", "removed")
 _FORM_FIELD_TAGS = frozenset({"input", "select", "textarea"})
@@ -243,7 +243,7 @@ def is_dynamic(text: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Value grammar (08-event-parsing.js parseEventHandler / parseArguments)
+# Value grammar (08-event-parsing.ts parseEventHandler / parseArguments)
 # ---------------------------------------------------------------------------
 
 _NUMBER = re.compile(r"^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$")
@@ -838,6 +838,8 @@ def _data_key(attribute: str) -> Optional[tuple[str, Optional[str]]]:
         "data-component-id",
         "data-dj-local",  # _local_binding_checks.SCOPE
         "data-dj-local-bind",  # _local_binding_checks.BIND
+        "data-dj-optimistic-pending",  # 55-local-bindings.js
+        "data-dj-optimistic-field",  # 55-local-bindings.js
         "data-dj-tab-activation",
     ):
         return None

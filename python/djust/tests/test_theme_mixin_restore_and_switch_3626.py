@@ -218,7 +218,7 @@ class TestTheLeftovers:
     def test_a_stale_string_from_an_older_session_is_not_restored(self):
         """A session written before #3626 holds the four strings. Restoring them
         onto the instance would shadow the computed values and be saved again."""
-        from djust._state_restore import restore_public_state
+        from djust._internal.state.state_restore import restore_public_state
 
         with _without_the_processor():
             request = _make_request(_make_db_session())

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from djust.mixins.async_work import spawn_async_task
 
-logger = logging.getLogger("djust._async_batch")
+logger = logging.getLogger(__name__)
 
 
 class AsyncBatch:

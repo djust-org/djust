@@ -1,6 +1,6 @@
 """One serial turn queue per view on a connection (#3252).
 
-A connection that hosts several views (:mod:`djust._view_slots`) used to run
+A connection that hosts several views (:mod:`djust._internal.transport.view_slots`) used to run
 every inbound frame to completion, in arrival order, inside its receive loop: a
 slow event handler in one view delayed the frames of every other view, whatever
 locks they took. A *lane* is the fix on the receive side. Frames addressed to a
@@ -26,7 +26,7 @@ import collections
 import logging
 from typing import Any, Awaitable, Callable, Deque, Optional, Tuple
 
-logger = logging.getLogger("djust._view_lanes")
+logger = logging.getLogger(__name__)
 
 #: Turns one view may have waiting behind the one that is running. A connection's
 #: message rate limit (``DJUST_CONFIG["rate_limit"]``) already bounds how fast

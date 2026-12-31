@@ -1,143 +1,43 @@
-"""Multi-view slot routing, live_redirect, and HTML recovery for LiveViewConsumer (#4530)."""
+"""Part of ``djust.websocket``."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from djust._internal.transport.ws_helpers import (  # noqa: F401
-    AbstractSet,
-    Any,
-    AssignsSnapshot,
-    AsyncWebsocketConsumer,
-    Awaitable,
-    BackgroundRender,
-    CONTAINER_TYPES,
-    Callable,
-    ConnectionRateLimiter,
-    ConsumerTurnPort,
-    ContextManager,
-    Deque,
-    Dict,
-    DjangoJSONEncoder,
-    Hashable,
-    List,
-    MOUNT_VERBS,
-    NamedTuple,
-    Optional,
-    OutboundBuffer,
-    PRESENCE_AUTH_INTERVAL_S,
-    PROTOCOL_CLOSE_CODE,
-    PROTOCOL_FIELD,
-    PROTOCOL_VERSION,
-    Set,
-    Tuple,
-    Turn,
-    ViewLane,
-    ViewSlot,
-    WS_CLOSE_SLOW_CONSUMER,
-    _ACTIVE_VIEW,
-    _CLOSE_FLUSH_TIMEOUT_S,
-    _CURRENT_EVENT,
-    _IMMUTABLE_TYPES,
-    _MAX_DEFERRED_PUSHES,
-    _OffloadedTurn,
-    _SERVER_TURN_LOCK_WAIT_S,
-    _UPLOAD_EXPIRY_TASKS,
-    _UPLOAD_FAILED,
-    _UPLOAD_FINISHED,
-    _UPLOAD_PROGRESS,
-    _UPLOAD_STARTED,
-    _acquire_render_lock,
-    _bind_tenant,
-    _binds_tenant_of,
-    _check_event_security,
-    _clear_live_handles,
-    _compute_changed_keys,
+from typing import Any
+from typing import Dict
+from typing import List
+from typing import Optional
+from djust._internal.transport.view_slots import ViewSlot
+from djust.security.mount import validate_mount_url as _validate_mount_url
+import asyncio
+import json
+from djust.security import sanitize_for_log
+from asgiref.sync import sync_to_async
+from djust._internal.transport.view_slots import valid_target_id
+import zlib
+import weakref
+from djust._internal.transport.ws_helpers import (
     _consumer_turn,
-    _discard_baseline,
-    _echoed_ref,
-    _emit_full_html_update,
-    _emit_liveview_server_error,
-    _ensure_handler_rate_limit,
     _flush_states_of,
-    _frame_size,
-    _host_in_allowed_hosts,
-    _is_allowed_origin,
-    _is_send_after_close_error,
-    _live_upload_entry,
-    _log_flush_answer_failure,
-    _per_turn,
-    _post_only_rules_deny,
-    _presence_clock,
-    _real_consumer,
-    _resolve_skip_render,
-    _safe_error,
-    _shared_render,
-    _should_expose_timing,
-    _snapshot_assigns,
     _tenant_context,
-    _validate_mount_url,
-    asyncio,
-    broadcast_render_text,
-    call_async_result,
-    changed_keys_after,
-    collections,
-    contextlib,
-    deep_fingerprint,
-    djust_config,
-    fast_json_loads,
-    fingerprints_by_content,
-    frame_protocol_ok,
-    full_html_update,
-    functools,
-    handle_exception,
-    hotreload_logger,
-    inspect,
-    ip_tracker,
-    json,
-    legacy_ws_cooldown,
-    liveview_server_error,
     logger,
-    logging,
-    msgpack,
-    native_digest,
-    object_leaf,
-    outbound_buffer_limit,
-    owned_diagnostic_scope,
-    reconcile_child_render,
-    recorded_child_render,
-    reload_frame,
-    render_background,
-    render_background_sync,
-    render_embedded_child_html,
-    run_turn,
-    sanitize_for_log,
-    settle_render_operation,
-    snapshot_delivers_nothing,
-    sync_to_async,
-    time,
-    turn_serial,
-    uuid,
-    valid_target_id,
-    validated_host_from_scope,
-    warn_fingerprint_truncated,
-    weakref,
-    zlib,
 )
-
-if TYPE_CHECKING:
-    pass
 
 
 class _ConsumerSlotsMixin:
-    """Multi-view slot routing, live_redirect, and HTML recovery for LiveViewConsumer (#4530)."""
+    """``LiveViewConsumer``: view slots."""
 
     _recovery_html: Optional[str]
     _recovery_contracts: Optional[bytes]
     _recovery_deferred: Optional[int]
-    _recovery_owner: Optional[Any]
+    _recovery_owner: Optional["weakref.ref[Any]"]
+    _slots: Dict[str, "ViewSlot"]
+    _sticky_auto_reattached: set[str]
 
-    def _slot_map(self) -> Dict[str, "ViewSlot"]:
+    # ------------------------------------------------------------------ #
+    # Views on the socket (#3252)
+    # ------------------------------------------------------------------ #
+
+    def _slot_map(self: Any) -> Dict[str, "ViewSlot"]:
         """The views mounted beside the page view, keyed by ``target_id``.
 
         Created on first use: tests build consumers without ``__init__``.
@@ -147,7 +47,7 @@ class _ConsumerSlotsMixin:
             slots = self._slots = {}
         return slots
 
-    def _view_consumers(self) -> List[Any]:
+    def _view_consumers(self: Any) -> List[Any]:
         """The consumer-like of every mounted view, in mount order.
 
         The consumer itself when the page view is mounted, then the stand-in
@@ -163,7 +63,7 @@ class _ConsumerSlotsMixin:
                 consumers.append(slot.facade)
         return consumers
 
-    def _mounted_views(self) -> List[Any]:
+    def _mounted_views(self: Any) -> List[Any]:
         """Every view mounted on this socket, each once, in mount order."""
         views: List[Any] = []
         for consumer in self._view_consumers():
@@ -172,7 +72,7 @@ class _ConsumerSlotsMixin:
                 views.append(view)
         return views
 
-    def _default_consumer(self) -> Any:
+    def _default_consumer(self: Any) -> Any:
         """The view a frame that names no ``target_id`` is for.
 
         The page view. A socket that only hosts ``mount_batch`` views has none;
@@ -186,7 +86,7 @@ class _ConsumerSlotsMixin:
                 return slot.facade
         return self
 
-    def _route_consumer(self, data: Dict[str, Any]) -> Optional[Any]:
+    def _route_consumer(self: Any, data: Dict[str, Any]) -> Optional[Any]:
         """The consumer-like a frame is addressed to, or ``None`` to refuse it.
 
         A frame names its view with ``target_id``. Naming a view that is not
@@ -204,7 +104,7 @@ class _ConsumerSlotsMixin:
             return None
         return slot.facade
 
-    def _consumer_for_view(self, view: Any) -> Optional[Any]:
+    def _consumer_for_view(self: Any, view: Any) -> Optional[Any]:
         """The consumer-like whose mounted view is ``view``."""
         if view is None:
             return None
@@ -213,7 +113,7 @@ class _ConsumerSlotsMixin:
                 return consumer
         return None
 
-    def _channel_targets(self, event: Dict[str, Any]) -> List[Any]:
+    def _channel_targets(self: Any, event: Dict[str, Any]) -> List[Any]:
         """The consumer-likes a channel-layer message is for.
 
         A push, presence event or db_notify reaches the socket once, however
@@ -224,7 +124,7 @@ class _ConsumerSlotsMixin:
         names no group is dropped, because applying a push to the wrong view
         would change the wrong view's state.
         """
-        consumers = self._view_consumers()
+        consumers: List[Any] = self._view_consumers()
         if len(consumers) <= 1:
             return consumers
         group = event.get("group")
@@ -237,7 +137,7 @@ class _ConsumerSlotsMixin:
         )
         return []
 
-    async def _untrack_presence_of(self, views: List[Any]) -> None:
+    async def _untrack_presence_of(self: Any, views: List[Any]) -> None:
         """Untrack the presence of every view being torn down (#3250 review M3)."""
         from djust._internal.transport.child_lifecycle import untrack_view_presence
 
@@ -258,7 +158,7 @@ class _ConsumerSlotsMixin:
             except Exception:  # noqa: BLE001
                 pass  # Observability never blocks shutdown.
 
-    def _defer_presence_untrack(self, views: List[Any]) -> None:
+    def _defer_presence_untrack(self: Any, views: List[Any]) -> None:
         """Hold the presence of views a mount frame replaces until it has mounted (#3254).
 
         Presence is one record per mounted view, so the replacement joins the
@@ -273,7 +173,7 @@ class _ConsumerSlotsMixin:
         pending.extend(v for v in views if getattr(v, "_presence_tracked", False))
         self._deferred_presence_untrack = pending
 
-    async def _flush_deferred_presence_untrack(self) -> None:
+    async def _flush_deferred_presence_untrack(self: Any) -> None:
         """Untrack the deferred views one by one (#3254).
 
         A view leaves the queue only once it is untracked, so a cancellation
@@ -292,13 +192,13 @@ class _ConsumerSlotsMixin:
                     *(getattr(self, "_deferred_presence_untrack", None) or []),
                 ]
 
-    def _take_deferred_presence_untrack(self) -> List[Any]:
+    def _take_deferred_presence_untrack(self: Any) -> List[Any]:
         """The views whose presence is waiting to be untracked, forgotten here (#3254)."""
         pending = getattr(self, "_deferred_presence_untrack", None) or []
         self._deferred_presence_untrack = []
         return pending
 
-    async def _discard_group(self, group: str) -> None:
+    async def _discard_group(self: Any, group: str) -> None:
         """Leave one group while the socket closes. A channel-layer error is logged:
         the rest of the teardown, the views' ``disconnected()`` included, must run."""
         try:
@@ -306,7 +206,7 @@ class _ConsumerSlotsMixin:
         except Exception:  # noqa: BLE001 - leaving is best effort
             logger.warning("Error leaving channel group %s", group)
 
-    async def _leave_view_groups(self, consumer: Any) -> None:
+    async def _leave_view_groups(self: Any, consumer: Any) -> None:
         """Leave every channel-layer group one view of the socket joined (disconnect).
 
         Its server-push view group, its presence groups, its scoped-push and
@@ -347,7 +247,7 @@ class _ConsumerSlotsMixin:
                 except Exception as e:  # noqa: BLE001
                     logger.warning("Error leaving db_notify group for %s: %s", ch, e)
 
-    async def _release_before_mount(self) -> None:
+    async def _release_before_mount(self: Any) -> None:
         """Make room for a page ``mount`` (one with no ``target_id``) (#3245).
 
         A page mount replaces the views mounted on the socket, as
@@ -358,7 +258,7 @@ class _ConsumerSlotsMixin:
             await self._release_mounted_views(reason="view_replaced")
 
     async def _release_consumer_view(
-        self,
+        self: Any,
         consumer: Any,
         *,
         reason: str,
@@ -456,7 +356,7 @@ class _ConsumerSlotsMixin:
             runtime.view_instance = None
 
     async def _release_mounted_views(
-        self, *, reason: str, keep: Optional[Dict[str, Any]] = None
+        self: Any, *, reason: str, keep: Optional[Dict[str, Any]] = None
     ) -> None:
         """Tear down every view mounted on this socket before it is replaced.
 
@@ -478,7 +378,7 @@ class _ConsumerSlotsMixin:
         self._cancel_deferred_pushes()
 
     async def _release_slot(
-        self, slot: "ViewSlot", *, reason: str, navigation: bool = False
+        self: Any, slot: "ViewSlot", *, reason: str, navigation: bool = False
     ) -> None:
         """Tear down one slot's view and leave the others live."""
         if self._slot_map().get(slot.target_id) is slot:
@@ -489,7 +389,7 @@ class _ConsumerSlotsMixin:
             slot.facade, reason=reason, navigation=navigation, defer_presence=navigation
         )
 
-    async def handle_live_redirect_mount(self, data: Dict[str, Any]) -> None:
+    async def handle_live_redirect_mount(self: Any, data: Dict[str, Any]) -> None:
         """
         Handle mounting a new view via live_redirect (no WS reconnect).
 
@@ -642,7 +542,7 @@ class _ConsumerSlotsMixin:
             self._sticky_preserved = {}
             raise
 
-    def _queue_destination_title(self, title: Optional[str]) -> None:
+    def _queue_destination_title(self: Any, title: Optional[str]) -> None:
         """Queue the destination page's ``<title>`` after a live redirect (#3036).
 
         Live navigation swaps only the ``dj-root``, so the tab kept the
@@ -661,7 +561,7 @@ class _ConsumerSlotsMixin:
         if callable(enqueue):
             enqueue("page_metadata", {"action": "title", "value": title})
 
-    def _resolve_view_path_from_url(self, url: str) -> Optional[str]:
+    def _resolve_view_path_from_url(self: Any, url: str) -> Optional[str]:
         """Resolve a ``live_redirect`` destination URL to its djust LiveView
         dotted path, server-side, via Django's URL resolver (#1647).
 
@@ -695,7 +595,7 @@ class _ConsumerSlotsMixin:
             return None
         return f"{view_class.__module__}.{view_class.__qualname__}"
 
-    def _build_live_redirect_request(self, data: Dict[str, Any]) -> Any:
+    def _build_live_redirect_request(self: Any, data: Dict[str, Any]) -> Any:
         """Reconstruct a minimal Django request for the live_redirect target.
 
         Used to re-check sticky children's auth against the destination
@@ -758,7 +658,7 @@ class _ConsumerSlotsMixin:
             return None
         return request
 
-    def _live_redirect_url_view(self, data: Dict[str, Any]) -> Optional[str]:
+    def _live_redirect_url_view(self: Any, data: Dict[str, Any]) -> Optional[str]:
         """The view path the URL overrides the client's ``view`` with, if any.
 
         The single rule both the mount and the sticky re-check use (#3229):
@@ -767,9 +667,10 @@ class _ConsumerSlotsMixin:
         """
         if data.get("state_snapshot"):
             return None
-        return self._resolve_view_path_from_url(data.get("url", ""))
+        path: Optional[str] = self._resolve_view_path_from_url(data.get("url", ""))
+        return path
 
-    async def _rederive_live_redirect_user(self, request: Any, data: Dict[str, Any]) -> None:
+    async def _rederive_live_redirect_user(self: Any, request: Any, data: Dict[str, Any]) -> None:
         """Give the sticky re-check the user the new mount will run as (#3212).
 
         ``_build_live_redirect_request`` takes the connect-time
@@ -794,7 +695,7 @@ class _ConsumerSlotsMixin:
         if replacement and presented:
             runtime._replacement_sessions[presented] = replacement
 
-    async def handle_presence_heartbeat(self, data: Dict[str, Any]) -> None:
+    async def handle_presence_heartbeat(self: Any, data: Dict[str, Any]) -> None:
         """Refresh presence on a client ``ping`` (the ping is the heartbeat).
 
         Refreshes the presence connection of every view mounted on the socket,
@@ -818,7 +719,7 @@ class _ConsumerSlotsMixin:
                 self._log_view_hook_failure(view, e, "Error updating presence heartbeat: %s", e)
 
     def _log_view_hook_failure(
-        self,
+        self: Any,
         view: Any,
         exc: BaseException,
         msg: str,
@@ -840,7 +741,7 @@ class _ConsumerSlotsMixin:
             logger, (view, self.view_instance), exc, msg, *args, level=level, traceback=traceback
         )
 
-    def _has_live_sticky_children(self) -> bool:
+    def _has_live_sticky_children(self: Any) -> bool:
         """True if the parent view currently holds at least one registered
         sticky child (a ``{% live_render sticky=True %}`` embed).
 
@@ -867,7 +768,7 @@ class _ConsumerSlotsMixin:
             return False
         return any(getattr(child, "sticky_id", None) for child in children.values())
 
-    async def handle_request_html(self, data: Dict[str, Any]) -> None:
+    async def handle_request_html(self: Any, data: Dict[str, Any]) -> None:
         """Serialize recovery with other renders and reject a replaced owner.
 
         A ``render``/``recovery`` turn (ADR-044): it can re-render the view.
@@ -875,7 +776,7 @@ class _ConsumerSlotsMixin:
         await self._request_html_turn(self.view_instance, data)
 
     @_consumer_turn("render", "recovery", locked=False)
-    async def _request_html_turn(self, view: Any, data: Dict[str, Any]) -> None:
+    async def _request_html_turn(self: Any, view: Any, data: Dict[str, Any]) -> None:
         async with self._render_lock:
             owner = getattr(self, "_recovery_owner", None)
             if self.view_instance is not view or (owner is not None and owner() is not view):
@@ -890,7 +791,7 @@ class _ConsumerSlotsMixin:
             finally:
                 self._end_explicit_turn(view)
 
-    async def _handle_request_html_locked(self, data: Dict[str, Any]) -> None:
+    async def _handle_request_html_locked(self: Any, data: Dict[str, Any]) -> None:
         """
         Handle client request for full HTML when VDOM patches fail.
 
@@ -919,7 +820,7 @@ class _ConsumerSlotsMixin:
 
         # The html_recovery frame carries the CONSUMER version of the frame it
         # replaces (#1788): the client sets ``clientVdomVersion = data.version``
-        # directly on html_recovery (``static/djust/src/03-websocket.js:727``),
+        # directly on html_recovery (``static/djust/src/03-websocket.ts:727``),
         # so it MUST equal ``_recovery_version`` (captured by _arm_recovery from
         # _last_sent_version). The fresh re-render below produces a NEW Rust
         # version which is DISCARDED for the wire — sending it would desync the
@@ -932,7 +833,7 @@ class _ConsumerSlotsMixin:
         runtime = getattr(self, "_runtime", None)
 
         def contract_snapshot() -> Optional[str]:
-            from djust._parameter_metadata import parameter_contract_manifest
+            from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 
             manifest = parameter_contract_manifest(view)
             if manifest is not None or getattr(runtime, "_parameter_contracts_active", False):
@@ -1039,7 +940,7 @@ class _ConsumerSlotsMixin:
             }
         )
 
-    async def _deferred_recovery_html(self, view: Any, version: int) -> Optional[str]:
+    async def _deferred_recovery_html(self: Any, view: Any, version: int) -> Optional[str]:
         """The page an event turn left unserialized (``_deferred_html``): the
         tree committed at Rust ``version``, or, when a later render that armed
         nothing (a scoped child update) moved the view on, a fresh render of

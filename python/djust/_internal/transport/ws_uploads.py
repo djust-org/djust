@@ -1,140 +1,46 @@
-"""File upload handling methods for LiveViewConsumer (#4530)."""
+"""Part of ``djust.websocket``."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from djust._internal.transport.ws_helpers import (  # noqa: F401
-    AbstractSet,
-    Any,
-    AssignsSnapshot,
-    AsyncWebsocketConsumer,
-    Awaitable,
-    BackgroundRender,
-    CONTAINER_TYPES,
-    Callable,
-    ConnectionRateLimiter,
-    ConsumerTurnPort,
-    ContextManager,
-    Deque,
-    Dict,
-    DjangoJSONEncoder,
-    Hashable,
-    List,
-    MOUNT_VERBS,
-    NamedTuple,
-    Optional,
-    OutboundBuffer,
+from typing import Any
+from typing import Dict
+from typing import List
+from typing import Optional
+from typing import Tuple
+from djust._internal.transport.view_lanes import ViewLane
+from djust.websocket_utils import _post_only_rules_deny
+import asyncio
+import contextlib
+from djust.config import config as djust_config
+from djust._internal.exposure.diagnostics import owned_diagnostic_scope
+from asgiref.sync import sync_to_async
+import weakref
+from djust._internal.transport.ws_helpers import (
     PRESENCE_AUTH_INTERVAL_S,
-    PROTOCOL_CLOSE_CODE,
-    PROTOCOL_FIELD,
-    PROTOCOL_VERSION,
-    Set,
-    Tuple,
-    Turn,
-    ViewLane,
-    ViewSlot,
-    WS_CLOSE_SLOW_CONSUMER,
-    _ACTIVE_VIEW,
-    _CLOSE_FLUSH_TIMEOUT_S,
-    _CURRENT_EVENT,
-    _IMMUTABLE_TYPES,
-    _MAX_DEFERRED_PUSHES,
-    _OffloadedTurn,
-    _SERVER_TURN_LOCK_WAIT_S,
     _UPLOAD_EXPIRY_TASKS,
     _UPLOAD_FAILED,
     _UPLOAD_FINISHED,
     _UPLOAD_PROGRESS,
     _UPLOAD_STARTED,
-    _acquire_render_lock,
-    _bind_tenant,
     _binds_tenant_of,
-    _check_event_security,
-    _clear_live_handles,
-    _compute_changed_keys,
     _consumer_turn,
-    _discard_baseline,
-    _echoed_ref,
-    _emit_full_html_update,
-    _emit_liveview_server_error,
-    _ensure_handler_rate_limit,
-    _flush_states_of,
-    _frame_size,
-    _host_in_allowed_hosts,
-    _is_allowed_origin,
-    _is_send_after_close_error,
     _live_upload_entry,
-    _log_flush_answer_failure,
-    _per_turn,
-    _post_only_rules_deny,
     _presence_clock,
     _real_consumer,
-    _resolve_skip_render,
-    _safe_error,
-    _shared_render,
-    _should_expose_timing,
-    _snapshot_assigns,
-    _tenant_context,
-    _validate_mount_url,
-    asyncio,
-    broadcast_render_text,
-    call_async_result,
-    changed_keys_after,
-    collections,
-    contextlib,
-    deep_fingerprint,
-    djust_config,
-    fast_json_loads,
-    fingerprints_by_content,
-    frame_protocol_ok,
-    full_html_update,
-    functools,
-    handle_exception,
-    hotreload_logger,
-    inspect,
-    ip_tracker,
-    json,
-    legacy_ws_cooldown,
-    liveview_server_error,
     logger,
-    logging,
-    msgpack,
-    native_digest,
-    object_leaf,
-    outbound_buffer_limit,
-    owned_diagnostic_scope,
-    reconcile_child_render,
-    recorded_child_render,
-    reload_frame,
-    render_background,
-    render_background_sync,
-    render_embedded_child_html,
-    run_turn,
-    sanitize_for_log,
-    settle_render_operation,
-    snapshot_delivers_nothing,
-    sync_to_async,
-    time,
-    turn_serial,
-    uuid,
-    valid_target_id,
-    validated_host_from_scope,
-    warn_fingerprint_truncated,
-    weakref,
-    zlib,
 )
-
-if TYPE_CHECKING:
-    pass
 
 
 class _ConsumerUploadsMixin:
-    """File upload handling methods for LiveViewConsumer (#4530)."""
+    """``LiveViewConsumer``: uploads."""
 
     _lane: Optional["ViewLane"]
 
-    def _scope_session_key(self) -> Optional[str]:
+    # ========================================================================
+    # File Upload Handling
+    # ========================================================================
+
+    def _scope_session_key(self: Any) -> Optional[str]:
         """Django session key of this connection, or None when it has none.
 
         Identifies the owner of a resumable upload: recorded at
@@ -152,7 +58,7 @@ class _ConsumerUploadsMixin:
             logger.debug("failed to read the session key: %s", exc)
         return None
 
-    def _upload_owner(self) -> Optional[Dict[str, str]]:
+    def _upload_owner(self: Any) -> Optional[Dict[str, str]]:
         """The owner an upload registered here is bound to: the explicit mount
         binding's principal and view (#4175). None when the connection has no
         mount binding (its key is the session alone)."""
@@ -162,7 +68,7 @@ class _ConsumerUploadsMixin:
         binding = getattr(runtime, "_explicit_mount_binding", None)
         return upload_owner(binding) if binding is not None else None
 
-    async def _authorize_upload(self, every_time: bool = True) -> bool:
+    async def _authorize_upload(self: Any, every_time: bool = True) -> bool:
         """An upload frame needs the authority of an event: a session that ended
         (logout, revoked access) uploads nothing more.
 
@@ -188,13 +94,13 @@ class _ConsumerUploadsMixin:
             if self.view_instance is not view:
                 return False
             try:
-                allowed = await self._authorize_explicit_consumer_turn(view)
+                allowed: bool = await self._authorize_explicit_consumer_turn(view)
             finally:
                 self._end_explicit_turn(view)
         self._upload_authorized_at = (weakref.ref(view), _presence_clock()) if allowed else None
         return allowed
 
-    async def _handle_upload_register(self, data: Dict[str, Any]) -> None:
+    async def _handle_upload_register(self: Any, data: Dict[str, Any]) -> None:
         """Handle upload_register message: client announces a file to upload."""
         if not self.view_instance:
             await self.send_error("View not mounted")
@@ -247,7 +153,7 @@ class _ConsumerUploadsMixin:
         else:
             await self.send_error("Upload rejected (check file type, size, or max entries)")
 
-    async def _handle_upload_resume(self, data: Dict[str, Any]) -> None:
+    async def _handle_upload_resume(self: Any, data: Dict[str, Any]) -> None:
         """Handle ``upload_resume`` — client-initiated resume of an
         upload whose state survived a WebSocket disconnect (#821 /
         ADR-010).
@@ -357,7 +263,7 @@ class _ConsumerUploadsMixin:
             # A resumed upload starts again for the view too (#4312).
             await self._run_upload_hook(mgr, _UPLOAD_STARTED, resumed_entry)
 
-    async def _handle_upload_frame(self, data: bytes) -> None:
+    async def _handle_upload_frame(self: Any, data: bytes) -> None:
         """Handle binary upload frame (chunk, complete, cancel)."""
         from djust.uploads import parse_upload_frame
 
@@ -400,13 +306,13 @@ class _ConsumerUploadsMixin:
         owner = owner if owner is not None else self._default_consumer()
         await type(self)._handle_upload_frame_for_view(owner, frame)
 
-    def _upload_burst(self) -> int:
+    def _upload_burst(self: Any) -> int:
         """``rate_limit.upload_burst``, or its default when that is no positive integer."""
         rate_limit = djust_config.get("rate_limit", {})
         burst = rate_limit.get("upload_burst", 400) if isinstance(rate_limit, dict) else 400
         return burst if type(burst) is int and burst > 0 else 400
 
-    async def _stop_rate_limited_upload(self, data: bytes) -> bool:
+    async def _stop_rate_limited_upload(self: Any, data: bytes) -> bool:
         """Stop the upload whose frame the rate limit has just refused.
 
         False when the frame names no upload of this connection. Else the
@@ -428,7 +334,7 @@ class _ConsumerUploadsMixin:
         )
         return True
 
-    def _is_rest_of_stopped_upload(self, data: bytes) -> bool:
+    def _is_rest_of_stopped_upload(self: Any, data: bytes) -> bool:
         """Whether a frame belongs to an upload the rate limit stopped.
 
         At most ``upload_burst`` frames per stopped upload are ignored this way;
@@ -447,13 +353,13 @@ class _ConsumerUploadsMixin:
         stopped[frame["ref"]] = left - 1
         return True
 
-    async def _abort_busy_upload(self, owner: Any, ref: str) -> None:
+    async def _abort_busy_upload(self: Any, owner: Any, ref: str) -> None:
         """A busy view's lane has no room for more of this upload: stop the upload."""
         await self._abort_upload(
             owner, ref, "The view is busy and cannot take more of this upload; try again."
         )
 
-    async def _abort_upload(self, owner: Any, ref: str, reason: str) -> None:
+    async def _abort_upload(self: Any, owner: Any, ref: str, reason: str) -> None:
         """Stop the upload ``ref`` of the view ``owner`` runs, telling the client why.
 
         The client is told (an ``upload_progress`` error for the ref), the upload
@@ -481,7 +387,7 @@ class _ConsumerUploadsMixin:
         # Queued on the view's lane past its byte budget: a hook is not refused.
         await self._fail_stopped_upload(owner, stopped)
 
-    def _known_upload_owner(self, ref: Any) -> Any:
+    def _known_upload_owner(self: Any, ref: Any) -> Any:
         """The consumer-like whose view registered the upload ``ref``, or None.
 
         None for a ref no view knows (never registered, or stopped by
@@ -500,7 +406,7 @@ class _ConsumerUploadsMixin:
             return pending
         return None
 
-    async def _handle_upload_frame_for_view(self, frame: Dict[str, Any]) -> None:
+    async def _handle_upload_frame_for_view(self: Any, frame: Dict[str, Any]) -> None:
         """Apply a parsed upload frame to the upload manager of the view ``self`` runs.
 
         Then runs the view's upload hooks the frame calls for (#4312):
@@ -596,7 +502,7 @@ class _ConsumerUploadsMixin:
             if was_live and before is not None and ref not in mgr._entries:
                 await self._run_upload_hook(mgr, _UPLOAD_FAILED, before, "cancelled")
 
-    async def _run_upload_hook(self, mgr: Any, hook: str, entry: Any, *extra: Any) -> None:
+    async def _run_upload_hook(self: Any, mgr: Any, hook: str, entry: Any, *extra: Any) -> None:
         """Run the view's upload hook ``hook`` for ``entry`` as a turn (#4312).
 
         The hooks are optional methods on the view: ``handle_upload_started``,
@@ -633,7 +539,9 @@ class _ConsumerUploadsMixin:
         await self._run_upload_hook_turn(view, hook, entry, extra)
 
     @owned_diagnostic_scope
-    async def _run_queued_upload_hook(self, item: Tuple[Any, str, Any, Tuple[Any, ...]]) -> None:
+    async def _run_queued_upload_hook(
+        self: Any, item: Tuple[Any, str, Any, Tuple[Any, ...]]
+    ) -> None:
         """Run an upload hook queued on the view's lane (#4312)."""
         view, hook, entry, extra = item
         if self.view_instance is not view:
@@ -644,7 +552,7 @@ class _ConsumerUploadsMixin:
     @_binds_tenant_of(lambda self, view, *args: view)
     @_consumer_turn("push", "upload", releases_lock=True)
     async def _run_upload_hook_turn(
-        self, view: Any, hook: str, entry: Any, extra: Tuple[Any, ...]
+        self: Any, view: Any, hook: str, entry: Any, extra: Tuple[Any, ...]
     ) -> None:
         """Call one upload hook, render and send. Caller holds the lock (#4312).
 
@@ -670,10 +578,7 @@ class _ConsumerUploadsMixin:
                 view, e, "Error in upload hook %s: %s", hook, e, traceback=True
             )
 
-    #: Seconds before a deadline turn the view's full lane refused is tried again.
-    _UPLOAD_DEADLINE_RETRY_S = 1.0
-
-    def _arm_upload_deadline(self, mgr: Any, ref: str, delay: Optional[float] = None) -> None:
+    def _arm_upload_deadline(self: Any, mgr: Any, ref: str, delay: Optional[float] = None) -> None:
         """Start the timer that enforces the upload slot's ``timeout=`` (#4118).
 
         It fires after ``delay`` seconds (default: the time the upload has
@@ -705,7 +610,7 @@ class _ConsumerUploadsMixin:
 
         mgr.set_deadline_handle(ref, loop.call_later(max(delay, 0.0), _fire))
 
-    async def _upload_deadline_turn(self, item: Dict[str, Any]) -> None:
+    async def _upload_deadline_turn(self: Any, item: Dict[str, Any]) -> None:
         """An upload's ``timeout=`` timer fired: expire it, or wait the rest.
 
         A timer can fire a little early (clock resolution), and the upload can
@@ -729,7 +634,7 @@ class _ConsumerUploadsMixin:
         for entry in expired:
             await self._run_upload_hook(mgr, _UPLOAD_FAILED, entry, "timeout")
 
-    async def _expire_overdue_uploads(self, mgr: Any, run_hooks: bool = True) -> List[Any]:
+    async def _expire_overdue_uploads(self: Any, mgr: Any, run_hooks: bool = True) -> List[Any]:
         """Cancel the uploads of ``mgr`` past their ``timeout=`` and tell the
         browser: an ``upload_progress`` with status ``cancelled`` and the
         reason in ``error`` (#4118).

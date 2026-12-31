@@ -68,7 +68,7 @@ every connection's ``execute_wrappers``, installed when the connection
 connects. It records after the statement returned, so a refused or failed
 statement records nothing. Outside a view's step or render it is a single
 context-variable read. With ``DJUST_CONFIG["live_queries"]`` on it also hands every write
-to :mod:`djust._live_queries`, whoever ran it.
+to :mod:`djust._internal.state.live_queries`, whoever ran it.
 """
 
 from __future__ import annotations
@@ -91,7 +91,7 @@ from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Optional, Set
 from djust._internal.state import live_queries as _live_queries
 from djust._internal.state.component_ids import note_rendered, render_ids
 
-logger = logging.getLogger("djust._held_rows")
+logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
@@ -754,15 +754,21 @@ def _any_write_refreshes() -> bool:
 
 
 def _recorder(execute: Callable[..., Any], sql: Any, params: Any, many: Any, context: Any) -> Any:
+    from djust._internal.render import shared_render as _shared_render
+
     writer = _writer.get()
     live = _live_queries.enabled()
-    if writer is None and not live:
+    shared_islands = _shared_render.has_island_offers()
+    if writer is None and not live and not shared_islands:
         return execute(sql, params, many, context)
     result = execute(sql, params, many, context)
     kind, tables = statement_tables(sql)
-    if live and kind == "write":
-        # Whoever wrote it, other pages may show it (``live_queries = True``).
-        _live_queries.note_write(context["connection"], sql, tables)
+    if kind == "write":
+        if live:
+            # Whoever wrote it, other pages may show it (``live_queries = True``).
+            _live_queries.note_write(context["connection"], sql, tables, params, many)
+        if shared_islands:
+            _shared_render.note_write(context["connection"], tables)
     view = writer.ref() if writer is not None else None
     if writer is None or view is None:
         return result
@@ -796,6 +802,9 @@ def _note_write(writer: _Writer, view: Any, tables: Optional[FrozenSet[str]]) ->
         return
     else:
         writer.noted.add(None)
+    from djust._internal.render import shared_render as _shared_render
+
+    _shared_render.invalidate_tables(tables)
     mark_tree(view, tables)
 
 
@@ -862,7 +871,7 @@ def attributed(view: Any, fn: Callable[..., _T], *, writes: bool = True) -> Call
 @contextlib.contextmanager
 def reading(view: Any) -> Iterator[None]:
     """A render of ``view``: its reads count, its writes do not, and the components it
-    builds are numbered (:mod:`djust._component_ids`, #4114). Inside a step or a
+    builds are numbered (:mod:`djust._internal.state.component_ids`, #4114). Inside a step or a
     render of the same view already, that attribution stays."""
     current = _writer.get()
     if view is None or (current is not None and current.ref() is view):
@@ -875,7 +884,7 @@ def reading(view: Any) -> Iterator[None]:
 def recorded_render(method: Callable[..., _T]) -> Callable[..., _T]:
     """Decorate a view's render method: its reads enter the view's read set, and a
     render that returns completes the set (see the module docstring). The outermost
-    render also numbers the components it builds (:mod:`djust._component_ids`, #4114)."""
+    render also numbers the components it builds (:mod:`djust._internal.state.component_ids`, #4114)."""
 
     @functools.wraps(method)
     def render(self: Any, *args: Any, **kwargs: Any) -> _T:
@@ -1282,7 +1291,7 @@ def read_set(view: Any, rows: bool = True, *, islands: bool = True) -> Tuple[Fro
 
 
 def _mark(view: Any, tables: Optional[FrozenSet[str]]) -> None:
-    from djust._handler_cache import forget
+    from djust._internal.transport.handler_cache import forget
 
     forget(view)  # its ``@cache`` results may hold the rows from before the write
     key = id(view)

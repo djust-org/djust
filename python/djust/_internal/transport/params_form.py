@@ -40,7 +40,7 @@ from djust._removed_settings import reject_removed_view_attributes
 from djust._internal.transport.view_hooks import call_hook, call_hook_sync
 from djust.sync_turn import guarded_step, run_guarded_step
 
-logger = logging.getLogger("djust._params_form")
+logger = logging.getLogger(__name__)
 
 #: The key Django uses for errors that belong to no field (``NON_FIELD_ERRORS``).
 NON_FIELD_ERRORS_KEY = "__all__"

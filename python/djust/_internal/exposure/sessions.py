@@ -129,7 +129,7 @@ def written_in_the_future(created: int, now: int, what: str) -> bool:
     return True
 
 
-logger = logging.getLogger("djust._exposure_sessions")
+logger = logging.getLogger(__name__)
 
 StateMigration = Callable[[int, dict[str, Any]], Any]
 

@@ -32,13 +32,12 @@ def _contrast_check_scope() -> str:
     Theme-pack authors who want to exhaustively validate every preset
     can opt in via::
 
-        DJUST_THEMING = {"contrast_check_scope": "all"}
+        DJUST_CONFIG = {"theme": {"contrast_check_scope": "all"}}
 
     Returns ``"all"`` or ``"active"``. Unknown values fall back to
     ``"active"`` (the safer signal-preserving default).
     """
-    cfg = getattr(settings, "DJUST_THEMING", {}) or {}
-    scope = cfg.get("contrast_check_scope", "active")
+    scope = _merged_theme_config().get("contrast_check_scope", "active")
     return "all" if scope == "all" else "active"
 
 
@@ -96,7 +95,7 @@ def check_preset_contrast(app_configs: Any, **kwargs: Any) -> list[CheckMessage]
     """Validate the active theme preset meets WCAG AA contrast ratios.
 
     #1005 — scoped by default to the active preset only. Set
-    ``DJUST_THEMING = {"contrast_check_scope": "all"}`` to validate
+    ``DJUST_CONFIG = {"theme": {"contrast_check_scope": "all"}}`` to validate
     every registered preset (theme-pack-authoring mode).
 
     #2874 — pairs documented in

@@ -1,181 +1,35 @@
-"""Background task execution and SSE server-originated turns for ViewRuntime (#4530)."""
+"""Part of ``djust.runtime``."""
 
 from __future__ import annotations
 
+from typing import Any
+from typing import AsyncIterator
+from typing import Awaitable
+from typing import Callable
+from typing import Dict
+from typing import List
+from typing import Optional
+from djust.turns import Turn
+from djust._internal.render import shared_render as _shared_render
+import asyncio
+from djust._internal.transport.view_hooks import call_async_result
+import collections
+import contextlib
+from djust.serialization import fast_json_loads
+from djust.turns import run_turn
+from djust.security import sanitize_for_log
+from djust._internal.render.background_render import snapshot_delivers_nothing
+from djust._internal.render.background_render import sync_reports_render_needed
+from asgiref.sync import sync_to_async
+from typing import Tuple
 from typing import TYPE_CHECKING
-
-from djust._internal.transport.save_executor import (  # noqa: F401
-    Any,
-    AsyncIterator,
-    Awaitable,
-    Callable,
-    ConnectionRateLimiter,
-    ContextManager,
-    Dict,
-    EVENT_STATE_SAVE_TIMEOUT_S,
-    ExplicitSaveDeferred,
-    LateSaveDropped,
-    List,
-    MappingProxyType,
-    Optional,
-    PROTOCOL_VERSION,
-    Protocol,
-    RuntimeTurnPort,
-    SHUTDOWN_FLUSH_DEADLINE_S,
-    ThreadPoolExecutor,
-    Tuple,
-    Turn,
-    Union,
-    _DOCUMENT_HEAD_RE,
-    _DOCUMENT_TITLE_RE,
-    _EXPLICIT_MAX_DEFERRALS,
-    _EXPLICIT_SAVE_DEFERRED_MESSAGE,
-    _FLUSH_REQUEST_LOCK_WAIT_S,
-    _LIVE_FLUSHES,
-    _REFUSALS_BEFORE_FORGET,
-    _SAVE_NEVER_STARTED,
-    _SAVE_POOL_SIZE,
-    _SAVE_START_TIMEOUT_S,
-    _STATE_FLUSH_LOCK_WAIT_S,
-    _STATE_FLUSH_RETRY_S,
-    _SaveExecutor,
+from djust._internal.transport.component_scope import _BACKLOG_POLL_S
+from djust._internal.transport.save_executor import (
     _TurnLockBusy,
-    _UNSAVED_NOTICE_MESSAGE,
-    _UNSAVED_RUNTIMES,
-    _WorkReleased,
-    _abandon_failed_turn,
-    _await_save,
-    _call_handler,
-    _close_old_connections_quietly,
     _detach_from_finished_request,
-    _diagnostics_policy_allows,
-    _discard_turn_effects,
-    _drop_processor_replay,
-    _groups_of_other_views,
-    _head_title_inner,
-    _in_request_scoped_executor,
-    _is_refusal,
-    _leave_request_executors,
-    _load_and_name_flush_group,
-    _log_unobserved_save_failure,
-    _mints_no_client_snapshot,
-    _mount_tenant_scope,
-    _per_turn,
-    _queued_title,
-    _request_save_executor,
-    _run_explicit_save,
-    _run_with_connection_hygiene,
-    _runtime_diagnostic_scope,
-    _safe_error,
-    _save_executor,
-    _save_executor_lock,
-    _save_running_for,
-    _save_session_writes,
     _save_session_writes_unless,
-    _save_started_at,
-    _session_row_gone,
-    _shared_render,
-    _spawn_save,
-    _state_jitter,
-    _store_session_writes_sync,
     _tenant_context,
-    _title_value,
-    _turn_session,
-    _unless_released,
-    _unmount_on_failure,
-    _validate_event_security,
-    _view_document_source,
-    apply_restored_state,
-    asyncio,
-    attribute_names,
-    call_async_result,
-    call_hook,
-    collections,
-    contextlib,
-    contextvars,
-    current_turn,
-    document_title,
-    event_error_ref,
-    explicit_state_save_timeout,
-    fast_json_loads,
-    flush_unsaved_states,
-    get_handler_coerce_setting,
-    handle_exception,
-    hashlib,
-    inspect,
-    join_listen_channels,
-    join_view_push_group,
-    leave_consumer_view_groups,
     logger,
-    logging,
-    maybe_start_tick_task,
-    navigation_title,
-    navigation_title_variables,
-    os,
-    re,
-    rows_written,
-    run_handle_params,
-    run_turn,
-    runtime_checkable,
-    sanitize_for_log,
-    snapshot_delivers_nothing,
-    store_turn_session_writes,
-    sync_reports_render_needed,
-    sync_to_async,
-    sys,
-    take_consumer_view_groups,
-    template_source,
-    threading,
-    time,
-    unquote,
-    urlsplit,
-    validate_handler_params,
-    validated_call_arguments,
-    view_groups_of,
-    weakref,
-    wraps,
-    writes_by,
-)
-from djust._internal.transport.component_scope import (  # noqa: F401
-    _BACKLOG_POLL_S,
-    _CHILDLESS_TAG_LIBRARIES,
-    _COMPONENT_SLOT_PREFIX,
-    _DJUST_LIBRARY_MODULES,
-    _LIBRARY_RENDERED_TEMPLATES,
-    _LIBRARY_UNSCANNED_TAGS,
-    _LOAD_TAG_RE,
-    _SHELL_SCAN_MAX_TEMPLATES,
-    _TEMPLATE_REF_RE,
-    _TEMPLATE_TOKEN_RE,
-    _UNRESOLVED_TEMPLATE_RE,
-    _class_decorator_metadata,
-    _context_changed_besides,
-    _derive_missing_principal,
-    _explicit_descendant,
-    _library_is_childless,
-    _library_rendered_templates,
-    _owned_descendants,
-    _page_shell_may_register_children,
-    _project_childless_libraries,
-    _public_decorator_metadata,
-    _reconstruct_explicit_page_shell,
-    _release_failed_view,
-    _scoped_component_for,
-    _source_childless_loads,
-    _source_may_register_children,
-    _still_owned,
-    _take_form_reset,
-    _template_file_source,
-    _template_is_component_opaque,
-    _templates_may_register_children,
-    _unloaded_tags_may_mount_children,
-    _view_is_component_opaque,
-)
-from djust._internal.transport.adapters import (  # noqa: F401
-    SSESessionTransport,
-    Transport,
-    WSConsumerTransport,
-    _joins_presence_group,
 )
 
 if TYPE_CHECKING:
@@ -184,7 +38,11 @@ if TYPE_CHECKING:
 
 
 class _RuntimeAsyncMixin:
-    """Background task execution and SSE server-originated turns for ViewRuntime."""
+    """``ViewRuntime``: background work and what it saves and renders."""
+
+    _deferred_pushes: Optional["collections.deque[Tuple[Any, Dict[str, Any]]]"]
+    _push_drain_task: Optional["asyncio.Future[None]"]
+    _tick_task: Optional["asyncio.Task[None]"]
 
     # ------------------------------------------------------------------ #
     # Background work (start_async / @background) — runtime parity (#1887).
@@ -210,14 +68,14 @@ class _RuntimeAsyncMixin:
     # the event turn (both flush start_async + @background callbacks off-thread).
     # ------------------------------------------------------------------ #
 
-    def _dispatch_explicit_child_queues(self, event_name: Optional[str]) -> None:
+    def _dispatch_explicit_child_queues(self: Any, event_name: Optional[str]) -> None:
         """Run explicit child work queued at mount or by a parent turn (E3-3).
 
         A routed child event drains its own child's queue. Work a child queued
         in ``mount()`` (during the parent's render) or that a parent handler
         queued on a child is otherwise stranded until that child's next routed
         event. Each owner gets its own batch and the owned, re-authorized
-        completion path of :func:`djust._child_async.dispatch_child_work`; no
+        completion path of :func:`djust._internal.transport.child_async.dispatch_child_work`; no
         parent acknowledgement advertises or completes it.
         """
         root = self.view_instance
@@ -260,7 +118,7 @@ class _RuntimeAsyncMixin:
                 dispatch_child_work(self, child, event_name, batch)
 
     def _dispatch_async_work(
-        self, event_name: Optional[str], batch: Optional["AsyncBatch"] = None
+        self: Any, event_name: Optional[str], batch: Optional["AsyncBatch"] = None
     ) -> None:
         """Schedule any ``start_async`` callbacks queued during the handler.
 
@@ -304,7 +162,7 @@ class _RuntimeAsyncMixin:
             view._async_tasks = {}
 
     async def _execute_async_task(
-        self,
+        self: Any,
         task_name: str,
         callback: Callable[..., Any],
         args: Any,
@@ -341,7 +199,7 @@ class _RuntimeAsyncMixin:
         )
 
     async def _run_async_start_turn(
-        self, view: Any, task_name: Any, start: Callable[[], Awaitable[None]]
+        self: Any, view: Any, task_name: Any, start: Callable[[], Awaitable[None]]
     ) -> None:
         """Run background work (a child's task) as an ``async``/``start`` turn."""
         await run_turn(
@@ -359,7 +217,7 @@ class _RuntimeAsyncMixin:
         )
 
     async def _run_async_result_turn(
-        self,
+        self: Any,
         view: Any,
         task_name: Any,
         complete: Callable[[], Awaitable[None]],
@@ -383,7 +241,7 @@ class _RuntimeAsyncMixin:
         await run_turn(turn, lambda _turn: complete())
 
     async def _execute_async_task_body(
-        self,
+        self: Any,
         task_name: str,
         callback: Callable[..., Any],
         args: Any,
@@ -404,7 +262,7 @@ class _RuntimeAsyncMixin:
             return
         await self._execute_explicit_async_task(view, task_name, callback, args, kwargs, event_name)
 
-    async def _settle_cancelled_async(self, view: Any, event_name: Optional[str]) -> None:
+    async def _settle_cancelled_async(self: Any, view: Any, event_name: Optional[str]) -> None:
         """End the loading state a cancelled task's event announced.
 
         The runtime twin of ``LiveViewConsumer._settle_cancelled_async``
@@ -426,7 +284,7 @@ class _RuntimeAsyncMixin:
             logger.warning("Explicit cancelled background settle failed")
 
     async def _execute_explicit_async_task(
-        self,
+        self: Any,
         view: Any,
         task_name: str,
         callback: Callable[..., Any],
@@ -602,7 +460,7 @@ class _RuntimeAsyncMixin:
             await self._run_async_result_turn(view, task_name, complete)
 
     async def _render_async_result(
-        self,
+        self: Any,
         event_name: Optional[str],
         snapshot_fields: Optional[Dict[str, Any]] = None,
         *,
@@ -713,7 +571,7 @@ class _RuntimeAsyncMixin:
     # progress. Frames answering an event are never held back.
     # ------------------------------------------------------------------ #
 
-    async def server_push(self, view: Any, event: Dict[str, Any]) -> bool:
+    async def server_push(self: Any, view: Any, event: Dict[str, Any]) -> bool:
         """Run ``event`` (``{"handler": ..., "payload": ...}``) on ``view`` as a
         ``push``/``server_push`` turn, deferring it while the session is busy.
 
@@ -750,20 +608,20 @@ class _RuntimeAsyncMixin:
         await self._run_server_push(view, lambda: [event])
         return True
 
-    def _server_turn_busy(self, view: Any) -> bool:
+    def _server_turn_busy(self: Any, view: Any) -> bool:
         """Whether a turn holds the lock(s) a server-originated turn would take."""
         if self._explicit_event_lock.locked():
             return True
         busy = getattr(self.transport, "render_busy", None)
         return bool(busy and busy(view))
 
-    def _client_backlogged(self) -> bool:
+    def _client_backlogged(self: Any) -> bool:
         """Whether the client has stopped draining server-driven frames."""
         backlogged = getattr(self.transport, "client_backlogged", None)
         return bool(backlogged and backlogged())
 
     def _defer_server_push(
-        self, view: Any, event: Dict[str, Any], *, start_drain: bool = True
+        self: Any, view: Any, event: Dict[str, Any], *, start_drain: bool = True
     ) -> None:
         """Queue a push that found the session busy and make sure a drain runs.
 
@@ -789,13 +647,13 @@ class _RuntimeAsyncMixin:
         if start_drain:
             self._start_push_drain()
 
-    def _start_push_drain(self) -> None:
+    def _start_push_drain(self: Any) -> None:
         """Make sure a drain of the deferred pushes is running."""
         task = self._push_drain_task
         if task is None or task.done():
             self._push_drain_task = asyncio.ensure_future(self._drain_deferred_pushes())
 
-    async def _drain_deferred_pushes(self) -> None:
+    async def _drain_deferred_pushes(self: Any) -> None:
         """Replay the deferred pushes, in order, as turns on the lock they waited for."""
         queue = self._deferred_pushes
         while queue:
@@ -822,7 +680,7 @@ class _RuntimeAsyncMixin:
 
             await self._run_server_push(view, take)
 
-    async def db_notify(self, view: Any, message: Dict[str, Any]) -> bool:
+    async def db_notify(self: Any, view: Any, message: Dict[str, Any]) -> bool:
         """Run ``view.handle_info(message)`` for a PostgreSQL NOTIFY as a
         ``push``/``db_notify`` turn, and render. The SSE twin of
         ``LiveViewConsumer._db_notify_to_view`` (#3885).
@@ -840,7 +698,7 @@ class _RuntimeAsyncMixin:
         if self._client_backlogged():
             logger.debug("[djust] db_notify on %s skipped — client backlogged", type(view).__name__)
             return False
-        ran = await self._run_server_push(
+        ran: bool = await self._run_server_push(
             view,
             lambda: [message],
             source="db_notify",
@@ -852,7 +710,7 @@ class _RuntimeAsyncMixin:
 
     @contextlib.asynccontextmanager
     async def _server_turn_locks(
-        self, view: Any, lock_wait: Optional[float]
+        self: Any, view: Any, lock_wait: Optional[float]
     ) -> AsyncIterator[None]:
         """The explicit-exposure turn lock, then the
         transport's render lock (``event_context``). With ``lock_wait``, each is
@@ -889,7 +747,7 @@ class _RuntimeAsyncMixin:
             explicit.release()
 
     async def _run_server_push(
-        self,
+        self: Any,
         view: Any,
         take: Callable[[], List[Dict[str, Any]]],
         source: str = "server_push",
@@ -953,9 +811,9 @@ class _RuntimeAsyncMixin:
             self._dispatch_async_work(None)
         return True
 
-    async def _locked_server_turn(self, view: Any, work: "ServerWork") -> bool:
+    async def _locked_server_turn(self: Any, view: Any, work: "ServerWork") -> bool:
         """Run a server-originated turn under the locks the caller holds, with
-        the view's tenant bound: :func:`djust._server_turn.run_server_turn`,
+        the view's tenant bound: :func:`djust._internal.transport.server_turn.run_server_turn`,
         as on the socket. Whether a frame was sent."""
         from djust._internal.transport.server_turn import run_server_turn
 
@@ -967,7 +825,7 @@ class _RuntimeAsyncMixin:
 
     # What ``run_server_turn`` asks of a runtime (``_server_turn.ServerTurnPort``).
 
-    async def _start_server_turn(self, view: Any, work: "ServerWork") -> bool:
+    async def _start_server_turn(self: Any, view: Any, work: "ServerWork") -> bool:
         try:
             await self.authorize_explicit_turn(view)
         except Exception:  # noqa: BLE001 — no auth provider values on the wire/log
@@ -977,10 +835,10 @@ class _RuntimeAsyncMixin:
         await work.run(self, view)
         return True
 
-    async def _sync_server_turn_groups(self, view: Any) -> None:
+    async def _sync_server_turn_groups(self: Any, view: Any) -> None:
         """Nothing: ``SSESessionTransport.event_context`` does it as each turn ends."""
 
-    async def _send_server_turn(self, view: Any, work: "ServerWork") -> bool:
+    async def _send_server_turn(self: Any, view: Any, work: "ServerWork") -> bool:
         if not await self.commit_explicit_turn(view, source="async"):
             return False
         snapshot_fields = await self._explicit_event_snapshot(view)
@@ -988,10 +846,10 @@ class _RuntimeAsyncMixin:
         await self._render_async_result(snapshot_fields=snapshot_fields, **frame)
         return True
 
-    async def _release_activity_events(self, view: Any) -> None:
+    async def _release_activity_events(self: Any, view: Any) -> None:
         await self._flush_deferred_activity_events()
 
-    async def _run_tick(self, interval: float) -> None:
+    async def _run_tick(self: Any, interval: float) -> None:
         """The SSE twin of ``LiveViewConsumer._run_tick``: one :meth:`_tick_once`
         every ``interval`` seconds until the view goes away or the task is cancelled."""
         own_view = self.view_instance
@@ -1016,7 +874,7 @@ class _RuntimeAsyncMixin:
                     traceback=True,
                 )
 
-    async def _tick_once(self, view: Any) -> bool:
+    async def _tick_once(self: Any, view: Any) -> bool:
         """One tick: ``handle_tick``, render when state changed, send. Returns
         whether a frame was sent. The SSE twin of ``LiveViewConsumer._tick_once``.
 
@@ -1063,7 +921,7 @@ class _RuntimeAsyncMixin:
                 self._dispatch_async_work(None)
         return sent
 
-    def stop_server_work(self, view: Any = None) -> None:
+    def stop_server_work(self: Any, view: Any = None) -> None:
         """Stop the tick and drop the queued pushes of ``view`` (every one when
         ``None``), and release the transport's channel-layer membership (#3885). Safe from any thread: ``SSESession.shutdown`` also runs on a
         worker thread (``_StreamGuard.abandon``), where ``Task.cancel`` on the

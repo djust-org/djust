@@ -4,7 +4,7 @@ The central test is a differential: the same events over a real
 ``WebsocketCommunicator`` (then a reconnect on a new consumer), over the SSE
 endpoints, and over a GET plus stateless fallback POSTs end in the same state.
 
-The rest pin the rules of ``djust._automatic_state``: which names and values
+The rest pin the rules of ``djust._internal.state.automatic_state``: which names and values
 are saved, what never enters the store, what a stored envelope may put back,
 when stored state is discarded (other code, other principal, a page load), the
 size behaviour, the skipped write, and that nothing saved becomes visible to
@@ -26,7 +26,9 @@ from django.contrib.auth.models import AnonymousUser, User
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory
 
-from djust import LiveView, _automatic_state, _per_turn, event_handler  # noqa: F401
+from djust import LiveView, event_handler  # noqa: F401
+from djust._internal.state import automatic_state as _automatic_state  # noqa: F401
+from djust._internal.state import per_turn as _per_turn  # noqa: F401
 from djust.decorators import state
 from djust.tests import _per_turn_harness as harness
 from djust.tests._frames import legacy_type
@@ -489,7 +491,7 @@ def test_state_is_bound_to_the_user_and_the_route():
 
 @pytest.mark.django_db
 def test_a_refused_declared_save_leaves_the_automatic_state_unstaged():
-    from djust._exposure_sessions import StateLimitExceeded, save_server_state
+    from djust._internal.exposure.sessions import StateLimitExceeded, save_server_state
 
     class Mixed(_Base):
         shown = ("count",)
@@ -1379,7 +1381,7 @@ def test_a_bad_envelope_reads_as_nothing_saved():
 
 @pytest.mark.django_db
 def test_the_session_is_written_only_when_the_state_changed(monkeypatch):
-    from djust import _session_merge
+    from djust._internal.state import session_merge as _session_merge
 
     writes: List[int] = []
     real = _session_merge.save_merged
@@ -1447,7 +1449,7 @@ def test_the_turns_changed_keys_are_used_once_and_never_hide_a_later_change(monk
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
 async def test_over_a_socket_only_changing_turns_serialize_and_write(monkeypatch):
-    from djust import _session_merge
+    from djust._internal.state import session_merge as _session_merge
 
     projected: List[int] = []
     writes: List[int] = []
@@ -1507,22 +1509,22 @@ def test_the_store_is_written_and_read_in_one_place_each():
     root = pathlib.Path(_automatic_state.__file__).parents[2]
     callers: Dict[str, set] = {}
     pattern = (
-        r"(?:_automatic_state|automatic_state)\.(stage|load|saved|apply_private|put_back|reapply|settle"
+        r"_automatic_state\.(stage|load|saved|apply_private|put_back|reapply|settle"
         r"|finish_mount|apply_components|url_changed)\("
     )
     for path in root.rglob("*.py"):
         if "tests" in path.parts or path.name == "automatic_state.py":
             continue
         for name in regex.findall(pattern, path.read_text()):
-            callers.setdefault(name, set()).add(path.name)
+            callers.setdefault(name, set()).add(path.relative_to(root).as_posix())
     assert callers == {
-        "stage": {"sessions.py"},
-        "load": {"sessions.py"},
-        "saved": {"sessions.py"},
-        "finish_mount": {"sessions.py"},
-        "put_back": {"request.py"},
-        "url_changed": {"request.py"},
-        "settle": {"request.py"},
+        "stage": {"_internal/exposure/sessions.py"},
+        "load": {"_internal/exposure/sessions.py"},
+        "saved": {"_internal/exposure/sessions.py"},
+        "finish_mount": {"_internal/exposure/sessions.py"},
+        "put_back": {"mixins/request.py"},
+        "url_changed": {"mixins/request.py"},
+        "settle": {"mixins/request.py"},
     }
 
 

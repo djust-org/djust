@@ -1,191 +1,71 @@
-"""Activity drain and embedded/sticky child routing for ViewRuntime (#4530)."""
+"""Part of ``djust.runtime``."""
 
 from __future__ import annotations
 
+from typing import Any
+from typing import Dict
+from typing import List
+from types import MappingProxyType
+from typing import Optional
+from typing import Tuple
+from djust.turns import Turn
+from djust.websocket_utils import _call_handler
+from djust.websocket_utils import _validate_event_security
+from djust.validation import avalidate_handler_params
+from djust._internal.transport.handler_cache import cached
+from djust.security.error_handling import event_error_ref
+from djust.websocket_utils import get_handler_coerce_setting
+from djust.security import handle_exception
+from djust._internal.state.held_rows import rows_written
+from djust.turns import run_turn
+from djust.security import sanitize_for_log
+from asgiref.sync import sync_to_async
+import time
+from djust.validation import validated_call_arguments
 from typing import TYPE_CHECKING
-
-from djust._internal.transport.save_executor import (  # noqa: F401
-    Any,
-    AsyncIterator,
-    Awaitable,
-    Callable,
-    ConnectionRateLimiter,
-    ContextManager,
-    Dict,
-    EVENT_STATE_SAVE_TIMEOUT_S,
-    ExplicitSaveDeferred,
-    LateSaveDropped,
-    List,
-    MappingProxyType,
-    Optional,
-    PROTOCOL_VERSION,
-    Protocol,
-    RuntimeTurnPort,
-    SHUTDOWN_FLUSH_DEADLINE_S,
-    ThreadPoolExecutor,
-    Tuple,
-    Turn,
-    Union,
-    _DOCUMENT_HEAD_RE,
-    _DOCUMENT_TITLE_RE,
-    _EXPLICIT_MAX_DEFERRALS,
-    _EXPLICIT_SAVE_DEFERRED_MESSAGE,
-    _FLUSH_REQUEST_LOCK_WAIT_S,
-    _LIVE_FLUSHES,
-    _REFUSALS_BEFORE_FORGET,
-    _SAVE_NEVER_STARTED,
-    _SAVE_POOL_SIZE,
-    _SAVE_START_TIMEOUT_S,
-    _STATE_FLUSH_LOCK_WAIT_S,
-    _STATE_FLUSH_RETRY_S,
-    _SaveExecutor,
-    _TurnLockBusy,
-    _UNSAVED_NOTICE_MESSAGE,
-    _UNSAVED_RUNTIMES,
-    _WorkReleased,
+from djust._internal.transport.save_executor import (
     _abandon_failed_turn,
-    _await_save,
-    _call_handler,
-    _close_old_connections_quietly,
-    _detach_from_finished_request,
-    _diagnostics_policy_allows,
-    _discard_turn_effects,
     _drop_processor_replay,
-    _groups_of_other_views,
-    _head_title_inner,
-    _in_request_scoped_executor,
-    _is_refusal,
-    _leave_request_executors,
-    _load_and_name_flush_group,
-    _log_unobserved_save_failure,
-    _mints_no_client_snapshot,
-    _mount_tenant_scope,
-    _per_turn,
-    _queued_title,
-    _request_save_executor,
-    _run_explicit_save,
-    _run_with_connection_hygiene,
     _runtime_diagnostic_scope,
-    _save_executor,
-    _save_executor_lock,
-    _save_running_for,
-    _save_session_writes,
-    _save_session_writes_unless,
-    _save_started_at,
-    _session_row_gone,
-    _shared_render,
-    _spawn_save,
-    _state_jitter,
-    _store_session_writes_sync,
-    _tenant_context,
-    _title_value,
-    _turn_session,
-    _unless_released,
-    _unmount_on_failure,
-    _validate_event_security,
-    _view_document_source,
-    apply_restored_state,
-    asyncio,
-    attribute_names,
-    call_async_result,
-    call_hook,
-    collections,
-    contextlib,
-    contextvars,
-    current_turn,
-    document_title,
-    event_error_ref,
-    explicit_state_save_timeout,
-    fast_json_loads,
-    flush_unsaved_states,
-    get_handler_coerce_setting,
-    handle_exception,
-    hashlib,
-    inspect,
-    join_listen_channels,
-    join_view_push_group,
-    leave_consumer_view_groups,
     logger,
-    logging,
-    maybe_start_tick_task,
-    navigation_title,
-    navigation_title_variables,
-    os,
-    re,
-    rows_written,
-    run_handle_params,
-    run_turn,
-    runtime_checkable,
-    sanitize_for_log,
-    snapshot_delivers_nothing,
-    store_turn_session_writes,
-    sync_reports_render_needed,
-    sync_to_async,
-    sys,
-    take_consumer_view_groups,
-    template_source,
-    threading,
-    time,
-    unquote,
-    urlsplit,
-    validate_handler_params,
-    validated_call_arguments,
-    view_groups_of,
-    weakref,
-    wraps,
-    writes_by,
 )
-from djust._internal.transport.component_scope import (  # noqa: F401
-    _BACKLOG_POLL_S,
-    _CHILDLESS_TAG_LIBRARIES,
-    _COMPONENT_SLOT_PREFIX,
-    _DJUST_LIBRARY_MODULES,
-    _LIBRARY_RENDERED_TEMPLATES,
-    _LIBRARY_UNSCANNED_TAGS,
-    _LOAD_TAG_RE,
-    _SHELL_SCAN_MAX_TEMPLATES,
-    _TEMPLATE_REF_RE,
-    _TEMPLATE_TOKEN_RE,
-    _UNRESOLVED_TEMPLATE_RE,
-    _class_decorator_metadata,
-    _context_changed_besides,
-    _derive_missing_principal,
+from djust._internal.transport.component_scope import (
     _explicit_descendant,
-    _library_is_childless,
-    _library_rendered_templates,
     _owned_descendants,
-    _page_shell_may_register_children,
-    _project_childless_libraries,
-    _public_decorator_metadata,
-    _reconstruct_explicit_page_shell,
-    _release_failed_view,
     _scoped_component_for,
-    _source_childless_loads,
-    _source_may_register_children,
     _still_owned,
     _take_form_reset,
-    _template_file_source,
-    _template_is_component_opaque,
-    _templates_may_register_children,
-    _unloaded_tags_may_mount_children,
-    _view_is_component_opaque,
-)
-from djust._internal.transport.adapters import (  # noqa: F401
-    SSESessionTransport,
-    Transport,
-    WSConsumerTransport,
-    _joins_presence_group,
 )
 
 if TYPE_CHECKING:
-    from djust._internal.exposure.children import ChildStateSession
     from djust._internal.transport.async_batch import AsyncBatch
+    from djust._internal.exposure.children import ChildStateSession
 
 
 class _RuntimeChildrenMixin:
-    """Activity drain and embedded/sticky child routing for ViewRuntime."""
+    """``ViewRuntime``: embedded and sticky children, and the activity drain."""
 
-    async def _flush_deferred_activity_events(self) -> None:
+    # ------------------------------------------------------------------ #
+    # dj_activity deferred-event drain (ADR-022 Iter 2 Phase 2.3a, #1903)
+    #
+    # The transport-agnostic flush + lock-free re-dispatcher that the runtime
+    # uses to drain queued events when a panel flips visible. The ActivityMixin
+    # flush method (mixins/activity.py:212) is consumer-blind: it takes any
+    # object exposing ``_dispatch_single_event(target_view, event_name, params)``
+    # and awaits it once per queued event. WS passes the consumer; the runtime
+    # passes ITSELF (option (a) — no change to the view-method semantics). The
+    # re-dispatcher runs INSIDE ``event_context`` (the flush is invoked from
+    # ``_dispatch_event_render``, which is wrapped in ``transport.event_context``),
+    # which on WS already holds the borrowed consumer ``_render_lock`` — so, like
+    # the WS ``_dispatch_single_event`` (websocket.py:1467), this method MUST NOT
+    # re-acquire any lock and MUST NOT re-enter ``event_context`` (that would
+    # deadlock on the non-reentrant ``asyncio.Lock``). On SSE ``event_context`` is
+    # a no-op, so there is no lock either way. Each queued event is re-VALIDATED
+    # through the full auth stack here (a denied queued event never dispatches).
+    # ------------------------------------------------------------------ #
+
+    @_runtime_diagnostic_scope
+    async def _flush_deferred_activity_events(self: Any) -> None:
         """Drain the view's deferred-activity queues via the runtime re-dispatcher.
 
         Thin wrapper: hands the runtime itself to the ActivityMixin flush as the
@@ -195,11 +75,7 @@ class _RuntimeChildrenMixin:
         view = self.view_instance
         if view is None or not hasattr(view, "_flush_deferred_activity_events"):
             return
-        from djust._internal.exposure.diagnostics import (
-            diagnostic_scope,
-            diagnostics_allowed,
-            restrict_diagnostics,
-        )
+        from djust._internal.exposure.diagnostics import diagnostics_allowed, restrict_diagnostics
 
         try:
             # Owned embedded children too (#4179): snapshot first, so a child a
@@ -212,16 +88,15 @@ class _RuntimeChildrenMixin:
                 ):
                     await child._flush_deferred_activity_events(self)
         except Exception:  # noqa: BLE001 — never fail the event for a drain bug
-            with diagnostic_scope():
-                restrict_diagnostics(view)
-                restrict_diagnostics(self.view_instance)
-                if diagnostics_allowed():
-                    logger.exception("dj_activity: runtime deferred-event flush raised")
-                else:
-                    logger.error("Protected deferred-event flush failed")
+            restrict_diagnostics(view)
+            restrict_diagnostics(self.view_instance)
+            if diagnostics_allowed():
+                logger.exception("dj_activity: runtime deferred-event flush raised")
+            else:
+                logger.error("Protected deferred-event flush failed")
 
     async def _dispatch_single_event(
-        self,
+        self: Any,
         target_view: Any,
         event_name: str,
         params: Dict[str, Any],
@@ -260,7 +135,7 @@ class _RuntimeChildrenMixin:
 
     @_runtime_diagnostic_scope
     async def _dispatch_single_event_body(
-        self,
+        self: Any,
         target_view: Any,
         event_name: str,
         params: Dict[str, Any],
@@ -308,7 +183,7 @@ class _RuntimeChildrenMixin:
 
         positional_args = (params or {}).pop("_args", []) if isinstance(params, dict) else []
         coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
+        validation = await avalidate_handler_params(
             handler,
             params or {},
             event_name,
@@ -326,8 +201,6 @@ class _RuntimeChildrenMixin:
         call_args, call_kwargs = validated_call_arguments(validation)
 
         # --- handler invocation -------------------------------------------
-        from djust._handler_cache import cached
-
         handler = cached(target_view, handler, call_args, call_kwargs)
         pre_assigns = _snapshot_assigns(self.view_instance)
         _handler_start = time.perf_counter()
@@ -423,7 +296,7 @@ class _RuntimeChildrenMixin:
         self._dispatch_async_work(event_name, async_batch)
 
     def _notify_waiters_safely(
-        self,
+        self: Any,
         view: Any,
         event_name: str,
         params: Dict[str, Any],
@@ -467,7 +340,7 @@ class _RuntimeChildrenMixin:
     # ------------------------------------------------------------------ #
 
     async def _dispatch_sticky_child_event(
-        self,
+        self: Any,
         data: Dict[str, Any],
         event_name: str,
         params: Dict[str, Any],
@@ -541,7 +414,7 @@ class _RuntimeChildrenMixin:
         return True
 
     async def _dispatch_released_child_event(
-        self,
+        self: Any,
         target_view: Any,
         event_name: str,
         params: Dict[str, Any],
@@ -566,7 +439,7 @@ class _RuntimeChildrenMixin:
         )
 
     async def _run_child_event(
-        self,
+        self: Any,
         target_view: Any,
         view_id: str,
         event_name: str,
@@ -618,7 +491,7 @@ class _RuntimeChildrenMixin:
             return
 
         coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
+        validation = await avalidate_handler_params(
             handler, params, event_name, coerce=coerce, positional_args=positional_args
         )
         if not validation["valid"]:
@@ -632,6 +505,7 @@ class _RuntimeChildrenMixin:
                     "expected_params": validation["expected"],
                     "provided_params": validation["provided"],
                     "missing_params": validation.get("missing", []),
+                    "field_errors": validation.get("field_errors", {}),
                     "type_errors": validation["type_errors"],
                 },
             )
@@ -639,8 +513,6 @@ class _RuntimeChildrenMixin:
 
         coerced_params = validation.get("coerced_params", params)
         call_args, call_kwargs = validated_call_arguments(validation)
-        from djust._handler_cache import cached
-
         handler = cached(target_view, handler, call_args, call_kwargs)
 
         _handler_start = time.perf_counter()
@@ -719,7 +591,7 @@ class _RuntimeChildrenMixin:
         await self._flush_deferred_activity_events()
 
     async def _dispatch_component_event(
-        self,
+        self: Any,
         event_name: str,
         params: Dict[str, Any],
         positional_args: List[Any],
@@ -797,7 +669,7 @@ class _RuntimeChildrenMixin:
         event_data.pop("component_id", None)
 
         coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
+        validation = await avalidate_handler_params(
             handler, event_data, event_name, coerce=coerce, positional_args=positional_args
         )
         if not validation["valid"]:
@@ -811,6 +683,7 @@ class _RuntimeChildrenMixin:
                     "expected_params": validation["expected"],
                     "provided_params": validation["provided"],
                     "missing_params": validation.get("missing", []),
+                    "field_errors": validation.get("field_errors", {}),
                     "type_errors": validation["type_errors"],
                 },
             )
@@ -990,7 +863,7 @@ class _RuntimeChildrenMixin:
         return True
 
     async def _send_component_noop(
-        self,
+        self: Any,
         event_name: str,
         event_ref: Optional[int],
         async_batch: "AsyncBatch",
@@ -1015,7 +888,3 @@ class _RuntimeChildrenMixin:
         await self._send_render(noop_msg)
         self._dispatch_async_work(event_name, async_batch)
         await self._flush_deferred_activity_events()
-
-    # ------------------------------------------------------------------ #
-    # URL-change dispatch (shared between WS and SSE in this PR)
-    # ------------------------------------------------------------------ #

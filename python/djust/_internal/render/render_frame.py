@@ -27,7 +27,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-logger = logging.getLogger("djust._render_frame")
+logger = logging.getLogger(__name__)
 
 #: The frame type of every turn result.
 RENDER = "render"

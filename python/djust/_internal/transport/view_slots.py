@@ -33,7 +33,7 @@ import logging
 import types
 from typing import Any, Callable, Dict, List, Optional, TypeGuard
 
-logger = logging.getLogger("djust._view_slots")
+logger = logging.getLogger(__name__)
 
 #: Longest ``target_id`` the consumer accepts. It is client-supplied, echoed in
 #: stamped frames and used as a dict key, so it is bounded and charset-checked.

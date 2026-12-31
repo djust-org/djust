@@ -6,7 +6,7 @@ from io import StringIO
 from django.core.management import call_command
 from django.template import Engine
 
-from djust._template_bindings import scan_source
+from djust._internal.render.template_bindings import scan_source
 from djust.checks.bindings import OwnerReport, _local_messages
 from djust.js import JS
 from djust.live_view import LiveView

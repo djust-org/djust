@@ -74,7 +74,7 @@ from djust._internal.render.render_digest import (
     tokens_match,
 )
 
-logger = logging.getLogger("djust._http_fallback_baseline")
+logger = logging.getLogger(__name__)
 
 #: Where :func:`prepare_baseline` keeps the paths of the matched render's
 #: ``dj-update="ignore"`` elements, for :func:`patches_touch_opaque`.

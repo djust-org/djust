@@ -1,110 +1,27 @@
-"""
-Transport-agnostic runtime for djust LiveView.
-
-This module factors view-lifecycle dispatch (``dispatch_mount``,
-``dispatch_event``, ``dispatch_url_change``) out of the WebSocket consumer
-and SSE views so both transports share one code path. See
-ADR-016 and issue #1237.
-
-Architecture
-------------
-
-The runtime owns the mounted ``view_instance`` and orchestrates the call
-sequence (auth check -> mount -> handle_params -> render) without knowing
-or caring how outbound frames reach the client. All output flows through
-``self.transport.send(...)``.
-
-Two transport adapters live alongside the runtime:
-
-- :class:`WSConsumerTransport` wraps a ``LiveViewConsumer`` so the runtime
-  can drive WebSocket frames.
-- :class:`SSESessionTransport` wraps an ``SSESession`` so the runtime can
-  push frames into the SSE event queue.
-
-Both adapters expose the same minimal :class:`Transport` Protocol, which
-also matches the interface ``websocket_utils._validate_event_security``
-already expects (``send_error``, ``close``, ``_client_ip``).
-
-Phasing
--------
-
-In this PR (v0.9.2-1) only WebSocket's ``handle_url_change`` migrates to
-the runtime. ``handle_event``/``_mount_page`` remain on the existing
-WS-specific paths until follow-up PRs migrate them. SSE uses the runtime
-for all three verbs (mount / event / url_change).
-"""
+"""Part of ``djust.runtime``."""
 
 from __future__ import annotations
 
+from typing import Any
+from typing import Awaitable
+from typing import Callable
+from typing import ContextManager
+from typing import Dict
+from djust._internal.state.late_save import LateSaveDropped
+from typing import List
+from typing import Optional
+from concurrent.futures import ThreadPoolExecutor
+from typing import Tuple
 import asyncio
-import collections  # noqa: F401
-import contextlib  # noqa: F401
+from djust._internal.transport.view_hooks import call_hook
 import contextvars
-import hashlib  # noqa: F401
-import inspect  # noqa: F401
 import logging
 import os
 import re
-import sys  # noqa: F401
-import threading
-import time  # noqa: F401
-import weakref
-from concurrent.futures import ThreadPoolExecutor
-from functools import wraps
-from types import MappingProxyType  # noqa: F401
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    AsyncIterator,  # noqa: F401
-    Awaitable,
-    Callable,
-    ContextManager,
-    Dict,
-    List,
-    Optional,
-    Protocol,  # noqa: F401
-    Tuple,
-    Union,  # noqa: F401
-    runtime_checkable,  # noqa: F401
-)
-from urllib.parse import unquote, urlsplit  # noqa: F401
-
 from asgiref.sync import sync_to_async
-
-from djust._internal.render import shared_render as _shared_render  # noqa: F401
-from djust._internal.render.background_render import (  # noqa: F401
-    snapshot_delivers_nothing,
-    sync_reports_render_needed,
-)
-from djust._internal.state import per_turn as _per_turn  # noqa: F401
-from djust._internal.state.held_rows import rows_written, writes_by  # noqa: F401
-from djust._internal.transport.params_form import run_handle_params  # noqa: F401
-from djust._internal.transport.protocol import PROTOCOL_VERSION  # noqa: F401
-from djust._internal.transport.view_hooks import call_async_result, call_hook  # noqa: F401
-
-if TYPE_CHECKING:
-    from djust._internal.exposure.children import ChildStateSession  # noqa: F401
-    from djust._internal.transport.async_batch import AsyncBatch  # noqa: F401
-    from djust._internal.transport.server_turn import ServerWork  # noqa: F401
-
-from djust._class_snapshot import attribute_names  # noqa: F401
-from djust._internal.state.late_save import LateSaveDropped
-from djust._internal.transport.turn_ports import RuntimeTurnPort  # noqa: F401
-from djust.rate_limit import ConnectionRateLimiter  # noqa: F401
-from djust.security import handle_exception, sanitize_for_log  # noqa: F401
-from djust.security.error_handling import event_error_ref  # noqa: F401
-from djust.serialization import fast_json_loads  # noqa: F401
-from djust.turns import Turn, current_turn, run_turn  # noqa: F401
-from djust.validation import (  # noqa: F401
-    validate_handler_params,
-    validated_call_arguments,
-)
-from djust.websocket_utils import (  # noqa: F401
-    _call_handler,
-    _safe_error,
-    _validate_event_security,
-    get_handler_coerce_setting,
-)
+import threading
+import weakref
+from functools import wraps
 
 # How long an explicit turn waits for its own state save, by default (#4098).
 #
@@ -363,7 +280,7 @@ def _spawn_save(run: Callable[[], None]) -> "asyncio.Future[None]":
 
     A pool save can still be running after its request ended, when another
     request may have logged the user out. Its session writes re-check the
-    session first (:mod:`djust._late_save`, #3247).
+    session first (:mod:`djust._internal.state.late_save`, #3247).
     """
     if not _in_request_scoped_executor():
         return asyncio.ensure_future(sync_to_async(run)())
@@ -832,6 +749,8 @@ def _unmount_on_failure(method: Callable[..., Awaitable[None]]) -> Callable[...,
     disconnect (``CancelledError``) is undone the same way (#3885): the
     view's tick, channel-layer groups and presence do not outlive it."""
 
+    from djust._internal.transport.component_scope import _release_failed_view
+
     @wraps(method)
     async def guarded(runtime: Any, *args: Any, **kwargs: Any) -> None:
         runtime._admitted_mount_view = None
@@ -843,9 +762,7 @@ def _unmount_on_failure(method: Callable[..., Awaitable[None]]) -> Callable[...,
                 await runtime._on_mount_failed(view)
                 runtime.view_instance = None
                 runtime._explicit_mount_binding = None
-                await __import__(
-                    "djust._internal.transport.component_scope", fromlist=["_release_failed_view"]
-                )._release_failed_view(view)
+                await _release_failed_view(view)
             raise
         finally:
             runtime._admitted_mount_view = None
@@ -890,12 +807,6 @@ def _tenant_context(tenant: Any) -> ContextManager[Any]:
         from contextlib import nullcontext
 
         return nullcontext()
-
-
-# The tenant *bind* step (set_current_tenant) for the mount path is now
-# single-sourced in djust.auth.core._bind_current_tenant, invoked by the shared
-# run_pre_mount_auth sequence; the runtime no longer carries its own copy. The
-# per-event / url-change re-bind still uses the _tenant_context manager above.
 
 
 def take_consumer_view_groups(consumer: Any) -> List[str]:
@@ -1005,7 +916,7 @@ async def join_view_push_group(member: Any, view: Any) -> None:
     """Join ``member`` to the server-push group of ``view``'s class.
 
     ``member`` is what holds a channel on the channel layer: the WebSocket
-    consumer, or an SSE view's :class:`~djust._sse_channels.SSEChannelMember`
+    consumer, or an SSE view's :class:`~djust._internal.transport.sse_channels.SSEChannelMember`
     (#3885). The group name is keyed on the dotted path the mount frame named
     (``_djust_mount_view_path``), byte-for-byte the string a publisher's
     ``push_to_view("app.MyView")`` mangles, and it is recorded on ``member``
@@ -1060,6 +971,8 @@ def maybe_start_tick_task(consumer: Any, view_class: Any) -> bool:
 
     Returns whether a task was started.
     """
+    from djust.runtime import ViewRuntime
+
     tick_every = getattr(view_class, "tick_every", None)
     if not tick_every:
         return False
@@ -1073,12 +986,9 @@ def maybe_start_tick_task(consumer: Any, view_class: Any) -> bool:
     # The view this task ticks for, so a failed mount stops only its own task
     # (#3027). The runtime holds the mounting view when this runs.
     runtime = getattr(consumer, "_runtime", None)
-    if runtime is None:
-        from djust.runtime import ViewRuntime
-
-        if isinstance(consumer, ViewRuntime):
-            # SSE has no consumer: the runtime owns the tick (#3809).
-            runtime = consumer
+    if runtime is None and isinstance(consumer, ViewRuntime):
+        # SSE has no consumer: the runtime owns the tick (#3809).
+        runtime = consumer
     try:
         consumer._tick_task._djust_tick_view = getattr(runtime, "view_instance", None)
     except AttributeError:
@@ -1244,8 +1154,3 @@ def navigation_title(view: Any) -> Optional[str]:
             traceback=True,
         )
         return None
-
-
-# ------------------------------------------------------------------ #
-# Transport Protocol + adapters
-# ------------------------------------------------------------------ #

@@ -529,8 +529,6 @@ CLEAN_RECORD_ORIGINS = frozenset(
         "djust.components.components.dashboard_grid.clamp_columns",  # an int
         "djust.components.components.dashboard_grid.clamp_cells",  # a tuple of ints
         "djust.components.utils.rich_html",
-        # ``aria-describedby`` / ``aria-invalid`` attributes with escaped ids (#4530).
-        "djust.components.templatetags._core_helpers.field_aria_attrs",
     }
 )
 #: ``module -> {(method, parameter)}``: a parameter the template engine hands a handler as the

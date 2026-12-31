@@ -60,7 +60,7 @@ async def _websocket_pushes_received(layer, join) -> int:
 
 
 async def _join_live_queries(layer):
-    from djust._live_queries import _Listener
+    from djust._internal.state.live_queries import _Listener
 
     listener = _Listener(layer)
 
@@ -72,7 +72,7 @@ async def _join_live_queries(layer):
 
 
 async def _join_sse(layer):
-    from djust._sse_channels import SSEChannelMember
+    from djust._internal.transport.sse_channels import SSEChannelMember
 
     member = SSEChannelMember.__new__(SSEChannelMember)
     channel = None

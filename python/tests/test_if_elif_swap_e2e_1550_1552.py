@@ -20,7 +20,7 @@ the new thread's counter is independent of `last_vdom`'s ids. The next
 ids 1..k surviving in `last_vdom`. The resulting `InsertSubtree.html`
 patch carries dj-ids that match other elements in the parent's child
 list, and the client's id-first RemoveChild handler at
-`12-vdom-patch.js:1778-1788` resolves `:scope > [dj-id=N]` to the
+`12-vdom-patch.ts:1778-1788` resolves `:scope > [dj-id=N]` to the
 fresher (newly-inserted) element instead of the surviving OLD one —
 removing the wrong subtree and leaving the OLD content visible.
 

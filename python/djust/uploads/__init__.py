@@ -285,7 +285,7 @@ FRAME_HEADER_SIZE = 17
 UPLOAD_CHUNK_FRAME_OVERHEAD = FRAME_HEADER_SIZE + 4
 
 # 63 KiB payload + 21 B header = 64 533 B < the default ``max_message_size``
-# (65 536). Must match ``DEFAULT_CHUNK_SIZE`` in ``static/djust/src/15-uploads.js``.
+# (65 536). Must match ``DEFAULT_CHUNK_SIZE`` in ``static/djust/src/15-uploads.ts``.
 DEFAULT_CHUNK_SIZE = 63 * 1024
 
 

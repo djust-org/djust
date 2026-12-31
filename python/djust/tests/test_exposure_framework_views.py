@@ -84,6 +84,8 @@ EXPLICIT = {
     "generic.py:LiveUpdateView",
     # Built per request by the function-based @live_view decorator (#4183).
     "live_view.py:DynamicLiveView",
+    "live_view.py:StickyLiveView",
+    "live_tasks.py:LiveTaskTrayView",
     # #4185: a documented base class; a subclass lists what its own template
     # reads in get_context_data() (test_a_terminal_subclass_* below).
     "components/ttyd/terminal.py:TtydTerminalView",
@@ -1019,7 +1021,7 @@ reports = json.loads(out.getvalue())["reports"]
 missing = sorted({m["name"] for r in reports for m in r.get("missing", [])})
 
 from django.test import Client
-from djust._protocol import PROTOCOL_VERSION
+from djust._internal.transport.protocol import PROTOCOL_VERSION
 # The shipped client sends its wire version on every HTTP POST (#3658 slice 3).
 client = Client(HTTP_X_DJUST_PROTOCOL=str(PROTOCOL_VERSION))
 page = client.get("/")

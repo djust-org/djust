@@ -20,7 +20,7 @@ Every LiveView template needs these two things:
 <!DOCTYPE html>
 <html>
 <head>
-    {% djust_client_config %}   {# Emits client config meta tags; auto-injects ~99 KB gz client JavaScript #}
+    {% djust_client_config %}   {# Emits client config meta tags; auto-injects ~103 KB gz client JavaScript #}
 </head>
 <body>
     <div dj-root>                    {# Reactive region — only this is diffed/patched #}
@@ -34,7 +34,7 @@ Every LiveView template needs these two things:
 | Attribute / Tag | Required | Description |
 |---|---|---|
 | `{% load live_tags %}` | Yes | Load djust template tag library |
-| `{% djust_client_config %}` | Yes | Emits client config meta tags; djust auto-injects the client JavaScript (~99 KB gz) into every LiveView response |
+| `{% djust_client_config %}` | Yes | Emits client config meta tags; djust auto-injects the client JavaScript (~103 KB gz) into every LiveView response |
 | `dj-view="myapp.views.CounterView"` | No | Injected automatically onto `<div dj-root>` for LiveView pages; set it by hand only for non-LiveView pages that embed a view |
 | `dj-root` | Yes | Marks the reactive subtree — only HTML inside is diffed |
 
@@ -725,7 +725,7 @@ resolved): `validate_at_parse(args)` raises to refuse the template, and
 the second when a handler must tell a positional argument from a keyword one: after
 resolution they are both just text, so `{% hello name %}` with `name = "k=v"` would look
 like the keyword `k`. djust's own components use it to name positional arguments after the
-Python tag's parameters (`djust/_positional_args.py`).
+Python tag's parameters (`djust/_internal/render/positional_args.py`).
 
 Overhead is ~100–500 ns per call (PyO3 boundary). Built-in tags
 (`if`, `for`, `block`, …) stay in pure Rust with zero overhead. See

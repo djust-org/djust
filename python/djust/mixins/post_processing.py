@@ -306,7 +306,7 @@ class PostProcessingMixin:
         # The HTTP event fallback and djust.call need the CSRF token even when
         # the project renames the cookie (CSRF_COOKIE_NAME) or keeps it out of
         # JavaScript's reach (CSRF_COOKIE_HTTPONLY, CSRF_USE_SESSIONS). The
-        # client reads these via window.djust.csrfToken() (00-namespace.js).
+        # client reads these via window.djust.csrfToken() (00-namespace.ts).
         csrf_meta = ""
         request = getattr(self, "request", None)
         if request is not None:
@@ -347,6 +347,14 @@ class PostProcessingMixin:
                 head_inject += digest_meta
             else:
                 full_script = digest_meta + full_script
+        # #4525: names what the islands this page streams leave for its mount.
+        fills_token = self.__dict__.get("_island_fills")
+        if fills_token:
+            fills_meta = f'<meta name="djust-islands" content="{escape(fills_token)}">'
+            if head_close >= 0:
+                head_inject += fills_meta
+            else:
+                full_script = fills_meta + full_script
         # #3979: free-form style values are data-dj-style-* attributes under a strict CSP;
         # the client applies them only on a page that says so.
         from ..components.utils import STYLES_META, csp_strict

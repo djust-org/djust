@@ -707,7 +707,7 @@ class TestRestoredEarlierStateIsCleaned:
         return {"form_data": dict(view.form_data, password=STORED), "is_valid": False}
 
     def test_restore_public_state_scrubs_it(self):
-        from djust._state_restore import restore_public_state
+        from djust._internal.state.state_restore import restore_public_state
 
         client, view = mount_edit(make_user())
         applied = restore_public_state(view, self.prefix_state(view))
@@ -716,7 +716,7 @@ class TestRestoredEarlierStateIsCleaned:
         assert view.form_data["email"] == "alice@example.org"
 
     def test_the_next_event_does_not_write_it_back(self):
-        from djust._state_restore import restore_public_state
+        from djust._internal.state.state_restore import restore_public_state
 
         client, view = mount_edit(make_user())
         restore_public_state(view, self.prefix_state(view))
@@ -728,7 +728,7 @@ class TestRestoredEarlierStateIsCleaned:
         assert handed.count("alice9") >= 1
 
     def test_the_admin_view_scrubs_it_too(self):
-        from djust._state_restore import restore_public_state
+        from djust._internal.state.state_restore import restore_public_state
 
         view = TestAdminFormView()._view(make_user())
         restore_public_state(view, {"form_data": dict(view.form_data, password=STORED)})
@@ -738,7 +738,7 @@ class TestRestoredEarlierStateIsCleaned:
         assert held.count("alice@example.org") >= 1
 
     def test_a_view_whose_form_class_cannot_be_resolved_loses_only_keys_named_like_one(self):
-        from djust._state_restore import restore_public_state
+        from djust._internal.state.state_restore import restore_public_state
 
         class V(FormMixin, LiveView):
             exposure_policy = "explicit"
@@ -767,7 +767,7 @@ class TestRestoredEarlierStateIsCleaned:
             and path.name != "state_restore.py"
         )
         # 2.0 removed the page-POST fallback's restore (``mixins/request.py``) and the legacy lazy
-        # child's saved state (``_lazy_containers.py``, #4200): nothing but ``_state_restore`` restores.
+        # child's saved state (``_internal/state/lazy_containers.py``, #4200): nothing but ``_state_restore`` restores.
         assert found == []
 
 
@@ -839,7 +839,7 @@ def test_the_admin_restore_scrub_asks_the_admin_form_not_the_field_name():
             model = User
             fields = ["username"]
 
-    from djust._state_restore import restore_public_state
+    from djust._internal.state.state_restore import restore_public_state
 
     view = TestAdminFormView()._view(make_user(), Phrase)
     restore_public_state(view, {"form_data": {"phrase": "changed", "username": "alice"}})
@@ -1171,9 +1171,10 @@ class TestARelationIsNotEmptied:
         user = make_user()
         user.groups.add(group)
         original = serialization._name_is_secret_like
-        monkeypatch.setattr(
-            serialization, "_name_is_secret_like", lambda n: n == "groups" or original(n)
-        )
+        for module in ("djust._internal.state.sidecar", "djust.serialization"):
+            monkeypatch.setattr(
+                f"{module}._name_is_secret_like", lambda n: n == "groups" or original(n)
+            )
 
         class M(forms.ModelForm):
             class Meta:
@@ -1658,7 +1659,8 @@ class TestThePinLockIsReentrant:
 
         # a fresh lock of the real lock's type, so a failing run cannot leave the real one held
         monkeypatch.setattr(
-            serialization, "_PINNED_CLASS_LOCK", type(serialization._PINNED_CLASS_LOCK)()
+            "djust._internal.state.sidecar._PINNED_CLASS_LOCK",
+            type(serialization._PINNED_CLASS_LOCK)(),
         )
         result = {}
 

@@ -1,7 +1,7 @@
 """djust template event binding checks, ``djust.T019``-``T022`` (ADR-037).
 
 Each LiveView and LiveComponent template is scanned by
-``djust._template_bindings`` (compiled, never rendered) and every literal
+``djust._internal.render.template_bindings`` (compiled, never rendered) and every literal
 ``dj-*`` event binding is checked against its owner:
 
 - ``T019``: the name resolves to no browser-callable handler on the owner.
@@ -430,7 +430,19 @@ def _strict_findings(binding: Any, method: Any) -> list[Finding]:
     coerce = get_handler_coercion(method)
     generated_names = [*payload.generated]
     generated = set(generated_names)
+    structured_params = [p for p in named.values() if "fields" in p] if not open_ else []
+    single_structured = (
+        structured_params[0]
+        if len(structured_params) == 1 and structured_params[0]["name"] not in generated
+        else None
+    )
     sent_generated = [g for g in generated_names if g in named or open_]
+    if single_structured is not None:
+        structured_fields = set(single_structured["fields"])
+        if any(g in structured_fields for g in generated_names) or (
+            binding.directive == "dj-submit"
+        ):
+            sent_generated.append(single_structured["name"])
     positional = payload.positional or []
     positional_names = [p["name"] for p in positional_params[: len(positional)]]
     findings: list[Finding] = []
@@ -473,7 +485,10 @@ def _strict_findings(binding: Any, method: Any) -> list[Finding]:
             continue
         label = (declared or {"type": "Any"})["type"]
         base = re.sub(r"^Optional\[(.*)\]$", r"\1", label)
-        base = "list" if base.startswith("list[") else base
+        if base.startswith("list["):
+            base = "list"
+        elif base.startswith(("dict[", "dataclass[", "TypedDict[", "Form[")):
+            base = "dict"
         if hint is not None:
             fits = STRICT_HINT_TYPES.get(hint, ())
             if hint not in STRICT_HINT_TYPES or (

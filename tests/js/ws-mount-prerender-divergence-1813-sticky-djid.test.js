@@ -13,9 +13,9 @@
  * html_recovery (the trigger half of the #1813 sticky-child data-loss bug).
  *
  * The fix adds `_stampEmbeddedWrapperDjIds(liveContainer, serverTemplate)`,
- * run AFTER `morphChildren` in the prerender branch of `03-websocket.js`. It
+ * run AFTER `morphChildren` in the prerender branch of `03-websocket.ts`. It
  * matches each server wrapper to the live wrapper by the STABLE
- * `data-djust-embedded` value (the same selector `45-child-view.js` uses) and
+ * `data-djust-embedded` value (the same selector `45-child-view.ts` uses) and
  * copies the server `dj-id` onto it — independent of sibling position.
  *
  * The behavioral test extracts the function from source and exercises it
@@ -25,9 +25,10 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
-const SRC = './python/djust/static/djust/src/03-websocket.js';
-const clientSource = readFileSync(SRC, 'utf-8');
+const SRC = './python/djust/static/djust/src/03-websocket.ts';
+const clientSource = readClientSource(SRC);
 
 /**
  * Extract the body of a top-level `function NAME(...) { ... }` from source by
@@ -159,7 +160,7 @@ describe('#1813 (a) — source wiring pins', () => {
         expect(stampIdx).toBeGreaterThan(morphIdx);
     });
 
-    it('the stamp helper matches wrappers by the data-djust-embedded selector (45-child-view.js shape)', () => {
+    it('the stamp helper matches wrappers by the data-djust-embedded selector (45-child-view.ts shape)', () => {
         const fnSrc = extractFunctionSource(clientSource, '_stampEmbeddedWrapperDjIds');
         expect(fnSrc).toMatch(/\[dj-view\]\[data-djust-embedded=/);
         expect(fnSrc).toMatch(/setAttribute\(['"]dj-id['"]/);

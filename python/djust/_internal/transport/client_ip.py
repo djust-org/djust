@@ -23,7 +23,7 @@ from typing import Optional
 
 from django.conf import settings
 
-logger = logging.getLogger("djust._client_ip")
+logger = logging.getLogger(__name__)
 
 
 # A coerced (non-``int``) count with this many integer digits or more is

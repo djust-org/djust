@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-# A ``djust._template_bindings.Element``. Not imported, even for type checking:
+# A ``djust._internal.render.template_bindings.Element``. Not imported, even for type checking:
 # ``_template_bindings`` imports this module, and CodeQL reports any
 # module-level import cycle (py/unsafe-cyclic-import).
 Element = Any

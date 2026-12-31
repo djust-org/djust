@@ -27,7 +27,8 @@ from typing import Any, List
 
 import pytest
 
-from djust import _per_turn, _rust, change_detection
+from djust import _rust, change_detection
+from djust._internal.state import per_turn as _per_turn
 from djust.change_detection import (
     DEFAULT_BUDGET,
     content_digest,
@@ -36,6 +37,7 @@ from djust.change_detection import (
     entry_retained,
     native_digest,
     retained_fingerprint,
+    structural_digest,
 )
 
 
@@ -327,17 +329,21 @@ VALUES = [
 @pytest.mark.parametrize("value", VALUES, ids=[str(i) for i in range(len(VALUES))])
 def test_every_producer_gives_one_value_one_kind(value):
     """``content_digest``, ``deep_digest`` and a snapshot entry agree, and the
-    kind is native exactly when ``native_digest`` accepts the value."""
+    kind is native whenever ``native_digest`` or ``structural_digest`` accepts
+    the value (#4325, #4528)."""
     from djust.websocket import _snapshot_assigns
 
     native = native_digest(value)
+    struct = structural_digest(value) if native is None else None
     first, truncated = content_digest(value)
     if truncated:
-        assert native is None
+        assert native is None and struct is None
         return
     assert deep_digest(value)[0] == first
     if native is not None:
         assert first == native[0]
+    elif struct is not None:
+        assert first == struct[0]
     else:
         assert first == retained_fingerprint(tree(value))
 
@@ -350,7 +356,7 @@ def test_every_producer_gives_one_value_one_kind(value):
     entry = snapshot.fingerprints.get(id(value))
     assert entry is not None and entry[0] is value
     assert entry_retained(entry) == first
-    assert (entry[3] is not None) == (native is not None)
+    assert (entry[3] is not None) == (native is not None or struct is not None)
     assert entry[2] == is_plain(value)
 
 
@@ -360,6 +366,7 @@ def test_the_switch_off_gives_the_tree_digest(monkeypatch):
     for name in ("native_fingerprints", "digest_fingerprints"):
         monkeypatch.setattr(_per_turn, "disabled", frozenset({name}))
         assert native_digest(value) is None
+        assert structural_digest(value) is None
     monkeypatch.setattr(_per_turn, "disabled", frozenset({"native_fingerprints"}))
     off = content_digest(value)[0]
     assert off == retained_fingerprint(tree(value)) and off != on
@@ -367,8 +374,10 @@ def test_the_switch_off_gives_the_tree_digest(monkeypatch):
 
 def test_without_the_extension_function_python_walks(monkeypatch):
     monkeypatch.setattr(change_detection, "_plain_digest", None)
+    monkeypatch.setattr(change_detection, "_structural_digest", None)
     value = [{"a": 1}]
     assert native_digest(value) is None
+    assert structural_digest(value) is None
     assert content_digest(value)[0] == retained_fingerprint(tree(value))
 
 

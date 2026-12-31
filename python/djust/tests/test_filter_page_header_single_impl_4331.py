@@ -111,11 +111,14 @@ def test_an_actions_slot_that_draws_nothing_draws_no_div(engine) -> None:
 def test_the_django_nodes_call_the_shared_renderers(monkeypatch) -> None:
     """Gate-off: put Python markup back in a node and this fails."""
     from djust.components import rust_handlers
-    from djust.components.templatetags import djust_components as dc
 
     monkeypatch.setattr(rust_handlers, "render_page_header", lambda *a: "<ph-renderer>")
     assert _django(HEADER_SRCS["none"]) == "<ph-renderer>"
-    monkeypatch.setattr(dc, "render_filter_bar", lambda *a, **k: "<fb-renderer>")
+    for module in (
+        "djust.components.templatetags._data_display",
+        "djust.components.templatetags.djust_components",
+    ):
+        monkeypatch.setattr(f"{module}.render_filter_bar", lambda *a, **k: "<fb-renderer>")
     assert _django(FILTER_SRCS["default-id"]) == "<fb-renderer>"
 
 

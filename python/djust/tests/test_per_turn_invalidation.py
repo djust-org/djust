@@ -41,8 +41,10 @@ from django.test import RequestFactory
 from django.utils.functional import SimpleLazyObject, lazy
 from django.utils.safestring import mark_safe
 
-from djust import LiveView, _exposure, _per_turn, event_handler
-from djust._exposure import (
+from djust import LiveView, event_handler
+from djust._internal.exposure import core as _exposure
+from djust._internal.state import per_turn as _per_turn
+from djust._internal.exposure.core import (
     ExposureContract,
     ExposureError,
     FieldExposure,
@@ -200,7 +202,7 @@ class TestHandlerPlans:
     """``_parameter_metadata._PLANS`` had the same lookup-by-equality."""
 
     def test_classes_a_metaclass_calls_equal_do_not_share_a_plan(self):
-        from djust._parameter_metadata import _event_methods
+        from djust._internal.transport.parameter_metadata import _event_methods
 
         with_handler, without = _equal_by_name(True), _equal_by_name(False)
         assert with_handler == without and with_handler is not without
@@ -216,7 +218,7 @@ class TestHandlerPlans:
         themselves answers for one with the other's entry. (Reverting
         ``_class_plan`` to that key makes the test above fail; checked when
         this was written.)"""
-        from djust import _parameter_metadata
+        from djust._internal.transport import parameter_metadata as _parameter_metadata
 
         with_handler, without = _equal_by_name(True), _equal_by_name(False)
         assert {with_handler: "first"}.get(without) == "first"
@@ -401,14 +403,19 @@ class TestContractCache:
                         continue
                     called = ast.unparse(node.func)
                     if called == "_compile_provider_contracts":
-                        callers[called].append(f"{path.name}:{function.name}")
+                        callers[called].append(
+                            f"{path.relative_to(PACKAGE).as_posix()}:{function.name}"
+                        )
                     elif called.endswith("._compile") and (
-                        path.name == "core.py" or "ExposureContract" in called
+                        path == PACKAGE / "_internal/exposure/core.py"
+                        or "ExposureContract" in called
                     ):
-                        callers["_compile"].append(f"{path.name}:{function.name}")
-        assert sorted(set(callers["_compile"])) == ["core.py:from_view_class"]
+                        callers["_compile"].append(
+                            f"{path.relative_to(PACKAGE).as_posix()}:{function.name}"
+                        )
+        assert sorted(set(callers["_compile"])) == ["_internal/exposure/core.py:from_view_class"]
         assert sorted(set(callers["_compile_provider_contracts"])) == [
-            "core.py:provider_contracts_for"
+            "_internal/exposure/core.py:provider_contracts_for"
         ]
 
 
@@ -594,7 +601,7 @@ class TestRequestScopedChanges:
                 ):
                     assert needle not in stored
                 # The signed client snapshot: the declared client field only.
-                from djust._exposure_snapshots import _SALT
+                from djust._internal.exposure.snapshots import _SALT
 
                 token = frames[-1]["state_snapshot_signed"]
                 payload = json.loads(signing.TimestampSigner(salt=_SALT).unsign(token))

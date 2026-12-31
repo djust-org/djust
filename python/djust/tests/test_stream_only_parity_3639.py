@@ -449,7 +449,7 @@ class TestCallSiteInventory:
         ("python/djust/_internal/transport/server_turn.py", "calls"): 2,
         # ``@cache`` (#4501): a handler that changes a stream is not kept, so it
         # runs every time (``test_handler_cache_4501.py``)
-        ("python/djust/_handler_cache.py", "_snapshot"): 1,
+        ("python/djust/_internal/transport/handler_cache.py", "_snapshot"): 1,
     }
 
     def test_the_call_sites_are_exactly_the_ones_this_file_covers(self):

@@ -1,1 +1,1 @@
-"""Internal reactive state, change detection, serialization, and live-query modules."""
+"""Private parts of djust, by subject. Nothing here is public API."""

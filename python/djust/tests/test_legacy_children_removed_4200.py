@@ -36,7 +36,9 @@ def test_walk_child_files_have_no_legacy_branch(relative):
 
 
 def test_removed_internals_are_gone():
-    from djust import _child_async, _child_lifecycle, _lazy_containers
+    from djust._internal.transport import child_async as _child_async
+    from djust._internal.transport import child_lifecycle as _child_lifecycle
+    from djust._internal.state import lazy_containers as _lazy_containers
     from djust.mixins.waiters import WaiterMixin
 
     assert not hasattr(_child_async, "dispatch_legacy_child_work")
@@ -65,7 +67,7 @@ class _Released(LiveView):
 
 @pytest.mark.asyncio
 async def test_released_explicit_view_refuses_new_waiters():
-    from djust._child_lifecycle import release_root_view
+    from djust._internal.transport.child_lifecycle import release_root_view
 
     view = _Released()
     release_root_view(view, navigation=True, reason="view_unmount", clear_live_handles=False)

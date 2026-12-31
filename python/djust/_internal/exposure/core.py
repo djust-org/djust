@@ -138,6 +138,7 @@ RESERVED_STATE_NAMES: frozenset[str] = frozenset(
         "sw_cacheable",
         "permission_required",
         "live_queries",
+        "live_queries_scope",
         "live_queries_interval",
         "shared_render",
         "query_budget",
@@ -600,7 +601,7 @@ class ExposureContract:
     providers: tuple[ProviderContract, ...] = ()
     #: Interactive component declarations whose state is saved with the
     #: view's declared server state (#4046): attribute name -> record kind
-    #: (``djust._component_state.record_specs``). Server destination only.
+    #: (``djust._internal.state.component_state.record_specs``). Server destination only.
     components: Mapping[str, str] = field(default_factory=dict)
     schema: str = field(init=False)
 

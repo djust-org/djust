@@ -1,36 +1,34 @@
-"""Wizard, infinite-scroll, cookie-consent, form-array, and dashboard-grid tags (#4530)."""
+"""Part of ``djust.components.templatetags.djust_components``."""
 
-import json as _json
+from __future__ import annotations
+
 from typing import Any
-
+from django.utils.safestring import SafeString
+from djust.components.utils import component_id_attr as _cid
+import json as _json
+from djust.components.utils import event_is_off as _off
+from djust.components.templatetags._registry import _parse_kv_args
+from djust.components.templatetags._registry import _resolve
+from djust.components.utils import unique_ids as _unique_ids
+from djust.components.utils import attr_text
+from djust.components.components.dashboard_grid import clamp_cells
+from djust.components.components.dashboard_grid import clamp_columns
+from django.utils.html import conditional_escape
+from djust.components.utils import data_url_attr
+from django.utils.html import escape
+from django.utils.safestring import mark_safe
+from djust.components.templatetags._registry import register
+from djust.components.utils import safe_css_length
+from djust.components.utils import safe_url
+from djust.components.utils import style_attrs
+from djust.components.utils import style_value
 from django import template
-from django.utils.html import conditional_escape, escape
-from django.utils.safestring import SafeString, mark_safe
+from djust.components.templatetags._core_helpers import _handler_operands
 
-from djust.components.components.dashboard_grid import clamp_cells, clamp_columns
-from djust.components.templatetags._registry import _parse_kv_args, _resolve, register
-from djust.components.utils import (
-    attr_text,
-    component_id_attr as _cid,
-    data_url_attr,
-    event_is_off as _off,
-    safe_css_length,
-    safe_url,
-    style_attrs,
-    style_value,
-    unique_ids as _unique_ids,
-)
-from djust.components.templatetags._core_helpers import (  # noqa: F401
-    _ID_SCOPE,
-    _from_bound_field,
-    _handler_operands,
-    _item_attr,
-    _plain_kwargs,
-    _render_id,
-    _stable_id,
-    _truthy_flag,
-    field_aria_attrs,
-)
+
+# ---------------------------------------------------------------------------
+# Wizard / Multi-step Form
+# ---------------------------------------------------------------------------
 
 
 class WizardNode(template.Node):
@@ -116,6 +114,11 @@ def do_wizard(parser: Any, token: Any) -> template.Node:
     return WizardNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Bottom Sheet
+# ---------------------------------------------------------------------------
+
+
 class BottomSheetNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -179,6 +182,11 @@ def do_bottom_sheet(parser: Any, token: Any) -> template.Node:
     return BottomSheetNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Infinite Scroll
+# ---------------------------------------------------------------------------
+
+
 class InfiniteScrollNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -230,6 +238,11 @@ def do_infinite_scroll(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endinfinite_scroll",))
     parser.delete_first_token()
     return InfiniteScrollNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Countdown / Timer
+# ---------------------------------------------------------------------------
 
 
 class CountdownNode(template.Node):
@@ -311,6 +324,11 @@ def do_countdown(parser: Any, token: Any) -> template.Node:
     return CountdownNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Cookie Consent Banner
+# ---------------------------------------------------------------------------
+
+
 class CookieConsentNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -377,6 +395,11 @@ def do_cookie_consent(parser: Any, token: Any) -> template.Node:
     return CookieConsentNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Form Array
+# ---------------------------------------------------------------------------
+
+
 class FormArrayNode(template.Node):
     """``{% form_array %}``: drawn by ``FormArrayHandler`` (#4331), the one renderer. The node
     renders its body once per row (#930) and hands the rendered rows over; the Rust engine runs
@@ -435,6 +458,11 @@ def do_form_array(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endform_array",))
     parser.delete_first_token()
     return FormArrayNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Scroll Spy
+# ---------------------------------------------------------------------------
 
 
 class ScrollSpyNode(template.Node):
@@ -496,6 +524,11 @@ def do_scroll_spy(parser: Any, token: Any) -> template.Node:
     return ScrollSpyNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Page Alert / Banner
+# ---------------------------------------------------------------------------
+
+
 class PageAlertNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -551,6 +584,11 @@ def do_page_alert(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endpage_alert",))
     parser.delete_first_token()
     return PageAlertNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Dropdown Menu
+# ---------------------------------------------------------------------------
 
 
 _MENU_DIVIDER = '<hr class="dj-dropdown-menu__divider" role="separator">'
@@ -737,6 +775,11 @@ def do_menu_divider(parser: Any, token: Any) -> template.Node:
     return MenuDividerNode()
 
 
+# ---------------------------------------------------------------------------
+# Meter / Stacked Progress
+# ---------------------------------------------------------------------------
+
+
 class MeterNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -821,6 +864,11 @@ def do_meter(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return MeterNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Export Dialog
+# ---------------------------------------------------------------------------
 
 
 class ExportDialogNode(template.Node):
@@ -932,6 +980,11 @@ def do_export_dialog(parser: Any, token: Any) -> template.Node:
     return ExportDialogNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Import Wizard
+# ---------------------------------------------------------------------------
+
+
 class ImportWizardNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -1020,6 +1073,11 @@ def do_import_wizard(parser: Any, token: Any) -> template.Node:
     return ImportWizardNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Audit Log Table
+# ---------------------------------------------------------------------------
+
+
 class AuditLogNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -1098,6 +1156,11 @@ def do_audit_log(parser: Any, token: Any) -> template.Node:
     return AuditLogNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Error Boundary
+# ---------------------------------------------------------------------------
+
+
 class ErrorBoundaryNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -1145,6 +1208,11 @@ def do_error_boundary(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("enderror_boundary",))
     parser.delete_first_token()
     return ErrorBoundaryNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Sortable List
+# ---------------------------------------------------------------------------
 
 
 class SortableListNode(template.Node):
@@ -1207,6 +1275,11 @@ def do_sortable_list(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return SortableListNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Sortable Grid
+# ---------------------------------------------------------------------------
 
 
 class SortableGridNode(template.Node):
@@ -1282,6 +1355,11 @@ def do_sortable_grid(parser: Any, token: Any) -> template.Node:
     return SortableGridNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Image Cropper
+# ---------------------------------------------------------------------------
+
+
 class ImageCropperNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -1350,6 +1428,11 @@ def do_image_cropper(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return ImageCropperNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Signature Pad
+# ---------------------------------------------------------------------------
 
 
 class SignaturePadNode(template.Node):
@@ -1428,6 +1511,11 @@ def do_signature_pad(parser: Any, token: Any) -> template.Node:
     return SignaturePadNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Resizable Panel
+# ---------------------------------------------------------------------------
+
+
 def _blank_size(value: Any) -> bool:
     """Whether a resizable panel size was given as empty: left to the stylesheet (#4361)."""
     return isinstance(value, str) and value.strip() == ""
@@ -1502,6 +1590,11 @@ def do_resizable_panel(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endresizable_panel",))
     parser.delete_first_token()
     return ResizablePanelNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Image Lightbox
+# ---------------------------------------------------------------------------
 
 
 class LightboxNode(template.Node):
@@ -1613,6 +1706,11 @@ def do_lightbox(parser: Any, token: Any) -> template.Node:
     return LightboxNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Dashboard Grid
+# ---------------------------------------------------------------------------
+
+
 class DashboardGridNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -1702,16 +1800,3 @@ def do_dashboard_grid(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("enddashboard_grid",))
     parser.delete_first_token()
     return DashboardGridNode(nodelist, kwargs)
-
-
-for _emits_body_node in (
-    CookieConsentNode,
-    DashboardGridNode,
-    ErrorBoundaryNode,
-    FormArrayNode,
-    InfiniteScrollNode,
-    PageAlertNode,
-    ResizablePanelNode,
-    WizardNode,
-):
-    _emits_body_node.EMITS_BODY = True  # type: ignore[attr-defined]

@@ -69,7 +69,7 @@ Globals reset (and why):
   inherit a live store (and a live Redis socket) from an earlier test in the
   worker. Lazily rebuilt on the next ``get_store()``.
 - **Child-view id counter** (``mixins.sticky._view_id_counter``) and
-  **tooltip id counter** (``components.templatetags.djust_components._tooltip_id_counter``)
+  **tooltip id counter** (``components.templatetags._overlays._tooltip_id_counter``)
   — module-level ``itertools.count`` singletons. Resetting to a fresh
   ``count(1)`` makes auto-generated ``child_N`` / tooltip ids deterministic
   per test (no cross-test drift).
@@ -131,7 +131,7 @@ Globals reset (and why):
   regardless of the assign registry being correct — merely re-asserting
   the correct registration does not heal that.
 
-- **Per-template render caches** (``djust._render_caches``: the JIT's
+- **Per-template render caches** (``djust._internal.render.render_caches``: the JIT's
   extraction source and hashes, the dj-model allowlist) — keyed by template
   text and directories, but a test may rewrite a partial at a path an earlier
   test cached. Lazily rebuilt on the next render.
@@ -243,9 +243,9 @@ def _reset_id_counters() -> None:
         pass
 
     try:
-        from djust.components.templatetags import djust_components
+        from djust.components.templatetags import _overlays
 
-        djust_components._tooltip_id_counter = itertools.count(1)
+        _overlays._tooltip_id_counter = itertools.count(1)
     except Exception:  # noqa: BLE001
         pass
 
@@ -538,7 +538,7 @@ def _reset_django_static_state() -> None:
 
 
 def _reset_render_caches() -> None:
-    """Drop the per-template render caches (``djust._render_caches``).
+    """Drop the per-template render caches (``djust._internal.render.render_caches``).
 
     Keyed by template text and directories, so a hit is never wrong for an
     unchanged file; but two tests may write different partials to the same

@@ -14,7 +14,7 @@ took the tab and moved on, replacing newer state with older. The fence:
   evicted, deleted, expired or never written makes no difference. No record
   (wiped, evicted, expired) means the writer is the holder: it writes and
   records its own token again. The full table is in
-  ``djust._automatic_state._hold``;
+  ``djust._internal.state.automatic_state._hold``;
 * a fallback request writes within its own request, as before: it fences
   out an older socket, not another fallback request (decision 4).
 
@@ -37,8 +37,15 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 from django.urls import path as _path
 
-from djust import LiveView, _automatic_state, _save_policy
-from djust._session_merge import TrackedSessionData, holder_refuses, save_merged, track_session
+from djust import LiveView
+from djust._internal.state import automatic_state as _automatic_state
+from djust._internal.state import save_policy as _save_policy
+from djust._internal.state.session_merge import (
+    TrackedSessionData,
+    holder_refuses,
+    save_merged,
+    track_session,
+)
 from djust.decorators import event_handler
 from djust.state_store import StateKey, StateSuperseded, ViewStateStore
 from djust.tests import _per_turn_harness as harness

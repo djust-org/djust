@@ -106,7 +106,7 @@ class TestKeyDerivationHasOneHome:
 
 class TestScopeHelpers:
     def test_scopes(self):
-        from djust._tenant_state import scoped_path, session_view_key, state_scope
+        from djust._internal.state.tenant_state import scoped_path, session_view_key, state_scope
         from djust.tenants.resolvers import TenantInfo
 
         plain = _PlainView()

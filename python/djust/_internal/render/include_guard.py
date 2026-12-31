@@ -2,7 +2,7 @@
 
 #3815 / #3879 made ``{% include obj %}`` refuse an object whose ``render`` carries
 ``alters_data`` or ``do_not_call_in_templates`` on every render the Rust engine and
-``DjustTemplateBackend`` own (``djust._template_guards.refused_marker``). The templates
+``DjustTemplateBackend`` own (``djust._internal.render.template_guards.refused_marker``). The templates
 of a CHILD view -- an embedded child, a sticky child, a ``{% live_render %}`` child, a
 streamed fragment, a pending layout -- are rendered by Django's stock engine instead,
 whose ``IncludeNode.render`` calls ``template.render(context)`` on whatever the operand
@@ -47,7 +47,7 @@ from django.template.loader_tags import IncludeNode
 
 from djust._internal.render.template_guards import refused_marker, warn_refused_once
 
-logger = logging.getLogger("djust._include_guard")
+logger = logging.getLogger(__name__)
 
 #: True while a render on behalf of a view or component is in progress on this thread / task.
 _active: contextvars.ContextVar[bool] = contextvars.ContextVar(

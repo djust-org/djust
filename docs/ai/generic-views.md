@@ -50,8 +50,11 @@ class ProjectEdit(LiveUpdateView):
 
 Rules:
 
-- Search, filters, sort (`?sort=-name`) and page live in the URL. Do not copy them into `state()`.
+- Search, filters, sort (`?sort=-name`), page, and modal/drawer state (`?modal=new` / `?modal=edit:<pk>`) live in the URL. Do not copy them into `state()`.
 - Scope rows in `get_queryset()` on every view, not only the list.
+- Bulk actions: `actions = [...]` + `@bulk_action(label=..., confirm=..., permission=...)`; every selected row is checked with `get_queryset()` + `has_object_permission()`.
+- Inline row editing: `list_editable = [...]` (subset of `list_display`), with optional `save_inline_row(form)` / `get_inline_form_class()` hooks.
+- Modal/drawer CRUD: `modal_fields = [...]` (or `modal_form_class`), `modal_mode = "modal" | "drawer"`, and `modal_form_valid(form, *, mode)` hook; compatible with `live_queries = True`.
 - Other filters: `filter_form_class`, a form whose field names are lookups (`due__gte`).
 - Own layout: add `templates/djust/generic/base.html` extending your base. Own page: `template_name`,
   reading `object_list`, `page_obj`, `is_paginated` (list) or `object` (detail).

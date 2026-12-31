@@ -18,7 +18,7 @@ from typing import Any, Dict, Mapping, Optional
 
 from djust.turns import Refusal, Turn
 
-logger = logging.getLogger("djust._turn_ports")
+logger = logging.getLogger(__name__)
 
 _MOUNT_KINDS = frozenset({"mount", "reconnect"})
 _SERVER_KINDS = frozenset({"push", "async", "render"})

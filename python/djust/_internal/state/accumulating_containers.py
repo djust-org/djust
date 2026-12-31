@@ -51,7 +51,7 @@ from functools import lru_cache
 from html.parser import HTMLParser
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 
-logger = logging.getLogger("djust._accumulating_containers")
+logger = logging.getLogger(__name__)
 
 #: A page (or included file) larger than this many characters is not scanned.
 MAX_SOURCE_CHARS = 1_000_000

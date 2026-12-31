@@ -8,7 +8,7 @@ assert that rows a page only read are in none of them.
 import pytest
 
 from djust import LiveView, state
-from djust import _automatic_state
+from djust._internal.state import automatic_state as _automatic_state
 from djust.testing import LiveViewTestClient, PersistedState, persisted_state
 
 

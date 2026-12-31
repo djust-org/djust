@@ -56,13 +56,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PKG = "python/djust/"
 TT = PKG + "components/templatetags/"
-DC = TT + "djust_components.py"
-CHLP = TT + "_core_helpers.py"
 OV = TT + "_overlays.py"
-INP = TT + "_inputs.py"
-LAY = TT + "_layout.py"
+IN = TT + "_inputs.py"
+LA = TT + "_layout.py"
 DD = TT + "_data_display.py"
 WF = TT + "_workflows.py"
+CO = TT + "_core_helpers.py"
 ADV = TT + "_advanced.py"
 CH = TT + "_charts.py"
 FM = TT + "_forms.py"
@@ -280,20 +279,42 @@ AUDITED: dict[tuple[str, str], Audit] = {
             "ModalDescriptionNode.render",
         ),
     ),
-    (INP, "otp_input"): S(
+    (IN, "otp_input"): S(
         1,
         "uid is _render_id(...): a constant prefix, a hex digest of the arguments and an integer occurrence suffix; name, label and event escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); digits int() in 1..12",
-        (INP, 'uid = _render_id("otp", name, digits, event, label, disabled)'),
-        (CHLP, 'return base if n == 1 else f"{base}-{n}"', "_render_id"),
-        (CHLP, 'return f"{prefix}-{digest[:6]}"', "_stable_id"),
-        (INP, "digits = max(1, min(12, digits))"),
+        (IN, 'uid = _render_id("otp", name, digits, event, label, disabled)'),
+        (CO, 'return base if n == 1 else f"{base}-{n}"', "_render_id"),
+        (CO, 'return f"{prefix}-{digest[:6]}"', "_stable_id"),
+        (IN, "digits = max(1, min(12, digits))"),
     ),
-    (INP, "tag_input"): S(
+    (IN, "combobox"): S(
+        1,
+        "every value is escaped here (attr_text / escape / conditional_escape); the one fragment the "
+        "guard cannot follow into another file is field_aria_attrs, which escapes the ids it joins",
+        (
+            CO,
+            'attrs = f\' aria-describedby="{conditional_escape(" ".join(ids))}"\' if ids else ""',
+            "field_aria_attrs",
+        ),
+        (IN, "aria = field_aria_attrs(str(id or name), error, helper, describedby, invalid)"),
+    ),
+    (OV, "dj_radio_group"): S(
+        1,
+        "every value is escaped here (attr_text / escape / conditional_escape); the one fragment the "
+        "guard cannot follow into another file is field_aria_attrs, which escapes the ids it joins",
+        (
+            CO,
+            'attrs = f\' aria-describedby="{conditional_escape(" ".join(ids))}"\' if ids else ""',
+            "field_aria_attrs",
+        ),
+        (OV, "group_attrs += field_aria_attrs(str(group_id), error, helper, describedby, invalid)"),
+    ),
+    (IN, "tag_input"): S(
         1,
         "uid is _render_id(...): a constant prefix, a hex digest of the arguments and an integer occurrence suffix; name, label, placeholder, event and each tag escaped (attr_text / escape in an attribute, conditional_escape in text: #4009) / attr_text'd",
-        (INP, 'uid = _render_id("ti", name, event, placeholder, label, disabled)'),
-        (CHLP, 'return base if n == 1 else f"{base}-{n}"', "_render_id"),
-        (CHLP, 'return f"{prefix}-{digest[:6]}"', "_stable_id"),
+        (IN, 'uid = _render_id("ti", name, event, placeholder, label, disabled)'),
+        (CO, 'return base if n == 1 else f"{base}-{n}"', "_render_id"),
+        (CO, 'return f"{prefix}-{digest[:6]}"', "_stable_id"),
     ),
     (OV, "render_modal"): S(
         2,
@@ -315,40 +336,40 @@ AUDITED: dict[tuple[str, str], Audit] = {
         (OV, "safe_theme = theme if _re.match("),
         (OV, 'data-hljs="{attr_text(hljs_json)}"'),
     ),
-    (INP, "render_popover"): S(
+    (IN, "render_popover"): S(
         1,
         "trigger, placement, title and ids escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); `content` is the rendered tag body",
-        (INP, "e_placement = attr_text(placement)"),
-        (INP, "return render_popover(kw, self.nodelist.render(context))", "PopoverNode.render"),
+        (IN, "e_placement = attr_text(placement)"),
+        (IN, "return render_popover(kw, self.nodelist.render(context))", "PopoverNode.render"),
     ),
-    (INP, "render_collapsible"): S(
+    (IN, "render_collapsible"): S(
         1,
         "trigger, event and ids escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); `content` is the rendered tag body",
         (
-            INP,
+            IN,
             "return render_collapsible(kw, self.nodelist.render(context))",
             "CollapsibleNode.render",
         ),
-        (INP, "f'<span class=\"collapsible-label\">{conditional_escape(trigger)}</span>'"),
+        (IN, "f'<span class=\"collapsible-label\">{conditional_escape(trigger)}</span>'"),
     ),
-    (INP, "render_context_menu"): S(
+    (IN, "render_context_menu"): S(
         1,
         "label and id escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); `content` is the rendered tag body",
         (
-            INP,
+            IN,
             "return render_context_menu(kw, self.nodelist.render(context))",
             "ContextMenuNode.render",
         ),
-        (INP, "f'<div class=\"ctx-trigger\">{conditional_escape(label)}</div>'"),
+        (IN, "f'<div class=\"ctx-trigger\">{conditional_escape(label)}</div>'"),
     ),
-    (INP, "date_picker"): S(
+    (IN, "date_picker"): S(
         1,
         "year and month are ints from calendar_month (int() of each, bounded, else today's; month_name is calendar's, #4134); the selected, range, label, error and event values escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); date_str is built from ints",
-        (INP, "year, month = calendar_month(year, month, today)"),
+        (IN, "year, month = calendar_month(year, month, today)"),
         (PKG + "components/utils.py", "number = int(value)", "calendar_month.whole"),
-        (INP, "e_selected = conditional_escape(selected)"),
+        (IN, "e_selected = conditional_escape(selected)"),
     ),
-    (LAY, "rich_select"): S(
+    (LA, "rich_select"): S(
         1,
         "variant names match ^[a-z0-9][a-z0-9-]{0,31}$ (_VARIANT_NAME_RE); ids, names, values, labels, placeholder escaped; aria from field_aria_attrs; option bodies from _rich_select_option_html, which escapes",
         (
@@ -356,17 +377,17 @@ AUDITED: dict[tuple[str, str], Audit] = {
             '_VARIANT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")',
         ),
         (
-            LAY,
+            LA,
             "def _rich_select_option_html(opt: Any, is_display: Any = False) -> Any:",
             "_rich_select_option_html",
         ),
-        (LAY, 'uid = attr_text(id or f"rs-{name}")'),
+        (LA, 'uid = attr_text(id or f"rs-{name}")'),
     ),
-    (LAY, "render_theme_toggle"): S(
+    (LA, "render_theme_toggle"): S(
         1,
         "mode, icon and label come from the constant _THEME_TOGGLE_MODES; current, event, class and id escaped (attr_text / escape in an attribute, conditional_escape in text: #4009); the icons are render_icon output",
-        (LAY, "_THEME_TOGGLE_MODES = (", "<module>"),
-        (LAY, "e_current = attr_text(current)"),
+        (LA, "_THEME_TOGGLE_MODES = (", "<module>"),
+        (LA, "e_current = attr_text(current)"),
     ),
     (WF, "render_dropdown_menu"): S(
         1,

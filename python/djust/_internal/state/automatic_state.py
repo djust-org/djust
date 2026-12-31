@@ -75,7 +75,7 @@ _VIEW_SETUP_NAMES = frozenset({"head"})
 _PRIVATE = re.compile(r"_[A-Za-z][A-Za-z0-9_]*\Z", re.ASCII)
 #: Framework slots that exist after ``mount()`` on some paths: never saved.
 _PRIVATE_BOOKKEEPING = frozenset(
-    {"_framework_attrs", "_user_private_keys", "_reactive_state", "_lazy_thunks"}
+    {"_framework_attrs", "_user_private_keys", "_reactive_state", "_lazy_thunks", "_island_fills"}
 )
 
 #: Hard cap on a view's automatic state, encoded, and the size at which a
@@ -794,7 +794,7 @@ def _private_candidates(view: Any, names: _Names) -> Dict[str, Any]:
 def project(view: Any, names: Optional[_Names] = None) -> Projection:
     """The view's saveable state: whole, or refused.
 
-    Raises :class:`~djust._exposure_sessions.StateLimitExceeded` when the state
+    Raises :class:`~djust._internal.exposure.sessions.StateLimitExceeded` when the state
     is over its limit, naming the largest attribute. An attribute that cannot
     be saved at all is reported (:func:`_report`), left out, and marks the
     projection ``remount``.
@@ -1891,7 +1891,7 @@ def _hold(view: Any, store: _Store, *, socket: bool, write: bool) -> None:
     its save changes the stored state (#4164 item 2): a request that changes
     nothing renders the stored state and leaves the tab to its socket.
 
-    The rule (:func:`djust._session_merge.holder_refuses`): a socket's save
+    The rule (:func:`djust._internal.state.session_merge.holder_refuses`): a socket's save
     is refused only when a DIFFERENT, unexpired token is stored. No record
     means the writer is the holder: it writes and records its token again.
 
@@ -1967,7 +1967,7 @@ def _first_holder(view: Any, store: _Store) -> bool:
     no holder record of the tab is stored: no other connection has restored
     or saved this tab, so none can be fenced out by the write. The record
     rides on this socket's first save, which the holder rule
-    (:func:`djust._session_merge.holder_refuses`) still checks: when another
+    (:func:`djust._internal.state.session_merge.holder_refuses`) still checks: when another
     connection recorded its own token first (a duplicated browser tab opening
     the same page), that save is refused and this view stops saving the tab.
     So the first of them to save holds the tab, where the last to connect

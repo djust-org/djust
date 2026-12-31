@@ -1,143 +1,22 @@
-"""ADR-032 component-scoped rendering and runtime helper utilities (#4530)."""
+"""Part of ``djust.runtime``."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import Any
+from typing import Dict
+from typing import List
+from typing import Optional
+from typing import Tuple
+from djust._class_snapshot import attribute_names
+import hashlib
+import re
+from djust._internal.transport.save_executor import logger
 
-from djust._internal.transport.save_executor import (  # noqa: F401
-    Any,
-    AsyncIterator,
-    Awaitable,
-    Callable,
-    ConnectionRateLimiter,
-    ContextManager,
-    Dict,
-    EVENT_STATE_SAVE_TIMEOUT_S,
-    ExplicitSaveDeferred,
-    LateSaveDropped,
-    List,
-    MappingProxyType,
-    Optional,
-    PROTOCOL_VERSION,
-    Protocol,
-    RuntimeTurnPort,
-    SHUTDOWN_FLUSH_DEADLINE_S,
-    ThreadPoolExecutor,
-    Tuple,
-    Turn,
-    Union,
-    _DOCUMENT_HEAD_RE,
-    _DOCUMENT_TITLE_RE,
-    _EXPLICIT_MAX_DEFERRALS,
-    _EXPLICIT_SAVE_DEFERRED_MESSAGE,
-    _FLUSH_REQUEST_LOCK_WAIT_S,
-    _LIVE_FLUSHES,
-    _REFUSALS_BEFORE_FORGET,
-    _SAVE_NEVER_STARTED,
-    _SAVE_POOL_SIZE,
-    _SAVE_START_TIMEOUT_S,
-    _STATE_FLUSH_LOCK_WAIT_S,
-    _STATE_FLUSH_RETRY_S,
-    _SaveExecutor,
-    _TurnLockBusy,
-    _UNSAVED_NOTICE_MESSAGE,
-    _UNSAVED_RUNTIMES,
-    _WorkReleased,
-    _abandon_failed_turn,
-    _await_save,
-    _call_handler,
-    _close_old_connections_quietly,
-    _detach_from_finished_request,
-    _diagnostics_policy_allows,
-    _discard_turn_effects,
-    _drop_processor_replay,
-    _groups_of_other_views,
-    _head_title_inner,
-    _in_request_scoped_executor,
-    _is_refusal,
-    _leave_request_executors,
-    _load_and_name_flush_group,
-    _log_unobserved_save_failure,
-    _mints_no_client_snapshot,
-    _mount_tenant_scope,
-    _per_turn,
-    _queued_title,
-    _request_save_executor,
-    _run_explicit_save,
-    _run_with_connection_hygiene,
-    _runtime_diagnostic_scope,
-    _safe_error,
-    _save_executor,
-    _save_executor_lock,
-    _save_running_for,
-    _save_session_writes,
-    _save_session_writes_unless,
-    _save_started_at,
-    _session_row_gone,
-    _shared_render,
-    _spawn_save,
-    _state_jitter,
-    _store_session_writes_sync,
-    _tenant_context,
-    _title_value,
-    _turn_session,
-    _unless_released,
-    _unmount_on_failure,
-    _validate_event_security,
-    _view_document_source,
-    apply_restored_state,
-    asyncio,
-    attribute_names,
-    call_async_result,
-    call_hook,
-    collections,
-    contextlib,
-    contextvars,
-    current_turn,
-    document_title,
-    event_error_ref,
-    explicit_state_save_timeout,
-    fast_json_loads,
-    flush_unsaved_states,
-    get_handler_coerce_setting,
-    handle_exception,
-    hashlib,
-    inspect,
-    join_listen_channels,
-    join_view_push_group,
-    leave_consumer_view_groups,
-    logger,
-    logging,
-    maybe_start_tick_task,
-    navigation_title,
-    navigation_title_variables,
-    re,
-    rows_written,
-    run_handle_params,
-    run_turn,
-    runtime_checkable,
-    sanitize_for_log,
-    snapshot_delivers_nothing,
-    store_turn_session_writes,
-    sync_reports_render_needed,
-    sync_to_async,
-    sys,
-    take_consumer_view_groups,
-    template_source,
-    threading,
-    time,
-    unquote,
-    urlsplit,
-    validate_handler_params,
-    validated_call_arguments,
-    view_groups_of,
-    weakref,
-    wraps,
-    writes_by,
-)
 
-if TYPE_CHECKING:
-    pass
+# ------------------------------------------------------------------ #
+# ViewRuntime
+# ------------------------------------------------------------------ #
+
 
 # --------------------------------------------------------------------------- #
 # ADR-032 — component-scoped rendering (#2917)
@@ -732,8 +611,7 @@ def _still_owned(root: Any, child: Any) -> bool:
 def _public_decorator_metadata(view_instance: Any) -> List[Tuple[str, Dict[str, Any]]]:
     """``(name, _djust_decorators)`` for every public decorated method.
 
-    The mount frame's ``cache_config`` and ``handler_config`` are read from
-    here. A class attribute that is a descriptor other than a function,
+    The mount frame's ``handler_config`` is read from here. A class attribute that is a descriptor other than a function,
     ``staticmethod`` or ``classmethod`` is not read: that would run a
     ``@property`` or bind a class-level component on the event loop. The
     framework's own ``changed_fields`` / ``is_dirty`` properties fingerprint

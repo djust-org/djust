@@ -19,7 +19,7 @@ import inspect
 import logging
 from typing import Any, Dict, Mapping, Optional, Set, Tuple
 
-logger = logging.getLogger("djust._state_restore")
+logger = logging.getLogger(__name__)
 
 _WARNED: Set[Tuple[type, str]] = set()
 

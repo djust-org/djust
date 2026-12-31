@@ -114,7 +114,7 @@ def _record_child_dj_model_allowlist(child: Any, rendered_bindings: Any) -> None
     ``template_name`` source. Derivation is from the Rust template AST
     (Text-node literals only), narrowed to ``rendered_bindings``: the
     template-text bindings the child's Django render executed
-    (``djust._dj_model_bindings.record_bindings``), so an untaken
+    (``djust._internal.render.dj_model_bindings.record_bindings``), so an untaken
     ``{% if %}`` branch grants no writes and rendered data adds none.
     """
     if not hasattr(child, "_record_dj_model_fields_from_source"):
@@ -163,7 +163,7 @@ _SCRIPT_CLOSE_RE = re.compile(r"</(script)>", re.IGNORECASE)
 # this automatically resolves sub-path / mounted-app deployments without
 # the template author having to hard-code the prefix.
 #
-# The client reads the meta tag at bootstrap time (``00-namespace.js``) and
+# The client reads the meta tag at bootstrap time (``00-namespace.ts``) and
 # sets ``window.djust.apiPrefix``. Server-function / HTTP-API URLs are then
 # built via ``window.djust.apiUrl(path)`` which joins prefix + path with
 # slash normalization.
@@ -389,7 +389,7 @@ def djust_client_config(context: Context) -> Any:
         </head>
 
     Place the tag inside ``<head>`` BEFORE the djust client script is
-    loaded so it is in the DOM when ``00-namespace.js`` runs. When djust
+    loaded so it is in the DOM when ``00-namespace.ts`` runs. When djust
     auto-injects ``client.js`` via the LiveView post-processing path,
     the auto-injection also reads ``window.djust.apiPrefix`` if it's
     already been set — so either placement works.
@@ -1061,7 +1061,7 @@ class ColocatedHookNode(Node):
     """
     Emit a ``<script type="djust/hook" data-hook="NAME">...</script>`` tag
     carrying the body JS. The client runtime
-    (``python/djust/static/djust/src/32-colocated-hooks.js``) walks the DOM
+    (``python/djust/static/djust/src/32-colocated-hooks.ts``) walks the DOM
     on init and after each VDOM morph, extracts these scripts, and registers
     each body as ``window.djust.hooks[NAME]``.
 
@@ -1177,7 +1177,7 @@ def do_colocated_hook(parser: Parser, token: Token) -> "ColocatedHookNode":
 # a {% for %} loop still only writes one <style> block to the DOM. Under a strict
 # CSP (``DJUST_CONFIG["csp_strict"]``), which refuses an inline <style>,
 # the first block carries ``data-dj-css="skeleton"`` instead and the client module
-# ``54-dj-style.js`` adds the same rules through the CSSOM (#3979).
+# ``54-dj-style.ts`` adds the same rules through the CSSOM (#3979).
 _SKELETON_STYLE_KEY = "_djust_skeleton_style_emitted"
 _SKELETON_STYLE_BLOCK = (
     "<style>"
@@ -1352,7 +1352,7 @@ def djust_track_static() -> SafeString:
     attribute spelling. Intended for ``<script>`` / ``<link>`` tags that
     should be monitored for asset-hash changes across WebSocket
     reconnects — see ``dj-track-static`` in
-    ``static/djust/src/39-dj-track-static.js``.
+    ``static/djust/src/39-dj-track-static.ts``.
 
     Usage::
 
@@ -1379,7 +1379,7 @@ def djust_track_static() -> SafeString:
 #
 # The companion ``ActivityMixin`` (``python/djust/mixins/activity.py``) stores
 # the server-side visibility state. Client-side event-dispatch gating lives in
-# ``static/djust/src/11-event-handler.js``; a hidden panel is patched like any
+# ``static/djust/src/11-event-handler.ts``; a hidden panel is patched like any
 # other element. See ``docs/website/guides/activity.md``.
 
 
@@ -2736,7 +2736,7 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
     # See ``arender_chunks`` Phase 5 for thunk invocation; see
     # ``RequestMixin.aget`` for thunk transfer from view-stash to
     # emitter. The placeholder emitted here is replaced client-side by
-    # ``static/djust/src/50-lazy-fill.js`` once the fill chunk arrives.
+    # ``static/djust/src/50-lazy-fill.ts`` once the fill chunk arrives.
     if lazy_kwarg:
         # Normalize the three forms of ``lazy=`` into a single config dict.
         lazy_config: Dict[str, Any]
@@ -2905,7 +2905,7 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
 
             # Build the fill envelope. Browsers parse <template> inertly;
             # the inline <script> activator runs at parse time and
-            # window.djust.lazyFill('X') from 50-lazy-fill.js performs
+            # window.djust.lazyFill('X') from 50-lazy-fill.ts performs
             # the slot replacement.
             #
             # #1147 — both the <template> and the <script> activator
@@ -3252,7 +3252,7 @@ def live_render(context: Context, view_path: str, **kwargs: Any) -> Any:
     #      wraps in the ``[dj-view][dj-sticky-view][dj-sticky-root]`` container.
     #
     #      The sticky wrapper carries ``dj-sticky-view`` + ``dj-sticky-root``:
-    #      the client's ``45-child-view.js`` walks ``[dj-sticky-view]`` before a
+    #      the client's ``45-child-view.ts`` walks ``[dj-sticky-view]`` before a
     #      live_redirect, detaches the subtree into an in-memory stash, and
     #      re-attaches each at ``[dj-sticky-slot="<id>"]`` via ``replaceWith()``
     #      after the new mount arrives (the #1471 reconnect path).

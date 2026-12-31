@@ -1,1 +1,1 @@
-"""Internal template rendering, provenance, caching, and HTML framing modules."""
+"""Private parts of djust, by subject. Nothing here is public API."""

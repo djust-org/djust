@@ -18,7 +18,7 @@ tenant rules and the cleanup are one implementation. Delivery applies the
 WebSocket's receive-side checks (``push.push_tenant_matches``, the #1677
 own-echo skip) and then runs the turn through the view's
 :class:`~djust.runtime.ViewRuntime` (``server_push`` / ``db_notify``). The turn
-is the WebSocket's (:mod:`djust._server_turn`): state through ``safe_setattr``,
+is the WebSocket's (:mod:`djust._internal.transport.server_turn`): state through ``safe_setattr``,
 the handler allowlist.
 
 Because delivery is the channel layer's, it works across processes with a
@@ -38,7 +38,7 @@ import asyncio
 import logging
 from typing import Any, Dict, Optional, Set
 
-logger = logging.getLogger("djust._sse_channels")
+logger = logging.getLogger(__name__)
 
 #: Leave tasks scheduled by a release, held until they finish so one is not
 #: garbage-collected half way.

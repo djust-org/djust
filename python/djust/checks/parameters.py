@@ -100,8 +100,8 @@ def _handler_messages(
                     "%s: strict event parameter contract is invalid: %s" % (label, exc),
                     "Strict dispatch rejects every call to this handler until its "
                     "declaration is fixed. Supported inputs are str, int, float, bool, "
-                    "Decimal, UUID, date, Optional[T], list[T] and dict[str, T]; use explicit Any "
-                    "for unchecked input.",
+                    "Decimal, UUID, date, Optional[T], list[T], dict[str, T], @dataclass, "
+                    "TypedDict, Django Form subclasses, and explicit Any for unchecked input.",
                     label,
                     function,
                 )

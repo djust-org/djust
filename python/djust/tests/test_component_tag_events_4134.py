@@ -542,7 +542,7 @@ def test_an_off_event_leaves_its_control_out(engine, tag, argument, default, lit
 def test_an_off_modal_drops_the_native_dialog_close_event_too():
     html = _django("{% modal open=True native=True close_event=None %}x{% endmodal %}")
     assert "dj-dialog-close-event" not in html and "dj-click" not in html
-    # The client then refuses Escape and the backdrop click (35-dj-dialog.js).
+    # The client then refuses Escape and the backdrop click (35-dj-dialog.ts).
     assert "dj-dialog-no-close" in html
     assert "dj-dialog-no-close" not in _django("{% modal open=True native=True %}x{% endmodal %}")
     assert "dj-dialog-close-event" in _django("{% modal open=True native=True %}x{% endmodal %}")
@@ -759,9 +759,7 @@ _COLS = [{"id": "todo", "title": "To do", "cards": [{"id": "c1", "title": "A"}]}
 def test_add_col_event_warns_once_and_still_draws_nothing(monkeypatch):
     import warnings
 
-    from djust.components.templatetags import djust_components as tags
-
-    monkeypatch.setattr(tags, "_ADD_COL_EVENT_WARNED", False)
+    monkeypatch.setattr("djust.components.templatetags._inputs._ADD_COL_EVENT_WARNED", False)
     plain = _django("{% kanban_board columns=c %}", {"c": _COLS})
     with pytest.warns(DeprecationWarning, match="add_col_event .*never drawn a control") as got:
         first = _django('{% kanban_board columns=c add_col_event="add_col" %}', {"c": _COLS})
@@ -775,9 +773,7 @@ def test_add_col_event_warns_once_and_still_draws_nothing(monkeypatch):
 def test_leaving_add_col_event_out_does_not_warn(monkeypatch):
     import warnings
 
-    from djust.components.templatetags import djust_components as tags
-
-    monkeypatch.setattr(tags, "_ADD_COL_EVENT_WARNED", False)
+    monkeypatch.setattr("djust.components.templatetags._inputs._ADD_COL_EVENT_WARNED", False)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         _django("{% kanban_board columns=c %}", {"c": _COLS})

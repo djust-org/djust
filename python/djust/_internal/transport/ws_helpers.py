@@ -1,94 +1,40 @@
-"""
-WebSocket consumer for LiveView real-time updates
-"""
+"""Part of ``djust.websocket``."""
 
-import asyncio
-import collections  # noqa: F401
-import contextlib  # noqa: F401
-import functools
-import inspect  # noqa: F401
-import json
-import logging
-import msgpack  # noqa: F401
-import time
-import uuid  # noqa: F401
-import weakref  # noqa: F401
-import zlib  # noqa: F401
-from typing import (
-    TYPE_CHECKING,
-    AbstractSet,
-    Any,
-    Awaitable,  # noqa: F401
-    Callable,
-    ContextManager,
-    Deque,  # noqa: F401
-    Dict,
-    Hashable,
-    List,
-    NamedTuple,
-    Optional,
-    Set,
-    Tuple,
-)
-from asgiref.sync import sync_to_async  # noqa: F401
-from channels.generic.websocket import AsyncWebsocketConsumer  # noqa: F401
+from __future__ import annotations
 
-from djust._internal.transport.view_hooks import call_async_result  # noqa: F401
-from djust._internal.render import shared_render as _shared_render  # noqa: F401
-from djust._internal.state.held_rows import recorded_child_render
-from djust._internal.render.background_render import (  # noqa: F401
-    BackgroundRender,
-    _discard_baseline,
-    render_background,
-    render_background_sync,
-    snapshot_delivers_nothing,
-)
-from djust._internal.state.automatic_state import turn_serial  # noqa: F401
-from djust._internal.transport.protocol import (  # noqa: F401
-    MOUNT_VERBS,
-    PROTOCOL_CLOSE_CODE,
-    PROTOCOL_FIELD,
-    PROTOCOL_VERSION,
-    frame_protocol_ok,
-    legacy_ws_cooldown,
-    reload_frame,
-)
-from djust._internal.render.render_operation import settle_render_operation  # noqa: F401
-from djust._internal.render.child_rendering import reconcile_child_render
+from typing import AbstractSet
+from typing import Any
+from djust.change_detection import AssignsSnapshot
+from djust.change_detection import CONTAINER_TYPES
+from typing import Callable
+from typing import ContextManager
+from typing import Dict
+from djust.serialization import DjangoJSONEncoder
+from typing import Hashable
+from typing import List
+from typing import NamedTuple
+from typing import Optional
+from typing import Set
+from typing import Tuple
+from djust.turns import Turn
 from djust._internal.state import per_turn as _per_turn
-from djust.change_detection import (
-    CONTAINER_TYPES,
-    AssignsSnapshot,
-    changed_keys_after,
-    deep_fingerprint,
-    fingerprints_by_content,
-    native_digest,
-    object_leaf,
-    warn_fingerprint_truncated,
-)
-from djust.serialization import DjangoJSONEncoder, fast_json_loads  # noqa: F401
-from djust._internal.exposure.diagnostics import owned_diagnostic_scope  # noqa: F401
-from djust.security import handle_exception, sanitize_for_log  # noqa: F401
-from djust.config import config as djust_config  # noqa: F401
-from djust.rate_limit import ConnectionRateLimiter, ip_tracker  # noqa: F401
-from djust.websocket_utils import (
-    _check_event_security,  # noqa: F401 - re-exported for tests
-    _ensure_handler_rate_limit,  # noqa: F401 - re-exported for tests
-    _post_only_rules_deny,  # noqa: F401
-    _safe_error,  # noqa: F401
-)
-from djust.signals import full_html_update, liveview_server_error
-from djust._internal.transport.view_lanes import ViewLane  # noqa: F401
-from djust._internal.transport.view_slots import ViewSlot, valid_target_id  # noqa: F401
-from djust._internal.transport.outbound_buffer import (  # noqa: F401
-    OutboundBuffer,
-    outbound_buffer_limit,
-)
-from djust._internal.transport.turn_ports import ConsumerTurnPort  # noqa: F401
-from djust.turns import Turn, run_turn
-
-if TYPE_CHECKING:
-    pass
+import asyncio
+from djust.change_detection import changed_keys_after
+from djust.change_detection import deep_fingerprint
+from djust.change_detection import fingerprints_by_content
+from djust.signals import full_html_update
+import functools
+import json
+from djust.signals import liveview_server_error
+import logging
+from djust.change_detection import native_digest
+from djust.change_detection import object_leaf
+from djust._internal.render.child_rendering import reconcile_child_render
+from djust._internal.state.held_rows import recorded_child_render
+from djust.turns import run_turn
+from djust.change_detection import structural_digest
+import time
+from djust.change_detection import warn_fingerprint_truncated
 
 logger = logging.getLogger("djust.websocket")
 hotreload_logger = logging.getLogger("djust.hotreload")
@@ -216,12 +162,6 @@ def _bind_tenant(tenant: Any) -> None:
         set_current_tenant(tenant)
     except Exception:  # noqa: BLE001 — tenants is optional; never break the live path
         pass
-
-
-__all__ = [
-    "_check_event_security",
-    "_ensure_handler_rate_limit",
-]
 
 
 _IMMUTABLE_TYPES = (str, int, float, bool, type(None), bytes, tuple, frozenset)
@@ -478,14 +418,6 @@ def validated_host_from_scope(
     return host, is_secure
 
 
-# F23 (#1819 traversal fix) is now implemented once in
-# ``djust.security.mount.validate_mount_url`` so the WebSocket, SSE, and
-# ``ViewRuntime`` mount paths share a single validator and cannot drift
-# (#1646). ``_validate_mount_url`` is kept as a module-level alias because
-# existing tests and call sites reference it by this name.
-from djust.security.mount import validate_mount_url as _validate_mount_url  # noqa: E402, F401
-
-
 def _should_expose_timing() -> bool:
     """
     Whether VDOM patch responses may include server-side timing/performance data.
@@ -592,12 +524,17 @@ def _snapshot_assigns(
             # tree, and a list's per-row digests for the item delta. The pre
             # and post snapshots take the same kind for the same value
             # (``change_detection.native_digest`` is a function of the value).
-            native = native_digest(v, rows=type(v) is list)
             content_fp: Hashable
+            native = native_digest(v, rows=type(v) is list)
+            struct = structural_digest(v, rows=type(v) is list) if native is None else None
             if native is not None:
                 content_fp, truncated = native[0], False
                 if keep is not None:
                     keep[vid] = (v, None, True, native[0], native[1])
+            elif struct is not None:
+                content_fp, truncated = struct[0], False
+                if keep is not None:
+                    keep[vid] = (v, None, struct[1], struct[0], struct[2])
             elif keep is not None and type(v) in (dict, list, tuple):
                 plain: List[bool] = []
                 content_fp, truncated = deep_fingerprint(v, plain=plain)

@@ -232,7 +232,7 @@ def test_every_render_entry_syncs_between_init_and_render(entry: str, render_cal
 
 def test_render_html_delegates_both_modes_to_the_synced_rust_view() -> None:
     """#3252's wrapper renders the supplied view; it never loads a clone."""
-    from djust._render_provenance import render_html
+    from djust._internal.render.render_provenance import render_html
 
     class Renderer:
         def render(self):
@@ -259,7 +259,7 @@ def test_the_mount_path_syncs_explicitly_between_init_and_its_first_render() -> 
     ``_sync_done_this_cycle`` so ``render_with_diff`` does not sync twice —
     one mechanism handing off, not two shadowing each other.)"""
     from djust import runtime
-    from djust._child_rendering import render_view_with_diff
+    from djust._internal.render.child_rendering import render_view_with_diff
 
     src = inspect.getsource(runtime.ViewRuntime._dispatch_mount_body)
     init = src.index("view_instance._initialize_rust_view)(request)")
@@ -305,7 +305,7 @@ def test_the_snapshot_restore_twin_forces_a_full_html_render() -> None:
     )
     assert "run_restore_hook = True" in body, "the branch arms the deferred handle_restore"
     # It assigns them through the restore every transport shares (#4046).
-    from djust import _component_state
+    from djust._internal.state import component_state as _component_state
 
     assert "apply_declared_state(view, restored)" in inspect.getsource(runtime.apply_restored_state)
     assert "safe_setattr(" in inspect.getsource(_component_state.apply_declared_state)

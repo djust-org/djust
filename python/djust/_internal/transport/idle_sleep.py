@@ -19,11 +19,12 @@ from typing import Any, List, Optional
 
 from djust._internal.exposure.diagnostics import log_failure_for
 
-logger = logging.getLogger("djust._idle_sleep")
+logger = logging.getLogger(__name__)
 
 SETTING = "sleep_idle_pages_after"
-#: A page that packs to less than this (a table of about 100 rows) stays as it is.
-_MIN_BYTES = 16 * 1024
+#: A page that packs to less than this (a table of about 100 rows in the
+#: compact binary arena format, #4527) stays as it is.
+_MIN_BYTES = 4 * 1024
 
 
 def _after() -> Optional[float]:

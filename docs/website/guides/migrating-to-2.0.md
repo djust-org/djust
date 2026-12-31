@@ -1063,6 +1063,7 @@ To open or close from your own handler, set the state:
 | `loading_grouping_classes`, `PWA_ENABLED`, `PWA_SERVICE_WORKER_PATH`, `PWA_CONNECTION_TIMEOUT`, `PWA_MAX_OFFLINE_ACTIONS`, `PWA_RETRY_INTERVAL`, `jit_cache_backend`, `jit_cache_dir`, `jit_redis_url`, `debug_components`, `component_wrapper_class`, `component_loading_class` in the settings dictionary | Delete the key; djust never read it. |
 | `csp_strict_styles` in the settings dictionary | `csp_strict`, the same switch. System check `djust.C039` is retired. |
 | Any key of `DJUST_CONFIG` that djust does not read | Correct the spelling, or keep a setting of your own outside the dictionary. djust ignored such a key before; it now raises `ImproperlyConfigured` at startup and names the nearest known key. |
+| `DJUST_THEMING` | `DJUST_CONFIG["theme"]` (for example `DJUST_CONFIG = {"theme": {"contrast_check_scope": "all"}}`). |
 
 <!-- END GENERATED removed-table:settings -->
 
@@ -1131,7 +1132,7 @@ anything. The other top-level `DJUST_*` settings, such as
   is created.** `template_name = state(...)`, `temporary_assigns = state(...)`,
   `request`, `kwargs`, `page_title`, `sticky` and any other name of a framework
   setting, a `LiveView` method or per-request identity
-  (`djust._exposure.reserved_state_names()`) raises `ExposureConfigurationError`
+  (`djust._internal.exposure.core.reserved_state_names()`) raises `ExposureConfigurationError`
   naming the field, whether it is declared on the view, on a mixin or on a base
   class. Such a field used to import and then crash a system check or a
   management command, or fail at render. Rename it (`template_name_value`).

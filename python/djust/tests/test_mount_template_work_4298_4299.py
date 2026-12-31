@@ -21,7 +21,7 @@ from django.template import Library, TemplateSyntaxError
 from django.test import RequestFactory
 
 from djust import runtime, template_libraries
-from djust._render_caches import clear_render_caches
+from djust._internal.render.render_caches import clear_render_caches
 from djust.mixins.template import _GET_TEMPLATE_ATTRS, TemplateMixin
 from djust.tests.test_template_source_cache_4294_4295 import ShellPage, shell_template_dir
 
@@ -230,7 +230,7 @@ def test_a_skipped_page_shell_render_does_not_build_the_template(
     settings, shell_templates, builds, monkeypatch
 ):
     settings.DEBUG = True  # no kept copy: every get_template() would build
-    from djust import _child_rendering
+    from djust._internal.render import child_rendering as _child_rendering
 
     renders: list = []
     monkeypatch.setattr(

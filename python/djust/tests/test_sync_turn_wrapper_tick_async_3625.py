@@ -655,7 +655,7 @@ def test_an_async_def_result_or_tick_hook_is_refused_the_same_way_with_or_withou
 ):
     """With a wrapper the ``functools.wraps`` shim used to hide the ``async
     def`` and the coroutine was dropped un-awaited (loud -> silent)."""
-    from djust._view_hooks import call_async_result, call_tick
+    from djust._internal.transport.view_hooks import call_async_result, call_tick
 
     previous = djust_config.get("sync_turn_wrapper")
     djust_config.set("sync_turn_wrapper", recording_wrapper if wrapped else None)
@@ -684,7 +684,7 @@ def test_an_async_def_result_or_tick_hook_is_refused_the_same_way_with_or_withou
 
 
 def test_call_tick_and_call_async_result_do_not_nest(probe):
-    from djust._view_hooks import call_async_result, call_tick
+    from djust._internal.transport.view_hooks import call_async_result, call_tick
 
     view = ProbeView()
     view.mount(None)
@@ -703,7 +703,7 @@ def test_call_tick_and_call_async_result_do_not_nest(probe):
 
 
 def test_the_wrapper_is_not_paid_for_when_unset():
-    from djust._view_hooks import call_async_result, call_tick
+    from djust._internal.transport.view_hooks import call_async_result, call_tick
 
     assert djust_config.get("sync_turn_wrapper") is None
     view = ProbeView()

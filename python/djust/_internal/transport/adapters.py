@@ -1,179 +1,32 @@
-"""Transport Protocol and WSConsumerTransport / SSESessionTransport adapters (#4530)."""
+"""Part of ``djust.runtime``."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from djust._internal.transport.save_executor import (  # noqa: F401
-    Any,
-    AsyncIterator,
-    Awaitable,
-    Callable,
-    ConnectionRateLimiter,
-    ContextManager,
-    Dict,
-    EVENT_STATE_SAVE_TIMEOUT_S,
-    ExplicitSaveDeferred,
-    LateSaveDropped,
-    List,
-    MappingProxyType,
-    Optional,
-    PROTOCOL_VERSION,
-    Protocol,
-    RuntimeTurnPort,
-    SHUTDOWN_FLUSH_DEADLINE_S,
-    ThreadPoolExecutor,
-    Tuple,
-    Turn,
-    Union,
-    _DOCUMENT_HEAD_RE,
-    _DOCUMENT_TITLE_RE,
-    _EXPLICIT_MAX_DEFERRALS,
-    _EXPLICIT_SAVE_DEFERRED_MESSAGE,
-    _FLUSH_REQUEST_LOCK_WAIT_S,
-    _LIVE_FLUSHES,
-    _REFUSALS_BEFORE_FORGET,
-    _SAVE_NEVER_STARTED,
-    _SAVE_POOL_SIZE,
-    _SAVE_START_TIMEOUT_S,
-    _STATE_FLUSH_LOCK_WAIT_S,
-    _STATE_FLUSH_RETRY_S,
-    _SaveExecutor,
-    _TurnLockBusy,
-    _UNSAVED_NOTICE_MESSAGE,
-    _UNSAVED_RUNTIMES,
-    _WorkReleased,
-    _abandon_failed_turn,
-    _await_save,
-    _call_handler,
-    _close_old_connections_quietly,
-    _detach_from_finished_request,
-    _diagnostics_policy_allows,
-    _discard_turn_effects,
-    _drop_processor_replay,
-    _groups_of_other_views,
-    _head_title_inner,
-    _in_request_scoped_executor,
-    _is_refusal,
-    _leave_request_executors,
-    _load_and_name_flush_group,
-    _log_unobserved_save_failure,
-    _mints_no_client_snapshot,
-    _mount_tenant_scope,
-    _per_turn,
-    _queued_title,
-    _request_save_executor,
-    _run_explicit_save,
-    _run_with_connection_hygiene,
-    _runtime_diagnostic_scope,
-    _safe_error,
-    _save_executor,
-    _save_executor_lock,
-    _save_running_for,
-    _save_session_writes,
-    _save_session_writes_unless,
-    _save_started_at,
-    _session_row_gone,
-    _shared_render,
-    _spawn_save,
-    _state_jitter,
-    _store_session_writes_sync,
-    _tenant_context,
-    _title_value,
-    _turn_session,
-    _unless_released,
-    _unmount_on_failure,
-    _validate_event_security,
-    _view_document_source,
-    apply_restored_state,
-    asyncio,
-    attribute_names,
-    call_async_result,
-    call_hook,
-    collections,
-    contextlib,
-    contextvars,
-    current_turn,
-    document_title,
-    event_error_ref,
-    explicit_state_save_timeout,
-    fast_json_loads,
-    flush_unsaved_states,
-    get_handler_coerce_setting,
-    handle_exception,
-    hashlib,
-    inspect,
+from typing import Any
+from typing import AsyncIterator
+from typing import Dict
+from typing import Optional
+from typing import Protocol
+import asyncio
+import contextlib
+from typing import runtime_checkable
+from djust.security import sanitize_for_log
+from asgiref.sync import sync_to_async
+import sys
+import time
+from djust._internal.transport.component_scope import _derive_missing_principal
+from djust._internal.transport.save_executor import (
     join_listen_channels,
     join_view_push_group,
     leave_consumer_view_groups,
     logger,
-    logging,
     maybe_start_tick_task,
-    navigation_title,
-    navigation_title_variables,
-    os,
-    re,
-    rows_written,
-    run_handle_params,
-    run_turn,
-    runtime_checkable,
-    sanitize_for_log,
-    snapshot_delivers_nothing,
-    store_turn_session_writes,
-    sync_reports_render_needed,
-    sync_to_async,
-    sys,
-    take_consumer_view_groups,
-    template_source,
-    threading,
-    time,
-    unquote,
-    urlsplit,
-    validate_handler_params,
-    validated_call_arguments,
-    view_groups_of,
-    weakref,
-    wraps,
-    writes_by,
-)
-from djust._internal.transport.component_scope import (  # noqa: F401
-    _BACKLOG_POLL_S,
-    _CHILDLESS_TAG_LIBRARIES,
-    _COMPONENT_SLOT_PREFIX,
-    _DJUST_LIBRARY_MODULES,
-    _LIBRARY_RENDERED_TEMPLATES,
-    _LIBRARY_UNSCANNED_TAGS,
-    _LOAD_TAG_RE,
-    _SHELL_SCAN_MAX_TEMPLATES,
-    _TEMPLATE_REF_RE,
-    _TEMPLATE_TOKEN_RE,
-    _UNRESOLVED_TEMPLATE_RE,
-    _class_decorator_metadata,
-    _context_changed_besides,
-    _derive_missing_principal,
-    _explicit_descendant,
-    _library_is_childless,
-    _library_rendered_templates,
-    _owned_descendants,
-    _page_shell_may_register_children,
-    _project_childless_libraries,
-    _public_decorator_metadata,
-    _reconstruct_explicit_page_shell,
-    _release_failed_view,
-    _scoped_component_for,
-    _source_childless_loads,
-    _source_may_register_children,
-    _still_owned,
-    _take_form_reset,
-    _template_file_source,
-    _template_is_component_opaque,
-    _templates_may_register_children,
-    _unloaded_tags_may_mount_children,
-    _view_is_component_opaque,
 )
 
-if TYPE_CHECKING:
-    pass
+
+# ------------------------------------------------------------------ #
+# Transport Protocol + adapters
+# ------------------------------------------------------------------ #
 
 
 @runtime_checkable
@@ -205,7 +58,7 @@ class Transport(Protocol):
         True for WebSocket and SSE: the next turn finds the same view object,
         so its state need not be read back from storage. The HTTP fallback is
         not a transport of this protocol; it rebuilds the view per request.
-        :func:`djust._save_policy.save_mode` reads it; a transport that does
+        :func:`djust._internal.state.save_policy.save_mode` reads it; a transport that does
         not define it is taken to hold nothing.
         """
         return False
@@ -462,7 +315,7 @@ class Transport(Protocol):
         :meth:`next_client_version`, which arms recovery (``_next_version_armed``)
         because it stamps render-SEND frames (patch / html_update). The mount
         frame is client-checked too (the client sets ``clientVdomVersion =
-        data.version`` on mount, ``static/djust/src/03-websocket.js:382``), so the
+        data.version`` on mount, ``static/djust/src/03-websocket.ts:382``), so the
         version MUST come from the SAME monotonic per-connection source as
         ``event`` — just WITHOUT the recovery arm.
 
@@ -998,6 +851,8 @@ class WSConsumerTransport:
             # ADR-032 D4: ``scope == "component"`` marks a scoped patch so the
             # debug panel and ``benchmark_event`` can tell it from a page render.
             scope = frame.pop("_timing_scope", None)
+            fallback_reason = frame.pop("_timing_fallback_reason", None)
+            patch_bytes = frame.pop("_timing_patch_bytes", None)
             if _should_expose_timing():
                 if render_ms is not None:
                     frame["timing"] = {"render": render_ms}
@@ -1013,7 +868,17 @@ class WSConsumerTransport:
             # matching the bespoke ``_attach_debug_payload(response, event_name, performance)``.
             attach = getattr(consumer, "_attach_debug_payload", None)
             if attach is not None:
-                attach(frame, event_name, performance)
+                try:
+                    attach(
+                        frame,
+                        event_name,
+                        performance,
+                        fallback_reason=fallback_reason,
+                        patch_bytes=patch_bytes,
+                        render_ms=render_ms,
+                    )
+                except TypeError:
+                    attach(frame, event_name, performance)
         except Exception:  # noqa: BLE001 — debug decoration must never break the event turn
             logger.debug("on_event_frame debug decoration failed", exc_info=True)
 
@@ -1580,13 +1445,41 @@ class SSESessionTransport:
         event_name: Optional[str],
         event_ref: Optional[int] = None,
     ) -> None:
-        """No-op for SSE (#1908).
+        """Attach the DEBUG ``_debug`` payload (with ``turn_timing``) on SSE frames (#4521).
 
-        The DEBUG event-render residuals (``_debug`` panel payload, top-level
-        ``timing`` / ``performance``, the ``_current_event_*`` consumer attrs) are a
-        WS debug-panel surface; the legacy SSE event path never carried them, so this
-        fold is a no-op on SSE — zero SSE behavior change."""
-        return None
+        PRODUCTION byte-identical: early-returns immediately when
+        ``debug_panel_enabled()`` is False (zero overhead when ``DEBUG=False``).
+        Best-effort: any failure is swallowed so debug decoration never breaks a turn.
+        """
+        render_ms = frame.pop("_timing_render_ms", None)
+        frame.pop("_timing_scope", None)
+        fallback_reason = frame.pop("_timing_fallback_reason", None)
+        patch_bytes = frame.pop("_timing_patch_bytes", None)
+        from djust.config import debug_panel_enabled
+
+        if not debug_panel_enabled() or view is None:
+            return
+        try:
+            from djust.observability.tracing import build_debug_turn_timing
+
+            debug_info = view.get_debug_update()
+            if event_name:
+                debug_info["_eventName"] = event_name
+            if "patches" in frame:
+                debug_info["patches"] = frame["patches"]
+            debug_info["turn_timing"] = build_debug_turn_timing(
+                view,
+                frame,
+                event_name=event_name,
+                transport="sse",
+                fallback_reason=fallback_reason,
+                patch_bytes=patch_bytes,
+                state_sizes=debug_info.get("state_sizes"),
+                render_ms_fallback=render_ms,
+            )
+            frame["_debug"] = debug_info
+        except Exception:  # noqa: BLE001 — debug decoration must never break the event turn
+            logger.debug("SSE on_event_frame debug decoration failed")
 
     @contextlib.asynccontextmanager
     async def event_context(
@@ -1692,8 +1585,3 @@ class SSESessionTransport:
     def mounting_in_batch(self) -> bool:
         """SSE never mounts in a shared-socket batch (#1915, #291). Always ``False``."""
         return False
-
-
-# ------------------------------------------------------------------ #
-# ViewRuntime
-# ------------------------------------------------------------------ #

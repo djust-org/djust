@@ -80,7 +80,7 @@ def is_sensitive_form_field(name: str, field: forms.Field) -> bool:
 
 
 #: ``autocomplete`` tokens that mark a control's value as a secret: the
-#: client's rule (``_isSecretControl`` in ``07-form-data.js``, #4078:
+#: client's rule (``_isSecretControl`` in ``07-form-data.ts``, #4078:
 #: ``new-password`` / ``current-password``) and the one-time-code and payment
 #: card tokens, which must not rest in a session either.
 _SECRET_AUTOCOMPLETE = frozenset(
@@ -738,7 +738,7 @@ class FormMixin:
         This is called when a field changes (dj-change / dj-input event).
 
         The client sends the field name under the key ``field``, because
-        the client's form-event binder (``09-event-binding.js``) HARDCODES that
+        the client's form-event binder (``09-event-binding.ts``) HARDCODES that
         key, sourcing the value from ``getFieldName`` — ``data-field``, then
         the element's ``name``, then its ``id``. It merges only ``dj-value-*``;
         it does NOT collect ``data-*``, which no client path sends. (An earlier version of this

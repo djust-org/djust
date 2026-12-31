@@ -2,7 +2,7 @@
 
 One integer names the shape of the frames the server and the client exchange.
 The client bundle carries the same number as ``window.djust.PROTOCOL``
-(``static/djust/src/00-namespace.js``); a test parses the JS source and fails
+(``static/djust/src/00-namespace.ts``); a test parses the JS source and fails
 when the two differ.
 
 **Bump rule.** A change that an older client would misread (a removed or
@@ -48,7 +48,7 @@ import hashlib
 import logging
 from typing import Any, Dict, Mapping, Optional
 
-logger = logging.getLogger("djust._protocol")
+logger = logging.getLogger(__name__)
 
 #: The protocol this server speaks. ``1`` was the first versioned protocol (the
 #: 1.x frames); ``2`` is the one ``render`` frame with ``effects`` (#3658, TC9).

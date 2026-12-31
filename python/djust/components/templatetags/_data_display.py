@@ -1,36 +1,34 @@
-"""Filter-bar, hover-card, code-block, and AI/data-display template tags (#4530)."""
+"""Part of ``djust.components.templatetags.djust_components``."""
 
-import json as _json
+from __future__ import annotations
+
 from typing import Any
-
-from django import template
-from django.utils.html import conditional_escape, escape
-from django.utils.safestring import SafeString, mark_safe
-
+from django.utils.safestring import SafeString
+from djust.components.utils import component_id_attr as _cid
+import json as _json
+from djust.components.templatetags._registry import _parse_kv_args
+from djust.components.templatetags._registry import _resolve
+from djust.components.utils import attr_text
 from djust._internal.render.template_guards import call_method_for_template
-from djust.components.templatetags._registry import _parse_kv_args, _resolve, register
-from djust.components.utils import (
-    attr_text,
-    component_id_attr as _cid,
-    data_url_attr,
-    safe_url,
-    style_attrs,
-)
-from djust.components.templatetags._core_helpers import (  # noqa: F401
-    _ID_SCOPE,
-    _from_bound_field,
-    _handler_operands,
-    _item_attr,
-    _plain_kwargs,
-    _render_id,
-    _stable_id,
-    _truthy_flag,
-    field_aria_attrs,
-)
+from django.utils.html import conditional_escape
+from djust.components.utils import data_url_attr
+from django.utils.html import escape
+from django.utils.safestring import mark_safe
+from djust.components.templatetags._registry import register
+from djust.components.utils import safe_url
+from djust.components.utils import style_attrs
+from django import template
+from djust.components.templatetags._core_helpers import _item_attr, _plain_kwargs
 
+
+# ---------------------------------------------------------------------------
+# Filter Bar (#166)
+# ---------------------------------------------------------------------------
+
+
+#: The context key a ``{% filter_bar %}`` sets for the controls rendered in its body (#3878).
 _FILTER_FRAME = "_djust_filter_frame"
-
-
+#: What a control leaves in its bar's rendered body; the bar removes it.
 _FILTER_SLOT = "<!--djust-filter-slot-->"
 
 
@@ -217,6 +215,11 @@ def do_filter_search(parser: Any, token: Any) -> template.Node:
     return FilterSearchNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Avatar Group
+# ---------------------------------------------------------------------------
+
+
 class AvatarGroupNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -282,6 +285,11 @@ def do_avatar_group(parser: Any, token: Any) -> template.Node:
     return AvatarGroupNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Hover Card
+# ---------------------------------------------------------------------------
+
+
 class HoverCardNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -320,6 +328,11 @@ def do_hover_card(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endhover_card",))
     parser.delete_first_token()
     return HoverCardNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Notification Popover
+# ---------------------------------------------------------------------------
 
 
 class NotificationPopoverNode(template.Node):
@@ -418,6 +431,11 @@ def do_notification_popover(parser: Any, token: Any) -> template.Node:
     return NotificationPopoverNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# AI Chat: Conversation Thread
+# ---------------------------------------------------------------------------
+
+
 class ConversationThreadNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -510,6 +528,11 @@ def do_conversation_thread(parser: Any, token: Any) -> template.Node:
     return ConversationThreadNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# AI Chat: Thinking Indicator
+# ---------------------------------------------------------------------------
+
+
 class ThinkingIndicatorNode(template.Node):
     VALID_STATUSES = {"thinking", "searching", "generating", "tool_use", "idle"}
 
@@ -564,6 +587,11 @@ def do_thinking_indicator(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return ThinkingIndicatorNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# AI Chat: Multimodal Input
+# ---------------------------------------------------------------------------
 
 
 class MultimodalInputNode(template.Node):
@@ -642,6 +670,11 @@ def do_multimodal_input(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return MultimodalInputNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# AI Chat: Feedback Widget
+# ---------------------------------------------------------------------------
 
 
 class FeedbackWidgetNode(template.Node):
@@ -741,6 +774,11 @@ def do_feedback(parser: Any, token: Any) -> template.Node:
     return FeedbackWidgetNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# AI Trust: Approval Gate
+# ---------------------------------------------------------------------------
+
+
 class ApprovalGateNode(template.Node):
     VALID_RISKS = {"low", "medium", "high", "critical"}
 
@@ -812,6 +850,11 @@ def do_approval_gate(parser: Any, token: Any) -> template.Node:
     return ApprovalGateNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# AI Trust: Source Citation
+# ---------------------------------------------------------------------------
+
+
 class SourceCitationNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -870,6 +913,11 @@ def do_source_citation(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return SourceCitationNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# AI Trust: Model Selector
+# ---------------------------------------------------------------------------
 
 
 class ModelSelectorNode(template.Node):
@@ -993,6 +1041,11 @@ def do_model_selector(parser: Any, token: Any) -> template.Node:
     return ModelSelectorNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# AI Trust: Token Counter
+# ---------------------------------------------------------------------------
+
+
 class TokenCounterNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -1057,6 +1110,11 @@ def do_token_counter(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return TokenCounterNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Collaboration: Chat Bubble
+# ---------------------------------------------------------------------------
 
 
 class ChatBubbleNode(template.Node):
@@ -1154,6 +1212,11 @@ def do_chat_bubble(parser: Any, token: Any) -> template.Node:
     return ChatBubbleNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Collaboration: Presence Avatars
+# ---------------------------------------------------------------------------
+
+
 class PresenceAvatarsNode(template.Node):
     VALID_STATUSES = {"online", "away", "busy", "offline"}
 
@@ -1229,6 +1292,11 @@ def do_presence_avatars(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return PresenceAvatarsNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Collaboration: Mentions Input
+# ---------------------------------------------------------------------------
 
 
 class MentionsInputNode(template.Node):
@@ -1313,6 +1381,11 @@ def do_mentions_input(parser: Any, token: Any) -> template.Node:
     return MentionsInputNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Expandable Text (#118)
+# ---------------------------------------------------------------------------
+
+
 class ExpandableTextNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -1370,6 +1443,11 @@ def do_expandable_text(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endexpandable_text",))
     parser.delete_first_token()
     return ExpandableTextNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Truncated List (#150)
+# ---------------------------------------------------------------------------
 
 
 class TruncatedListNode(template.Node):
@@ -1432,6 +1510,11 @@ def do_truncated_list(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return TruncatedListNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Inline Markdown Preview (#169)
+# ---------------------------------------------------------------------------
 
 
 class MarkdownTextareaNode(template.Node):
@@ -1497,6 +1580,11 @@ def do_markdown_textarea(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return MarkdownTextareaNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Skeleton Factory (#144)
+# ---------------------------------------------------------------------------
 
 
 class SkeletonForNode(template.Node):
@@ -1604,6 +1692,11 @@ def do_skeleton_for(parser: Any, token: Any) -> template.Node:
     return SkeletonForNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Content Loader / Suspense (#152)
+# ---------------------------------------------------------------------------
+
+
 class AwaitNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -1669,6 +1762,11 @@ def do_await(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endawait",))
     parser.delete_first_token()
     return AwaitNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Time Picker
+# ---------------------------------------------------------------------------
 
 
 class TimePickerNode(template.Node):
@@ -1775,11 +1873,3 @@ def do_time_picker(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return TimePickerNode(kwargs)
-
-
-for _emits_body_node in (
-    ExpandableTextNode,
-    FilterBarNode,
-    HoverCardNode,
-):
-    _emits_body_node.EMITS_BODY = True  # type: ignore[attr-defined]

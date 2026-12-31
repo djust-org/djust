@@ -30,7 +30,7 @@ from djust.mixins.sticky import _child_identity
 MOUNT_EVENT = "djust_lazy_mount"
 
 
-logger = logging.getLogger("djust._lazy_containers")
+logger = logging.getLogger(__name__)
 
 
 def _log_unregistered(html: str, registered: int) -> None:

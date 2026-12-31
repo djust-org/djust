@@ -494,7 +494,7 @@ def _drain_http_side_channels(
     The HTTP answer body is the same ``render`` frame the socket sends (#3658):
     ``type`` is ``render`` and ``effects`` holds the queued push events, flash,
     page metadata, layout and navigation in the canonical order
-    (``djust._render_frame.drain_effects``). ``navigation`` is the navigation the
+    (``djust._internal.render.render_frame.drain_effects``). ``navigation`` is the navigation the
     caller drained early (to tell a ``live_redirect`` apart); it keeps its place
     among the navigation effects. Then the ``defer()`` callbacks run, last, as
     on the socket, and what they queued joins the same answer (the HTTP turn has
@@ -613,7 +613,7 @@ def _initial_parameter_contracts(view: Any, view_path: str) -> Optional[str]:
     ``false`` marks discovery failure: the client installs an invalid scope and
     lookups fail closed instead of guessing a contract.
     """
-    from djust._parameter_metadata import parameter_contract_manifest
+    from djust._internal.transport.parameter_metadata import parameter_contract_manifest
     from ..security.json_script import escape_json_for_script  # the defining module (#3820)
 
     try:
@@ -634,7 +634,7 @@ def _http_parameter_contract_fields(view: Any, request: Any) -> Optional[Dict[st
     unchanged manifest (#4307); any other value gets the full manifest.
     None means discovery failed: the caller withholds the DOM update.
     """
-    from djust._parameter_metadata import parameter_contract_manifest
+    from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 
     try:
         manifest = parameter_contract_manifest(view)
@@ -941,7 +941,15 @@ class RequestMixin:
                     state[key] = normalize_django_value(value)
             return state
 
-        state_serializable = run_sync_step(self, "render", _context_and_state)
+        from ..islands import has_streaming_islands
+
+        streaming = bool(getattr(self, "streaming_render", False) or has_streaming_islands(self))
+        if streaming:
+            self.__dict__["_djust_streaming_get"] = True
+        try:
+            state_serializable = run_sync_step(self, "render", _context_and_state)
+        finally:
+            self.__dict__.pop("_djust_streaming_get", None)
         t_get_context = (time.perf_counter() - t0) * 1000
 
         t0_sc = time.perf_counter()
@@ -1133,7 +1141,7 @@ class RequestMixin:
         # streaming path flushes their thunks through the chunk emitter; here
         # nothing ran them, so a browser with neither WebSocket nor EventSource
         # got an empty <dj-lazy-slot>. See `_fill_lazy_slots`.
-        if not getattr(self, "streaming_render", False):
+        if not streaming:
             html = self._fill_lazy_slots(html)
 
         from djust._internal.state.lazy_containers import finalize_lazy_containers
@@ -1168,7 +1176,7 @@ class RequestMixin:
             save_child_states(self, request)
             self._cached_context = None
         response: HttpResponse
-        if getattr(self, "streaming_render", False):
+        if streaming:
             response = self._make_streaming_response(html)
         else:
             response = HttpResponse(html)
@@ -1182,7 +1190,7 @@ class RequestMixin:
 
         if not service_worker_cache_eligible(self):
             response[SW_CACHE_HEADER] = SW_CACHE_NO_STORE
-        if not getattr(self, "streaming_render", False):
+        if not streaming:
             # The page is rendered. An object of the context that holds the view
             # would keep both alive through the renderer (`_clear_live_handles`).
             from ..websocket import _clear_live_handles
@@ -1251,7 +1259,7 @@ class RequestMixin:
         placeholder and stashes an async thunk that builds a self-contained
         fill envelope: an inert ``<template id="djl-fill-X">`` holding the
         child's HTML, plus an activator that performs the replacement. The
-        envelope needs no transport, because ``50-lazy-fill.js`` fills from the
+        envelope needs no transport, because ``50-lazy-fill.ts`` fills from the
         template — and its `DOMContentLoaded` auto-scan already covers the
         activator running before the bundle defines ``lazyFill``.
 
@@ -1323,14 +1331,31 @@ class RequestMixin:
         :returns: ``StreamingHttpResponse`` with ``text/html`` content type.
         """
         shell_open, main, shell_close = self._split_for_streaming(full_html)
+        # On WSGI ``aget`` and its ChunkEmitter do not run, so the islands that
+        # stream (``@island(..., stream=True)``) follow the page from here.
+        fills: List[Any] = []
+        if not self._is_asgi_context(getattr(self, "request", None)):
+            from .._island_stream import take_fills
 
-        def _iter() -> Iterator[str]:
-            if shell_open:
-                yield shell_open
-            if main:
-                yield main
-            if shell_close:
-                yield shell_close
+            fills = take_fills(self)
+
+        def _iter() -> Iterator[Any]:
+            try:
+                if shell_open:
+                    yield shell_open
+                if main:
+                    yield main
+                if shell_close:
+                    yield shell_close
+                if fills:
+                    from .._island_stream import flush
+
+                    yield from flush(fills)
+            finally:
+                if not self._is_asgi_context(getattr(self, "request", None)):
+                    from ..websocket import _clear_live_handles
+
+                    _clear_live_handles(self)
 
         response = StreamingHttpResponse(_iter(), content_type="text/html; charset=utf-8")
         # Explicitly DO NOT set Content-Length — chunked transfer. Middleware
@@ -1446,8 +1471,10 @@ class RequestMixin:
 
         # If streaming wasn't requested, deliver the plain HttpResponse
         # untouched. (aget should only be reached when streaming_render
-        # is True, but be defensive.)
-        if not getattr(self, "streaming_render", False):
+        # or streaming @islands are enabled, but be defensive.)
+        from ..islands import has_streaming_islands
+
+        if not (getattr(self, "streaming_render", False) or has_streaming_islands(self)):
             return sync_response
 
         # Pull the rendered HTML out of the response. For an HttpResponse
@@ -1548,6 +1575,9 @@ class RequestMixin:
                 # reference that PR-B would mistake for the current
                 # render.
                 self._chunk_emitter = None
+                from ..websocket import _clear_live_handles
+
+                _clear_live_handles(self)
 
         response = StreamingHttpResponse(
             _streaming_iter(),
@@ -1761,7 +1791,7 @@ class RequestMixin:
         from ..turns import app_chain_configured
 
         chained = app_chain_configured()
-        if not chained and not tracing.enabled():
+        if not chained and not tracing.enabled() and not tracing.debug_panel_tracing():
             return self._post_turn_body(request, *args, **kwargs)
         from djust._internal.state.lazy_containers import MOUNT_EVENT
         from djust._internal.transport.turn_ports import run_http_turn
@@ -2244,6 +2274,7 @@ class RequestMixin:
                                 "expected_params": validation["expected"],
                                 "provided_params": validation["provided"],
                                 "missing_params": validation.get("missing", []),
+                                "field_errors": validation.get("field_errors", {}),
                                 "type_errors": validation["type_errors"],
                             },
                         },
@@ -2435,6 +2466,7 @@ class RequestMixin:
             # like {% if user.is_authenticated %} evaluate to false and the HTTP
             # fallback returns logged-out HTML. Fixes #705.
             # Unified via _processor_context context manager (#717).
+            was_forced_html = getattr(self, "_force_full_html", False) is True
             with self._processor_context(request):
                 from djust._internal.render.child_rendering import render_view_with_diff
 
@@ -2488,16 +2520,44 @@ class RequestMixin:
             # Inject debug info for the debug panel (HTTP-only mode)
             from ..config import debug_panel_enabled
 
-            def _inject_debug(resp_data: Dict[str, Any]) -> None:
+            def _inject_debug(
+                resp_data: Dict[str, Any],
+                *,
+                fallback_reason: Optional[str] = None,
+                patch_bytes: Optional[int] = None,
+            ) -> None:
                 if debug_panel_enabled():
                     try:
+                        from django.core.serializers.json import DjangoJSONEncoder
+
+                        from ..observability.tracing import (
+                            build_debug_turn_timing,
+                            stamp_send_timing,
+                        )
+
                         debug_info = self.get_debug_update()
                         debug_info["_eventName"] = event_name
                         debug_info["performance"] = {
                             "handler_ms": round(t_handler_ms, 2),
                             "render_ms": round(t_render_ms, 2),
                         }
+                        if "patches" in resp_data:
+                            debug_info["patches"] = resp_data["patches"]
+                        debug_info["turn_timing"] = build_debug_turn_timing(
+                            self,
+                            resp_data,
+                            event_name=event_name,
+                            transport="http",
+                            fallback_reason=fallback_reason,
+                            patch_bytes=patch_bytes,
+                            state_sizes=debug_info.get("state_sizes"),
+                            handler_ms_fallback=t_handler_ms,
+                            render_ms_fallback=t_render_ms,
+                        )
                         resp_data["_debug"] = debug_info
+                        t_send0 = time.perf_counter()
+                        json_module.dumps(resp_data, cls=DjangoJSONEncoder)
+                        stamp_send_timing(resp_data, (time.perf_counter() - t_send0) * 1000.0)
                     except Exception:
                         logger.debug("Failed to inject debug info", exc_info=True)
 
@@ -2525,7 +2585,11 @@ class RequestMixin:
                     if cache_request_id:
                         response_data["cache_request_id"] = cache_request_id
                     _inject_side_channels(response_data)
-                    _inject_debug(response_data)
+                    _inject_debug(
+                        response_data,
+                        fallback_reason=None,
+                        patch_bytes=0 if patch_count == 0 else len(patches_json.encode("utf-8")),
+                    )
                     return JsonResponse(response_data)
                 if (
                     baseline_matched
@@ -2542,7 +2606,7 @@ class RequestMixin:
                     if cache_request_id:
                         response_data["cache_request_id"] = cache_request_id
                     _inject_side_channels(response_data)
-                    _inject_debug(response_data)
+                    _inject_debug(response_data, fallback_reason=None)
                     return JsonResponse(response_data)
                 else:
                     # More patches than a whole page is worth: the whole page,
@@ -2561,12 +2625,30 @@ class RequestMixin:
                         # its size, so the client does not count it as a
                         # digest miss (#4229).
                         response_data["whole_page"] = "size"
+                        fb_reason = "size"
+                    elif baseline_matched:
+                        fb_reason = "opaque_patch"
+                    elif not answer_patches:
+                        fb_reason = "patches_disabled"
+                    else:
+                        fb_reason = "digest_miss"
                     if cache_request_id:
                         response_data["cache_request_id"] = cache_request_id
                     _inject_side_channels(response_data)
-                    _inject_debug(response_data)
+                    _inject_debug(response_data, fallback_reason=fb_reason, patch_bytes=0)
                     return JsonResponse(response_data)
             else:
+                from djust._internal.render.static_render import is_static_render
+
+                fb_reason = (
+                    "force_full_html"
+                    if was_forced_html
+                    else (
+                        "first_render"
+                        if version <= 1
+                        else ("static_render" if is_static_render(self) else "no_patches")
+                    )
+                )
                 response_data = {
                     "html": html,
                     "version": version,
@@ -2576,7 +2658,7 @@ class RequestMixin:
                 if cache_request_id:
                     response_data["cache_request_id"] = cache_request_id
                 _inject_side_channels(response_data)
-                _inject_debug(response_data)
+                _inject_debug(response_data, fallback_reason=fb_reason, patch_bytes=0)
                 return JsonResponse(response_data)
 
         except Exception as e:

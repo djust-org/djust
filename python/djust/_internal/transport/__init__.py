@@ -1,1 +1,1 @@
-"""Internal WebSocket, SSE, turn orchestration, and parameter-contract modules."""
+"""Private parts of djust, by subject. Nothing here is public API."""

@@ -73,7 +73,7 @@ def test_every_settled_type_is_one_the_long_way_returns_unchanged(monkeypatch):
         form["pin"],
     ]
     assert {type(value) for value in samples} == S._WALK_SETTLED
-    monkeypatch.setattr(S, "_WALK_SETTLED", frozenset())
+    monkeypatch.setattr("djust._internal.state.sidecar._WALK_SETTLED", frozenset())
     for value in samples:
         assert S._protect_sidecar_walk(value) is value, type(value)
 

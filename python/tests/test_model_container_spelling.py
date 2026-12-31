@@ -717,6 +717,8 @@ class TestAModelWithAMarkupSafeTextIsAModelToo:
         """Gate-off: with the overlay handles' plain text undone, the markup prints raw."""
         from djust import serialization
 
+        for module in ("djust._internal.state.sidecar", "djust.serialization"):
+            monkeypatch.setattr(f"{module}._overlay_plain_text_handles", lambda value, memo: value)
         monkeypatch.setattr(serialization, "_overlay_plain_text_handles", lambda value, memo: value)
         with pytest.raises(AssertionError, match="<b>s1</b>"):
             _assert_overlay_text_escaped(safe_world, "list", True)

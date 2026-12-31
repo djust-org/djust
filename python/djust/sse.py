@@ -16,7 +16,7 @@ What an SSE session gets from the server, as a WebSocket does: ``tick_every`` /
 ``handle_tick()``, ``await self.server_push(handler, payload)`` from the view's own
 code (#3809), and ``push_to_view()`` groups, ``scope=`` push scopes and ``db_notify``
 (#3885): each SSE view takes a channel on the channel layer and joins the same
-groups (``djust._sse_channels``), so a push from another process reaches it with a
+groups (``djust._internal.transport.sse_channels``), so a push from another process reaches it with a
 shared layer.
 
 Usage: Add SSE URL patterns to your Django URL configuration::
@@ -53,6 +53,7 @@ import inspect
 import json
 import logging
 import threading
+import time
 import uuid
 from typing import Any, AsyncIterator, Dict, Optional, cast
 
@@ -696,7 +697,7 @@ class SSESession:
         return {}
 
     async def sleep_idle_views(self) -> None:
-        """Pack the pages nothing has rendered for a while (:mod:`djust._idle_sleep`)."""
+        """Pack the pages nothing has rendered for a while (:mod:`djust._internal.transport.idle_sleep`)."""
         from djust._internal.transport.idle_sleep import sleep_if_idle
 
         await sleep_if_idle(self.view_instance, self._render_lock)
@@ -1003,6 +1004,17 @@ class SSESession:
         from .observability.tracing import phase
 
         with phase("send"):
+            if (
+                isinstance(msg, dict)
+                and "_debug" in msg
+                and isinstance(msg["_debug"], dict)
+                and "turn_timing" in msg["_debug"]
+            ):
+                from .observability.tracing import stamp_send_timing
+
+                t_send0 = time.perf_counter()
+                json.dumps(msg, cls=DjangoJSONEncoder)
+                stamp_send_timing(msg, (time.perf_counter() - t_send0) * 1000.0)
             self._put(msg)
 
     def _put(self, msg: Optional[Dict[str, Any]]) -> None:
@@ -1377,7 +1389,7 @@ def _client_ip_from_request(request: HttpRequest) -> Optional[str]:
 
     Defaults to ``REMOTE_ADDR``; ``X-Forwarded-For`` is honored only when
     ``DJUST_TRUSTED_PROXY_COUNT`` is set (peeled from the right). Shared with
-    the WS path via :func:`djust._client_ip.resolve_client_ip` so the two
+    the WS path via :func:`djust._internal.transport.client_ip.resolve_client_ip` so the two
     transports can't drift (finding #5).
     """
     from djust._internal.transport.client_ip import resolve_client_ip
@@ -1645,7 +1657,8 @@ class DjustSSEStreamView(View):
             mount_params = {
                 k: v
                 for k, v in _http_url_params(request).items()
-                if k not in {"view", "_djust_url", "_djust_track_static", "_djust_tab"}
+                if k
+                not in {"view", "_djust_url", "_djust_track_static", "_djust_tab", "_djust_islands"}
             }
             # #2966: dj-track-static over SSE. The stream GET is the mount (a later
             # POSTed mount frame is a no-op), and an EventSource auto-reconnect
@@ -1693,6 +1706,8 @@ class DjustSSEStreamView(View):
                             # The page's tab id (#4106), on the stream URL as
                             # the page URL is: the stream GET is the mount.
                             "tab": request.GET.get("_djust_tab"),
+                            # #4525: the islands the page was sent after itself.
+                            "islands": request.GET.get("_djust_islands"),
                         }
                     )
                 except Exception as exc:

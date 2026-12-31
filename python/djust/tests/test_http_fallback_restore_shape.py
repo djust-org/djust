@@ -8,12 +8,12 @@ writes over a callable or property the class defines, and says so.
 
 2.0 removed the HTTP page-POST fallback's session restore (and with it the
 private-attribute rebuild this module also covered); the helper still serves
-the legacy lazy child (``_lazy_containers.py``).
+the legacy lazy child (``_internal/state/lazy_containers.py``).
 """
 
 
 def test_restore_helper_skips_methods_and_properties_keeps_data():
-    from djust._state_restore import restore_public_state
+    from djust._internal.state.state_restore import restore_public_state
 
     class Plain:
         label = "default"

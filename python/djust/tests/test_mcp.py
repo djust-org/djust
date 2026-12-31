@@ -358,13 +358,13 @@ def test_no_documentation_teaches_the_retired_kwargs_rule():
 
 def test_guidance_says_what_submit_actually_sends():
     # #3138 review: dj-submit sends the form fields, never `field` or `_target`
-    # (09-event-binding.js; _template_bindings DIRECTIVES "dj-submit").
+    # (09-event-binding.ts; _template_bindings DIRECTIVES "dj-submit").
     # Guidance telling an AI to declare `field` on a submit handler gets every
     # submit rejected for a missing required parameter.
     import json
     import pathlib
 
-    from djust._template_bindings import DIRECTIVES
+    from djust._internal.render.template_bindings import DIRECTIVES
     from djust.schema import BEST_PRACTICES
 
     submit = DIRECTIVES["dj-submit"]

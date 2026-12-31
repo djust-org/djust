@@ -32,7 +32,7 @@ def _render_step(method: Callable[..., Any]) -> Callable[..., Any]:
     ``"render"`` step (#4276): the Rust render walks the sidecar's models (a
     relation the template reads is a query), which ran outside the wrapper.
 
-    Applied UNDER :func:`~djust._held_rows.recorded_render`: that decorator must
+    Applied UNDER :func:`~djust._internal.state.held_rows.recorded_render`: that decorator must
     stay outermost, or its ``reading(view)`` would make it take its nested branch
     and skip ``render_completed()`` (#4112). The ``_sync_state_to_rust`` and
     ``get_context_data()`` steps inside nest and enter the wrapper no second time.

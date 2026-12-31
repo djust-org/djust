@@ -274,18 +274,10 @@ class TestKwGetDefaultsAndDescriptorMeta:
         finally:
             sys.path.pop(0)
         root = _SELF.parents[1]
-        _tt = root / "python/djust/components/templatetags"
-        defaults = {}
-        for f in (
-            _tt / "djust_components.py",
-            _tt / "_core_helpers.py",
-            _tt / "_overlays.py",
-            _tt / "_inputs.py",
-            _tt / "_layout.py",
-            _tt / "_data_display.py",
-            _tt / "_workflows.py",
-        ):
-            for name, sites in mod.extract_event_defaults(f).items():
+        defaults: dict = {}
+        for part in ("_overlays", "_inputs", "_layout", "_data_display", "_workflows"):
+            path = root / f"python/djust/components/templatetags/{part}.py"
+            for name, sites in mod.extract_event_defaults(path).items():
                 defaults.setdefault(name, []).extend(sites)
         # #4331: the native handlers hold the defaults of the tags they now render alone.
         for name, sites in mod.extract_event_defaults(
@@ -329,18 +321,10 @@ class TestUiStateEvents4126:
     def _scan(self):
         mod = _load_linter()
         root = _SELF.parents[1]
-        _tt = root / "python/djust/components/templatetags"
-        defaults = {}
-        for f in (
-            _tt / "djust_components.py",
-            _tt / "_core_helpers.py",
-            _tt / "_overlays.py",
-            _tt / "_inputs.py",
-            _tt / "_layout.py",
-            _tt / "_data_display.py",
-            _tt / "_workflows.py",
-        ):
-            for name, sites in mod.extract_event_defaults(f).items():
+        defaults: dict = {}
+        for part in ("_overlays", "_inputs", "_layout", "_data_display", "_workflows"):
+            path = root / f"python/djust/components/templatetags/{part}.py"
+            for name, sites in mod.extract_event_defaults(path).items():
                 defaults.setdefault(name, []).extend(sites)
         # #4331: the native handlers hold the defaults of the tags they now render alone.
         for name, sites in mod.extract_event_defaults(

@@ -79,7 +79,7 @@ def _get(view_class):
 
 @pytest.fixture
 def fresh_reports():
-    from djust import _exposure_unsupplied
+    from djust._internal.exposure import unsupplied as _exposure_unsupplied
 
     saved = dict(_exposure_unsupplied._REPORTED)
     _exposure_unsupplied._REPORTED.clear()
@@ -162,7 +162,7 @@ def test_with_debug_off_the_count_check_does_not_run(caplog, fresh_reports, monk
     def inspected(*args, **kwargs):
         raise AssertionError("the count check ran with DEBUG off")
 
-    monkeypatch.setattr("djust._exposure_unsupplied.unsupplied_count_names", inspected)
+    monkeypatch.setattr("djust._internal.exposure.unsupplied.unsupplied_count_names", inspected)
     with caplog.at_level(logging.DEBUG, logger=LOGGER):
         _get(DeclaredList)
     assert [r for r in caplog.records if r.name == LOGGER] == []
@@ -174,14 +174,14 @@ def test_a_failing_count_check_does_not_break_the_render(caplog, fresh_reports, 
     def broken(*args, **kwargs):
         raise RuntimeError("COUNT_SECRET_SENTINEL")
 
-    monkeypatch.setattr("djust._exposure_unsupplied.unsupplied_count_names", broken)
+    monkeypatch.setattr("djust._internal.exposure.unsupplied.unsupplied_count_names", broken)
     with caplog.at_level(logging.DEBUG, logger=LOGGER):
         assert "count=<" in _get(DeclaredList)
     assert "SENTINEL" not in caplog.text
 
 
 def test_the_stem_type_test_does_not_evaluate_a_queryset(db, django_assert_num_queries):
-    from djust._exposure_unsupplied import unsupplied_count_names
+    from djust._internal.exposure.unsupplied import unsupplied_count_names
 
     view = SuppliedQuerySet()
     view.request = make_request()

@@ -213,7 +213,7 @@ def test_no_module_imports_the_db_session_store_directly():
 def test_database_backend_import_is_only_used_in_capability_allowlist():
     import ast
     import inspect
-    from djust import _exposure_sessions
+    from djust._internal.exposure import sessions as _exposure_sessions
 
     tree = ast.parse(inspect.getsource(_exposure_sessions))
     references = [
@@ -243,7 +243,7 @@ def test_explicit_persistence_uses_request_backend_without_database_access():
     from django.test import RequestFactory
     from djust import LiveView
     from djust.decorators import state
-    from djust._exposure_sessions import load_server_state, save_server_state
+    from djust._internal.exposure.sessions import load_server_state, save_server_state
 
     class View(LiveView):
         exposure_policy = "explicit"

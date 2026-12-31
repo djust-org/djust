@@ -1,205 +1,223 @@
-"""Transport-agnostic runtime for djust LiveView.
+"""
+Transport-agnostic runtime for djust LiveView.
 
-Core mount/event/url-change orchestration lives here; deferred-save execution,
-transport adapters, component-scope helpers, child routing, and async/SSE
-server turns are decomposed into ``djust._internal.transport`` (#4530).
+This module factors view-lifecycle dispatch (``dispatch_mount``,
+``dispatch_event``, ``dispatch_url_change``) out of the WebSocket consumer
+and SSE views so both transports share one code path. See
+ADR-016 and issue #1237.
+
+Architecture
+------------
+
+The runtime owns the mounted ``view_instance`` and orchestrates the call
+sequence (auth check -> mount -> handle_params -> render) without knowing
+or caring how outbound frames reach the client. All output flows through
+``self.transport.send(...)``.
+
+Two transport adapters live alongside the runtime:
+
+- :class:`WSConsumerTransport` wraps a ``LiveViewConsumer`` so the runtime
+  can drive WebSocket frames.
+- :class:`SSESessionTransport` wraps an ``SSESession`` so the runtime can
+  push frames into the SSE event queue.
+
+Both adapters expose the same minimal :class:`Transport` Protocol, which
+also matches the interface ``websocket_utils._validate_event_security``
+already expects (``send_error``, ``close``, ``_client_ip``).
+
+Phasing
+-------
+
+In this PR (v0.9.2-1) only WebSocket's ``handle_url_change`` migrates to
+the runtime. ``handle_event``/``_mount_page`` remain on the existing
+WS-specific paths until follow-up PRs migrate them. SSE uses the runtime
+for all three verbs (mount / event / url_change).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from djust._internal._facade import install_facade as _install_facade
-from djust._internal.transport import (
-    adapters as _mod_adapters,
-    component_scope as _mod_component_scope,
-    runtime_async as _mod_runtime_async,
-    runtime_children as _mod_runtime_children,
-    save_executor as _mod_save_executor,
-)
-from djust._internal.transport.save_executor import (  # noqa: F401
+import asyncio
+import collections
+import contextlib
+import inspect
+import time
+from types import MappingProxyType
+from typing import (
+    TYPE_CHECKING,
     Any,
     AsyncIterator,
-    Awaitable,
     Callable,
-    ConnectionRateLimiter,
-    ContextManager,
     Dict,
-    EVENT_STATE_SAVE_TIMEOUT_S,
-    ExplicitSaveDeferred,
-    LateSaveDropped,
     List,
-    MappingProxyType,
     Optional,
-    PROTOCOL_VERSION,
-    Protocol,
-    RuntimeTurnPort,
-    SHUTDOWN_FLUSH_DEADLINE_S,
-    ThreadPoolExecutor,
     Tuple,
-    Turn,
     Union,
-    _DOCUMENT_HEAD_RE,
-    _DOCUMENT_TITLE_RE,
-    _EXPLICIT_MAX_DEFERRALS,
-    _EXPLICIT_SAVE_DEFERRED_MESSAGE,
-    _FLUSH_REQUEST_LOCK_WAIT_S,
-    _LIVE_FLUSHES,
-    _REFUSALS_BEFORE_FORGET,
-    _SAVE_NEVER_STARTED,
-    _SAVE_POOL_SIZE,
-    _SAVE_START_TIMEOUT_S,
-    _STATE_FLUSH_LOCK_WAIT_S,
-    _STATE_FLUSH_RETRY_S,
-    _SaveExecutor,
-    _TurnLockBusy,
-    _UNSAVED_NOTICE_MESSAGE,
-    _UNSAVED_RUNTIMES,
-    _WorkReleased,
-    _abandon_failed_turn,
-    _await_save,
-    _call_handler,
-    _close_old_connections_quietly,
-    _detach_from_finished_request,
-    _diagnostics_policy_allows,
-    _discard_turn_effects,
-    _drop_processor_replay,
-    _groups_of_other_views,
-    _head_title_inner,
-    _in_request_scoped_executor,
-    _is_refusal,
-    _leave_request_executors,
-    _load_and_name_flush_group,
-    _log_unobserved_save_failure,
-    _mints_no_client_snapshot,
-    _mount_tenant_scope,
-    _per_turn,
-    _queued_title,
-    _request_save_executor,
-    _run_explicit_save,
-    _run_with_connection_hygiene,
-    _runtime_diagnostic_scope,
-    _safe_error,
-    _save_executor,
-    _save_executor_lock,
-    _save_running_for,
-    _save_session_writes,
-    _save_session_writes_unless,
-    _save_started_at,
-    _session_row_gone,
-    _shared_render,
-    _spawn_save,
-    _state_jitter,
-    _store_session_writes_sync,
-    _tenant_context,
-    _title_value,
-    _turn_session,
-    _unless_released,
-    _unmount_on_failure,
-    _validate_event_security,
-    _view_document_source,
-    apply_restored_state,
-    asyncio,
-    attribute_names,
-    call_async_result,
-    call_hook,
-    collections,
-    contextlib,
-    contextvars,
-    current_turn,
-    document_title,
-    event_error_ref,
-    explicit_state_save_timeout,
-    fast_json_loads,
-    flush_unsaved_states,
-    get_handler_coerce_setting,
-    handle_exception,
-    hashlib,
-    inspect,
-    join_listen_channels,
-    join_view_push_group,
-    leave_consumer_view_groups,
-    logger,
-    logging,
-    maybe_start_tick_task,
-    navigation_title,
-    navigation_title_variables,
-    os,
-    re,
-    rows_written,
-    run_handle_params,
-    run_turn,
-    runtime_checkable,
-    sanitize_for_log,
-    snapshot_delivers_nothing,
-    store_turn_session_writes,
-    sync_reports_render_needed,
-    sync_to_async,
-    sys,
-    take_consumer_view_groups,
-    template_source,
-    threading,
-    time,
-    unquote,
-    urlsplit,
-    validate_handler_params,
-    validated_call_arguments,
-    view_groups_of,
-    weakref,
-    wraps,
-    writes_by,
 )
-from djust._internal.transport.component_scope import (  # noqa: F401
-    _BACKLOG_POLL_S,
-    _CHILDLESS_TAG_LIBRARIES,
-    _COMPONENT_SLOT_PREFIX,
-    _DJUST_LIBRARY_MODULES,
-    _LIBRARY_RENDERED_TEMPLATES,
-    _LIBRARY_UNSCANNED_TAGS,
-    _LOAD_TAG_RE,
-    _SHELL_SCAN_MAX_TEMPLATES,
-    _TEMPLATE_REF_RE,
-    _TEMPLATE_TOKEN_RE,
-    _UNRESOLVED_TEMPLATE_RE,
-    _class_decorator_metadata,
-    _context_changed_besides,
-    _derive_missing_principal,
-    _explicit_descendant,
-    _library_is_childless,
-    _library_rendered_templates,
-    _owned_descendants,
-    _page_shell_may_register_children,
-    _project_childless_libraries,
-    _public_decorator_metadata,
-    _reconstruct_explicit_page_shell,
-    _release_failed_view,
-    _scoped_component_for,
-    _source_childless_loads,
-    _source_may_register_children,
-    _still_owned,
-    _take_form_reset,
-    _template_file_source,
-    _template_is_component_opaque,
-    _templates_may_register_children,
-    _unloaded_tags_may_mount_children,
-    _view_is_component_opaque,
-)
-from djust._internal.transport.adapters import (  # noqa: F401
-    SSESessionTransport,
-    Transport,
-    WSConsumerTransport,
-    _joins_presence_group,
-)
-from djust._internal.transport.runtime_async import _RuntimeAsyncMixin
-from djust._internal.transport.runtime_children import _RuntimeChildrenMixin
+
+from urllib.parse import unquote, urlsplit
+
+from asgiref.sync import sync_to_async
+
+from djust._internal.state import per_turn as _per_turn
+from djust._internal.transport.protocol import PROTOCOL_VERSION
+from djust._internal.transport.params_form import run_handle_params
+from djust._internal.transport.view_hooks import call_hook
+from djust._internal.transport.handler_cache import cached
+from djust._internal.state.held_rows import rows_written, writes_by
 
 if TYPE_CHECKING:
     from djust._internal.transport.async_batch import AsyncBatch
 
+from djust._internal.state.late_save import LateSaveDropped
+from djust._internal.transport.turn_ports import RuntimeTurnPort
+from .rate_limit import ConnectionRateLimiter
+from .security import handle_exception, sanitize_for_log
+from .security.error_handling import event_error_ref
+from .serialization import fast_json_loads
+from .turns import Turn, current_turn, run_turn
+from .validation import (
+    avalidate_handler_params,
+    validated_call_arguments,
+)
+from .websocket_utils import (
+    _call_handler,
+    _safe_error,
+    _validate_event_security,
+    get_handler_coerce_setting,
+)
+from djust._internal.transport.save_executor import (  # noqa: F401
+    EVENT_STATE_SAVE_TIMEOUT_S,
+    logger,
+    explicit_state_save_timeout,
+    _EXPLICIT_SAVE_DEFERRED_MESSAGE,
+    ExplicitSaveDeferred,
+    _await_save,
+    _log_unobserved_save_failure,
+    _detach_from_finished_request,
+    _in_request_scoped_executor,
+    _leave_request_executors,
+    _SAVE_POOL_SIZE,
+    _save_executor,
+    _save_executor_lock,
+    _close_old_connections_quietly,
+    _run_with_connection_hygiene,
+    _SaveExecutor,
+    _request_save_executor,
+    _spawn_save,
+    _SAVE_START_TIMEOUT_S,
+    _save_started_at,
+    _save_running_for,
+    _UNSAVED_NOTICE_MESSAGE,
+    _REFUSALS_BEFORE_FORGET,
+    _STATE_FLUSH_LOCK_WAIT_S,
+    _STATE_FLUSH_RETRY_S,
+    _LIVE_FLUSHES,
+    _FLUSH_REQUEST_LOCK_WAIT_S,
+    _UNSAVED_RUNTIMES,
+    SHUTDOWN_FLUSH_DEADLINE_S,
+    flush_unsaved_states,
+    _load_and_name_flush_group,
+    _save_session_writes,
+    _save_session_writes_unless,
+    _WorkReleased,
+    _unless_released,
+    _turn_session,
+    _store_session_writes_sync,
+    _session_row_gone,
+    store_turn_session_writes,
+    _is_refusal,
+    _state_jitter,
+    _EXPLICIT_MAX_DEFERRALS,
+    _drop_processor_replay,
+    _mints_no_client_snapshot,
+    _run_explicit_save,
+    _SAVE_NEVER_STARTED,
+    _discard_turn_effects,
+    _abandon_failed_turn,
+    apply_restored_state,
+    _diagnostics_policy_allows,
+    _mount_tenant_scope,
+    _unmount_on_failure,
+    _TurnLockBusy,
+    _runtime_diagnostic_scope,
+    _tenant_context,
+    take_consumer_view_groups,
+    view_groups_of,
+    _groups_of_other_views,
+    leave_consumer_view_groups,
+    join_view_push_group,
+    join_listen_channels,
+    maybe_start_tick_task,
+    _DOCUMENT_HEAD_RE,
+    _DOCUMENT_TITLE_RE,
+    _head_title_inner,
+    document_title,
+    _view_document_source,
+    template_source,
+    _queued_title,
+    navigation_title_variables,
+    _title_value,
+    navigation_title,
+)
+from djust._internal.transport.adapters import (  # noqa: F401
+    Transport,
+    _joins_presence_group,
+    WSConsumerTransport,
+    SSESessionTransport,
+)
+from djust._internal.transport.component_scope import (  # noqa: F401
+    _COMPONENT_SLOT_PREFIX,
+    _TEMPLATE_TOKEN_RE,
+    _UNRESOLVED_TEMPLATE_RE,
+    _release_failed_view,
+    _scoped_component_for,
+    _template_is_component_opaque,
+    _context_changed_besides,
+    _view_is_component_opaque,
+    _reconstruct_explicit_page_shell,
+    _CHILDLESS_TAG_LIBRARIES,
+    _LIBRARY_RENDERED_TEMPLATES,
+    _DJUST_LIBRARY_MODULES,
+    _LIBRARY_UNSCANNED_TAGS,
+    _LOAD_TAG_RE,
+    _TEMPLATE_REF_RE,
+    _SHELL_SCAN_MAX_TEMPLATES,
+    _project_childless_libraries,
+    _page_shell_may_register_children,
+    _unloaded_tags_may_mount_children,
+    _templates_may_register_children,
+    _library_rendered_templates,
+    _template_file_source,
+    _source_childless_loads,
+    _source_may_register_children,
+    _library_is_childless,
+    _explicit_descendant,
+    _owned_descendants,
+    _still_owned,
+    _public_decorator_metadata,
+    _class_decorator_metadata,
+    _BACKLOG_POLL_S,
+    _derive_missing_principal,
+    _take_form_reset,
+)
+from djust._internal.transport.runtime_children import (  # noqa: F401
+    _RuntimeChildrenMixin,
+)
+from djust._internal.transport.runtime_async import (  # noqa: F401
+    _RuntimeAsyncMixin,
+)
+from concurrent.futures import ThreadPoolExecutor  # noqa: F401
+
+
+# The tenant *bind* step (set_current_tenant) for the mount path is now
+# single-sourced in djust.auth.core._bind_current_tenant, invoked by the shared
+# run_pre_mount_auth sequence; the runtime no longer carries its own copy. The
+# per-event / url-change re-bind still uses the _tenant_context manager above.
+
 
 def _lifecycle_step(view: Any, fn: Callable[..., Any]) -> Callable[..., Any]:
     """``fn`` (a view's snapshot hook) as a ``"lifecycle"`` step for ``sync_to_async`` (#3637)."""
-    from djust.sync_turn import sync_step
+    from .sync_turn import sync_step
 
     return sync_step(view, "lifecycle", fn)
 
@@ -561,6 +579,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
         view_instance._websocket_query_string = ""
 
         # Optional client timezone (validate IANA string).
+        view_instance.__dict__["_island_fills"] = data.get("islands")
         view_instance.client_timezone = None
         if client_timezone:
             try:
@@ -1188,7 +1207,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
                 logger.warning("dj-track-static check failed; no stale assets reported")
 
         # handler_config (#2656) — @debounce / @throttle metadata for the
-        # client-side rate-limit gate in src/05-handler-rate-limit.js. On the
+        # client-side rate-limit gate in src/05-handler-rate-limit.ts. On the
         # mount frame deliberately: it is
         # CSP-strict (no inline <script>) and survives the #1610 mount morph,
         # unlike the `window.handlerMetadata` script tag, which the client
@@ -1199,7 +1218,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
 
         # ADR-036: public input contracts retain their dispatch owner rather
         # than being merged into the global handler-name rate-limit map.
-        from djust._parameter_metadata import parameter_contract_manifest
+        from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 
         parameter_contracts = parameter_contract_manifest(view_instance)
         self._parameter_contracts_active = parameter_contracts is not None
@@ -1516,7 +1535,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
 
         # Parameter validation
         coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
+        validation = await avalidate_handler_params(
             handler, params, event_name, coerce=coerce, positional_args=positional_args
         )
         if not validation["valid"]:
@@ -1530,6 +1549,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
                     "expected_params": validation["expected"],
                     "provided_params": validation["provided"],
                     "missing_params": validation.get("missing", []),
+                    "field_errors": validation.get("field_errors", {}),
                     "type_errors": validation["type_errors"],
                 },
             )
@@ -1539,8 +1559,6 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
         call_args, call_kwargs = validated_call_arguments(validation)
 
         # A repeated ``@cache`` call puts the kept result back instead (#4501).
-        from ._handler_cache import cached
-
         handler = cached(view, handler, call_args, call_kwargs)
 
         # Snapshot pre-handler assigns for change detection.
@@ -1809,25 +1827,9 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
         )
 
     # ------------------------------------------------------------------ #
-    # dj_activity deferred-event drain (ADR-022 Iter 2 Phase 2.3a, #1903)
-    #
-    # The transport-agnostic flush + lock-free re-dispatcher that the runtime
-    # uses to drain queued events when a panel flips visible. The ActivityMixin
-    # flush method (mixins/activity.py:212) is consumer-blind: it takes any
-    # object exposing ``_dispatch_single_event(target_view, event_name, params)``
-    # and awaits it once per queued event. WS passes the consumer; the runtime
-    # passes ITSELF (option (a) — no change to the view-method semantics). The
-    # re-dispatcher runs INSIDE ``event_context`` (the flush is invoked from
-    # ``_dispatch_event_render``, which is wrapped in ``transport.event_context``),
-    # which on WS already holds the borrowed consumer ``_render_lock`` — so, like
-    # the WS ``_dispatch_single_event`` (websocket.py:1467), this method MUST NOT
-    # re-acquire any lock and MUST NOT re-enter ``event_context`` (that would
-    # deadlock on the non-reentrant ``asyncio.Lock``). On SSE ``event_context`` is
-    # a no-op, so there is no lock either way. Each queued event is re-VALIDATED
-    # through the full auth stack here (a denied queued event never dispatches).
+    # URL-change dispatch (shared between WS and SSE in this PR)
     # ------------------------------------------------------------------ #
 
-    @_runtime_diagnostic_scope
     async def dispatch_url_change(self, data: Dict[str, Any]) -> None:
         """Handle a URL change frame (popstate or dj-patch click): a ``params`` turn.
 
@@ -2402,7 +2404,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
         ``_public_decorator_metadata`` scan the caller already ran (#4299);
         without it the view is scanned here. Ships on the mount frame as
         ``handler_config`` and is consumed by ``setHandlerConfig`` in
-        ``static/djust/src/05-handler-rate-limit.js`` (#2656).
+        ``static/djust/src/05-handler-rate-limit.ts`` (#2656).
         """
         try:
             if metadata is None:
@@ -2867,7 +2869,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
 
         The state the page is shown is then one turn serial past the store's
         (#4164 item 1), and the connection joins its tab's flush group, so a
-        reconnect elsewhere can ask it to save (:mod:`djust._state_flush_request`).
+        reconnect elsewhere can ask it to save (:mod:`djust._internal.state.state_flush_request`).
         """
         from djust._internal.state.automatic_state import note_unsaved_change
 
@@ -3681,12 +3683,16 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
         if not await self._persist_explicit_children_after_event(view):
             return
 
-        def _send_event_frame(frame: Dict[str, Any]) -> Dict[str, Any]:
+        def _send_event_frame(
+            frame: Dict[str, Any],
+            *,
+            fallback_reason: Optional[str] = None,
+            patch_bytes: Optional[int] = None,
+        ) -> Dict[str, Any]:
             """Stamp the render duration + invoke the DEBUG ``on_event_frame`` fold
             (#1908) in-place, then return the frame for ``transport.send``. The
-            internal ``_timing_render_ms`` marker is ALWAYS popped before the frame
-            leaves this helper (the WS hook consumes it; SSE / partial test transports
-            have a no-op or no hook), so it can never leak onto the wire."""
+            internal ``_timing_*`` markers are ALWAYS popped before the frame
+            leaves this helper, so they can never leak onto the wire."""
             if snapshot_fields is not None:
                 frame.update(snapshot_fields)
             if async_batch is not None:
@@ -3698,6 +3704,8 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
                 event_ref=event_ref,
                 render_ms=_render_ms,
                 scope="component" if scoped is not None else None,
+                fallback_reason=fallback_reason,
+                patch_bytes=patch_bytes,
             )
 
         should_reset_form = getattr(view, "_should_reset_form", False)
@@ -3769,7 +3777,12 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
                     msg["async_pending"] = True
                 if event_ref is not None:
                     msg["ref"] = event_ref
-                await self._send_render_frame(_send_event_frame(msg))
+                _pbytes = (
+                    0
+                    if not patch_list
+                    else (len(patches.encode("utf-8")) if isinstance(patches, str) else None)
+                )
+                await self._send_render_frame(_send_event_frame(msg, patch_bytes=_pbytes))
             else:
                 # Compression fallback — send full HTML.
                 html_stripped = view._strip_comments_and_whitespace(html)
@@ -3803,7 +3816,9 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
                     msg["async_pending"] = True
                 if event_ref is not None:
                     msg["ref"] = event_ref
-                await self._send_render_frame(_send_event_frame(msg))
+                await self._send_render_frame(
+                    _send_event_frame(msg, fallback_reason="patch_compression", patch_bytes=0)
+                )
         else:
             # No VDOM diff available — send HTML directly.
             if html and hasattr(view, "_strip_comments_and_whitespace"):
@@ -3883,7 +3898,9 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
                 msg["async_pending"] = True
             if event_ref is not None:
                 msg["ref"] = event_ref
-            await self._send_render_frame(_send_event_frame(msg))
+            await self._send_render_frame(
+                _send_event_frame(msg, fallback_reason=_reason, patch_bytes=0)
+            )
 
         # The frame carried every queued effect; this sends what could not
         # ride it (a refused contract manifest).
@@ -3898,7 +3915,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
         Mount-path identity is separate from an embedded frame's child view_id.
         No owner objects or mutable manifests are cached between renders.
         """
-        from djust._parameter_metadata import parameter_contract_manifest
+        from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 
         try:
             manifest = parameter_contract_manifest(self.view_instance)
@@ -3925,15 +3942,20 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
         event_ref: Optional[int],
         render_ms: float,
         scope: Optional[str] = None,
+        fallback_reason: Optional[str] = None,
+        patch_bytes: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Stamp the render duration (+ ADR-032 ``scope``) and invoke the DEBUG
-        ``on_event_frame`` fold (#1908) in place, then return the frame for
-        ``transport.send``. The internal markers are ALWAYS popped before the
-        frame leaves (the WS hook consumes them; SSE / partial test transports
-        have a no-op or no hook), so they can never leak onto the wire."""
+        """Stamp the render duration (+ ADR-032 ``scope`` and #4521 debug timing
+        metadata) and invoke the DEBUG ``on_event_frame`` fold (#1908) in place,
+        then return the frame for ``transport.send``. Every internal ``_timing_*``
+        marker is ALWAYS popped before the frame leaves, so none can leak onto the wire."""
         frame["_timing_render_ms"] = render_ms
         if scope is not None:
             frame["_timing_scope"] = scope
+        if fallback_reason is not None:
+            frame["_timing_fallback_reason"] = fallback_reason
+        if patch_bytes is not None:
+            frame["_timing_patch_bytes"] = patch_bytes
         _hook = getattr(self.transport, "on_event_frame", None)
         if _hook is not None:
             _hook(
@@ -3944,6 +3966,8 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
             )
         frame.pop("_timing_render_ms", None)
         frame.pop("_timing_scope", None)
+        frame.pop("_timing_fallback_reason", None)
+        frame.pop("_timing_patch_bytes", None)
         return frame
 
     @staticmethod
@@ -4111,7 +4135,7 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
     # #3658 (TC9): one ``render`` frame per turn result. The queued effects
     # (push events, flash, page metadata, layout, navigation) of the view(s)
     # ride in its ``effects`` list, drained once in the canonical order
-    # (``djust._render_frame``). After the frame the ``defer()`` callbacks
+    # (``djust._internal.render.render_frame``). After the frame the ``defer()`` callbacks
     # run; whatever they queued goes out in one effects-only frame
     # (``source: "deferred"``).
     # ------------------------------------------------------------------ #
@@ -4221,13 +4245,3 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
                     level="warning",
                     traceback=True,
                 )
-
-
-_install_facade(
-    __name__,
-    _mod_save_executor,
-    _mod_component_scope,
-    _mod_adapters,
-    _mod_runtime_children,
-    _mod_runtime_async,
-)

@@ -7,7 +7,11 @@ from uuid import UUID
 
 import pytest
 
-from djust._parameter_contract import ContractError, ParameterContract, ParameterError
+from djust._internal.transport.parameter_contract import (
+    ContractError,
+    ParameterContract,
+    ParameterError,
+)
 
 
 def contract(annotation):
@@ -245,7 +249,11 @@ def test_no_coercion_rejects_convertible_values(annotation, value):
 
 
 def test_resource_boundary_values():
-    from djust._parameter_contract import MAX_COLLECTION, MAX_INTEGER_BITS, MAX_TEXT
+    from djust._internal.transport.parameter_contract import (
+        MAX_COLLECTION,
+        MAX_INTEGER_BITS,
+        MAX_TEXT,
+    )
 
     for annotation, value in [
         (Any, [0] * MAX_COLLECTION),

@@ -4,7 +4,7 @@
  * jsdom <= 30 reported `document.readyState === 'loading'` for a freshly built
  * `new JSDOM(html, { runScripts: 'dangerously' })` until the (async) load
  * finished. jsdom 31 reports 'interactive' straight away. The client bundle
- * (14-init.js) picks its init path from `readyState`: while 'loading' it binds
+ * (14-init.ts) picks its init path from `readyState`: while 'loading' it binds
  * djustInit to DOMContentLoaded (which the harnesses then dispatch by hand);
  * otherwise it defers djustInit to a microtask (#2185), which runs only after
  * the synchronous harness has already looked for the initialised client.

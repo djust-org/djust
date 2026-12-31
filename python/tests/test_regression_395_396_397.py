@@ -147,20 +147,22 @@ def test_websocket_py_uses_getattr_not_hasattr():
     hasattr() + attribute access is two operations (TOCTOU on LazyObject).
     getattr() with a sentinel is atomic and idiomatic.
     """
-    src = (_WORKTREE_ROOT / "python/djust/websocket.py").read_text()
-    slots_src = (_WORKTREE_ROOT / "python/djust/_internal/transport/ws_slots.py").read_text()
+    src = "".join(
+        (_WORKTREE_ROOT / "python/djust" / name).read_text()
+        for name in ("websocket.py", "_internal/transport/ws_slots.py")
+    )
     # Since #4102 the socket reads the presented session key through
     # utils.presented_session_key, which falls back to the cookie; the
     # getattr-with-sentinel read moved there with it.
     utils_src = (_WORKTREE_ROOT / "python/djust/utils.py").read_text()
 
-    assert 'presented_session_key(getattr(self, "scope", None))' in slots_src, (
-        "ws_slots.py must read the session key through presented_session_key"
+    assert 'presented_session_key(getattr(self, "scope", None))' in src, (
+        "websocket.py must read the session key through presented_session_key"
     )
     assert 'getattr(session, "session_key", None)' in utils_src, (
         "presented_session_key must use getattr() with sentinel for LazyObject safety"
     )
-    for name, text in (("websocket.py", src), ("ws_slots.py", slots_src), ("utils.py", utils_src)):
+    for name, text in (("websocket.py", src), ("utils.py", utils_src)):
         assert not re.search(r'hasattr\(\w*session\w*, "session_key"\)', text), (
             "%s must not use hasattr() on a session" % name
         )

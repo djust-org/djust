@@ -11,10 +11,10 @@ import pytest
 from django.test import override_settings
 
 from djust import LiveView, runtime, state
-from djust._client_chunks import client_bundle_urls
-from djust._exposure import ExposureConfigurationError
-from djust._parameter_metadata import _event_methods, published_handlers
-from djust._params_form import _refuse_removed_configuration
+from djust._internal.transport.client_chunks import client_bundle_urls
+from djust._internal.exposure.core import ExposureConfigurationError
+from djust._internal.transport.parameter_metadata import _event_methods, published_handlers
+from djust._internal.transport.params_form import _refuse_removed_configuration
 from djust.decorators import event_handler
 
 
@@ -59,7 +59,9 @@ class TestDecoratorMetadata:
             calls.append(cls)
             return original(cls)
 
-        monkeypatch.setattr(runtime, "_class_decorator_metadata", counting)
+        monkeypatch.setattr(
+            "djust._internal.transport.component_scope._class_decorator_metadata", counting
+        )
         for _ in range(3):
             runtime._public_decorator_metadata(View())
         assert calls == [View]
@@ -136,7 +138,7 @@ class TestBundleUrls:
 
     @override_settings(DEBUG=True, STATIC_URL="/a/")
     def test_not_kept_under_debug(self, monkeypatch):
-        from djust import _client_chunks
+        from djust._internal.transport import client_chunks as _client_chunks
 
         client_bundle_urls()
         calls = []

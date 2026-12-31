@@ -93,8 +93,8 @@ if TYPE_CHECKING:  # static-analysis only; the runtime import stays lazy (see _M
 #: Names served from the module that now owns them. Lazy: that module imports
 #: the exposure contract, which this package must not load at import time.
 _MOVED = {
-    "get_max_age": "djust._exposure_snapshots",
-    "DEFAULT_MAX_AGE": "djust._exposure_snapshots",
+    "get_max_age": "djust._internal.exposure.snapshots",
+    "DEFAULT_MAX_AGE": "djust._internal.exposure.snapshots",
 }
 
 

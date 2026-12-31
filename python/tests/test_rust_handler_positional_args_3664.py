@@ -7,7 +7,7 @@ used to skip every argument without an ``=``, so the Rust engine rendered
 Django. Worse, a positional VALUE containing ``=`` (``{% dj_tag name %}`` with
 ``name = "variant=primary"``) was parsed as a keyword.
 
-The fix is one mechanism (``djust._positional_args``): at template compilation the
+The fix is one mechanism (``djust._internal.render.positional_args``): at template compilation the
 engine's ``rewrite_args_at_parse`` hook names each positional token after the
 parameter the Python tag declares at that position, and from there the engine
 treats it exactly like the keyword it stands for. These tests derive everything
@@ -514,7 +514,7 @@ class TestTagsWithoutPositionalParameters:
         operand is refused at compile time instead, #3676), so the premise that they
         have nothing to map is what is pinned here: no raw tag is given a positional
         spec, and Django refuses a bare token on every one that reads arguments."""
-        from djust._positional_args import positional_spec
+        from djust._internal.render.positional_args import positional_spec
         from djust.template_libraries import _classify
 
         library = import_library(LIBRARIES["djust_components"])
@@ -568,7 +568,7 @@ class TestPositionalSpec:
         return library
 
     def test_the_spec_follows_django_signature_handling(self):
-        from djust._positional_args import positional_spec
+        from djust._internal.render.positional_args import positional_spec
 
         tags = self._library().tags
         spec = positional_spec("with_context", tags["with_context"])
@@ -596,7 +596,7 @@ class TestPositionalSpec:
         ],
     )
     def test_rewrite(self, args, expected):
-        from djust._positional_args import positional_spec, rewrite_positional
+        from djust._internal.render.positional_args import positional_spec, rewrite_positional
 
         spec = positional_spec("with_context", self._library().tags["with_context"])
         assert rewrite_positional(spec, args) == expected

@@ -1,144 +1,126 @@
-"""WebSocket consumer for LiveView real-time updates.
-
-Core connection, event, outbound-buffer, and hot-reload logic lives here;
-helpers, uploads, multi-view slots, and server-push handlers are decomposed
-into ``djust._internal.transport.ws_{helpers,uploads,slots,push}`` (#4530).
+"""
+WebSocket consumer for LiveView real-time updates
 """
 
-from __future__ import annotations
-
-from djust._internal._facade import install_facade as _install_facade
-from djust._internal.transport import (
-    ws_helpers as _ws_helpers,
-    ws_push as _ws_push,
-    ws_slots as _ws_slots,
-    ws_uploads as _ws_uploads,
-)
-from djust._internal.transport.ws_helpers import (  # noqa: F401
-    AbstractSet,
+import asyncio
+import collections
+import inspect
+import json
+import msgpack
+import time
+import uuid
+import weakref
+import zlib
+from typing import (
+    TYPE_CHECKING,
     Any,
-    AssignsSnapshot,
-    AsyncWebsocketConsumer,
     Awaitable,
-    BackgroundRender,
-    CONTAINER_TYPES,
     Callable,
-    ConnectionRateLimiter,
-    ConsumerTurnPort,
-    ContextManager,
     Deque,
     Dict,
-    DjangoJSONEncoder,
-    Hashable,
     List,
-    MOUNT_VERBS,
-    NamedTuple,
     Optional,
-    OutboundBuffer,
-    PRESENCE_AUTH_INTERVAL_S,
+    Tuple,
+)
+from channels.generic.websocket import AsyncWebsocketConsumer
+
+from djust._internal.transport.view_hooks import call_async_result
+from djust._internal.transport.protocol import (
+    MOUNT_VERBS,
     PROTOCOL_CLOSE_CODE,
     PROTOCOL_FIELD,
     PROTOCOL_VERSION,
-    Set,
-    Tuple,
-    Turn,
-    ViewLane,
-    ViewSlot,
-    WS_CLOSE_SLOW_CONSUMER,
-    _ACTIVE_VIEW,
-    _CLOSE_FLUSH_TIMEOUT_S,
-    _CURRENT_EVENT,
-    _IMMUTABLE_TYPES,
-    _MAX_DEFERRED_PUSHES,
-    _OffloadedTurn,
-    _SERVER_TURN_LOCK_WAIT_S,
-    _UPLOAD_EXPIRY_TASKS,
-    _UPLOAD_FAILED,
-    _UPLOAD_FINISHED,
-    _UPLOAD_PROGRESS,
-    _UPLOAD_STARTED,
-    _acquire_render_lock,
-    _bind_tenant,
-    _binds_tenant_of,
-    _check_event_security,
-    _clear_live_handles,
-    _compute_changed_keys,
-    _consumer_turn,
-    _discard_baseline,
-    _echoed_ref,
-    _emit_full_html_update,
-    _emit_liveview_server_error,
-    _ensure_handler_rate_limit,
-    _flush_states_of,
-    _frame_size,
-    _host_in_allowed_hosts,
-    _is_allowed_origin,
-    _is_send_after_close_error,
-    _live_upload_entry,
-    _log_flush_answer_failure,
-    _per_turn,
-    _post_only_rules_deny,
-    _presence_clock,
-    _real_consumer,
-    _resolve_skip_render,
+    frame_protocol_ok,
+    legacy_ws_cooldown,
+    reload_frame,
+)
+from .serialization import DjangoJSONEncoder, fast_json_loads
+from djust._internal.exposure.diagnostics import owned_diagnostic_scope
+from .security import handle_exception, sanitize_for_log
+from .config import config as djust_config
+from .rate_limit import ConnectionRateLimiter, ip_tracker
+from .websocket_utils import (
+    _check_event_security,  # noqa: F401 - re-exported for tests
+    _ensure_handler_rate_limit,  # noqa: F401 - re-exported for tests
     _safe_error,
-    _shared_render,
+)
+from djust._internal.transport.view_lanes import ViewLane
+from djust._internal.transport.view_slots import ViewSlot, valid_target_id
+from djust._internal.transport.outbound_buffer import OutboundBuffer, outbound_buffer_limit
+from djust._internal.transport.turn_ports import ConsumerTurnPort
+from .turns import Turn, run_turn
+
+if TYPE_CHECKING:
+    pass
+
+
+__all__ = [
+    "LiveViewConsumer",
+    "_check_event_security",
+    "_ensure_handler_rate_limit",
+]
+
+
+# F23 (#1819 traversal fix) is now implemented once in
+# ``djust.security.mount.validate_mount_url`` so the WebSocket, SSE, and
+# ``ViewRuntime`` mount paths share a single validator and cannot drift
+# (#1646). ``_validate_mount_url`` is kept as a module-level alias because
+# existing tests and call sites reference it by this name.
+from djust._internal.transport.ws_helpers import (  # noqa: F401
+    logger,
+    hotreload_logger,
+    PRESENCE_AUTH_INTERVAL_S,
+    _presence_clock,
+    _MAX_DEFERRED_PUSHES,
+    _CURRENT_EVENT,
+    _ACTIVE_VIEW,
+    _tenant_context,
+    _binds_tenant_of,
+    _consumer_turn,
+    _bind_tenant,
+    _IMMUTABLE_TYPES,
+    _SERVER_TURN_LOCK_WAIT_S,
+    _log_flush_answer_failure,
+    _flush_states_of,
+    _acquire_render_lock,
+    _UPLOAD_STARTED,
+    _UPLOAD_PROGRESS,
+    _UPLOAD_FINISHED,
+    _UPLOAD_FAILED,
+    _live_upload_entry,
+    _UPLOAD_EXPIRY_TASKS,
+    WS_CLOSE_SLOW_CONSUMER,
+    _CLOSE_FLUSH_TIMEOUT_S,
+    _frame_size,
+    _real_consumer,
+    _is_send_after_close_error,
+    _is_allowed_origin,
+    _host_in_allowed_hosts,
+    validated_host_from_scope,
     _should_expose_timing,
     _snapshot_assigns,
-    _tenant_context,
-    _validate_mount_url,
-    asyncio,
-    broadcast_render_text,
-    call_async_result,
-    changed_keys_after,
-    collections,
-    contextlib,
-    deep_fingerprint,
-    djust_config,
-    fast_json_loads,
-    fingerprints_by_content,
-    frame_protocol_ok,
-    full_html_update,
-    functools,
-    handle_exception,
-    hotreload_logger,
-    inspect,
-    ip_tracker,
-    json,
-    legacy_ws_cooldown,
-    liveview_server_error,
-    logger,
-    logging,
-    msgpack,
-    native_digest,
-    object_leaf,
-    outbound_buffer_limit,
-    owned_diagnostic_scope,
-    reconcile_child_render,
-    recorded_child_render,
-    reload_frame,
-    render_background,
-    render_background_sync,
+    _compute_changed_keys,
+    _OffloadedTurn,
+    _resolve_skip_render,
+    _emit_liveview_server_error,
+    _emit_full_html_update,
     render_embedded_child_html,
-    run_turn,
-    sanitize_for_log,
-    settle_render_operation,
-    snapshot_delivers_nothing,
-    sync_to_async,
-    time,
-    turn_serial,
-    uuid,
-    valid_target_id,
-    validated_host_from_scope,
-    warn_fingerprint_truncated,
-    weakref,
-    zlib,
+    _clear_live_handles,
+    _echoed_ref,
+    broadcast_render_text,
 )
-from djust._internal.transport.ws_push import _ConsumerPushMixin
-from djust._internal.transport.ws_slots import _ConsumerSlotsMixin
-from djust._internal.transport.ws_uploads import _ConsumerUploadsMixin
-
-__all__ = ["LiveViewConsumer", "LiveViewRouter", "validated_host_from_scope"]
+from djust._internal.transport.ws_uploads import (  # noqa: F401
+    _ConsumerUploadsMixin,
+)
+from djust._internal.transport.ws_slots import (  # noqa: F401
+    _ConsumerSlotsMixin,
+)
+from djust._internal.transport.ws_push import (  # noqa: F401
+    _ConsumerPushMixin,
+)
+from djust.security.mount import validate_mount_url as _validate_mount_url  # noqa: F401
+from djust.change_detection import deep_fingerprint  # noqa: F401
+from asgiref.sync import sync_to_async  # noqa: F401
 
 
 class LiveViewConsumer(
@@ -190,7 +172,7 @@ class LiveViewConsumer(
         # counter keeps the wire sequence strictly monotonic per-CONNECTION,
         # so a post-baseline-loss ``html_update`` still satisfies the client's
         # ``clientVdomVersion === data.version - 1`` check
-        # (``static/djust/src/02-response-handler.js:58``) and the client
+        # (``static/djust/src/02-response-handler.ts:58``) and the client
         # accepts it directly without a ``request_html`` recovery round-trip.
         # SEPARATE from ``_hvr_version`` above (telemetry for ``hvr-applied``).
         self._last_sent_version: int = 0
@@ -356,7 +338,7 @@ class LiveViewConsumer(
     # #3658 (TC9): one ``render`` frame per turn result. The view's queued
     # effects (push events, flash, page metadata, layout, navigation) ride in
     # its ``effects`` list, drained once in the canonical order
-    # (``djust._render_frame``). After the frame the ``defer()`` callbacks
+    # (``djust._internal.render.render_frame``). After the frame the ``defer()`` callbacks
     # run; whatever they queued goes out in one effects-only frame
     # (``source: "deferred"``).
     # ------------------------------------------------------------------ #
@@ -489,7 +471,7 @@ class LiveViewConsumer(
         """Send a VDOM patch frame targeted at a specific child view.
 
         Phase A of Sticky LiveViews introduces the ``child_update`` wire
-        frame: the client's ``45-child-view.js`` module scopes the patches
+        frame: the client's ``45-child-view.ts`` module scopes the patches
         to the child's subtree (selector
         ``[dj-view][data-djust-embedded="..."]``) so patch coordinates
         don't collide with the parent view's VDOM.
@@ -1040,7 +1022,7 @@ class LiveViewConsumer(
         The recovery version is the consumer's CURRENT ``_last_sent_version``
         (#1788) — NOT a Rust version. Recovery (``html_recovery``) sets
         ``clientVdomVersion = data.version`` directly on the client
-        (``static/djust/src/03-websocket.js:727``), so the recovery frame MUST
+        (``static/djust/src/03-websocket.ts:727``), so the recovery frame MUST
         carry the consumer version of the frame it replaces. The canonical call
         ordering at every arming site is therefore: allocate ``v`` from
         ``_next_version()`` FIRST, THEN arm recovery (which captures
@@ -1093,7 +1075,7 @@ class LiveViewConsumer(
         This is the canonical primitive for every RENDER-SEND path — any frame
         that ships a freshly-rendered patch/HTML the client applies as new
         display state (and that WRITES ``clientVdomVersion = data.version``,
-        ``static/djust/src/02-response-handler.js:77``). It folds the
+        ``static/djust/src/02-response-handler.ts:77``). It folds the
         ``_next_version()`` allocation and the ``_arm_recovery(html)`` capture
         into a single call so the two can never drift apart.
 
@@ -1105,7 +1087,7 @@ class LiveViewConsumer(
         later ``request_html`` returned an ``html_recovery`` stamped with the
         STALE ``_recovery_version`` (``handle_request_html`` uses
         ``self._recovery_version`` for the wire). The client then reset
-        ``clientVdomVersion`` backwards (``03-websocket.js:727``) and the NEXT
+        ``clientVdomVersion`` backwards (``03-websocket.ts:727``) and the NEXT
         successful diff's ``data.version - 1`` no longer matched — forcing an
         extra recovery round-trip. Routing every render-send path through this
         helper keeps ``_recovery_version == _last_sent_version`` after each
@@ -1530,12 +1512,16 @@ class LiveViewConsumer(
         response: Dict[str, Any],
         event_name: Optional[str] = None,
         performance: Optional[Dict[str, Any]] = None,
+        *,
+        fallback_reason: Optional[str] = None,
+        patch_bytes: Optional[int] = None,
+        render_ms: Optional[float] = None,
     ) -> None:
         """
         Attach slim _debug payload to a WebSocket response when DEBUG is enabled.
 
-        Only sends variables (which change per event), performance, and patches.
-        Handler metadata is static and only sent on initial mount via
+        Only sends variables (which change per event), performance, turn_timing,
+        and patches. Handler metadata is static and only sent on initial mount via
         get_debug_info() / window.DJUST_DEBUG_INFO.
         """
         from .config import debug_panel_enabled
@@ -1548,6 +1534,8 @@ class LiveViewConsumer(
             return
 
         try:
+            from .observability.tracing import build_debug_turn_timing
+
             debug_info = self.view_instance.get_debug_update()
             if event_name:
                 debug_info["_eventName"] = event_name
@@ -1555,6 +1543,16 @@ class LiveViewConsumer(
                 debug_info["performance"] = performance
             if "patches" in response:
                 debug_info["patches"] = response["patches"]
+            debug_info["turn_timing"] = build_debug_turn_timing(
+                self.view_instance,
+                response,
+                event_name=event_name,
+                transport="ws",
+                fallback_reason=fallback_reason,
+                patch_bytes=patch_bytes,
+                state_sizes=debug_info.get("state_sizes"),
+                render_ms_fallback=render_ms,
+            )
             response["_debug"] = debug_info
         except Exception as e:
             logger.debug("Failed to attach debug payload: %s", e)
@@ -1564,7 +1562,7 @@ class LiveViewConsumer(
 
         Defaults to the real socket peer; ``X-Forwarded-For`` is honored only
         when ``DJUST_TRUSTED_PROXY_COUNT`` is set (peeled from the right). See
-        :func:`djust._client_ip.resolve_client_ip` — this keeps a client from
+        :func:`djust._internal.transport.client_ip.resolve_client_ip` — this keeps a client from
         spoofing XFF to bypass per-IP rate limiting or poison a cooldown.
         """
         from djust._internal.transport.client_ip import resolve_client_ip
@@ -2793,9 +2791,8 @@ class LiveViewConsumer(
         """
         return render_embedded_child_html(child_view)
 
-    # ========================================================================
-    # File Upload Handling
-    # ========================================================================
+    #: Seconds before a deadline turn the view's full lane refused is tried again.
+    _UPLOAD_DEADLINE_RETRY_S = 1.0
 
     async def close(self, code: Optional[int] = None, reason: Optional[str] = None) -> None:
         """Close the socket and remember it, so later sends are dropped.
@@ -2843,7 +2840,7 @@ class LiveViewConsumer(
         if buffer is not None:
             buffer.abandon()
 
-    def _on_outbound_overflow(self, pending: int, limit: int) -> None:  # noqa: dead-method-allowed
+    def _on_outbound_overflow(self, pending: int, limit: int) -> None:
         """The client cannot keep up: close with 1013 so it reconnects (#3658, D12).
 
         Called by the buffer, which has already dropped its frames. Later sends
@@ -2934,8 +2931,21 @@ class LiveViewConsumer(
         from .observability.tracing import phase
 
         with phase("send"):
+            has_debug_timing = (
+                isinstance(data, dict)
+                and "_debug" in data
+                and isinstance(data["_debug"], dict)
+                and "turn_timing" in data["_debug"]
+            )
+            t_send0 = time.perf_counter() if has_debug_timing else 0.0
             data, sent = elide_sent_manifest(self, data)
-            await self._send_frame(text_data=json.dumps(data, cls=DjangoJSONEncoder))
+            payload_text = json.dumps(data, cls=DjangoJSONEncoder)
+            if has_debug_timing:
+                from .observability.tracing import stamp_send_timing
+
+                stamp_send_timing(data, (time.perf_counter() - t_send0) * 1000.0)
+                payload_text = json.dumps(data, cls=DjangoJSONEncoder)
+            await self._send_frame(text_data=payload_text)
         if sent is not None:
             self._parameter_contract_sent = sent
 
@@ -3015,6 +3025,7 @@ class LiveViewConsumer(
         Raises:
             None - All exceptions are caught and trigger full reload fallback
         """
+        import time
         from channels.db import database_sync_to_async
         from django.template import TemplateDoesNotExist
 
@@ -3162,7 +3173,7 @@ class LiveViewConsumer(
                 # Send the patches to the client.
                 # HIDDEN #1 (#1788): the hotreload patch frame is EXEMPT from the
                 # client version *check* (``!data.hotreload`` in
-                # ``02-response-handler.js:58``) but it still WRITES
+                # ``02-response-handler.ts:58``) but it still WRITES
                 # ``clientVdomVersion = data.version`` (line 77). So it MUST stamp
                 # the consumer counter — otherwise the NEXT normal event would be
                 # rejected against a stale client version. The separate
@@ -3343,10 +3354,6 @@ class LiveViewConsumer(
         if data.get("type") == "mount":
             self.view_instance = runtime.view_instance
 
-    # ------------------------------------------------------------------ #
-    # Views on the socket (#3252)
-    # ------------------------------------------------------------------ #
-
 
 class LiveViewRouter:
     """
@@ -3366,6 +3373,3 @@ class LiveViewRouter:
     def get_view(cls, path: str) -> Optional[type]:
         """Get the view class for a path"""
         return cls._routes.get(path)
-
-
-_install_facade(__name__, _ws_helpers, _ws_uploads, _ws_slots, _ws_push)

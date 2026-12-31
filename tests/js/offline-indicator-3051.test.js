@@ -5,7 +5,7 @@
  * `display: none` nothing removed, and no client code read the indicator's
  * data-online-text / data-offline-text / data-online-class /
  * data-offline-class. Now visibility is the dj-offline-show CSS on the body
- * class 52-offline-state.js sets (#3041), and the same module swaps the
+ * class 52-offline-state.ts sets (#3041), and the same module swaps the
  * indicator's text and status class.
  *
  * The markup and CSS below mirror what the tags render

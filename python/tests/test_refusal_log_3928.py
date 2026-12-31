@@ -1,6 +1,6 @@
 """The template-call guard's refusal log: bound, keying, hostile names, races (#3928).
 
-``djust._template_guards.warn_refused_once`` is shared by every entry that refuses a flagged
+``djust._internal.render.template_guards.warn_refused_once`` is shared by every entry that refuses a flagged
 ``render`` (#3815, #3880). These pin what the review of #3879 found untested.
 """
 
@@ -14,9 +14,9 @@ from typing import Any
 import pytest
 from django.utils.functional import SimpleLazyObject
 
-from djust import _template_guards as guards
+from djust._internal.render import template_guards as guards
 
-LOGGER = "djust._template_guards"
+LOGGER = "djust._internal.render.template_guards"
 
 
 @pytest.fixture(autouse=True)

@@ -180,8 +180,15 @@ class TestTheDecimalStateTagSibling:
     def test_a_long_payload_is_left_alone_not_raised(self, monkeypatch):
         from djust import serialization
 
-        monkeypatch.setattr(serialization, "Decimal", _pydecimal.Decimal)
-        monkeypatch.setattr(serialization, "InvalidOperation", _pydecimal.InvalidOperation)
+        for module in (
+            "djust._internal.state.json_encoder",
+            "djust._internal.state.normalizer",
+            "djust._internal.state.sidecar",
+        ):
+            monkeypatch.setattr(f"{module}.Decimal", _pydecimal.Decimal)
+        monkeypatch.setattr(
+            "djust._internal.state.json_encoder.InvalidOperation", _pydecimal.InvalidOperation
+        )
         previous = sys.get_int_max_str_digits()
         sys.set_int_max_str_digits(4300)
         try:

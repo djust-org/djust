@@ -137,7 +137,10 @@ def test_a_virtual_list_still_selects_the_whole_page():
 
 
 def test_patches_touch_opaque_matches_the_path_and_everything_under_it():
-    from djust._http_fallback_baseline import OPAQUE_PATHS_ATTR, patches_touch_opaque
+    from djust._internal.transport.http_fallback_baseline import (
+        OPAQUE_PATHS_ATTR,
+        patches_touch_opaque,
+    )
 
     class View:
         pass
@@ -160,7 +163,10 @@ def test_patches_touch_opaque_matches_the_path_and_everything_under_it():
 def test_the_render_after_the_handler_supplies_the_regions_path_too():
     """The client resolves a path against the DOM the earlier patches left: an
     insert before the region moves it, so its path after the handler counts."""
-    from djust._http_fallback_baseline import OPAQUE_PATHS_ATTR, patches_touch_opaque
+    from djust._internal.transport.http_fallback_baseline import (
+        OPAQUE_PATHS_ATTR,
+        patches_touch_opaque,
+    )
 
     class View:
         pass

@@ -1,22 +1,31 @@
-"""
-JSON serialization utilities for Django models and Python types.
+"""Part of ``djust.serialization``."""
 
-Extracted from live_view.py for modularity.
-"""
+from __future__ import annotations
 
-import json
-import math
-import logging
-import threading
-from datetime import datetime, date, time, timedelta
-from decimal import Decimal, InvalidOperation
-from typing import Any, Callable, Dict, FrozenSet, List, Optional, Union, cast
+from typing import Any
+from typing import Callable
+from decimal import Decimal
+from typing import Dict
+from typing import FrozenSet
+from decimal import InvalidOperation
+from typing import List
+from typing import Optional
 from uuid import UUID
-
+from typing import Union
 from django.core.serializers.json import DjangoJSONEncoder as _DjangoJSONEncoder
+from djust._class_snapshot import attribute_names
+from typing import cast
+from datetime import date
+from datetime import datetime
+import functools
+import json
+import logging
+import math
 from django.db import models
-
-from djust._class_snapshot import attribute_names, namespace
+from djust._class_snapshot import namespace
+import threading
+from datetime import time
+from datetime import timedelta
 
 logger = logging.getLogger("djust.serialization")
 
@@ -235,9 +244,27 @@ class ModelName(str):
     and only that makes a map a model there (``Value::model_str``); a dict from user data with a
     plain-text ``__model__`` beside ``__str__`` and ``pk`` stays a dict. Nothing else constructs
     it.
+
+    ``label`` names the CONCRETE model (``shop.Order``), which is what ``Model.__eq__`` compares:
+    the engine's ``==`` between a serialized row and a model reads it (#4502).
     """
 
-    __slots__ = ()
+    __slots__ = ("label",)
+
+    label: str
+
+    def __new__(cls, name: str, label: str = "") -> "ModelName":
+        self = super().__new__(cls, name)
+        self.label = label
+        return self
+
+
+@functools.lru_cache(maxsize=None)
+def _model_name(model_class: type) -> ModelName:
+    """The one :class:`ModelName` of ``model_class``."""
+    concrete = getattr(getattr(model_class, "_meta", None), "concrete_model", None)
+    label = getattr(getattr(concrete, "_meta", None), "label", None)
+    return ModelName(model_class.__name__, label if isinstance(label, str) else "")
 
 
 class CalledName(str):
@@ -301,7 +328,7 @@ def model_identity(obj: Any) -> Dict[str, Any]:
         "id": obj.pk,
         "pk": obj.pk,
         "__str__": str(obj),
-        "__model__": ModelName(obj.__class__.__name__),
+        "__model__": _model_name(obj.__class__),
     }
 
 
@@ -1209,6 +1236,8 @@ def component_for_state_roundtrip(component: Any, *, normalize: bool = True) -> 
     ``Decimal`` or a nested component inside it takes its own tagged form.
     An explicit ``id=`` is carried so the rendered element keeps it.
     """
+    from djust._internal.state.normalizer import normalize_django_value
+
     cls = type(component)
     state = {k: v for k, v in dict(component.state).items() if not k.startswith("_")}
     if not normalize and any(callable(v) for v in state.values()):
@@ -1216,19 +1245,13 @@ def component_for_state_roundtrip(component: Any, *, normalize: bool = True) -> 
         # whose state holds one is skipped the same way (the encoder turns
         # this into "attribute not persisted").
         raise TypeError(f"{cls.__name__} state holds a callable; not persistable")
-    if normalize:
-        from djust._internal.state.normalizer import normalize_django_value
-
-        encoded_state: Any = normalize_django_value(state, state_roundtrip=True)
-    else:
-        encoded_state = state
     tagged: Dict[str, Any] = {
         STATE_COMPONENT_TAG: f"{cls.__module__}.{cls.__qualname__}",
         # Normalised for the session (the lossy path a view's own state takes
         # there); ``StateRoundtripJSONEncoder`` asks for the raw dict instead
         # so a value that cannot be serialised makes the attribute SKIP, as a
         # view's own does, rather than come back as ``str()`` garbage.
-        "state": encoded_state,
+        "state": normalize_django_value(state, state_roundtrip=True) if normalize else state,
     }
     explicit_id = getattr(component, "_explicit_id", None)
     if explicit_id:

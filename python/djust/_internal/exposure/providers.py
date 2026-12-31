@@ -15,6 +15,7 @@ Provider values are render-only; no persistence, client, snapshot or debug
 projection reads the render context.
 """
 
+import sys
 from types import FunctionType
 from typing import Any, Dict, Iterable, Mapping, Optional
 
@@ -328,7 +329,12 @@ def class_level_plain_components(view_class: type) -> list[str]:
     no descriptor or property is evaluated. ``LiveComponent`` declarations are
     not reported; their descriptor binds a copy per view.
     """
-    from djust.components.base import Component
+    base_mod = sys.modules.get("djust.components.base")
+    if base_mod is None:
+        return []
+    Component = getattr(base_mod, "Component", None)
+    if Component is None:
+        return []
 
     seen: set[str] = set()
     found: list[str] = []

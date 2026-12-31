@@ -275,7 +275,7 @@ class TestOnlyKnownTemplateSourceBuildersExist:
         "templatetags/live_tags.py": "a child view's own `template` attribute, author source",
         "_internal/render/template_bindings.py": "scans a view's declared `template` / `template_name`",
         "streaming.py": "the view's own `template` attribute",
-        "_internal/transport/ws_helpers.py": "a child view's `get_template()` source",
+        "websocket.py": "a child view's `get_template()` source",
         "management/commands/generate_sw.py": "the service-worker template, a string constant",
         "mcp/server.py": "template source an MCP caller asks to be checked (dev tool)",
         "theming/templatetags/theme_tags.py": "the preview template, a module constant",

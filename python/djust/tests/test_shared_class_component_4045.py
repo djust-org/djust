@@ -27,8 +27,8 @@ from channels.testing import WebsocketCommunicator
 from django.test import override_settings
 
 from djust import LiveView, event_handler
-from djust import _exposure_providers
-from djust._exposure import ExposureConfigurationError
+from djust._internal.exposure import providers as _exposure_providers
+from djust._internal.exposure.core import ExposureConfigurationError
 from djust.components.components.badge import Badge
 from djust.components.descriptors.base import LiveComponent, TypedState
 from djust.decorators import state

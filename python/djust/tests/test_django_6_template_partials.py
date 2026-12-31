@@ -276,7 +276,7 @@ def test_partial_source_without_debug_warns_and_is_empty(tmp_path):
     ],
 )
 def test_repeated_partials_have_stable_distinct_lazy_authority(body):
-    from djust._render_provenance import RenderedHTML
+    from djust._internal.render.render_provenance import RenderedHTML
     from djust._rust import RustLiveView, authored_lazy_elements
 
     view = RustLiveView("<main dj-root>" + body + "</main>", [])

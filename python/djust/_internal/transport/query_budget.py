@@ -60,7 +60,7 @@ import weakref
 from collections.abc import Mapping
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
-logger = logging.getLogger("djust._query_budget")
+logger = logging.getLogger(__name__)
 
 #: The keys of the dict form.
 BUDGET_KEYS = ("mount", "render", "event", "events")

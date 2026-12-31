@@ -1,1 +1,1 @@
-"""Internal ADR-038 exposure policy, authorization, and session persistence modules."""
+"""Private parts of djust, by subject. Nothing here is public API."""

@@ -16,7 +16,7 @@ from django.core import signing
 from djust._internal.exposure.core import ExposureContract, ExposureError, clone_json_state
 from djust._internal.exposure.sessions import StateBinding, request_binding, written_in_the_future
 
-logger = logging.getLogger("djust._exposure_snapshots")
+logger = logging.getLogger(__name__)
 
 _SALT = "djust.explicit.client-snapshot.v1"
 

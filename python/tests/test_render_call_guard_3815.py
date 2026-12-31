@@ -42,7 +42,7 @@ from django import template as django_template
 @pytest.fixture(autouse=True)
 def _fresh_refusal_log():
     """The refusal is logged once per (type, method) per process: start each test clean."""
-    from djust._template_guards import _reset_refusal_log
+    from djust._internal.render.template_guards import _reset_refusal_log
 
     _reset_refusal_log()
     yield
@@ -259,7 +259,7 @@ def test_extends_never_calls_an_arbitrary_render(kind):
 
 def test_the_refusal_is_logged_not_raised(caplog):
     obj = _payload("alters_data")()
-    with caplog.at_level(logging.WARNING, logger="djust._template_guards"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.render.template_guards"):
         assert plain_render("[{% include obj %}]", {"obj": obj}) == "[]"
     assert any("alters_data" in r.getMessage() for r in caplog.records), caplog.text
 
@@ -440,7 +440,7 @@ class _ShiftyUser:
 
 
 def test_call_method_for_template_reads_once_and_calls_what_it_checked():
-    from djust._template_guards import call_method_for_template
+    from djust._internal.render.template_guards import call_method_for_template
 
     user = _ShiftyUser()
     assert call_method_for_template(user, "get_full_name") == "first"
@@ -522,7 +522,7 @@ def test_a_real_user_whose_get_full_name_is_flagged_is_not_called(monkeypatch):
 # ---------------------------------------------------------------------------
 def test_include_refusal_logs_once_per_type(caplog):
     obj = _payload("alters_data")()
-    with caplog.at_level(logging.WARNING, logger="djust._template_guards"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.render.template_guards"):
         for _ in range(3):
             plain_render("[{% include obj %}]", {"obj": obj})
     assert len([r for r in caplog.records if "alters_data" in r.getMessage()]) == 1
@@ -530,7 +530,7 @@ def test_include_refusal_logs_once_per_type(caplog):
 
 def test_get_full_name_refusal_logs_once_per_type_and_names_no_object(caplog):
     user = _user("alters_data")
-    with caplog.at_level(logging.WARNING, logger="djust._template_guards"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.render.template_guards"):
         for _ in range(3):
             _avatar_group_class(user)
     records = [r for r in caplog.records if "get_full_name" in r.getMessage()]
@@ -546,7 +546,7 @@ def test_get_full_name_refusal_logs_once_per_type_and_names_no_object(caplog):
 # pending layout, a component's Django-engine fallback and the test client's Django engine are
 # rendered by Django's own engine, not the five entries above. The engine is unchanged (same
 # filters, tags, escaping); the guard is applied where those renders happen
-# (``djust._include_guard.include_guard_scope``), so a flagged ``render`` named by
+# (``djust._internal.render.include_guard.include_guard_scope``), so a flagged ``render`` named by
 # ``{% include obj %}`` is refused there too -- and ONLY there: a render that no djust view or
 # component is making is Django's, untouched (``test_stock_django_..._divergence`` above and
 # ``test_a_render_outside_the_scope_is_stock_django`` below).
@@ -566,7 +566,7 @@ def _locmem_templates():
     """Named templates the child sites load: ``_TEMPLATES`` is the loader's dict, so a test adds one."""
     from django.test import override_settings
 
-    from djust._include_guard import uninstall
+    from djust._internal.render.include_guard import uninstall
 
     # Start every test with Django's own IncludeNode.render, so a site is guarded because IT
     # entered the scope (the scope installs the patch), not because an earlier test installed it.
@@ -946,7 +946,7 @@ def test_child_callable_operand_in_a_variable_is_called_when_unflagged(site):
 @pytest.mark.parametrize("site", CHILD_SITES)
 def test_child_a_flagged_render_logs_one_warning_and_does_not_raise(site, caplog):
     obj = _payload("alters_data")()
-    with caplog.at_level(logging.WARNING, logger="djust._template_guards"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.render.template_guards"):
         site("[{% include obj %}]", {"obj": obj})
         site("[{% include obj %}]", {"obj": obj})
     assert len([r for r in caplog.records if "alters_data" in r.getMessage()]) == 1
@@ -1015,7 +1015,11 @@ def test_install_patches_once_and_holds_a_later_wrapper_to_the_guard(caplog):
 
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import guarded_include_render, include_guard_scope, install
+    from djust._internal.render.include_guard import (
+        guarded_include_render,
+        include_guard_scope,
+        install,
+    )
 
     install()
     install()  # idempotent
@@ -1031,11 +1035,11 @@ def test_install_patches_once_and_holds_a_later_wrapper_to_the_guard(caplog):
     IncludeNode.render = wrapper  # type: ignore[method-assign]
     obj = _payload("alters_data")()
     plain = _payload("plain")()
-    with caplog.at_level(logging.WARNING, logger="djust._include_guard"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.render.include_guard"):
         with include_guard_scope():
             out = Engine().from_string("[{% include obj %}]").render(DjangoContext({"obj": obj}))
             assert _include(plain) == "[RENDERED]"
-    assert not [r for r in caplog.records if r.name == "djust._include_guard"]
+    assert not [r for r in caplog.records if r.name == "djust._internal.render.include_guard"]
     assert IncludeNode.render.__wrapped__ is wrapper  # type: ignore[attr-defined]
     assert seen == [1], "the wrapper still renders what the guard lets through"
     assert out == "[]"
@@ -1049,7 +1053,11 @@ def test_a_wraps_wrapper_naming_the_guard_but_calling_djangos_render_is_held_to_
 
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import _ORIGINAL, guarded_include_render, include_guard_scope
+    from djust._internal.render.include_guard import (
+        _ORIGINAL,
+        guarded_include_render,
+        include_guard_scope,
+    )
 
     @functools.wraps(guarded_include_render)
     def impostor(self: Any, context: Any) -> Any:
@@ -1069,7 +1077,7 @@ def test_a_patch_swapped_in_during_an_active_scope_is_unguarded_until_the_next_e
     docstring of ``install`` and ``docs/SECURE_DEFAULTS.md``."""
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import _ORIGINAL, include_guard_scope
+    from djust._internal.render.include_guard import _ORIGINAL, include_guard_scope
 
     def replacement(self: Any, context: Any) -> Any:
         return _ORIGINAL(self, context)
@@ -1091,21 +1099,21 @@ def test_a_reloaded_style_wrapper_over_the_guard_gets_one_guard_on_top(caplog):
 
     from django.template.loader_tags import IncludeNode
 
-    import djust._include_guard as guard
+    import djust._internal.render.include_guard as guard
 
     guard.install()
     wrapped = functools.wraps(guard.guarded_include_render)(
         lambda self, context: guard.guarded_include_render(self, context)
     )
     IncludeNode.render = wrapped  # type: ignore[method-assign]
-    with caplog.at_level(logging.WARNING, logger="djust._include_guard"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.render.include_guard"):
         guard.install()
         top = IncludeNode.render
         guard.install()
         guard.install()
     assert IncludeNode.render is top
     assert top.__wrapped__ is wrapped  # type: ignore[attr-defined]
-    assert not [r for r in caplog.records if r.name == "djust._include_guard"]
+    assert not [r for r in caplog.records if r.name == "djust._internal.render.include_guard"]
 
 
 def test_the_guard_is_back_after_a_mock_restores_djangos_render():
@@ -1115,7 +1123,7 @@ def test_the_guard_is_back_after_a_mock_restores_djangos_render():
 
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import include_guard_scope
+    from djust._internal.render.include_guard import include_guard_scope
 
     with patch.object(IncludeNode, "render", autospec=True):
         with include_guard_scope():
@@ -1130,7 +1138,7 @@ def test_the_guard_is_back_after_a_mock_restores_djangos_render():
 def test_uninstall_restores_djangos_own_render():
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import _ORIGINAL, install, uninstall
+    from djust._internal.render.include_guard import _ORIGINAL, install, uninstall
 
     install()
     assert IncludeNode.render is not _ORIGINAL
@@ -1139,7 +1147,7 @@ def test_uninstall_restores_djangos_own_render():
 
 
 def test_the_guard_is_back_after_something_else_restores_djangos_render():
-    from djust._include_guard import include_guard_scope, install, uninstall
+    from djust._internal.render.include_guard import include_guard_scope, install, uninstall
 
     install()
     uninstall()  # what a reload of loader_tags, or a test's own cleanup, amounts to
@@ -1160,7 +1168,7 @@ def test_a_replacement_that_does_not_wrap_the_guard_is_held_to_it(caplog):
     operand is refused inside a scope, and nothing is logged at WARNING."""
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import _ORIGINAL, _note_wrapped, include_guard_scope
+    from djust._internal.render.include_guard import _ORIGINAL, _note_wrapped, include_guard_scope
 
     _note_wrapped.cache_clear()
     ran: list[int] = []
@@ -1172,7 +1180,7 @@ def test_a_replacement_that_does_not_wrap_the_guard_is_held_to_it(caplog):
     IncludeNode.render = replacement  # type: ignore[method-assign]
     flagged = _payload("alters_data")()
     plain = _payload("plain")()
-    with caplog.at_level(logging.DEBUG, logger="djust._include_guard"):
+    with caplog.at_level(logging.DEBUG, logger="djust._internal.render.include_guard"):
         for _ in range(3):
             with include_guard_scope():
                 assert _include(flagged) == "[]"
@@ -1185,7 +1193,7 @@ def test_a_replacement_that_does_not_wrap_the_guard_is_held_to_it(caplog):
     assert IncludeNode.render.__wrapped__ is replacement  # type: ignore[attr-defined]
     # outside a scope the replacement runs exactly as before, flagged operand and all
     assert _include(flagged) == "[RENDERED]" and len(ran) == 4
-    records = [r for r in caplog.records if r.name == "djust._include_guard"]
+    records = [r for r in caplog.records if r.name == "djust._internal.render.include_guard"]
     assert not [r for r in records if r.levelno >= logging.WARNING], "no warning on any entry"
     assert len(records) == 1, "one note for one replacement, not one per scope entry"
     message = records[0].getMessage()
@@ -1199,7 +1207,7 @@ def test_a_wraps_wrapper_over_djangos_render_installed_before_the_first_scope_is
 
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import _ORIGINAL, include_guard_scope
+    from djust._internal.render.include_guard import _ORIGINAL, include_guard_scope
 
     seen: list[int] = []
 
@@ -1219,7 +1227,7 @@ def test_a_replacement_whose_wrapped_link_raises_does_not_break_scope_entry():
     """#3931: reading ``__wrapped__`` off the current render must not make every scope raise."""
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import _ORIGINAL, include_guard_scope
+    from djust._internal.render.include_guard import _ORIGINAL, include_guard_scope
 
     class _Hostile:
         @property
@@ -1243,7 +1251,7 @@ def test_a_deep_wraps_chain_over_the_guard_still_refuses(caplog):
 
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import include_guard_scope, install
+    from djust._internal.render.include_guard import include_guard_scope, install
 
     install()
     top = IncludeNode.render
@@ -1257,21 +1265,21 @@ def test_a_deep_wraps_chain_over_the_guard_still_refuses(caplog):
         top = layer
     IncludeNode.render = top  # type: ignore[method-assign]
     obj = _payload("alters_data")()
-    with caplog.at_level(logging.WARNING, logger="djust._include_guard"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.render.include_guard"):
         with include_guard_scope():
             assert _include(obj) == "[]"
-    assert not [r for r in caplog.records if r.name == "djust._include_guard"]
+    assert not [r for r in caplog.records if r.name == "djust._internal.render.include_guard"]
     assert type(obj).calls == 0
 
 
 def test_repeated_scope_entries_over_the_guard_log_nothing(caplog):
-    from djust._include_guard import include_guard_scope
+    from djust._internal.render.include_guard import include_guard_scope
 
-    with caplog.at_level(logging.DEBUG, logger="djust._include_guard"):
+    with caplog.at_level(logging.DEBUG, logger="djust._internal.render.include_guard"):
         for _ in range(5):
             with include_guard_scope():
                 pass
-    assert not [r for r in caplog.records if r.name == "djust._include_guard"]
+    assert not [r for r in caplog.records if r.name == "djust._internal.render.include_guard"]
 
 
 def test_a_guard_left_by_a_reloaded_copy_of_the_module_is_not_taken_for_this_ones():
@@ -1281,7 +1289,7 @@ def test_a_guard_left_by_a_reloaded_copy_of_the_module_is_not_taken_for_this_one
 
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import _ORIGINAL, include_guard_scope
+    from djust._internal.render.include_guard import _ORIGINAL, include_guard_scope
 
     other_flag: contextvars.ContextVar[bool] = contextvars.ContextVar("other", default=False)
 
@@ -1300,7 +1308,7 @@ def test_a_guard_left_by_a_reloaded_copy_of_the_module_is_not_taken_for_this_one
 def test_a_staticmethod_replacement_is_called_as_one():
     from django.template.loader_tags import IncludeNode
 
-    from djust._include_guard import include_guard_scope
+    from djust._internal.render.include_guard import include_guard_scope
 
     calls: list[Any] = []
 
@@ -1317,7 +1325,7 @@ def test_a_staticmethod_replacement_is_called_as_one():
 
 def test_a_render_outside_the_scope_is_stock_django():
     """Installing the patch (a child was rendered) changes nothing for a render no view makes."""
-    from djust._include_guard import install
+    from djust._internal.render.include_guard import install
 
     install()
     obj = _payload("alters_data")()
@@ -1326,7 +1334,7 @@ def test_a_render_outside_the_scope_is_stock_django():
 
 
 def test_the_scope_ends_with_the_render_even_when_it_raises():
-    from djust._include_guard import include_guard_scope, install
+    from djust._internal.render.include_guard import include_guard_scope, install
 
     install()
     with pytest.raises(RuntimeError):
@@ -1338,7 +1346,7 @@ def test_the_scope_ends_with_the_render_even_when_it_raises():
 
 
 def test_scopes_nest():
-    from djust._include_guard import include_guard_scope
+    from djust._internal.render.include_guard import include_guard_scope
 
     obj = _payload("alters_data")()
     with include_guard_scope():
@@ -1352,7 +1360,7 @@ def test_the_scope_is_per_thread():
     """A render on another thread is not made stricter because this thread is in a scope."""
     import threading
 
-    from djust._include_guard import include_guard_scope
+    from djust._internal.render.include_guard import include_guard_scope
 
     obj = _payload("alters_data")()
     seen: list[str] = []
@@ -1371,7 +1379,7 @@ def test_a_backend_template_wrapper_is_checked_on_its_inner_render():
     from django.template import Template
     from django.template.backends.django import Template as BackendTemplate
 
-    from djust._include_guard import include_guard_scope
+    from djust._internal.render.include_guard import include_guard_scope
 
     calls: list[int] = []
 
@@ -1426,7 +1434,7 @@ class _ShiftyAfterTwoReads:
 
 
 def test_the_checked_render_is_the_one_that_runs():
-    from djust._include_guard import include_guard_scope
+    from djust._internal.render.include_guard import include_guard_scope
 
     obj = _ShiftyAfterTwoReads()
     with include_guard_scope():
@@ -1437,7 +1445,7 @@ def test_the_checked_render_is_the_one_that_runs():
 
 
 def test_the_check_does_not_call_the_method():
-    from djust._include_guard import include_guard_scope
+    from djust._internal.render.include_guard import include_guard_scope
 
     obj = _payload("raising_marker")()
     with include_guard_scope():

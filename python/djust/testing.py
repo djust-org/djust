@@ -332,7 +332,7 @@ def _mount_and_apply_params_inner(
     ``handle_params`` right after ``mount()``, with an empty dict when the URL
     has no query string. This is the one place the test client does the same,
     through ``mixins.request._run_http_handle_params`` (what the GET calls) and
-    so through the shared ``djust._params_form`` decision: a view that declares
+    so through the shared ``djust._internal.transport.params_form`` decision: a view that declares
     ``params_form`` gets its form here exactly as it does in production (#3706).
 
     Before ``mount()`` a view that looks its object up from the route
@@ -903,6 +903,7 @@ class LiveViewTestClient:
                     "expected_params": validation["expected"],
                     "provided_params": validation["provided"],
                     "missing_params": validation.get("missing", []),
+                    "field_errors": validation.get("field_errors", {}),
                     "type_errors": validation["type_errors"],
                 },
                 "state_before": state_before,
@@ -2504,7 +2505,7 @@ class LiveViewSmokeTest:
     A view can also declare its own budget next to the code that spends it
     (``query_budget = 3`` on the view, or ``{"mount": 2, "render": 1,
     "events": {"search": 2}}``); see :attr:`djust.LiveView.query_budget`. The
-    same declaration is measured at run time in ``DEBUG`` (``djust._query_budget``).
+    same declaration is measured at run time in ``DEBUG`` (``djust._internal.transport.query_budget``).
 
     What it tests:
         - test_smoke_render: Each view mounts and renders without exceptions

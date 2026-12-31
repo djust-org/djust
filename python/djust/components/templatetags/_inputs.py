@@ -1,41 +1,41 @@
-"""Extended input, popover, sheet, command-palette, and editor template tags (#4530)."""
+"""Part of ``djust.components.templatetags.djust_components``."""
 
-import calendar as _calendar
-import contextlib
-import datetime
-import logging
-from collections.abc import Sequence
+from __future__ import annotations
+
 from collections.abc import Set as AbstractSet
-from typing import Any, Iterator, Optional
-
+from typing import Any
+from typing import Iterator
+from typing import Optional
+from django.utils.safestring import SafeString
+from collections.abc import Sequence
+import calendar as _calendar
+from djust.components.utils import component_id_attr as _cid
+from djust.components.utils import _exact_str
+from djust.components.utils import event_is_off as _off
+from djust.components.templatetags._registry import _parse_kv_args
+from djust.components.templatetags._registry import _resolve
+from djust.components.utils import attr_text
+from djust.components.utils import calendar_month
+from django.utils.html import conditional_escape
+import contextlib
+from djust.components.utils import data_url_attr
+import datetime
+from django.utils.html import escape
+from djust.components.utils import iso_day
+import logging
+from django.utils.safestring import mark_safe
+from djust.components.templatetags._registry import register
+from djust.components.utils import rich_html
+from djust.components.utils import safe_css_color
+from djust.components.utils import safe_url
+from djust.components.utils import style_attrs
+from djust.components.utils import style_value
 from django import template
-from django.utils.html import conditional_escape, escape
-from django.utils.safestring import SafeString, mark_safe
-
 from djust.components._alias_deprecation import warn_alias
-from djust.components.templatetags._registry import _parse_kv_args, _resolve, register
-from djust.components.utils import (
-    _exact_str,
-    attr_text,
-    calendar_month,
-    component_id_attr as _cid,
-    data_url_attr,
-    event_is_off as _off,
-    iso_day,
-    rich_html,
-    safe_css_color,
-    safe_url,
-    style_attrs,
-    style_value,
-)
-from djust.components.templatetags._core_helpers import (  # noqa: F401
+from djust.components.templatetags._core_helpers import (
     _ID_SCOPE,
     _from_bound_field,
-    _handler_operands,
-    _item_attr,
-    _plain_kwargs,
     _render_id,
-    _stable_id,
     _truthy_flag,
     field_aria_attrs,
 )
@@ -260,6 +260,11 @@ def combobox(
     )
 
 
+# ---------------------------------------------------------------------------
+# 34. Popover
+# ---------------------------------------------------------------------------
+
+
 @register.tag("popover")
 def do_popover(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
@@ -313,6 +318,11 @@ class PopoverNode(template.Node):
         return render_popover(kw, self.nodelist.render(context))
 
 
+# ---------------------------------------------------------------------------
+# 35. Rating / Stars
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def rating(
     value: Any = 0,
@@ -364,6 +374,11 @@ def rating(
     return mark_safe(f'<div class="rating{size_cls}">{hidden}{"".join(parts)}</div>')
 
 
+# ---------------------------------------------------------------------------
+# 36. Copy Button
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def copy_button(
     text: Any = "",
@@ -388,6 +403,11 @@ def copy_button(
     )
 
 
+# ---------------------------------------------------------------------------
+# 37. Kbd / Keyboard Shortcut
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def kbd(*keys: Any) -> SafeString:
     """Render keyboard shortcut keys.
@@ -400,6 +420,11 @@ def kbd(*keys: Any) -> SafeString:
     return mark_safe(
         '<span class="kbd-group">' + '<span class="kbd-sep">+</span>'.join(parts) + "</span>"
     )
+
+
+# ---------------------------------------------------------------------------
+# 38. Collapsible
+# ---------------------------------------------------------------------------
 
 
 @register.tag("collapsible")
@@ -448,6 +473,11 @@ class CollapsibleNode(template.Node):
     def render(self, context: Any) -> SafeString:
         kw = {k: _resolve(v, context) for k, v in self.kwargs.items()}
         return render_collapsible(kw, self.nodelist.render(context))
+
+
+# ---------------------------------------------------------------------------
+# 39. Sheet / Drawer
+# ---------------------------------------------------------------------------
 
 
 @register.tag("sheet")
@@ -505,6 +535,11 @@ class SheetNode(template.Node):
             f'<div class="sheet-body">{content}</div>'
             f"</div>"
         )
+
+
+# ---------------------------------------------------------------------------
+# 40. Notification Center
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -580,6 +615,11 @@ def notification_center(
     )
 
 
+# ---------------------------------------------------------------------------
+# 41. Gauge / Donut Chart
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def gauge(
     value: Any = 0,
@@ -635,6 +675,11 @@ def gauge(
         f"{label_html}"
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# 42. Image Carousel
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -704,6 +749,11 @@ def carousel(
         f"{counter_html}"
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# 43. Tree View
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -790,6 +840,11 @@ def tree_view(
     return mark_safe(f'<div class="tree">{html}</div>')
 
 
+# ---------------------------------------------------------------------------
+# 44. Color Picker (swatches + hex input)
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def color_picker(
     name: Any = "", value: Any = "#3B82F6", event: Any = "", label: Any = "", swatches: Any = None
@@ -836,6 +891,11 @@ def color_picker(
         f"</div>"
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# 45. Command Palette
+# ---------------------------------------------------------------------------
 
 
 @register.tag("command_palette")
@@ -918,6 +978,11 @@ def palette_item(
     )
 
 
+# ---------------------------------------------------------------------------
+# 46. Context Menu
+# ---------------------------------------------------------------------------
+
+
 @register.tag("context_menu")
 def do_context_menu(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
@@ -973,6 +1038,15 @@ def context_menu_item(
         f"{icon_html}{e_label}"
         f"</div>"
     )
+
+
+# ===========================================================================
+# TIER 3 REMAINING — v1.3 COMPONENTS
+# ===========================================================================
+
+# ---------------------------------------------------------------------------
+# 47. Date Picker (server-rendered calendar)
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1120,6 +1194,11 @@ def date_picker(
     )
 
 
+# ---------------------------------------------------------------------------
+# 48. File Dropzone
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def file_dropzone(
     name: Any = "file",
@@ -1161,6 +1240,11 @@ def file_dropzone(
         f"</div>"
         f"{helper_html}"
     )
+
+
+# ---------------------------------------------------------------------------
+# 49. Split Pane
+# ---------------------------------------------------------------------------
 
 
 @register.tag("split_pane")
@@ -1210,6 +1294,11 @@ class SplitPaneNode(template.Node):
         )
 
 
+# ---------------------------------------------------------------------------
+# 50. Table of Contents
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def table_of_contents(
     items: Any = None, title: Any = "Contents", active: Any = "", event: Any = ""
@@ -1246,6 +1335,11 @@ def table_of_contents(
     title_html = f'<div class="toc-title">{e_title}</div>' if title else ""
 
     return mark_safe(f'<nav class="toc">{title_html}<div class="toc-list">{items_html}</div></nav>')
+
+
+# ---------------------------------------------------------------------------
+# 51. Virtualized List (server-paginated "virtual" list)
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1319,12 +1413,19 @@ def virtual_list(
     )
 
 
+# ---------------------------------------------------------------------------
+# 52. Kanban Board
+# ---------------------------------------------------------------------------
+
+
+#: Theme colour names a kanban column's ``color`` may give, each a
+#: ``kanban-col--<name>`` class in ``components.css`` (#4120).
 KANBAN_COLUMN_COLORS = ("primary", "success", "warning", "destructive", "info", "muted")
 
 
 _kanban_logger = logging.getLogger("djust.components")
 
-
+#: Column ids already warned about containing whitespace (#4120).
 _KANBAN_SPACED_IDS: set = set()
 
 
@@ -1364,6 +1465,7 @@ def _kanban_targets(targets: Any) -> Optional[list]:
     return ids
 
 
+#: Whether ``{% kanban_board add_col_event=... %}`` has warned in this process (#4134).
 _ADD_COL_EVENT_WARNED = False
 
 
@@ -1549,6 +1651,11 @@ def kanban_board(
     return mark_safe(f'<div class="kanban" data-move-event="{e_move}">{hint}{cols_html}</div>')
 
 
+# ---------------------------------------------------------------------------
+# 53. Rich Text Editor
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def rich_text_editor(
     name: Any = "content",
@@ -1629,6 +1736,11 @@ def rich_text_editor(
         f"</div>"
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# Multi-select (#53)
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1723,6 +1835,11 @@ def multi_select(
     )
 
 
+# ---------------------------------------------------------------------------
+# OTP Input (#58)
+# ---------------------------------------------------------------------------
+
+
 def otp_input(
     name: Any = "", digits: Any = 6, event: Any = "", label: Any = "", disabled: Any = False
 ) -> SafeString:
@@ -1768,6 +1885,11 @@ def otp_input(
         f'dj-change="{dj_event}">'
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# Number Stepper (#59)
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1828,6 +1950,11 @@ def number_stepper(
         f"</div>"
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# Tag Input (#63)
+# ---------------------------------------------------------------------------
 
 
 def tag_input(
@@ -1909,6 +2036,8 @@ def _id_scope(context: Any) -> Iterator[None]:
         _ID_SCOPE.reset(token)
 
 
+# The template tags: the functions above with the render's context, so a default id is unique
+# within the render (``_render_id``). Same parameters, so the tags accept what they accepted.
 @register.simple_tag(takes_context=True, name="otp_input")
 def _otp_input_tag(
     context: Any,
@@ -1935,6 +2064,11 @@ def _tag_input_tag(
 ) -> SafeString:
     with _id_scope(context):
         return tag_input(name, tags, suggestions, event, placeholder, disabled, label)
+
+
+# ---------------------------------------------------------------------------
+# Input Group (#64)
+# ---------------------------------------------------------------------------
 
 
 class InputGroupNode(template.Node):
@@ -1993,6 +2127,11 @@ def do_input_addon(parser: Any, token: Any) -> template.Node:
     return InputAddonNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Label (#66)
+# ---------------------------------------------------------------------------
+
+
 class DjLabelNode(template.Node):
     """Renders an accessible form label element."""
 
@@ -2023,6 +2162,11 @@ def do_dj_label(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("enddj_label",))
     parser.delete_first_token()
     return DjLabelNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Fieldset (#147)
+# ---------------------------------------------------------------------------
 
 
 class FieldsetNode(template.Node):
@@ -2066,16 +2210,9 @@ def do_fieldset(parser: Any, token: Any) -> template.Node:
     return FieldsetNode(nodelist, kwargs)
 
 
-def _toggle_group_hidden(name: Any, value: Any, mode: Any) -> str:
-    """The hidden input(s) that post a toggle group's value with its form."""
-    if not name:
-        return ""
-    if mode == "multi" and isinstance(value, (list, tuple)):
-        values = list(value)
-    else:
-        values = [value]
-    e_name = attr_text(name)
-    return "".join(f'<input type="hidden" name="{e_name}" value="{attr_text(v)}">' for v in values)
+# ---------------------------------------------------------------------------
+# Toggle Group (#61)
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -2163,16 +2300,13 @@ def toggle_group(
     )
 
 
-for _emits_body_node in (
-    CollapsibleNode,
-    CommandPaletteNode,
-    ContextMenuNode,
-    DjLabelNode,
-    FieldsetNode,
-    InputAddonNode,
-    InputGroupNode,
-    PopoverNode,
-    SheetNode,
-    SplitPaneNode,
-):
-    _emits_body_node.EMITS_BODY = True  # type: ignore[attr-defined]
+def _toggle_group_hidden(name: Any, value: Any, mode: Any) -> str:
+    """The hidden input(s) that post a toggle group's value with its form."""
+    if not name:
+        return ""
+    if mode == "multi" and isinstance(value, (list, tuple)):
+        values = list(value)
+    else:
+        values = [value]
+    e_name = attr_text(name)
+    return "".join(f'<input type="hidden" name="{e_name}" value="{attr_text(v)}">' for v in values)

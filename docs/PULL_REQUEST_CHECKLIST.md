@@ -105,6 +105,7 @@ This document outlines the mandatory checks that must be evaluated when reviewin
 
 ### JavaScript Code Standards
 
+- [ ] **Types check** - `npm run typecheck` passes; a new `any`, `as` or `!` has a reason
 - [ ] **ESLint rules** pass - Code follows project style guide
 - [ ] **No console.log** in production code without debug guard - All `console.log` calls must be wrapped in `if (globalThis.djustDebug)` guards. Unguarded logging is auto-rejected
 - [ ] **Generated JS follows same rules** - Python code that generates JavaScript strings (e.g., service worker generators, template tags) must also avoid `console.log` and use proper escaping
@@ -299,8 +300,8 @@ retro / Action Tracker #183 / GitHub #1175.
   based on a marker (CSS class OR HTML attribute) set on the emitted
   element. Two real patterns: marker CSS class
   (`tr.data-table-row-clickable` in PR #1170) and marker attribute
-  (`[dj-track-static]` in `39-dj-track-static.js`, `[dj-submit]` on
-  forms in `09-event-binding.js`). Compose with `MutationObserver` for
+  (`[dj-track-static]` in `39-dj-track-static.ts`, `[dj-submit]` on
+  forms in `09-event-binding.ts`). Compose with `MutationObserver` for
   morphdom-managed regions.
 - [ ] **CSP nonce only when genuinely required** - inline `<script>` is
   only acceptable when the activator must run synchronously inline (rare;
@@ -310,9 +311,9 @@ retro / Action Tracker #183 / GitHub #1175.
   - `python/djust/components/static/djust_components/data-table-row-click.js`
     + `tr.data-table-row-clickable` marker class (PR #1170, the cleanest
     example).
-  - `python/djust/static/djust/src/50-lazy-fill.js` + `<dj-lazy-slot>`
+  - `python/djust/static/djust/src/50-lazy-fill.ts` + `<dj-lazy-slot>`
     custom element (PR #1138).
-  - `python/djust/static/djust/src/39-dj-track-static.js` + Phoenix-style
+  - `python/djust/static/djust/src/39-dj-track-static.ts` + Phoenix-style
     `phx-track-static` parity attribute (existing pattern).
 
 ### Security Hot Spot Changes

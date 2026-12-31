@@ -108,7 +108,7 @@ _DOC_DJUST_EVENT_RE = re.compile(
 #   - 'djust:navigate-start'    python/djust/static/djust/client.js:10865
 #   - 'djust:navigate-end'      python/djust/static/djust/client.js:10877
 #   - 'djust:layout-changed'    python/djust/static/djust/client.js:13855
-# (mirrored in src modules 03-websocket.js / 18-navigation.js / 40-dj-layout.js).
+# (mirrored in src modules 03-websocket.ts / 18-navigation.ts / 40-dj-layout.ts).
 # A listener for any of these on `document` is correct and must NOT trigger T004.
 _DOC_DISPATCHED_DJUST_EVENTS = frozenset(
     {
@@ -124,7 +124,7 @@ _DOC_DISPATCHED_DJUST_EVENTS = frozenset(
 # ``data-views`` and ``dj-value-viewer`` from matching.
 _NAV_DATA_ATTRS = re.compile(r"(?<![\w-])(?:data|dj-value)-(view|tab|page|section)(?![\w-])")
 # T012 (#3225) — the attributes that only work inside a connected LiveView.
-# Derived from the client's directive table in ``djust._template_bindings``:
+# Derived from the client's directive table in ``djust._internal.render.template_bindings``:
 # every server-event directive (``DIRECTIVES``: dj-click, dj-viewport-bottom,
 # dj-poll, dj-mounted, ...) plus the non-event attributes that send to the
 # view (a model field, an upload slot). Every other attribute the client
@@ -156,7 +156,7 @@ _T012_EXEMPT_ATTRIBUTES = frozenset(
         "dj-view-transitions",
         "dj-loading",
         # Client-only behaviour that sends no server event. A hook mounts
-        # page-wide without a connection (14-init.js calls mountHooks() on the
+        # page-wide without a connection (14-init.ts calls mountHooks() on the
         # document); only its pushEvent needs the socket. dj-update and
         # dj-stream-mode shape patches, and a page without patches is merely
         # static, not broken.
@@ -214,7 +214,7 @@ _T012_EXEMPT_ATTRIBUTES = frozenset(
 # ``dj-document-*`` families. The name boundaries keep ``dj-click-away`` from
 # reading as ``dj-click`` and ``data-dj-click`` from matching at all.
 #
-# Built on first use rather than at import: ``djust._template_bindings`` is not
+# Built on first use rather than at import: ``djust._internal.render.template_bindings`` is not
 # in the ``django.setup()`` import footprint (test_lazy_package_init_2559.py).
 
 
@@ -237,7 +237,7 @@ def _dj_event_directives_re() -> "re.Pattern[str]":
 # Component templates render inside the parent view's root, so T012 skips
 # them: an element carrying the legacy ``dj-component`` attribute, or
 # ``data-component-id`` — the attribute a component's root carries, which the
-# client reads to route events (08-event-parsing.js, 11-event-handler.js).
+# client reads to route events (08-event-parsing.ts, 11-event-handler.ts).
 # Matched as real attributes of parsed elements (``_page_markup``), not text.
 _T012_COMPONENT_ATTRIBUTES = ("dj-component", "data-component-id")
 _INCLUDE_NAME_RE = re.compile(r"""\{%\s*include\s+["']([^"']+)["']""")

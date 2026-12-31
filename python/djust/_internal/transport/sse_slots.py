@@ -1,7 +1,7 @@
 """Independently live views on one SSE session (#3252).
 
 The WebSocket hosts the page view plus any number of views mounted beside it
-(``dj-lazy`` containers, ``mount_batch``): :mod:`djust._view_slots`. An SSE
+(``dj-lazy`` containers, ``mount_batch``): :mod:`djust._internal.transport.view_slots`. An SSE
 session has the same shape. The stream (``EventSource``) is the transport, the
 page view is the session's own, and every other view is a *slot* keyed by the
 ``target_id`` its ``mount`` frame named (the client's ``data-djust-target``

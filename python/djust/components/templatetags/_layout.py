@@ -1,34 +1,39 @@
-"""Layout, shell, sidebar, toolbar, status, and theme-toggle template tags (#4530)."""
+"""Part of ``djust.components.templatetags.djust_components``."""
+
+from __future__ import annotations
 
 from typing import Any
-
+from django.utils.safestring import SafeString
+from djust.components.components.rich_select import _VARIANT_NAME_RE as _RICH_SELECT_VARIANT_NAME_RE
+from djust.components.utils import component_id_attr as _cid
+from djust.components.utils import event_is_off as _off
+from djust.components.templatetags._registry import _parse_kv_args
+from djust.components.templatetags._registry import _resolve
+from djust.components.utils import attr_text
+from djust._internal.render.dj_model_bindings import commit_bindings
+from django.utils.html import conditional_escape
+from djust.components.utils import data_url_attr
+from django.utils.html import escape
+from djust._internal.render.dj_model_bindings import held_bindings
+from django.utils.safestring import mark_safe
+from djust.components.templatetags._registry import register
+from djust.components.utils import srcset_attr
+from djust.components.utils import style_attrs
+from djust.components.utils import style_value
 from django import template
-from django.utils.html import conditional_escape, escape
-from django.utils.safestring import SafeString, mark_safe
-
-from djust._internal.render.dj_model_bindings import commit_bindings, held_bindings
 from djust.components._alias_deprecation import warn_alias
-from djust.components.templatetags._registry import _parse_kv_args, _resolve, register
-from djust.components.utils import (
-    attr_text,
-    component_id_attr as _cid,
-    data_url_attr,
-    event_is_off as _off,
-    srcset_attr,
-    style_attrs,
-    style_value,
-)
-from djust.components.templatetags._core_helpers import (  # noqa: F401
-    _ID_SCOPE,
+from djust.components.templatetags._core_helpers import (
     _from_bound_field,
     _handler_operands,
-    _item_attr,
     _plain_kwargs,
-    _render_id,
-    _stable_id,
     _truthy_flag,
     field_aria_attrs,
 )
+
+
+# ---------------------------------------------------------------------------
+# Floating Action Button (#65)
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -102,6 +107,11 @@ def fab(
         f"</button>"
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# Split Button (#133)
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -204,6 +214,11 @@ def split_button(
     )
 
 
+# ---------------------------------------------------------------------------
+# Scroll Area
+# ---------------------------------------------------------------------------
+
+
 class ScrollAreaNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -231,6 +246,7 @@ class ScrollAreaNode(template.Node):
         )
 
 
+#: ``{% scroll_area %}``'s inline style, as it has always been written (#3979: default mode).
 _SCROLL_AREA_CSS = (
     "--dj-scroll-area-max-height: {}; max-height: var(--dj-scroll-area-max-height); overflow-y: {};"
 )
@@ -243,6 +259,11 @@ def do_scroll_area(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endscroll_area",))
     parser.delete_first_token()
     return ScrollAreaNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Callout / Blockquote
+# ---------------------------------------------------------------------------
 
 
 class CalloutNode(template.Node):
@@ -307,6 +328,11 @@ def do_callout(parser: Any, token: Any) -> template.Node:
     return CalloutNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Aspect Ratio
+# ---------------------------------------------------------------------------
+
+
 class AspectRatioNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -337,6 +363,11 @@ def do_aspect_ratio(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endaspect_ratio",))
     parser.delete_first_token()
     return AspectRatioNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Description List
+# ---------------------------------------------------------------------------
 
 
 class DescriptionListNode(template.Node):
@@ -380,6 +411,11 @@ def do_description_list(parser: Any, token: Any) -> template.Node:
     return DescriptionListNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Sticky Header
+# ---------------------------------------------------------------------------
+
+
 class StickyHeaderNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -415,6 +451,11 @@ def do_sticky_header(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endsticky_header",))
     parser.delete_first_token()
     return StickyHeaderNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Notification Badge
+# ---------------------------------------------------------------------------
 
 
 class NotificationBadgeNode(template.Node):
@@ -460,6 +501,11 @@ def do_notification_badge(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return NotificationBadgeNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Segmented Progress
+# ---------------------------------------------------------------------------
 
 
 class SegmentedProgressNode(template.Node):
@@ -527,6 +573,11 @@ def do_segmented_progress(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return SegmentedProgressNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Progress Circle
+# ---------------------------------------------------------------------------
 
 
 class ProgressCircleNode(template.Node):
@@ -599,6 +650,11 @@ def do_progress_circle(parser: Any, token: Any) -> template.Node:
     return ProgressCircleNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Status Indicator
+# ---------------------------------------------------------------------------
+
+
 class StatusIndicatorNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -648,6 +704,11 @@ def do_status_indicator(parser: Any, token: Any) -> template.Node:
     return StatusIndicatorNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Loading Overlay
+# ---------------------------------------------------------------------------
+
+
 class LoadingOverlayNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -690,6 +751,11 @@ def do_loading_overlay(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endloading_overlay",))
     parser.delete_first_token()
     return LoadingOverlayNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Announcement Bar
+# ---------------------------------------------------------------------------
 
 
 class AnnouncementBarNode(template.Node):
@@ -738,11 +804,6 @@ def do_announcement_bar(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endannouncement_bar",))
     parser.delete_first_token()
     return AnnouncementBarNode(nodelist, kwargs)
-
-
-from djust.components.components.rich_select import (
-    _VARIANT_NAME_RE as _RICH_SELECT_VARIANT_NAME_RE,
-)
 
 
 def _rich_select_resolve_variant(opt: Any, variant_map: Any) -> Any:
@@ -959,6 +1020,11 @@ def _rich_select_option_html(opt: Any, is_display: Any = False) -> Any:
     return "".join(parts)
 
 
+# ---------------------------------------------------------------------------
+# Data Grid (#54)
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def data_grid(
     columns: Any = None,
@@ -1129,6 +1195,11 @@ def data_grid(
     )
 
 
+# ---------------------------------------------------------------------------
+# Streaming Text
+# ---------------------------------------------------------------------------
+
+
 class StreamingTextNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -1174,6 +1245,11 @@ def do_streaming_text(parser: Any, token: Any) -> template.Node:
     return StreamingTextNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Connection Status Bar
+# ---------------------------------------------------------------------------
+
+
 class ConnectionStatusNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -1208,6 +1284,11 @@ def do_connection_status(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return ConnectionStatusNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Live Counter
+# ---------------------------------------------------------------------------
 
 
 class LiveCounterNode(template.Node):
@@ -1251,6 +1332,11 @@ def do_live_counter(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return LiveCounterNode(kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Toast Container (Server Event Toast)
+# ---------------------------------------------------------------------------
 
 
 class ToastContainerNode(template.Node):
@@ -1300,6 +1386,11 @@ def do_server_toast_container(parser: Any, token: Any) -> template.Node:
     return ToastContainerNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Scroll to Top (#125)
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def scroll_to_top(
     threshold: Any = "300px", label: Any = "Back to top", custom_class: Any = ""
@@ -1332,6 +1423,11 @@ def scroll_to_top(
         f"</svg>"
         f"</button>"
     )
+
+
+# ---------------------------------------------------------------------------
+# Code Snippet (#139)
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1367,6 +1463,11 @@ def code_snippet(code: Any = "", language: Any = "", custom_class: Any = "") -> 
         f"</pre>"
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# Responsive Image (#140)
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1430,6 +1531,11 @@ def responsive_image(
     return mark_safe(f'<div class="{cls}"{style}>{placeholder_html}{img_tag}</div>')
 
 
+# ---------------------------------------------------------------------------
+# Relative Time (#146)
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def relative_time(
     datetime: Any = "", auto_update: Any = True, interval: Any = 60, custom_class: Any = ""
@@ -1476,6 +1582,11 @@ def relative_time(
     )
 
 
+# ---------------------------------------------------------------------------
+# Copyable Text (#153)
+# ---------------------------------------------------------------------------
+
+
 class CopyableTextNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -1517,6 +1628,11 @@ def do_copyable_text(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endcopyable_text",))
     parser.delete_first_token()
     return CopyableTextNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Theme Toggle (#138)
+# ---------------------------------------------------------------------------
 
 
 _THEME_TOGGLE_MODES = (
@@ -1588,9 +1704,11 @@ def do_theme_toggle(parser: Any, token: Any) -> template.Node:
     return ThemeToggleNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Page Header (#179)
+# ---------------------------------------------------------------------------
+
 _page_header_actions_key = "__page_header_actions__"
-
-
 _page_header_actions_bindings_key = "__page_header_actions_bindings__"
 
 
@@ -1656,6 +1774,15 @@ def do_page_header_actions(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endpage_header_actions",))
     parser.delete_first_token()
     return PageHeaderActionsNode(nodelist)
+
+
+# ---------------------------------------------------------------------------
+# FORM ESSENTIALS (v1.5)
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Sidebar Nav (#86)
+# ---------------------------------------------------------------------------
 
 
 def _native_kwargs(kwargs: Any, context: Any) -> dict[str, Any]:
@@ -1736,6 +1863,11 @@ def do_sidebar_section(parser: Any, token: Any) -> template.Node:
     return SidebarSectionNode(kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Navigation Menu (#90)
+# ---------------------------------------------------------------------------
+
+
 class NavItemNode(template.Node):
     """``{% nav_item %}``: drawn by ``NavItemHandler`` (#4331), the one implementation.
 
@@ -1786,6 +1918,11 @@ def do_nav_item(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endnav_item",))
     parser.delete_first_token()
     return NavItemNode(kwargs, nodelist)
+
+
+# ---------------------------------------------------------------------------
+# App Shell (#167)
+# ---------------------------------------------------------------------------
 
 
 class AppSidebarNode(template.Node):
@@ -1875,6 +2012,11 @@ def do_app_content(parser: Any, token: Any) -> template.Node:
     return AppContentNode(nodelist)
 
 
+# ---------------------------------------------------------------------------
+# Toolbar (#87)
+# ---------------------------------------------------------------------------
+
+
 class ToolbarSeparatorNode(template.Node):
     """``{% toolbar_separator %}``: drawn by ``ToolbarSeparatorHandler`` (#4331)."""
 
@@ -1933,6 +2075,11 @@ def do_toolbar_overflow(parser: Any, token: Any) -> template.Node:
     return ToolbarOverflowNode(nodelist)
 
 
+# ---------------------------------------------------------------------------
+# Inline Edit (#88)
+# ---------------------------------------------------------------------------
+
+
 class InlineEditNode(template.Node):
     def __init__(self, kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -1985,25 +2132,3 @@ def do_inline_edit(parser: Any, token: Any) -> template.Node:
     bits = token.split_contents()[1:]
     kwargs = _parse_kv_args(bits, parser)
     return InlineEditNode(kwargs)
-
-
-for _emits_body_node in (
-    AnnouncementBarNode,
-    AppContentNode,
-    AppHeaderNode,
-    AppShellNode,
-    AppSidebarNode,
-    AspectRatioNode,
-    CalloutNode,
-    LoadingOverlayNode,
-    NavMenuNode,
-    PageHeaderActionsNode,
-    PageHeaderNode,
-    ScrollAreaNode,
-    SidebarItemNode,
-    SidebarNode,
-    StickyHeaderNode,
-    ToolbarNode,
-    ToolbarOverflowNode,
-):
-    _emits_body_node.EMITS_BODY = True  # type: ignore[attr-defined]

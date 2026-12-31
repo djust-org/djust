@@ -1,40 +1,51 @@
-"""Overlay, navigation, card, alert, and feedback template tags (#4530)."""
+"""Part of ``djust.components.templatetags.djust_components``."""
 
-import itertools
-import math
-import re as _re
+from __future__ import annotations
+
 from typing import Any
-from urllib.parse import urlencode
-
+from django.utils.safestring import SafeString
+from djust.components.utils import component_id_attr as _cid
+from djust.components.utils import _exact_str
+from djust.components.utils import event_is_off as _off
+from djust.components.templatetags._registry import _parse_kv_args
+import re as _re
+from djust.components.templatetags._registry import _resolve
+from djust.components.utils import attr_text
+from django.utils.html import conditional_escape
+from django.utils.html import escape
+from django.utils.html import format_html
+from django.utils.html import format_html_join
+import itertools
+from django.utils.safestring import mark_safe
+import math
+from djust.components.templatetags._registry import register
+from djust.components.utils import safe_url
 from django import template
-from django.utils.html import conditional_escape, escape, format_html, format_html_join
-from django.utils.safestring import SafeString, mark_safe
-
+from urllib.parse import urlencode
 from djust.components._alias_deprecation import warn_alias
-from djust.components.templatetags._registry import _parse_kv_args, _resolve, register
-from djust.components.utils import (
-    _exact_str,
-    attr_text,
-    component_id_attr as _cid,
-    event_is_off as _off,
-    safe_url,
-)
-from djust.components.templatetags._core_helpers import (  # noqa: F401
-    _ID_SCOPE,
-    _IDS_KEY,
+from djust.components.templatetags._core_helpers import (
     _from_bound_field,
     _handler_operands,
-    _item_attr,
-    _plain_kwargs,
     _render_id,
-    _stable_id,
     _truthy_flag,
     field_aria_attrs,
 )
 
+
+# ---------------------------------------------------------------------------
+# 1. Modal
+# ---------------------------------------------------------------------------
+
+
+# Placed by {% modal_description %}; render_modal swaps it for the id.
+#
+# render_modal finds the block in the already-rendered body, so what it looks for must be
+# something no ESCAPED variable can spell. A marker of plain characters (the old
+# ' data-dj-modal-description') survives escaping, so text inside an attribute value earlier in
+# the body could take the replacement - which carries a raw '"' - and break out of the value.
+# '<' is always escaped in variable output, so a marker that starts with one can only have been
+# written by this module (or by a template author who marks their own text safe).
 _MODAL_DESCRIPTION_MARKER = "<!--dj-modal-description-->"
-
-
 _MODAL_DESCRIPTION_OPEN = '<div class="dj-modal__description">'
 
 
@@ -129,7 +140,7 @@ def render_modal(kw: Any, content: Any) -> SafeString:
 
     if _truthy_flag(kw.get("native", False)):
         # A native <dialog>: the client opens it with showModal()
-        # (35-dj-dialog.js), which gives it the top layer, makes the rest of
+        # (35-dj-dialog.ts), which gives it the top layer, makes the rest of
         # the page inert and closes it on Escape. A close from the browser
         # (Escape) sends close_event back to the server through
         # dj-dialog-close-event. The focus trap and return focus come from
@@ -202,6 +213,11 @@ def do_modal(parser: Any, token: Any) -> template.Node:
     return ModalNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# 2. Tabs
+# ---------------------------------------------------------------------------
+
+
 class TabNode(template.Node):
     """A single tab pane."""
 
@@ -239,6 +255,7 @@ class TabNode(template.Node):
         )
 
 
+#: Context name under which ``{% tabs %}`` collects its ``{% tab %}`` children.
 _TABS_FOUND = "_djust_tabs_found"
 
 
@@ -289,7 +306,7 @@ class TabsNode(template.Node):
         e_tabs_id = escape(tabs_id)
 
         # WAI-ARIA tabs: one Tab stop, the selected tab (roving tabindex; the
-        # arrow keys move between tabs in 51-keyboard-nav.js). When `active`
+        # arrow keys move between tabs in 51-keyboard-nav.ts). When `active`
         # names no tab, the first tab is the stop, so the list stays reachable.
         stop = tab_ids.index(active) if active in tab_ids else 0
 
@@ -424,6 +441,11 @@ def do_accordion_item(parser: Any, token: Any) -> template.Node:
     return AccordionItemNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# 4. Dropdown
+# ---------------------------------------------------------------------------
+
+
 class DropdownNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -472,6 +494,11 @@ def do_dropdown(parser: Any, token: Any) -> template.Node:
     return DropdownNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# 5. Toast
+# ---------------------------------------------------------------------------
+
+
 @register.inclusion_tag("djust_components/toast.html")
 def toast_container(
     toasts: Any, dismiss_event: Any = "dismiss_toast", component_id: Any = ""
@@ -493,6 +520,14 @@ def toast_container(
     }
 
 
+# ---------------------------------------------------------------------------
+# 6. Tooltip
+# ---------------------------------------------------------------------------
+
+
+# No longer read: a tooltip's default tip id is derived from its arguments (``_stable_id``), so
+# a LiveView re-render does not change it. Kept because the test-isolation reset and the parity
+# harness still reset it.
 _tooltip_id_counter = itertools.count(1)
 
 
@@ -537,6 +572,11 @@ def do_tooltip(parser: Any, token: Any) -> template.Node:
     return TooltipNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# 7. Progress
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def progress(
     value: Any = 0,
@@ -557,6 +597,11 @@ def progress(
     from djust.components.rust_handlers import render_progress
 
     return render_progress(value=value, label=label, size=size, color=color, show_label=show_label)
+
+
+# ---------------------------------------------------------------------------
+# 8. Badge
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -585,6 +630,11 @@ def badge(
     if sr_label is not None:
         params["sr_label"] = sr_label
     return render_badge(**params)
+
+
+# ---------------------------------------------------------------------------
+# 9. Card
+# ---------------------------------------------------------------------------
 
 
 class CardNode(template.Node):
@@ -625,6 +675,11 @@ def do_card(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endcard",))
     parser.delete_first_token()
     return CardNode(nodelist, kwargs)
+
+
+# ---------------------------------------------------------------------------
+# 10. Table
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -855,6 +910,11 @@ def data_table(
     return render_data_table(**params)
 
 
+# ---------------------------------------------------------------------------
+# 11. Pagination
+# ---------------------------------------------------------------------------
+
+
 def pagination_pages(page: Any, total_pages: Any) -> "list[Any]":
     """The page numbers a pager shows, with ``"..."`` for each gap.
 
@@ -902,6 +962,10 @@ def pagination(
         page=page, total_pages=total_pages, prev_event=prev_event, next_event=next_event
     )
 
+
+# ---------------------------------------------------------------------------
+# 13. Alert
+# ---------------------------------------------------------------------------
 
 _ALERT_ICONS = {
     "info": "&#8505;",
@@ -968,6 +1032,18 @@ def do_alert(parser: Any, token: Any) -> template.Node:
     return AlertNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# 14. Button
+# ---------------------------------------------------------------------------
+
+
+# Variant keyword → CSS class name (#1619). djust-theming's components.css
+# ships rules only for .btn-primary / .btn-secondary / .btn-destructive /
+# .btn-ghost / .btn-link, so the variant keyword has to map to those
+# canonical class names. `danger` is kept as a back-compat alias for
+# `destructive` (matching shadcn/Tailwind convention). Variants not in
+# this map pass through as `btn-<variant>` with conditional_escape so
+# user-defined theme classes still work.
 _DJ_BUTTON_VARIANT_CLASS_MAP = {
     "primary": "btn-primary",
     "secondary": "btn-secondary",
@@ -1105,6 +1181,11 @@ def dj_button(
     )
 
 
+# ---------------------------------------------------------------------------
+# 15. Input field
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def dj_input(
     name: Any = "",
@@ -1157,6 +1238,11 @@ def dj_input(
         f"{helper_html}"
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# 16. Select field
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1231,6 +1317,11 @@ def dj_select(
     )
 
 
+# ---------------------------------------------------------------------------
+# 17. Checkbox
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def dj_checkbox(
     name: Any = "",
@@ -1262,6 +1353,11 @@ def dj_checkbox(
         f'<label class="form-checkbox-label" for="{e_name}">{e_label}</label>'
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# 18. Radio
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1301,6 +1397,11 @@ def dj_radio(
         f'<label class="form-radio-label" for="{radio_id}">{e_label}</label>'
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# 19. Textarea
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1358,6 +1459,11 @@ def dj_textarea(
         f"{helper_html}"
         f"</div>"
     )
+
+
+# ---------------------------------------------------------------------------
+# 19b. Radio group (#3961)
+# ---------------------------------------------------------------------------
 
 
 def _radio_group_options(options: Any, field: Any) -> list[tuple[Any, Any, bool]]:
@@ -1502,6 +1608,11 @@ def dj_radio_group(
     )
 
 
+# ---------------------------------------------------------------------------
+# 20. Form Group (block tag)
+# ---------------------------------------------------------------------------
+
+
 class FormGroupNode(template.Node):
     def __init__(self, nodelist: Any, kwargs: Any) -> None:
         self.nodelist = nodelist
@@ -1547,6 +1658,11 @@ def do_form_group(parser: Any, token: Any) -> template.Node:
     return FormGroupNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# 21. Spinner
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def spinner(size: Any = "md", color: Any = "primary") -> SafeString:
     """Render an animated spinner."""
@@ -1556,6 +1672,11 @@ def spinner(size: Any = "md", color: Any = "primary") -> SafeString:
         f'<span class="spinner spinner-{e_size} spinner-{e_color}" '
         f'aria-label="Loading" role="status"></span>'
     )
+
+
+# ---------------------------------------------------------------------------
+# 22. Skeleton
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1597,6 +1718,11 @@ def skeleton(skeleton_type: Any = "text", lines: Any = 3) -> SafeString:
     return mark_safe(f'<div class="skeleton-text">{line_html}</div>')
 
 
+# ---------------------------------------------------------------------------
+# 23. Breadcrumb
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def breadcrumb(items: Any = None) -> SafeString:
     """Render breadcrumb navigation.
@@ -1631,6 +1757,11 @@ def breadcrumb(items: Any = None) -> SafeString:
     return mark_safe(f'<nav class="breadcrumb">{"".join(parts)}</nav>')
 
 
+# ---------------------------------------------------------------------------
+# 24. Empty State
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def empty_state(
     title: Any = "",
@@ -1661,6 +1792,11 @@ def empty_state(
     )
 
 
+# ---------------------------------------------------------------------------
+# 25. Divider
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def dj_divider(label: Any = "", vertical: Any = False) -> SafeString:
     """Render a horizontal or vertical divider, optionally with a label."""
@@ -1674,6 +1810,11 @@ def dj_divider(label: Any = "", vertical: Any = False) -> SafeString:
         return mark_safe(f'<div class="divider-label"><span>{e_label}</span></div>')
 
     return mark_safe(f'<hr class="divider {orientation_cls}">')
+
+
+# ---------------------------------------------------------------------------
+# 26. Switch / Toggle
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag
@@ -1715,6 +1856,11 @@ def switch(
     )
 
 
+# ---------------------------------------------------------------------------
+# 27. Stat Card
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def stat_card(
     label: Any = "",
@@ -1748,6 +1894,11 @@ def stat_card(
     )
 
 
+# ---------------------------------------------------------------------------
+# 28. Tag / Chip
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def dj_tag(
     label: Any = "",
@@ -1772,6 +1923,11 @@ def dj_tag(
     return mark_safe(f'<span class="tag tag-{e_variant}{size_cls}">{e_label}{close_html}</span>')
 
 
+# ---------------------------------------------------------------------------
+# 29. Timeline (block tag)
+# ---------------------------------------------------------------------------
+
+
 class TimelineNode(template.Node):
     def __init__(self, nodelist: Any) -> None:
         self.nodelist = nodelist
@@ -1786,6 +1942,11 @@ def do_timeline(parser: Any, token: Any) -> template.Node:
     nodelist = parser.parse(("endtimeline",))
     parser.delete_first_token()
     return TimelineNode(nodelist)
+
+
+# ---------------------------------------------------------------------------
+# 30. Timeline Item (block tag)
+# ---------------------------------------------------------------------------
 
 
 class TimelineItemNode(template.Node):
@@ -1826,9 +1987,14 @@ def do_timeline_item(parser: Any, token: Any) -> template.Node:
     return TimelineItemNode(nodelist, kwargs)
 
 
+# ---------------------------------------------------------------------------
+# 31. Stepper
+# ---------------------------------------------------------------------------
+
+
+#: What a screen reader adds to a completed step that is not the current one. The state used to be a
+#: CSS class only, so it reached nobody who could not see the colour (WCAG 1.3.1, 1.4.1).
 _STEP_COMPLETED = mark_safe('<span class="sr-only"> (completed)</span>')
-
-
 _STEP_CURRENT = mark_safe(' aria-current="step"')
 
 
@@ -1927,6 +2093,15 @@ def stepper(
     )
 
 
+# ===========================================================================
+# TIER 2 REMAINING + TIER 3 COMPONENTS
+# ===========================================================================
+
+# ---------------------------------------------------------------------------
+# 32. Code Block
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def code_block(
     code: Any = "",
@@ -2006,19 +2181,3 @@ def code_block(
         f"{highlight_html}"
         f"</div>"
     )
-
-
-for _emits_body_node in (
-    AccordionItemNode,
-    AccordionNode,
-    AlertNode,
-    CardNode,
-    FormGroupNode,
-    ModalDescriptionNode,
-    TabNode,
-    TabsNode,
-    TimelineItemNode,
-    TimelineNode,
-    TooltipNode,
-):
-    _emits_body_node.EMITS_BODY = True  # type: ignore[attr-defined]

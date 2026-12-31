@@ -38,14 +38,28 @@ from .session_utils import (  # noqa: F401
 
 from .mixins import (
     AsyncWorkMixin,
+    ServerPushMixin,
+    StreamsMixin,
+    StreamingMixin,
     TemplateMixin,
+    ComponentMixin,
     JITMixin,
     ContextMixin,
     RustBridgeMixin,
+    HandlerMixin,
     RequestMixin,
-    ViewCompositionMixin,
-    ViewEffectsMixin,
-    ViewRealtimeMixin,
+    PostProcessingMixin,
+    ModelBindingMixin,
+    PushEventMixin,
+    NavigationMixin,
+    FlashMixin,
+    PageMetadataMixin,
+    LayoutMixin,
+    CommandsMixin,
+    WaiterMixin,
+    NotificationMixin,
+    StickyChildRegistry,
+    ActivityMixin,
 )
 from .mixins.request import UNDECLARED_STATUS_MAP
 from .utils import copy_default
@@ -295,15 +309,30 @@ def _warn_ignored_sticky_update_inputs(cls: type) -> None:
 
 
 class LiveView(
-    ViewCompositionMixin,
-    ViewRealtimeMixin,
-    ViewEffectsMixin,
+    ContextProviderMixin,
+    StreamsMixin,
+    StreamingMixin,
     TemplateMixin,
+    ComponentMixin,
     JITMixin,
     ContextMixin,
     RustBridgeMixin,
+    HandlerMixin,
     RequestMixin,
+    PostProcessingMixin,
+    ModelBindingMixin,
+    PushEventMixin,
+    NavigationMixin,
+    FlashMixin,
+    PageMetadataMixin,
+    LayoutMixin,
+    CommandsMixin,
+    WaiterMixin,
     AsyncWorkMixin,
+    ServerPushMixin,
+    NotificationMixin,
+    StickyChildRegistry,
+    ActivityMixin,
     View,
 ):
     """
@@ -445,6 +474,11 @@ class LiveView(
     # table name or a list of them to name the tables instead. Needs
     # ``DJUST_CONFIG["live_queries"] = True``. See ``docs/website/guides/live-queries.md``.
     live_queries: Any = False
+    # Optional scope column(s) for multi-tenant / partitioned live-query invalidation:
+    # ``"tenant_id"``, ``("tenant_id",)``, ``[(Order, "tenant_id")]``, or a
+    # ``{Model: ("tenant_id",)}`` mapping. Only views with matching scope values wake;
+    # unscoped raw/bulk writes fall back to table-wide broadcast.
+    live_queries_scope: Any = None
     # Seconds between two such refreshes of one page.
     live_queries_interval: float = 0.5
     # ``True``: the page is the same for every viewer in the same state, so a push
@@ -531,7 +565,7 @@ class LiveView(
     # phases on their own: ``{"mount": 2, "render": 1, "event": 3,
     # "events": {"export": 20}}``. ``LiveViewSmokeTest`` enforces it, and with
     # ``DEBUG`` on a view that declares one is measured per phase while it runs
-    # (``djust._query_budget``). A budget nothing can enforce (any other key, a
+    # (``djust._internal.transport.query_budget``). A budget nothing can enforce (any other key, a
     # bool, a negative number) is an error, not ignored.
     # ``view_config[View]["max_queries"]`` overrides mount/render per test class.
     query_budget: Optional[Union[int, Dict[str, Any]]] = None
@@ -626,7 +660,9 @@ class LiveView(
         ``super().as_view()`` so non-streaming views run through stock
         Django dispatch with zero overhead and no behavior change.
         """
-        if not getattr(cls, "streaming_render", False):
+        from .islands import has_streaming_islands
+
+        if not (getattr(cls, "streaming_render", False) or has_streaming_islands(cls)):
             return _protect_http_entry(cls, cast(Callable[..., Any], super().as_view(**initkwargs)))
 
         from asgiref.sync import markcoroutinefunction, sync_to_async
@@ -1397,6 +1433,18 @@ def live_view(
         return wrapper
 
     return decorator
+
+
+class StickyLiveView(LiveView):
+    """Convenience base class for sticky child LiveViews preserved across ``live_redirect``.
+
+    Sets ``sticky = True``. Subclasses still declare a unique ``sticky_id`` and
+    are embedded in layouts with ``{% live_render "app.views.MyTray" sticky=True %}``.
+    """
+
+    abstract = True
+    exposure_policy = "explicit"
+    sticky = True
 
 
 def __getattr__(name: str) -> Any:  # PEP 562

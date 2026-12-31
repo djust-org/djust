@@ -29,7 +29,7 @@ import logging
 import weakref
 from typing import Any
 
-logger = logging.getLogger("djust._static_render")
+logger = logging.getLogger(__name__)
 
 # Classes already warned about, so a view warns once per process, not per render.
 _WARNED_TEMPORARY_ASSIGNS: "weakref.WeakSet[type]" = weakref.WeakSet()

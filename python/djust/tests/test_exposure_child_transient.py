@@ -15,7 +15,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.template import Context, Template, TemplateSyntaxError
 
 from djust import LiveView, event_handler
-from djust._exposure import ExposureError
+from djust._internal.exposure.core import ExposureError
 from djust.decorators import state
 from djust.tests._frames import legacy_type
 from djust.tests.test_exposure_child_events import mount
@@ -418,7 +418,7 @@ def test_reload_request_session_refuses_a_session_that_is_gone(rf, gone):
     from django.contrib.auth.models import User
     from django.utils import timezone
 
-    from djust._exposure_auth import reload_request_session
+    from djust._internal.exposure.auth import reload_request_session
 
     alice = User.objects.create_user("alice-reload-4154")
     session = SessionStore()

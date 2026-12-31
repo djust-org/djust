@@ -282,9 +282,10 @@ def _chunk(ref, i):
 @pytest.mark.django_db(transaction=True)
 async def test_an_upload_stops_when_the_session_ends(monkeypatch):
     """After a logout elsewhere the open page could go on uploading."""
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
     now = [1000.0]
-    monkeypatch.setattr(websocket, "_presence_clock", lambda: now[0])
+    for module in ("djust._internal.transport.ws_uploads", "djust.websocket"):
+        monkeypatch.setattr(f"{module}._presence_clock", lambda: now[0])
     with override_settings(**SITE):
         page = await sync_to_async(open_live_page)(
             "/up/", user=await sync_to_async(_user)("uploader")
@@ -372,7 +373,7 @@ def test_a_default_that_cannot_be_copied_is_shared():
 def test_a_view_that_sets_state_before_init_is_not_shared():
     """Such an attribute was taken for the framework's, so two visitors whose
     value differed got one shared render."""
-    from djust._shared_render import _attributes
+    from djust._internal.render.shared_render import _attributes
 
     class Early(LiveView):
         exposure_policy = "explicit"

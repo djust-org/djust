@@ -4,7 +4,7 @@ Every view of a connection used to share one render lock and one receive loop:
 a handler that took a second delayed the frames of every other view by that
 second. Each view now has its own render lock, deferred-push queue and
 "user event in progress" flag, and while a connection hosts several views its
-inbound frames run on a lane per view (``djust._view_lanes``): one view's turns
+inbound frames run on a lane per view (``djust._internal.transport.view_lanes``): one view's turns
 run in order, other views' turns run beside them.
 
 Deterministic by construction: handlers block on ``threading.Event``s the test
@@ -329,7 +329,7 @@ async def test_a_failing_turn_is_answered_and_the_views_lane_goes_on():
 
 
 async def test_a_view_cannot_pile_up_more_than_a_bounded_number_of_queued_turns(monkeypatch):
-    from djust import _view_lanes
+    from djust._internal.transport import view_lanes as _view_lanes
 
     monkeypatch.setattr(_view_lanes, "MAX_QUEUED_TURNS", 2)
     communicator = await _connect()

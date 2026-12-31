@@ -31,7 +31,7 @@ import re
 from typing import Any, List
 from urllib.parse import unquote, urlsplit
 
-logger = logging.getLogger("djust._track_static")
+logger = logging.getLogger(__name__)
 
 #: Bounds on the client-supplied list (the mount frame is untrusted input).
 MAX_TRACKED_URLS = 64

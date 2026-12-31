@@ -1,14 +1,20 @@
-"""Shared helpers and base tags for djust_components tag modules (#4530)."""
+"""Part of ``djust.components.templatetags.djust_components``."""
 
+from __future__ import annotations
+
+from typing import Any
+from django.utils.safestring import SafeString
+from djust.components.templatetags._forms import _bound_field_value
+from djust.components.templatetags._registry import _resolve
+from django.utils.html import conditional_escape
 import contextvars
 import hashlib
-from typing import Any
+from djust.components.templatetags._registry import register
 
-from django.utils.html import conditional_escape
-from django.utils.safestring import SafeString
 
-from djust.components.templatetags._forms import _bound_field_value
-from djust.components.templatetags._registry import _resolve, register
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
 
 
 def _item_attr(item: Any, name: str, default: Any = "") -> Any:
@@ -23,6 +29,11 @@ def _item_attr(item: Any, name: str, default: Any = "") -> Any:
     """
     value = getattr(item, name, default)
     return default if callable(value) else value
+
+
+# ---------------------------------------------------------------------------
+# 3. Accordion
+# ---------------------------------------------------------------------------
 
 
 def _handler_operands(kwargs: Any, context: Any) -> dict[str, Any]:
@@ -40,6 +51,8 @@ def _stable_id(prefix: str, *parts: Any) -> str:
     return f"{prefix}-{digest[:6]}"
 
 
+#: The current render's ``RenderContext`` for a tag function that has no ``context`` of its own
+#: (``otp_input``, ``tag_input``): set by their template-tag wrappers around the call.
 _ID_SCOPE: "contextvars.ContextVar[Any]" = contextvars.ContextVar(
     "djust_components_id_scope", default=None
 )
@@ -72,6 +85,11 @@ def _render_id(prefix: str, *parts: Any, context: Any = None) -> str:
     return base if n == 1 else f"{base}-{n}"
 
 
+# ---------------------------------------------------------------------------
+# 12. Avatar
+# ---------------------------------------------------------------------------
+
+
 @register.simple_tag
 def avatar(
     src: Any = "", alt: Any = "", initials: Any = "", size: Any = "md", status: Any = ""
@@ -88,6 +106,11 @@ def avatar(
     from djust.components.rust_handlers import render_avatar
 
     return render_avatar(src=src, alt=alt, initials=initials, size=size, status=status)
+
+
+# ---------------------------------------------------------------------------
+# 33. Combobox (searchable select with server-side filtering)
+# ---------------------------------------------------------------------------
 
 
 def _truthy_flag(value: Any) -> bool:
@@ -137,6 +160,11 @@ def field_aria_attrs(
     if error or _truthy_flag(invalid):
         attrs += ' aria-invalid="true"'
     return attrs
+
+
+# ---------------------------------------------------------------------------
+# Icon System (#178)
+# ---------------------------------------------------------------------------
 
 
 @register.simple_tag

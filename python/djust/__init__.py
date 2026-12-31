@@ -37,8 +37,6 @@ giving the module. Import the decorators from ``djust.live_view`` /
 from __future__ import annotations
 
 import importlib
-import importlib.abc
-import importlib.machinery
 import sys
 import types
 from typing import TYPE_CHECKING
@@ -50,7 +48,7 @@ if TYPE_CHECKING:
     # types (PEP 562 alone types every lazy name as ``Any`` and reds the
     # ADR-023 strict-island gate, #1960). Never executed at runtime.
     from .async_result import AsyncResult
-    from .live_view import LiveView, live_view
+    from .live_view import LiveView, StickyLiveView, live_view
     from .components.base import Component, LiveComponent
     from .components.assigns import Assign, AssignValidationError, Slot
     from .components.function_component import component, clear_components
@@ -80,7 +78,13 @@ if TYPE_CHECKING:
     from .drafts import DraftModeMixin
     from .push import push_to_view, apush_to_view
     from .presence import PresenceMixin, LiveCursorMixin, PresenceManager, CursorTracker
-    from .live_tasks import LiveTaskMixin, live_task
+    from .live_tasks import (
+        LiveTaskMixin,
+        LiveTaskTrayView,
+        TaskArtifact,
+        TaskResult,
+        live_task,
+    )
     from .routing import live_session, get_route_map_script, DjustMiddlewareStack
     from .streaming import StreamingMixin
     from .uploads import UploadMixin
@@ -111,6 +115,7 @@ except ImportError:
 _LAZY: dict[str, tuple[str, str]] = {
     "AsyncResult": ("djust.async_result", "AsyncResult"),
     "LiveView": ("djust.live_view", "LiveView"),
+    "StickyLiveView": ("djust.live_view", "StickyLiveView"),
     "live_view": ("djust.live_view", "live_view"),
     "Component": ("djust.components.base", "Component"),
     "LiveComponent": ("djust.components.base", "LiveComponent"),
@@ -149,6 +154,9 @@ _LAZY: dict[str, tuple[str, str]] = {
     "PresenceManager": ("djust.presence", "PresenceManager"),
     "CursorTracker": ("djust.presence", "CursorTracker"),
     "LiveTaskMixin": ("djust.live_tasks", "LiveTaskMixin"),
+    "LiveTaskTrayView": ("djust.live_tasks", "LiveTaskTrayView"),
+    "TaskArtifact": ("djust.live_tasks", "TaskArtifact"),
+    "TaskResult": ("djust.live_tasks", "TaskResult"),
     "live_task": ("djust.live_tasks", "live_task"),
     "live_session": ("djust.routing", "live_session"),
     "get_route_map_script": ("djust.routing", "get_route_map_script"),
@@ -163,125 +171,8 @@ _LAZY: dict[str, tuple[str, str]] = {
     "render_markdown": ("djust.markdown", "render_markdown"),
 }
 
-# Backwards-compatibility aliases for private modules moved into
-# ``djust._internal.{exposure,render,state,transport}/`` (#4530).
-# Importing any legacy ``djust._<name>`` resolves to the exact canonical module
-# object in ``sys.modules`` (so ``monkeypatch.setattr`` / ``mock.patch`` target
-# the same module namespace) without eagerly importing any module at package init.
-_INTERNAL_MODULE_ALIASES: dict[str, str] = {
-    # exposure
-    "djust._exposure": "djust._internal.exposure.core",
-    "djust._exposure_auth": "djust._internal.exposure.auth",
-    "djust._exposure_child_identity": "djust._internal.exposure.child_identity",
-    "djust._exposure_child_persistence": "djust._internal.exposure.child_persistence",
-    "djust._exposure_children": "djust._internal.exposure.children",
-    "djust._exposure_diagnostics": "djust._internal.exposure.diagnostics",
-    "djust._exposure_providers": "djust._internal.exposure.providers",
-    "djust._exposure_sessions": "djust._internal.exposure.sessions",
-    "djust._exposure_snapshots": "djust._internal.exposure.snapshots",
-    "djust._exposure_unsupplied": "djust._internal.exposure.unsupplied",
-    # render
-    "djust._background_render": "djust._internal.render.background_render",
-    "djust._child_rendering": "djust._internal.render.child_rendering",
-    "djust._deferred_children": "djust._internal.render.deferred_children",
-    "djust._deferred_html": "djust._internal.render.deferred_html",
-    "djust._dj_model_bindings": "djust._internal.render.dj_model_bindings",
-    "djust._include_guard": "djust._internal.render.include_guard",
-    "djust._named_partials": "djust._internal.render.named_partials",
-    "djust._page_shell": "djust._internal.render.page_shell",
-    "djust._plain_columns": "djust._internal.render.plain_columns",
-    "djust._positional_args": "djust._internal.render.positional_args",
-    "djust._render_caches": "djust._internal.render.render_caches",
-    "djust._render_digest": "djust._internal.render.render_digest",
-    "djust._render_frame": "djust._internal.render.render_frame",
-    "djust._render_operation": "djust._internal.render.render_operation",
-    "djust._render_provenance": "djust._internal.render.render_provenance",
-    "djust._shared_render": "djust._internal.render.shared_render",
-    "djust._static_render": "djust._internal.render.static_render",
-    "djust._template_bindings": "djust._internal.render.template_bindings",
-    "djust._template_guards": "djust._internal.render.template_guards",
-    "djust._track_static": "djust._internal.render.track_static",
-    # state
-    "djust._accumulating_containers": "djust._internal.state.accumulating_containers",
-    "djust._automatic_state": "djust._internal.state.automatic_state",
-    "djust._child_state_index": "djust._internal.state.child_state_index",
-    "djust._component_ids": "djust._internal.state.component_ids",
-    "djust._component_state": "djust._internal.state.component_state",
-    "djust._component_subscriptions": "djust._internal.state.component_subscriptions",
-    "djust._held_rows": "djust._internal.state.held_rows",
-    "djust._late_save": "djust._internal.state.late_save",
-    "djust._lazy_containers": "djust._internal.state.lazy_containers",
-    "djust._live_queries": "djust._internal.state.live_queries",
-    "djust._per_turn": "djust._internal.state.per_turn",
-    "djust._save_policy": "djust._internal.state.save_policy",
-    "djust._session_merge": "djust._internal.state.session_merge",
-    "djust._snapshot_reuse": "djust._internal.state.snapshot_reuse",
-    "djust._state": "djust._internal.state.state",
-    "djust._state_flush_request": "djust._internal.state.state_flush_request",
-    "djust._state_restore": "djust._internal.state.state_restore",
-    "djust._tenant_state": "djust._internal.state.tenant_state",
-    # transport
-    "djust._async_batch": "djust._internal.transport.async_batch",
-    "djust._child_async": "djust._internal.transport.child_async",
-    "djust._child_lifecycle": "djust._internal.transport.child_lifecycle",
-    "djust._client_chunks": "djust._internal.transport.client_chunks",
-    "djust._client_ip": "djust._internal.transport.client_ip",
-    "djust._form_data_bounds": "djust._internal.transport.form_data_bounds",
-    "djust._http_fallback_baseline": "djust._internal.transport.http_fallback_baseline",
-    "djust._idle_sleep": "djust._internal.transport.idle_sleep",
-    "djust._live_target": "djust._internal.transport.live_target",
-    "djust._outbound_buffer": "djust._internal.transport.outbound_buffer",
-    "djust._parameter_contract": "djust._internal.transport.parameter_contract",
-    "djust._parameter_metadata": "djust._internal.transport.parameter_metadata",
-    "djust._params_form": "djust._internal.transport.params_form",
-    "djust._protocol": "djust._internal.transport.protocol",
-    "djust._query_budget": "djust._internal.transport.query_budget",
-    "djust._server_turn": "djust._internal.transport.server_turn",
-    "djust._sse_channels": "djust._internal.transport.sse_channels",
-    "djust._sse_navigation": "djust._internal.transport.sse_navigation",
-    "djust._sse_slots": "djust._internal.transport.sse_slots",
-    "djust._surviving_work": "djust._internal.transport.surviving_work",
-    "djust._turn_ports": "djust._internal.transport.turn_ports",
-    "djust._view_hooks": "djust._internal.transport.view_hooks",
-    "djust._view_lanes": "djust._internal.transport.view_lanes",
-    "djust._view_slots": "djust._internal.transport.view_slots",
-}
-
-
-class _LegacyInternalLoader(importlib.abc.Loader):
-    def __init__(self, target: str) -> None:
-        self._target = target
-
-    def create_module(self, spec: importlib.machinery.ModuleSpec) -> types.ModuleType:
-        return importlib.import_module(self._target)
-
-    def exec_module(self, module: types.ModuleType) -> None:
-        return None
-
-
-class _LegacyInternalFinder(importlib.abc.MetaPathFinder):
-    def find_spec(
-        self,
-        fullname: str,
-        path: object = None,
-        target: object = None,
-    ) -> importlib.machinery.ModuleSpec | None:
-        canonical = _INTERNAL_MODULE_ALIASES.get(fullname)
-        if canonical is None:
-            return None
-        return importlib.machinery.ModuleSpec(fullname, _LegacyInternalLoader(canonical))
-
-
-if not any(isinstance(f, _LegacyInternalFinder) for f in sys.meta_path):
-    sys.meta_path.append(_LegacyInternalFinder())
-
 
 def __getattr__(name: str):  # PEP 562
-    alias_key = f"djust.{name}"
-    if alias_key in _INTERNAL_MODULE_ALIASES:
-        module = importlib.import_module(alias_key)
-        globals()[name] = module
-        return module
     try:
         module_name, attr = _LAZY[name]
     except KeyError:
@@ -530,6 +421,7 @@ def enable_hot_reload():
 
 __all__ = [
     "LiveView",
+    "StickyLiveView",
     "live_view",
     "AsyncResult",
     "Component",
@@ -573,6 +465,9 @@ __all__ = [
     "PresenceManager",
     "CursorTracker",
     "LiveTaskMixin",
+    "LiveTaskTrayView",
+    "TaskArtifact",
+    "TaskResult",
     "live_task",
     # Navigation & URL state
     "live_session",

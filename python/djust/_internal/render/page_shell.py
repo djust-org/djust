@@ -45,7 +45,7 @@ import re
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional, Tuple
 
-logger = logging.getLogger("djust._page_shell")
+logger = logging.getLogger(__name__)
 
 #: Elements that never have children or an end tag.
 _VOID = frozenset(

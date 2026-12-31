@@ -26,7 +26,7 @@ from typing import Any
 
 from django.test.signals import setting_changed
 
-logger = logging.getLogger("djust._render_caches")
+logger = logging.getLogger(__name__)
 
 _INVALIDATING_SETTINGS = ("DEBUG", "TEMPLATES", "INSTALLED_APPS")
 

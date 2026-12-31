@@ -159,7 +159,7 @@ capacity (CPU and memory per page) than for the latency one user sees.
 Measured 2026-11-25 on the same machine, at the commit that added it, with
 `scripts/bench_turn_transports.py --shapes table --transports ws --modes nosave
 --rounds 100` and a timer around each phase of the turn (two runs each,
-interleaved; the shortcut switched off through `djust._per_turn` for "before").
+interleaved; the shortcut switched off through `djust._internal.state.per_turn` for "before").
 Milliseconds per turn, `nosave` over the socket:
 
 | | before | after |
@@ -293,7 +293,7 @@ HTTP figures do not pay the HTTP server.
 Measured 2026-11-25 on the same machine, release build, same benchmark
 (`--shapes table --transports ws --modes nosave,save --rtt 0 --rounds 80`,
 two interleaved runs per side; "before" is the new `list_item_deltas`
-shortcut switched off through `djust._per_turn`). One changed cell in a
+shortcut switched off through `djust._internal.state.per_turn`). One changed cell in a
 1,000-row list, milliseconds per turn:
 
 | | before | after |

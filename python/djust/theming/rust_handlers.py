@@ -79,7 +79,7 @@ def _parse_kwargs(args: List[str], context: Dict[str, Any]) -> Dict[str, Any]:
     ``layout="grid"``, etc.). By the time args reach here every positional
     token has already been given its parameter name at template compile time
     (``{% theme_mode_toggle "btn" %}`` arrives as ``button_class="btn"``, see
-    :mod:`djust._positional_args`, #3664), so a bare value with no ``=`` is an
+    :mod:`djust._internal.render.positional_args`, #3664), so a bare value with no ``=`` is an
     ``as <var>`` tail or a stray token and is ignored.
     """
     # The one reader of a native handler's operands (#3882, #3883): a resolved value is taken as

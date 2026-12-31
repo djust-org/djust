@@ -31,7 +31,7 @@ What it cannot see: a hand-off built dynamically (``getattr(asgiref.sync, name)`
 ``partial(api_in_a_variable, ...)`` is not), and a hook reached through a call the exact
 resolver cannot follow (an attribute call to a method defined in several classes).
 
-What it asserts without checking: the ``outside`` (22), ``entry`` (4) and ``external`` (3)
+What it asserts without checking: the ``outside`` (23), ``entry`` (4) and ``external`` (3)
 entries of ``ALLOWED`` are named and carry a reason, and nothing more. They are threads of
 other subsystems (clocks, the worker pool, live queries, the dev server, an MCP app's
 caller lookup), the HTTP request entry, and calls into Django or the Rust extension; no test here proves
@@ -628,6 +628,13 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
         "the live-query dispatcher's daemon thread: it matches table names and schedules turns on "
         "each page's own loop; it runs no view code"
     ),
+    # #4525: islands that load while their page is being sent.
+    ("_island_stream.py", "Fill.start", "self._context.run"): outside(
+        "one thread per streaming island; what it runs is Fill.load, which enters the render step"
+    ),
+    ("_island_stream.py", "Fill.__call__", "_in_transaction"): plumbing(
+        "asks the open database connections whether they are in a transaction"
+    ),
     ("push.py", "_sync_presence_scope_group", "_presence_probe"): leaf(),
     # #4168: a turn's handler session writes.
     (
@@ -1115,6 +1122,11 @@ HOOKS: Dict[str, str] = {
     # ---- the ready-made views ----
     "LiveListView.handle_params": "stepped:handle_params",
     "_GenericViewMixin.get_cell": "inside:render@generic.py::LiveListView._generic_context",
+    "LiveListView.get_inline_form_class": (
+        "inside:event|render@generic.py::LiveListView.save_inline_edit"
+    ),
+    "LiveListView.save_inline_row": "inside:event@generic.py::LiveListView.save_inline_edit",
+    "LiveListView.modal_form_valid": "inside:event@generic.py::LiveListView.submit_modal",
     # ---- the data table ----
     "DataTableMixin.handle_cell_edit": (
         "inside:event@components/mixins/data_table.py::DataTableMixin.on_table_cell_edit"
@@ -1310,7 +1322,7 @@ def _find_function(tree: ast.AST, qualname: str) -> Optional[ast.AST]:
 
 
 def _hook_steps() -> Dict[str, str]:
-    from djust._view_hooks import _HOOK_STEPS
+    from djust._internal.transport.view_hooks import _HOOK_STEPS
 
     return dict(_HOOK_STEPS)
 
@@ -1851,6 +1863,12 @@ EXPECTED_AUTH_SINKS: Dict[Tuple[str, str, str], Optional[str]] = {
     # The delete page's own hook loads the row through the ModelAdmin (#4218): the call is
     # ``ModelAdmin.get_object``, inside the view hook the auth step already wraps.
     ("admin_ext/views.py", "get_object", "get_object"): None,
+    # Ready-made list power-ups (#4522): per-object authorization checks inside stepped
+    # event handlers (inline edit, modal open/submit, bulk actions) and inside
+    # ``_generic_context`` during the ``render`` step.
+    ("generic.py", "_get_authorized_row", "has_object_permission"): None,
+    ("generic.py", "_modal_context", "has_object_permission"): None,
+    ("generic.py", "authorize_bulk_object", "has_object_permission"): None,
 }
 
 _TEARDOWN_HOOKS = {"_cleanup_uploads", "_cleanup_on_unregister", "_on_sticky_unmount"}
@@ -2207,4 +2225,4 @@ def test_the_unchecked_allowed_kinds_are_the_ones_the_module_docstring_names():
     """The docstring says which entries carry a reason and no mechanical check; keep that
     list from drifting (#3646 review)."""
     counts = collections.Counter(entry_.kind for entry_ in ALLOWED.values())
-    assert (counts["outside"], counts["entry"], counts["external"]) == (22, 4, 3), counts
+    assert (counts["outside"], counts["entry"], counts["external"]) == (23, 4, 3), counts

@@ -27,19 +27,19 @@
     },
     {
       "label": "FeedbackWidgetNode._render_thumbs writes the event as it is given",
-      "file": "python/djust/components/templatetags/_data_display.py",
+      "file": "python/djust/components/templatetags/djust_components.py",
       "old": "    def _render_thumbs(self, event: Any, value: Any) -> Any:\n        e_event = attr_text(str(event))  # escaped where it is written (#3845)\n",
       "new": "    def _render_thumbs(self, event: Any, value: Any) -> Any:\n        e_event = event\n"
     },
     {
       "label": "FeedbackWidgetNode._render_stars writes the event as it is given",
-      "file": "python/djust/components/templatetags/_data_display.py",
+      "file": "python/djust/components/templatetags/djust_components.py",
       "old": "    def _render_stars(self, event: Any, value: Any) -> Any:\n        e_event = attr_text(str(event))  # escaped where it is written (#3845)\n",
       "new": "    def _render_stars(self, event: Any, value: Any) -> Any:\n        e_event = event\n"
     },
     {
       "label": "FeedbackWidgetNode._render_emoji writes the event as it is given",
-      "file": "python/djust/components/templatetags/_data_display.py",
+      "file": "python/djust/components/templatetags/djust_components.py",
       "old": "    def _render_emoji(self, event: Any, value: Any) -> Any:\n        e_event = attr_text(str(event))  # escaped where it is written (#3845)\n",
       "new": "    def _render_emoji(self, event: Any, value: Any) -> Any:\n        e_event = event\n"
     },

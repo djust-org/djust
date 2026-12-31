@@ -56,7 +56,6 @@ PAYLOAD = (
 URL_PAYLOAD = "javascript:" + TAG + "(1)"
 MODES = ("markup", "url")
 TAG_MODULES = (
-    "djust.components.templatetags.djust_components",
     "djust.components.templatetags._core_helpers",
     "djust.components.templatetags._overlays",
     "djust.components.templatetags._inputs",

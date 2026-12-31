@@ -4,7 +4,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// Replicate the state key logic from 15-panel-controls.js
+// Replicate the state key logic from 15-panel-controls.ts
 function stateKey(viewClass) {
     const viewName = viewClass || 'global';
     return `djust-debug-state:${viewName}`;

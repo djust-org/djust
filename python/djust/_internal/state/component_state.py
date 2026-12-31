@@ -79,7 +79,7 @@ import re
 from inspect import getattr_static
 from typing import Any
 
-logger = logging.getLogger("djust._component_state")
+logger = logging.getLogger(__name__)
 
 #: Hex digits of the tag on a wire id.
 TAG_LENGTH = 32

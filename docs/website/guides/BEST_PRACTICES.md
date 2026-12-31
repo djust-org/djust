@@ -10,7 +10,7 @@ description: "The conventions that keep a djust project maintainable."
 # djust Best Practices
 
 > `@debounce` and `@throttle` ARE implemented (#2656) — the client gate is
-> `static/djust/src/05-handler-rate-limit.js`, configured from the mount
+> `static/djust/src/05-handler-rate-limit.ts`, configured from the mount
 > frame's `handler_config`.
 
 
@@ -251,7 +251,7 @@ holds is read again before its next render**: every held QuerySet (public or
 private, and in the dicts, lists, tuples and sets it holds, at any depth;
 its `prefetch_related()` runs again with it) and every `cached_property`. The
 turn renders even if the handler changed nothing else. Each such decision made
-because W or R was UNKNOWN is logged at DEBUG level by `djust._held_rows`.
+because W or R was UNKNOWN is logged at DEBUG level by `djust._internal.state.held_rows`.
 
 Table names are compared without schema, case-folded. Two schemas with a table
 of the same name are one name here, which can only re-read more than needed.

@@ -38,7 +38,12 @@ base = importlib.util.module_from_spec(_spec)
 sys.modules["parity_gateoff"] = base
 _spec.loader.exec_module(base)
 
-TAGS = ROOT / "python/djust/components/templatetags/_layout.py"
+OV = ROOT / "python/djust/components/templatetags/_overlays.py"
+IN = ROOT / "python/djust/components/templatetags/_inputs.py"
+LA = ROOT / "python/djust/components/templatetags/_layout.py"
+DD = ROOT / "python/djust/components/templatetags/_data_display.py"
+WF = ROOT / "python/djust/components/templatetags/_workflows.py"
+CO = ROOT / "python/djust/components/templatetags/_core_helpers.py"
 HANDLERS = ROOT / "python/djust/components/rust_handlers.py"
 UTILS = ROOT / "python/djust/components/utils.py"
 COMP = ROOT / "python/djust/components/components"
@@ -69,7 +74,7 @@ MUTATIONS: list[tuple[str, pathlib.Path, str, str, str, str]] = [
     ),
     (
         "responsive_image tag: srcset only escaped",
-        TAGS,
+        LA,
         "    e_srcset = srcset_attr(srcset, honor_safe=False)\n",
         "    e_srcset = str(conditional_escape(srcset))\n",
         SINKS,
@@ -174,7 +179,7 @@ MUTATIONS: list[tuple[str, pathlib.Path, str, str, str, str]] = [
     ),
     (
         "the Python responsive_image tag prints an empty srcset attribute",
-        TAGS,
+        LA,
         "    e_srcset = srcset_attr(srcset, honor_safe=False)\n    if e_srcset:",
         "    e_srcset = srcset_attr(srcset, honor_safe=False)\n    if srcset:",
         SINKS,
@@ -514,7 +519,7 @@ MUTATIONS: list[tuple[str, pathlib.Path, str, str, str, str]] = [
     ),
     (
         "sweep (tags): the srcset fix reverted in the Python tag, the SWEEP must go red",
-        TAGS,
+        LA,
         "    e_srcset = srcset_attr(srcset, honor_safe=False)\n",
         "    e_srcset = str(conditional_escape(srcset))\n",
         SWEEPTEST,

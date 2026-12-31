@@ -29,7 +29,7 @@ from typing import Awaitable, Callable, Deque, Generic, List, Optional, Tuple, T
 
 from djust.config import DEFAULT_MAX_OUTBOUND_BUFFER_BYTES
 
-logger = logging.getLogger("djust._outbound_buffer")
+logger = logging.getLogger(__name__)
 
 Frame = TypeVar("Frame")
 

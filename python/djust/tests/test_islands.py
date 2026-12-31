@@ -19,7 +19,8 @@ from django.template import engines
 from django.test import RequestFactory
 from django.urls import include, path
 
-from djust import LiveView, _live_queries, event_handler, sse, state
+from djust import LiveView, event_handler, sse, state
+from djust._internal.state import live_queries as _live_queries
 from djust.islands import BoundIsland, Island, declared, island
 from djust.sse import sse_urlpatterns
 from djust.testing import open_live_page

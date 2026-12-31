@@ -49,7 +49,7 @@ import threading
 import weakref
 from typing import Any, Dict, Iterator, Optional, Set
 
-logger = logging.getLogger("djust._component_ids")
+logger = logging.getLogger(__name__)
 
 
 class _Scope:

@@ -76,7 +76,7 @@ def _permission_denied(owners: tuple, exc: PermissionDenied) -> JsonResponse:
 def _caller_key(request: HttpRequest) -> str:
     """Per-caller key for the HTTP API, shared with WS/SSE (F27 + F28).
 
-    The IP fallback resolves through :func:`djust._client_ip.resolve_client_ip`
+    The IP fallback resolves through :func:`djust._internal.transport.client_ip.resolve_client_ip`
     (honoring ``DJUST_TRUSTED_PROXY_COUNT``) — identical to the WS/SSE paths —
     instead of trusting raw ``REMOTE_ADDR``. Behind a reverse proxy that closes
     F28: per-real-client buckets (no shared-proxy bucket), and no XFF spoof.
@@ -459,6 +459,7 @@ def _dispatch_api_authenticated(
             details={
                 "expected": validation.get("expected", []),
                 "missing": validation.get("missing", []),
+                "field_errors": validation.get("field_errors", {}),
                 "provided": validation.get("provided", []),
                 "type_errors": validation.get("type_errors") or [],
             },
@@ -623,7 +624,7 @@ def _dispatch_server_function_checked(
     """``dispatch_server_function`` after CSRF (the body of its turn)."""
     # 3. Parse JSON body. Only the wrapped shape ``{"params": {...}}`` is
     # accepted — the JS client helper at
-    # ``static/djust/src/48-server-functions.js`` always sends this form.
+    # ``static/djust/src/48-server-functions.ts`` always sends this form.
     # Rejecting flat bodies and ``{"params": {...}, "other": ...}`` shapes
     # removes the ambiguity where a caller's own field literally named
     # ``params`` would be silently unwrapped (dropping every sibling key).
@@ -713,6 +714,7 @@ def _dispatch_server_function_checked(
             details={
                 "expected": validation.get("expected", []),
                 "missing": validation.get("missing", []),
+                "field_errors": validation.get("field_errors", {}),
                 "provided": validation.get("provided", []),
                 "type_errors": validation.get("type_errors") or [],
             },

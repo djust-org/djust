@@ -218,15 +218,17 @@ def main(argv=None):
 
     tag_files = [Path(p) for p in (args.tag_files or [])]
     if not tag_files:
-        _tt = ROOT / "python/djust/components/templatetags"
         tag_files = [
-            _tt / "djust_components.py",
-            _tt / "_core_helpers.py",
-            _tt / "_overlays.py",
-            _tt / "_inputs.py",
-            _tt / "_layout.py",
-            _tt / "_data_display.py",
-            _tt / "_workflows.py",
+            *(
+                ROOT / "python/djust/components/templatetags" / name
+                for name in (
+                    "_overlays.py",
+                    "_inputs.py",
+                    "_layout.py",
+                    "_data_display.py",
+                    "_workflows.py",
+                )
+            ),
             # The native handlers are the one renderer of most tags since #4331, so their
             # ``kw.get("..._event", default)`` reads are where those defaults live.
             ROOT / "python/djust/components/rust_handlers.py",

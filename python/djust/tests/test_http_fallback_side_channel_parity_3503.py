@@ -10,7 +10,7 @@ queue a view can fill, in one turn, and that a queue added to the socket's
 flush cannot be forgotten here.
 
 Since #3658 every transport takes the effects off the one outbound queue with
-the same drain (``djust._render_frame``), and the HTTP answer is the same
+the same drain (``djust._internal.render.render_frame``), and the HTTP answer is the same
 ``render`` frame as the socket's. The parity checks derive their sets from the
 code (the kinds a view can queue, the drain every wire calls) rather than
 restating a count.

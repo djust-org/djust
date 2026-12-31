@@ -17,7 +17,7 @@ from djust._internal.exposure.core import ExposureError, states_exposure_policy
 
 PROTECTED_FAILURE = "Protected view operation failed"
 
-_log = logging.getLogger("djust._exposure_diagnostics")
+_log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 

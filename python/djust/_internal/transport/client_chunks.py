@@ -6,7 +6,7 @@ Since #4007 the LiveView injects the CORE client bundle
 the server's half of that:
 
 * :data:`CLIENT_CHUNKS` names the chunks ``scripts/build-client.sh`` builds
-  (``CHUNK_SPECS``) and ``static/djust/src/13c-chunk-loader.js`` loads.
+  (``CHUNK_SPECS``) and ``static/djust/src/13c-chunk-loader.ts`` loads.
 * :func:`client_bundle_urls` is the URL of the bundle the LiveView injects and
   of every chunk, exactly as the page requests them, for the client tag and
   for ``generate_sw``'s precache list.

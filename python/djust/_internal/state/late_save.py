@@ -48,7 +48,7 @@ import logging
 import threading
 from typing import Any, Callable, Optional
 
-logger = logging.getLogger("djust._late_save")
+logger = logging.getLogger(__name__)
 
 _state = threading.local()
 
@@ -153,7 +153,7 @@ def check_session(session: Any, expected_key: Optional[str], *, stored: Any = _M
 
     One store lookup, only on the save pool. A lookup error lets the save go
     ahead and is logged as a warning. A caller that has read the stored session
-    already (the merging save, :mod:`djust._session_merge`) passes it as
+    already (the merging save, :mod:`djust._internal.state.session_merge`) passes it as
     ``stored`` (``None`` for a session that is gone) and no second lookup is made.
     """
     if not getattr(_state, "active", False) or not expected_key or session is None:

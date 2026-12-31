@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from djust import LiveView
-from djust._exposure import (
+from djust._internal.exposure.core import (
     RESERVED_STATE_NAMES,
     ExposureConfigurationError,
     ExposureContract,
@@ -24,7 +24,7 @@ from djust.decorators import state
 
 def test_every_public_framework_name_is_still_reserved():
     """G1: the reduced set drops only underscore names, which no state field can take."""
-    from djust._exposure import _NAME
+    from djust._internal.exposure.core import _NAME
     from djust.live_view import _FRAMEWORK_INTERNAL_ATTRS
 
     public = {n for n in _FRAMEWORK_INTERNAL_ATTRS if _NAME.fullmatch(n)}
@@ -44,14 +44,14 @@ def test_the_list_holds_the_class_namespace_and_identity():
     "name", sorted(RESERVED_STATE_NAMES | {"view", "mount", "get_context_data"})
 )
 def test_the_contract_refuses_each_reserved_name(name):
-    from djust._exposure import FieldExposure
+    from djust._internal.exposure.core import FieldExposure
 
     with pytest.raises(ExposureError, match="reserved"):
         ExposureContract("tests.Owner", {name: FieldExposure()})
 
 
 def test_an_ordinary_name_is_accepted():
-    from djust._exposure import FieldExposure
+    from djust._internal.exposure.core import FieldExposure
 
     contract = ExposureContract("tests.Owner", {"count": FieldExposure()})
     assert "count" in contract.fields

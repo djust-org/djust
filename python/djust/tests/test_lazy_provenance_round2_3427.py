@@ -166,7 +166,7 @@ def test_unregistered_lazy_markup_has_debug_diagnostic(caplog):
 
     session = SessionStore()
     session.create()
-    with caplog.at_level("DEBUG", logger="djust._lazy_containers"):
+    with caplog.at_level("DEBUG", logger="djust._internal.state.lazy_containers"):
         assert get_ids(session, InertPage) == []
     assert "Lazy markup did not register" in caplog.text
 
@@ -227,7 +227,7 @@ def test_documented_nonregistrations_emit_debug_log(tmp_path, settings, caplog, 
 
     session = SessionStore()
     session.create()
-    with caplog.at_level("DEBUG", logger="djust._lazy_containers"):
+    with caplog.at_level("DEBUG", logger="djust._internal.state.lazy_containers"):
         assert get_ids(session, UnregisteredPage) == []
     assert "Lazy markup did not register" in caplog.text
 
@@ -264,7 +264,7 @@ def test_repeat_composition_has_distinct_stable_container_addresses(tmp_path, bo
     rust = RustLiveView(source, [str(tmp_path)])
     rust.update_state({"ns": [1, 2]})
     html, spans, origins = rust.render_lazy_html()
-    from djust._render_provenance import RenderedHTML
+    from djust._internal.render.render_provenance import RenderedHTML
 
     tracked = RenderedHTML(html, tuple(spans), origins=tuple(origins))
     addresses = [

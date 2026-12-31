@@ -796,7 +796,7 @@ class WizardMixin:
         """Store a single field value for the current step.
 
         Called by dj-change events on form inputs.  The ``field`` parameter
-        comes from ``getFieldName`` (``09-event-binding.js:504``) — the
+        comes from ``getFieldName`` (``09-event-binding.ts:504``) — the
         ``data-field`` attribute if the template author wrote one, otherwise
         the element's ``name``, which is what ``as_live_field()`` sets.
         ``as_live_field()`` does not emit ``data-field`` (#2145).
@@ -813,7 +813,7 @@ class WizardMixin:
 
         ``as_live_field()`` generates ``dj-change="validate_field"`` and
         ``name="<name>"``. The name arrives as ``field`` because
-        the client's form-event binder (``09-event-binding.js``) hardcodes that
+        the client's form-event binder (``09-event-binding.ts``) hardcodes that
         key and resolves it via ``getFieldName`` — ``data-field`` if present,
         then the element's ``name`` (the branch that fires here, since the
         adapters emit ``name`` and not ``data-field``, #2145) — NOT because

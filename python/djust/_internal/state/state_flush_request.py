@@ -28,7 +28,7 @@ import hashlib
 import logging
 from typing import Any, List, Optional
 
-logger = logging.getLogger("djust._state_flush_request")
+logger = logging.getLogger(__name__)
 
 #: The channel-layer message type of a flush request: the consumer method
 #: ``djust_state_flush`` answers it.

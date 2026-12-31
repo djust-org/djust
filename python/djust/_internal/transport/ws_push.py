@@ -1,128 +1,40 @@
-"""Server push, presence, db_notify, ticks, and hot-reload broadcast for LiveViewConsumer (#4530)."""
+"""Part of ``djust.websocket``."""
 
 from __future__ import annotations
 
+from typing import Any
+from djust._internal.render.background_render import BackgroundRender
+from typing import Callable
+from typing import Dict
+from typing import List
+from typing import Optional
+from typing import Set
+from typing import Tuple
+from djust._internal.render.background_render import _discard_baseline
+from djust._internal.render import shared_render as _shared_render
+import asyncio
+import collections
+from djust.serialization import fast_json_loads
+from djust._internal.render.background_render import render_background
+from djust._internal.render.background_render import render_background_sync
+from djust._internal.render.render_operation import settle_render_operation
+from djust._internal.render.background_render import snapshot_delivers_nothing
+from asgiref.sync import sync_to_async
+from djust._internal.state.automatic_state import turn_serial
+from typing import Deque
 from typing import TYPE_CHECKING
-
-from djust._internal.transport.ws_helpers import (  # noqa: F401
-    AbstractSet,
-    Any,
-    AssignsSnapshot,
-    AsyncWebsocketConsumer,
-    Awaitable,
-    BackgroundRender,
-    CONTAINER_TYPES,
-    Callable,
-    ConnectionRateLimiter,
-    ConsumerTurnPort,
-    ContextManager,
-    Deque,
-    Dict,
-    DjangoJSONEncoder,
-    Hashable,
-    List,
-    MOUNT_VERBS,
-    NamedTuple,
-    Optional,
-    OutboundBuffer,
-    PRESENCE_AUTH_INTERVAL_S,
-    PROTOCOL_CLOSE_CODE,
-    PROTOCOL_FIELD,
-    PROTOCOL_VERSION,
-    Set,
-    Tuple,
-    Turn,
-    ViewLane,
-    ViewSlot,
-    WS_CLOSE_SLOW_CONSUMER,
+from djust._internal.transport.ws_helpers import (
     _ACTIVE_VIEW,
-    _CLOSE_FLUSH_TIMEOUT_S,
-    _CURRENT_EVENT,
-    _IMMUTABLE_TYPES,
     _MAX_DEFERRED_PUSHES,
     _OffloadedTurn,
     _SERVER_TURN_LOCK_WAIT_S,
-    _UPLOAD_EXPIRY_TASKS,
-    _UPLOAD_FAILED,
-    _UPLOAD_FINISHED,
-    _UPLOAD_PROGRESS,
-    _UPLOAD_STARTED,
     _acquire_render_lock,
-    _bind_tenant,
     _binds_tenant_of,
-    _check_event_security,
-    _clear_live_handles,
-    _compute_changed_keys,
     _consumer_turn,
-    _discard_baseline,
-    _echoed_ref,
-    _emit_full_html_update,
-    _emit_liveview_server_error,
-    _ensure_handler_rate_limit,
-    _flush_states_of,
-    _frame_size,
-    _host_in_allowed_hosts,
-    _is_allowed_origin,
-    _is_send_after_close_error,
-    _live_upload_entry,
     _log_flush_answer_failure,
-    _per_turn,
-    _post_only_rules_deny,
-    _presence_clock,
-    _real_consumer,
-    _resolve_skip_render,
-    _safe_error,
-    _shared_render,
-    _should_expose_timing,
-    _snapshot_assigns,
     _tenant_context,
-    _validate_mount_url,
-    asyncio,
     broadcast_render_text,
-    call_async_result,
-    changed_keys_after,
-    collections,
-    contextlib,
-    deep_fingerprint,
-    djust_config,
-    fast_json_loads,
-    fingerprints_by_content,
-    frame_protocol_ok,
-    full_html_update,
-    functools,
-    handle_exception,
-    hotreload_logger,
-    inspect,
-    ip_tracker,
-    json,
-    legacy_ws_cooldown,
-    liveview_server_error,
     logger,
-    logging,
-    msgpack,
-    native_digest,
-    object_leaf,
-    outbound_buffer_limit,
-    owned_diagnostic_scope,
-    reconcile_child_render,
-    recorded_child_render,
-    reload_frame,
-    render_background,
-    render_background_sync,
-    render_embedded_child_html,
-    run_turn,
-    sanitize_for_log,
-    settle_render_operation,
-    snapshot_delivers_nothing,
-    sync_to_async,
-    time,
-    turn_serial,
-    uuid,
-    valid_target_id,
-    validated_host_from_scope,
-    warn_fingerprint_truncated,
-    weakref,
-    zlib,
 )
 
 if TYPE_CHECKING:
@@ -130,11 +42,12 @@ if TYPE_CHECKING:
 
 
 class _ConsumerPushMixin:
-    """Server push, presence, db_notify, ticks, and hot-reload broadcast for LiveViewConsumer (#4530)."""
+    """``LiveViewConsumer``: server push, presence and ticks."""
 
     _push_drain_task: Optional["asyncio.Task[None]"]
+    _deferred_pushes: Deque[Tuple[Any, Dict[str, Any]]]
 
-    async def presence_event(self, event: Dict[str, Any]) -> None:
+    async def presence_event(self: Any, event: Dict[str, Any]) -> None:
         """
         Handle presence-related events from the channel layer.
 
@@ -152,7 +65,7 @@ class _ConsumerPushMixin:
             await consumer._deliver_presence_event(consumer.view_instance, event)
 
     @_consumer_turn("push", "presence", locked=False)
-    async def _deliver_presence_event(self, view: Any, event: Dict[str, Any]) -> None:
+    async def _deliver_presence_event(self: Any, view: Any, event: Dict[str, Any]) -> None:
         """Send one presence frame to this view's client (a ``push`` turn)."""
         if self.view_instance is not view:
             return
@@ -166,9 +79,9 @@ class _ConsumerPushMixin:
             }
         )
 
-    async def djust_state_flush(self, event: Dict[str, Any]) -> None:
+    async def djust_state_flush(self: Any, event: Dict[str, Any]) -> None:
         """A reconnect of a tab this socket holds unsaved state for asks for it
-        to be saved now (#4164 item 1, :mod:`djust._state_flush_request`)."""
+        to be saved now (#4164 item 1, :mod:`djust._internal.state.state_flush_request`)."""
         runtime = getattr(self, "_runtime", None)
         answer = getattr(runtime, "answer_flush_request", None)
         if not callable(answer):
@@ -182,7 +95,7 @@ class _ConsumerPushMixin:
         task.add_done_callback(answers.discard)
         task.add_done_callback(_log_flush_answer_failure)
 
-    async def server_push(self, event: Dict[str, Any]) -> None:
+    async def server_push(self: Any, event: Dict[str, Any]) -> None:
         """
         Handle a server-push message from the channel layer.
 
@@ -194,7 +107,7 @@ class _ConsumerPushMixin:
         for consumer in self._channel_targets(event):
             await type(self)._server_push_to_view(consumer, event)
 
-    async def _server_push_to_view(self, event: Dict[str, Any]) -> None:
+    async def _server_push_to_view(self: Any, event: Dict[str, Any]) -> None:
         """
         Apply a server-push message to the view ``self`` runs (the consumer's
         page view, or a slot through its stand-in).
@@ -274,7 +187,7 @@ class _ConsumerPushMixin:
 
     @_binds_tenant_of(lambda self, view, *events: view)
     @_consumer_turn("push", "server_push", releases_lock=True)
-    async def _run_server_push_turn(self, view: Any, *events: Dict[str, Any]) -> None:
+    async def _run_server_push_turn(self: Any, view: Any, *events: Dict[str, Any]) -> None:
         """Apply pushes to the view, render once and send. Caller holds the lock.
 
         One ``push``/``server_push`` turn (ADR-044): the turn-middleware chain
@@ -300,10 +213,10 @@ class _ConsumerPushMixin:
         finally:
             _shared_render.settle(view)
 
-    async def _locked_server_turn(self, view: Any, work: "ServerWork") -> bool:
+    async def _locked_server_turn(self: Any, view: Any, work: "ServerWork") -> bool:
         """Run a server-originated turn under the render lock the caller took.
 
-        The turn is :func:`djust._server_turn.run_server_turn`. Whatever it
+        The turn is :func:`djust._internal.transport.server_turn.run_server_turn`. Whatever it
         raises, the lock is released, and then the ``start_async`` work its
         hooks queued is started (#2955). Whether a frame was sent.
         """
@@ -319,7 +232,7 @@ class _ConsumerPushMixin:
 
     # What ``run_server_turn`` asks of a socket (``_server_turn.ServerTurnPort``).
 
-    async def _start_server_turn(self, view: Any, work: "ServerWork") -> bool:
+    async def _start_server_turn(self: Any, view: Any, work: "ServerWork") -> bool:
         """Authorize the turn and run its hooks: in one worker hop with the
         render when the pool can take them, else each from the loop."""
         from djust.worker_pool import offload_enabled
@@ -340,14 +253,14 @@ class _ConsumerPushMixin:
         await work.run(self, view)
         return True
 
-    async def _sync_server_turn_groups(self, view: Any) -> None:
+    async def _sync_server_turn_groups(self: Any, view: Any) -> None:
         """A hook that changed ``push_scope`` moves the session's scoped-push
         groups under the render lock (#3004)."""
         from djust.push import sync_push_scope_groups
 
         await sync_push_scope_groups(self, view)
 
-    async def _send_server_turn(self, view: Any, work: "ServerWork") -> bool:
+    async def _send_server_turn(self: Any, view: Any, work: "ServerWork") -> bool:
         if work.offloaded is not None:
             rendered = await self._finish_offloaded_render(view, work.offloaded)
         else:
@@ -358,7 +271,7 @@ class _ConsumerPushMixin:
         return True
 
     async def _run_offloaded_turn(
-        self, view: Any, work: "ServerWork"
+        self: Any, view: Any, work: "ServerWork"
     ) -> Optional["_OffloadedTurn"]:
         """Run one server-originated turn in ONE worker hop (#3074, #4152, #4166).
 
@@ -410,7 +323,7 @@ class _ConsumerPushMixin:
         return result
 
     async def _finish_offloaded_render(
-        self, view: Any, result: "_OffloadedTurn"
+        self: Any, view: Any, result: "_OffloadedTurn"
     ) -> Optional[BackgroundRender]:
         """The loop-side tail of an offloaded turn that asked for a render.
 
@@ -456,7 +369,7 @@ class _ConsumerPushMixin:
         final: BackgroundRender = rendered
         return final
 
-    async def _commit_explicit_background_turn(self, view: Any) -> Optional[Dict[str, Any]]:
+    async def _commit_explicit_background_turn(self: Any, view: Any) -> Optional[Dict[str, Any]]:
         """Commit a server-originated turn on an explicit root, before its frame.
 
         Persists declared state under the turn's authorized request and, when
@@ -483,7 +396,7 @@ class _ConsumerPushMixin:
         return snapshot_fields
 
     async def _send_background_render(
-        self, rendered: BackgroundRender, frame: Dict[str, Any]
+        self: Any, rendered: BackgroundRender, frame: Dict[str, Any]
     ) -> None:
         """Send a server-originated turn's render, tagged with ``frame``.
 
@@ -527,7 +440,7 @@ class _ConsumerPushMixin:
         await self._send_update(patches=patches, version=version, **frame, **rendered.send_fields)
 
     async def _broadcast_effects(
-        self, errors: Optional[List[BaseException]] = None
+        self: Any, errors: Optional[List[BaseException]] = None
     ) -> List[Dict[str, Any]]:
         from djust._internal.render.render_frame import adrain_effects
 
@@ -586,7 +499,7 @@ class _ConsumerPushMixin:
                     return handler_fn, event.get("payload") or {}
         return None
 
-    def _defer_server_push(self, event: Dict[str, Any], owner: Any = _ACTIVE_VIEW) -> None:
+    def _defer_server_push(self: Any, event: Dict[str, Any], owner: Any = _ACTIVE_VIEW) -> None:
         """Queue a push that found the session busy, and make sure a drain runs.
 
         An identical push already waiting is superseded, not repeated: the
@@ -617,7 +530,7 @@ class _ConsumerPushMixin:
         if task is None or task.done():
             self._push_drain_task = asyncio.ensure_future(self._drain_deferred_pushes())
 
-    async def _drain_deferred_pushes(self) -> None:
+    async def _drain_deferred_pushes(self: Any) -> None:
         """Replay this view's deferred pushes in order, each as soon as its lock frees.
 
         Each view has its own queue and drain (#3252): a push waits only for the
@@ -658,7 +571,7 @@ class _ConsumerPushMixin:
             owner_class: Any = type(getattr(self, "_slot_consumer", self))
             await owner_class._run_server_push_turn(self, view, *events)
 
-    def _cancel_deferred_pushes(self, view: Any = None) -> None:
+    def _cancel_deferred_pushes(self: Any, view: Any = None) -> None:
         """Drop queued pushes and stop the drains (disconnect / view teardown).
 
         With ``view``, only the pushes queued for that view go; the drains keep
@@ -668,7 +581,7 @@ class _ConsumerPushMixin:
         for owner in owners:
             owner._cancel_own_deferred_pushes(view)
 
-    def _cancel_own_deferred_pushes(self, view: Any = None) -> None:
+    def _cancel_own_deferred_pushes(self: Any, view: Any = None) -> None:
         """:meth:`_cancel_deferred_pushes` for the one view ``self`` runs."""
         # getattr: test doubles and subclasses may skip __init__.
         queue = getattr(self, "_deferred_pushes", None)
@@ -684,7 +597,7 @@ class _ConsumerPushMixin:
         if task is not None and not task.done():
             task.cancel()
 
-    async def client_push_event(self, event: Dict[str, Any]) -> None:
+    async def client_push_event(self: Any, event: Dict[str, Any]) -> None:
         """
         Handle a direct push_event from the channel layer (via push_event_to_view).
 
@@ -695,7 +608,7 @@ class _ConsumerPushMixin:
             await consumer._deliver_client_push_event(consumer.view_instance, event)
 
     @_consumer_turn("push", "client_push", locked=False)
-    async def _deliver_client_push_event(self, view: Any, event: Dict[str, Any]) -> None:
+    async def _deliver_client_push_event(self: Any, view: Any, event: Dict[str, Any]) -> None:
         """Send one ``push_event`` effect to this view's client (a ``push`` turn, ADR-044).
 
         The payload is data the viewer may no longer be entitled to, so the
@@ -726,7 +639,7 @@ class _ConsumerPushMixin:
             )
         )
 
-    async def db_notify(self, event: Dict[str, Any]) -> None:
+    async def db_notify(self: Any, event: Dict[str, Any]) -> None:
         """Handle a PostgreSQL NOTIFY forwarded by ``PostgresNotifyListener``.
 
         Each mounted view that subscribed to the channel handles it in its own
@@ -738,7 +651,7 @@ class _ConsumerPushMixin:
             await type(self)._db_notify_to_view(consumer, event)
 
     @_binds_tenant_of(lambda self, event: self.view_instance)
-    async def _db_notify_to_view(self, event: Dict[str, Any]) -> None:
+    async def _db_notify_to_view(self: Any, event: Dict[str, Any]) -> None:
         """Handle a PostgreSQL NOTIFY for the view ``self`` runs.
 
         The listener calls ``group_send("djust_db_notify_<channel>", ...)``
@@ -805,7 +718,7 @@ class _ConsumerPushMixin:
             self._log_view_hook_failure(view, e, "Error in db_notify: %s", e, traceback=True)
 
     @_consumer_turn("push", "db_notify", releases_lock=True)
-    async def _db_notify_locked(self, view: Any, message: Dict[str, Any]) -> None:
+    async def _db_notify_locked(self: Any, view: Any, message: Dict[str, Any]) -> None:
         """The locked part of :meth:`_db_notify_to_view` (a ``push``/``db_notify`` turn).
 
         Caller holds ``_render_lock``; this always releases it.
@@ -814,7 +727,7 @@ class _ConsumerPushMixin:
 
         await self._locked_server_turn(view, NotifyWork(message))
 
-    async def _release_activity_events(self, view: Any) -> None:
+    async def _release_activity_events(self: Any, view: Any) -> None:
         """After a server turn's frame: dispatch the events that waited for an
         activity its hooks made visible (v0.7.0). A no-op when none did."""
         current = self.view_instance
@@ -840,7 +753,7 @@ class _ConsumerPushMixin:
                 )
 
     async def _render_background(
-        self, view: Any, *, skip_unchanged: bool = False
+        self: Any, view: Any, *, skip_unchanged: bool = False
     ) -> Optional[BackgroundRender]:
         """Capture one background render under the caller's existing render lock.
 
@@ -891,7 +804,7 @@ class _ConsumerPushMixin:
             )
         return rendered
 
-    async def _run_tick(self, interval: float) -> None:
+    async def _run_tick(self: Any, interval: float) -> None:
         """
         Periodic tick loop. Calls :meth:`_tick_once` every ``interval``
         seconds until the view goes away or the task is cancelled.
@@ -941,7 +854,7 @@ class _ConsumerPushMixin:
         except asyncio.CancelledError:
             pass  # Normal shutdown path when tick loop is cancelled
 
-    async def _tick_once(self) -> bool:
+    async def _tick_once(self: Any) -> bool:
         """One tick iteration: run ``handle_tick``, render, send. Returns
         whether a patch or full-HTML frame was actually sent.
 
@@ -999,17 +912,18 @@ class _ConsumerPushMixin:
         return bool(await self._tick_locked(view))
 
     @_consumer_turn("push", "tick", releases_lock=True)
-    async def _tick_locked(self, view: Any) -> bool:
+    async def _tick_locked(self: Any, view: Any) -> bool:
         """The locked part of :meth:`_tick_once` (a ``push``/``tick`` turn).
 
         Caller holds ``_render_lock``; this always releases it.
         """
         from djust._internal.transport.server_turn import TickWork
 
-        return await self._locked_server_turn(view, TickWork())
+        ran: bool = await self._locked_server_turn(view, TickWork())
+        return ran
 
     @classmethod
-    async def broadcast_reload(cls, file_path: str) -> None:
+    async def broadcast_reload(cls: Any, file_path: str) -> None:
         """
         Broadcast a reload message to all connected clients.
 

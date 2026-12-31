@@ -985,7 +985,7 @@ def check_sticky_child_own_dj_view(app_configs: Any, **kwargs: Any) -> list[Chec
         <div dj-view dj-sticky-view="<id>" dj-sticky-root
              data-djust-embedded="<id>">…child HTML…</div>
 
-    (see ``static/djust/src/45-child-view.js``). If the child's OWN template
+    (see ``static/djust/src/45-child-view.ts``). If the child's OWN template
     root ALSO carries a ``dj-view`` attribute, the rendered page ends up with a
     nested/duplicate ``dj-view`` inside the wrapper. The child's client-side
     mount breaks and its ``dj-click`` / ``dj-input`` events silently don't bind.
@@ -1864,7 +1864,7 @@ def check_params_form_declarations(app_configs: Any, **kwargs: Any) -> list[Chec
     """V023 (Error): a ``params_form`` the request path cannot use (#3706, #3874).
 
     The framework binds the URL's parameters with ``form_class(data=...)`` and
-    nothing else (``djust._params_form.bind_params``). A ``params_form`` that is
+    nothing else (``djust._internal.transport.params_form.bind_params``). A ``params_form`` that is
     not a form class raises ``ImproperlyConfigured``, and a form whose
     ``__init__`` needs another argument raises ``TypeError``, both on the first
     request of the view. The verdicts are the runtime's own
@@ -1959,7 +1959,7 @@ def check_query_budget_declarations(app_configs: Any, **kwargs: Any) -> list[Che
     The smoke test raises ``ValueError`` on it, the run-time meter logs it and
     measures nothing, and ``djust_audit`` lists it as invalid; this reports it at
     ``manage.py check``, before any of those run. The verdict is
-    ``djust._query_budget.declared_budget``, the one reader of the attribute: an
+    ``djust._internal.transport.query_budget.declared_budget``, the one reader of the attribute: an
     unknown key, a bool or negative number, a handler named in ``events`` that the
     view does not have, or one a budget cannot be enforced on (``async def``,
     ``@background``). No view is constructed.
@@ -2073,7 +2073,7 @@ def check_declared_authorization_names(app_configs: Any, **kwargs: Any) -> list[
     in every template the view renders, including base templates that test it
     for authorization. Legal, but almost never meant. A field declared with
     ``render=False`` is not reported. The names are
-    ``djust._exposure_unsupplied.AUTHORIZATION_CONTEXT_NAMES``.
+    ``djust._internal.exposure.unsupplied.AUTHORIZATION_CONTEXT_NAMES``.
     """
     messages: list[CheckMessage] = []
     if _is_check_suppressed("djust.V027"):

@@ -280,7 +280,7 @@ def test_an_sse_post_on_another_loop_dispatches_on_the_sessions_loop(two_loops, 
 @pytest.mark.django_db
 def test_an_sse_hop_carries_errors_and_diagnostic_restrictions_back(two_loops, multi_loop_mode):
     from djust import sse
-    from djust._exposure_diagnostics import _details_allowed, diagnostic_scope
+    from djust._internal.exposure.diagnostics import _details_allowed, diagnostic_scope
 
     loop_a, loop_b = two_loops
 
