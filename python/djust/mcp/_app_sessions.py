@@ -60,7 +60,7 @@ class AppRecord:
         return salted_hmac(salt, connection, algorithm="sha256").hexdigest()[:40]
 
     @classmethod
-    def create(cls, app: str, connection: str, data: Dict[str, Any]) -> "AppRecord":
+    def create_record(cls, app: str, connection: str, data: Dict[str, Any]) -> "AppRecord":
         from ..utils import get_session_store_class
 
         session = get_session_store_class()()
@@ -70,7 +70,7 @@ class AppRecord:
         return cls(session, data)
 
     @classmethod
-    def load(cls, app: str, connection: str) -> "Optional[AppRecord]":
+    def load_record(cls, app: str, connection: str) -> "Optional[AppRecord]":
         """The record as stored now, or None for a view that is not open."""
         from ..utils import get_session_store_class
 
@@ -78,7 +78,7 @@ class AppRecord:
         data = session.get(_FIELD)
         return cls(session, data) if data else None
 
-    def update(self, **fields: Any) -> bool:
+    def update_record(self, **fields: Any) -> bool:
         """Store ``fields``; False when the view was closed meanwhile."""
         from django.contrib.sessions.backends.base import UpdateError
 
