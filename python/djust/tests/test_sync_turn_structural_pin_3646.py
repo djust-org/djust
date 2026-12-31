@@ -1024,6 +1024,11 @@ HOOKS: Dict[str, str] = {
     # ---- the ready-made views ----
     "LiveListView.handle_params": "stepped:handle_params",
     "_GenericViewMixin.get_cell": "inside:render@generic.py::LiveListView._generic_context",
+    "LiveListView.get_inline_form_class": (
+        "inside:event|render@generic.py::LiveListView.save_inline_edit"
+    ),
+    "LiveListView.save_inline_row": "inside:event@generic.py::LiveListView.save_inline_edit",
+    "LiveListView.modal_form_valid": "inside:event@generic.py::LiveListView.submit_modal",
     # ---- the data table ----
     "DataTableMixin.handle_cell_edit": (
         "inside:event@components/mixins/data_table.py::DataTableMixin.on_table_cell_edit"
@@ -1760,6 +1765,12 @@ EXPECTED_AUTH_SINKS: Dict[Tuple[str, str, str], Optional[str]] = {
     # The delete page's own hook loads the row through the ModelAdmin (#4218): the call is
     # ``ModelAdmin.get_object``, inside the view hook the auth step already wraps.
     ("admin_ext/views.py", "get_object", "get_object"): None,
+    # Ready-made list power-ups (#4522): per-object authorization checks inside stepped
+    # event handlers (inline edit, modal open/submit, bulk actions) and inside
+    # ``_generic_context`` during the ``render`` step.
+    ("generic.py", "_get_authorized_row", "has_object_permission"): None,
+    ("generic.py", "_modal_context", "has_object_permission"): None,
+    ("generic.py", "authorize_bulk_object", "has_object_permission"): None,
 }
 
 _TEARDOWN_HOOKS = {"_cleanup_uploads", "_cleanup_on_unregister", "_on_sticky_unmount"}

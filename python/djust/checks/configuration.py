@@ -1950,6 +1950,24 @@ def _s005_source_facts(
     return facts
 
 
+def _check_unrecognized_top_level_settings(errors: list[CheckMessage]) -> None:
+    """C048 — unrecognized top-level ``DJUST_*`` attribute in Django settings (#4516)."""
+    if _is_check_suppressed("djust.C048"):
+        return
+    from django.conf import settings
+
+    from djust._config_keys import unrecognized_top_level_settings
+
+    for _name, message, hint in unrecognized_top_level_settings(settings):
+        errors.append(
+            DjustWarning(
+                message,
+                hint=hint,
+                id="djust.C048",
+            )
+        )
+
+
 # ---------------------------------------------------------------------------
 # Configuration checks (C0xx)
 # ---------------------------------------------------------------------------
@@ -2117,6 +2135,9 @@ def check_configuration(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     _check_memory_presence_backend(errors)
     # C046 -- a reconnect cannot ask another process to save (#4164)
     _check_state_flush_reach(errors)
+
+    # C048 -- unrecognized top-level DJUST_* setting (#4516)
+    _check_unrecognized_top_level_settings(errors)
 
     # C005 -- WebSocket routes missing AuthMiddlewareStack
     # A001 -- WebSocket routes missing AllowedHostsOriginValidator (#659)
