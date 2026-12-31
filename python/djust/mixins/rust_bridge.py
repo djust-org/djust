@@ -634,7 +634,13 @@ def _list_structural_delta(
     Returns ``("replace", (indices, rows))``, ``("ops", rust_ops)`` for
     ``RustLiveView.apply_list_deltas``, or ``None`` to send the list whole.
     """
-    if post is None or pre is None or post[0] is not value or pre[0] is not value:
+    if (
+        post is None
+        or pre is None
+        or post[0] is not value
+        or pre[0] is not value
+        or not (post[2] and pre[2])
+    ):
         return None
     post_rows, pre_rows = post[4], pre[4]
     if post[3] is None or pre[3] is None or post_rows is None or pre_rows is None:
@@ -689,6 +695,7 @@ def _keyed_list_delta(
         or pre is None
         or post[0] is not value
         or pre[0] is not value
+        or not (post[2] and pre[2])
         or post[3] is None
         or pre[3] is None
         or previous != pre[3]

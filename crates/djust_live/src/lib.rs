@@ -181,6 +181,14 @@ static DJ_MODEL_FIELD_SPLIT_CACHE: Lazy<DashMap<DjModelFieldsKey, DjModelFieldSp
 /// directories, cache generation, answer.
 type DjModelGate = ((usize, usize), Vec<PathBuf>, u64, bool);
 
+/// Validated list-delta mutation operation applied through
+/// [`RustLiveViewBackend::apply_state_list_deltas`] (#4528).
+enum ListDeltaOp {
+    Replace(usize, Value),
+    Insert(usize, Value),
+    Remove(usize),
+}
+
 /// A view render's dj-model frame: recording, or paused for a template with
 /// no conditional binding.
 enum DjModelRecording {
@@ -1006,11 +1014,6 @@ impl RustLiveViewBackend {
             Some(Value::List(items)) => items.len(),
             _ => return Ok(false),
         };
-        enum ListDeltaOp {
-            Replace(usize, Value),
-            Insert(usize, Value),
-            Remove(usize),
-        }
         let mut parsed = Vec::with_capacity(ops.len());
         let mut sim_len = initial_len;
         for entry in ops.iter() {
@@ -1048,31 +1051,7 @@ impl RustLiveViewBackend {
                 _ => return Ok(false),
             }
         }
-        self.pending_partial_page = None;
-        if !self.safe_keys.is_empty() {
-            self.safe_keys.remove(&key);
-            let prefix = format!("{key}.");
-            self.safe_keys.retain(|k| !k.starts_with(&prefix));
-        }
-        if let Some(Value::List(items)) = std::sync::Arc::make_mut(&mut self.state).get_mut(&key) {
-            for op in parsed {
-                match op {
-                    ListDeltaOp::Replace(idx, val) => {
-                        items[idx] = val;
-                        self.loop_render_cache.notify_state_replace(&key, &[idx]);
-                    }
-                    ListDeltaOp::Insert(idx, val) => {
-                        items.insert(idx, val);
-                        self.loop_render_cache.notify_state_insert(&key, idx);
-                    }
-                    ListDeltaOp::Remove(idx) => {
-                        items.remove(idx);
-                        self.loop_render_cache.notify_state_remove(&key, idx);
-                    }
-                }
-            }
-        }
-        Ok(true)
+        Ok(self.apply_state_list_deltas(&key, parsed))
     }
 
     /// Drop every state key absent from `keys`, returning the removed keys
@@ -3795,6 +3774,62 @@ impl RustLiveViewBackend {
                 items[index] = value;
             }
             self.loop_render_cache.notify_state_replace(key, &indices);
+        }
+        true
+    }
+
+    /// Rust core of `apply_list_deltas`: apply validated replace/insert/remove
+    /// operations to `self.state[key]` through `Arc::make_mut` so a render
+    /// holding the map keeps its copy (#4528).
+    fn apply_state_list_deltas(&mut self, key: &str, ops: Vec<ListDeltaOp>) -> bool {
+        let mut sim_len = match self.state.get(key) {
+            Some(Value::List(items)) => items.len(),
+            _ => return false,
+        };
+        for op in &ops {
+            match *op {
+                ListDeltaOp::Replace(idx, _) => {
+                    if idx >= sim_len {
+                        return false;
+                    }
+                }
+                ListDeltaOp::Insert(idx, _) => {
+                    if idx > sim_len {
+                        return false;
+                    }
+                    sim_len += 1;
+                }
+                ListDeltaOp::Remove(idx) => {
+                    if idx >= sim_len {
+                        return false;
+                    }
+                    sim_len -= 1;
+                }
+            }
+        }
+        self.pending_partial_page = None;
+        if !self.safe_keys.is_empty() {
+            self.safe_keys.remove(key);
+            let prefix = format!("{key}.");
+            self.safe_keys.retain(|k| !k.starts_with(&prefix));
+        }
+        if let Some(Value::List(items)) = std::sync::Arc::make_mut(&mut self.state).get_mut(key) {
+            for op in ops {
+                match op {
+                    ListDeltaOp::Replace(idx, val) => {
+                        items[idx] = val;
+                        self.loop_render_cache.notify_state_replace(key, &[idx]);
+                    }
+                    ListDeltaOp::Insert(idx, val) => {
+                        items.insert(idx, val);
+                        self.loop_render_cache.notify_state_insert(key, idx);
+                    }
+                    ListDeltaOp::Remove(idx) => {
+                        items.remove(idx);
+                        self.loop_render_cache.notify_state_remove(key, idx);
+                    }
+                }
+            }
         }
         true
     }
@@ -11162,6 +11197,13 @@ mod state_is_shared_not_copied_2737 {
                 "replace_state_items",
                 Box::new(|v: &mut RustLiveViewBackend| {
                     assert!(v.replace_state_items("rows", vec![1], vec![Value::Integer(9)]));
+                }),
+            ),
+            (
+                "apply_state_list_deltas",
+                Box::new(|v: &mut RustLiveViewBackend| {
+                    let ops = vec![ListDeltaOp::Replace(1, Value::Integer(9))];
+                    assert!(v.apply_state_list_deltas("rows", ops));
                 }),
             ),
         ];

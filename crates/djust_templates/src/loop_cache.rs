@@ -1589,6 +1589,10 @@ impl LoopItemStore {
 
     /// State delta notification: indices of `key` were replaced in place (#4528).
     pub fn notify_state_replace(&mut self, key: &str, indices: &[usize]) {
+        if self.sabotage != 0 {
+            self.notify_state_replaced(key);
+            return;
+        }
         for entry in self.loops.values_mut() {
             if entry.iterable_root == key && entry.clean {
                 for &idx in indices {
@@ -1602,6 +1606,10 @@ impl LoopItemStore {
 
     /// State delta notification: one element was inserted at `index` in `key` (#4528).
     pub fn notify_state_insert(&mut self, key: &str, index: usize) {
+        if self.sabotage != 0 {
+            self.notify_state_replaced(key);
+            return;
+        }
         for entry in self.loops.values_mut() {
             if entry.iterable_root == key && entry.clean {
                 if entry.reads_forloop || index > entry.items.len() {
@@ -1623,6 +1631,10 @@ impl LoopItemStore {
 
     /// State delta notification: one element was removed at `index` in `key` (#4528).
     pub fn notify_state_remove(&mut self, key: &str, index: usize) {
+        if self.sabotage != 0 {
+            self.notify_state_replaced(key);
+            return;
+        }
         for entry in self.loops.values_mut() {
             if entry.iterable_root == key && entry.clean {
                 if entry.reads_forloop || index >= entry.items.len() {
