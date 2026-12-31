@@ -34,9 +34,10 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tupl
 
 from django.db import connections
 from django.utils.html import escape, format_html
-from django.utils.safestring import SafeString, mark_safe
+from django.utils.safestring import SafeString
 
 from . import _held_rows
+from ._exposure_diagnostics import log_failure_for
 from .turns import _current_turn
 
 logger = logging.getLogger(__name__)
@@ -216,8 +217,15 @@ def flush(fills: Iterable[Fill]) -> Iterator[str]:
                 fill = pending.pop(future)
                 try:
                     markup = future.result()
-                except Exception:  # noqa: BLE001 - an island must not break the page
-                    logger.exception("Streaming island %s failed", fill.slot_id)
+                except Exception as exc:  # noqa: BLE001 - an island must not break the page
+                    log_failure_for(
+                        logger,
+                        (fill.bound._view,),
+                        exc,
+                        "Streaming island %s failed",
+                        fill.slot_id,
+                        traceback=True,
+                    )
                     markup = str(fill.waiting)
                 yield fill.envelope(markup)
             now = time.monotonic()
@@ -243,7 +251,8 @@ def _owner(view: Any) -> List[Any]:
     session = getattr(request, "session", None)
     pk = getattr(user, "pk", None)
     return [
-        f"{type(view).__module__}.{type(view).__qualname__}",
+        # read through getattr (#2488)
+        f"{getattr(type(view), '__module__', '')}.{type(view).__qualname__}",
         None if pk is None else str(pk),
         getattr(session, "session_key", None),
     ]
@@ -263,15 +272,22 @@ def _keep(bound: Any) -> None:
     markup = bound._html
     entry = {
         "owner": _owner(bound._view),
-        "html": None if markup is None else str(markup),
+        "html": markup,
         "reads": None if unknown else sorted(reads),
         "whole": markup is not None and not any(part in markup for part in _LIVE_PARTS),
     }
     try:
         cache.set(_key(token, bound.name), entry, KEEP_SECONDS)
-    except Exception:  # noqa: BLE001 - the connection loads it again
-        logger.warning("Island %s could not be kept for its page's mount", bound.name)
-        logger.debug("The cache refused it", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - the connection loads it again
+        log_failure_for(
+            logger,
+            (bound._view,),
+            exc,
+            "Island %s could not be kept for its page's mount",
+            bound.name,
+            level="warning",
+            traceback=True,
+        )
 
 
 def adopt(bound: Any) -> None:
@@ -287,17 +303,25 @@ def adopt(bound: Any) -> None:
         entry = cache.get(key)
         if entry is not None:
             cache.delete(key)
-    except Exception:  # noqa: BLE001 - the island loads as any lazy one
-        logger.warning("Island %s could not be read from the cache", bound.name)
-        logger.debug("The cache failed", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - the island loads as any lazy one
+        log_failure_for(
+            logger,
+            (view,),
+            exc,
+            "Island %s could not be read from the cache",
+            bound.name,
+            level="warning",
+            traceback=True,
+        )
         return
     if entry is None or entry["owner"] != _owner(view):
         return
     if entry["html"] is None:
         bound._failed = True
         return
-    # The markup of a template that escaped its own values, kept by ``_keep``.
-    bound._html = mark_safe(entry["html"])  # nosec B308 B703
+    if not isinstance(entry["html"], SafeString):
+        return  # a cache that does not pickle: what it returns is not known to be markup
+    bound._html = entry["html"]
     bound._inputs = bound._current_inputs()
     reads = entry["reads"]
     _held_rows.note_reads(bound, None if reads is None else frozenset(reads), rendered=True)
