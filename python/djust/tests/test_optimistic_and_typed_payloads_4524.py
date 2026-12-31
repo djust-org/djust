@@ -2,7 +2,7 @@
 
 Covers:
 1. ``@dataclass``, ``TypedDict``, and Django ``Form`` / ``ModelForm`` handler parameter
-   contracts in ``_parameter_contract.py`` with value-free per-field ``field_errors``.
+   contracts in ``_internal/transport/parameter_contract.py`` with value-free per-field ``field_errors``.
 2. Single structured-payload flat form binding alongside nested payload dicts.
 3. Parameter-contract manifest ``fields`` metadata and static checks (``V016``, ``T019``-``T022``).
 4. Real WebSocket, SSE, HTTP fallback, and ``LiveViewTestClient`` dispatch & refusal parity.
@@ -33,10 +33,14 @@ from django.urls import path
 from django.utils.functional import SimpleLazyObject
 
 from djust import LiveView, state
-from djust._parameter_contract import ContractError, ParameterContract, ParameterError
-from djust._parameter_metadata import parameter_contract_manifest
+from djust._internal.transport.parameter_contract import (
+    ContractError,
+    ParameterContract,
+    ParameterError,
+)
+from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 from djust.checks.bindings import scan_owner
-from djust._template_bindings import django_engine
+from djust._internal.render.template_bindings import django_engine
 from djust.decorators import event_handler
 from djust.js import JS
 from djust.testing import LiveViewTestClient

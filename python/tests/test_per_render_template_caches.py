@@ -27,7 +27,7 @@ from django.template.library import Library
 
 from djust import LiveView
 from djust.testing import LiveViewTestClient
-from djust import _render_caches
+from djust._internal.render import render_caches as _render_caches
 from djust.mixins import jit
 from djust.mixins.jit import JITMixin, _jit_template_content, _template_hash
 from djust.utils import clear_template_dirs_cache

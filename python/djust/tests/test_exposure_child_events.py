@@ -202,7 +202,7 @@ async def test_parent_render_removes_omitted_child_and_its_stored_state():
 
 
 async def test_failed_render_override_does_not_commit_base_render_pruning(monkeypatch):
-    from djust._exposure import ExposureError
+    from djust._internal.exposure.core import ExposureError
 
     runtime, transport, _ = await mount(view_class=ConditionalParent)
     child = runtime.view_instance._get_child_view("menu")
@@ -241,7 +241,9 @@ async def test_parent_child_save_failure_has_no_success_ack(failure, monkeypatch
         if failure == "timeout":
             # A deterministic slow store: the save blocks the Django thread
             # until the test releases it, so the deadline always passes first.
-            monkeypatch.setattr(runtime_module, "EVENT_STATE_SAVE_TIMEOUT_S", 0.05)
+            monkeypatch.setattr(
+                "djust._internal.transport.save_executor.EVENT_STATE_SAVE_TIMEOUT_S", 0.05
+            )
 
         def failed_save(self, *args, **kwargs):
             if failure == "timeout":
@@ -285,7 +287,9 @@ async def test_parent_child_save_failure_has_no_success_ack(failure, monkeypatch
     if failure in ("storage", "timeout"):
         monkeypatch.setattr(SessionStore, "save", original)
         # The reload saves for real, however long this machine takes for it.
-        monkeypatch.setattr(runtime_module, "EVENT_STATE_SAVE_TIMEOUT_S", deadline)
+        monkeypatch.setattr(
+            "djust._internal.transport.save_executor.EVENT_STATE_SAVE_TIMEOUT_S", deadline
+        )
     monkeypatch.setattr(EventChild, "check_permissions", lambda self, request: True)
     monkeypatch.setattr(EventChild, "has_object_permission", lambda self, request, obj: True)
     restored, _, _ = await mount(request.session.session_key)
@@ -385,7 +389,7 @@ async def test_child_save_timeout_is_withheld_and_lands_late(monkeypatch):
     # The conftest raises the save bound for exposure tests (#3130). The save
     # below blocks until released, so a short bound always fires first.
     raised_bound = runtime_module.EVENT_STATE_SAVE_TIMEOUT_S
-    monkeypatch.setattr(runtime_module, "EVENT_STATE_SAVE_TIMEOUT_S", 0.05)
+    monkeypatch.setattr("djust._internal.transport.save_executor.EVENT_STATE_SAVE_TIMEOUT_S", 0.05)
     release = threading.Event()
     saved = []
     original = SessionStore.save
@@ -419,6 +423,8 @@ async def test_child_save_timeout_is_withheld_and_lands_late(monkeypatch):
     ), "the catch-up turn must send full HTML"
     monkeypatch.setattr(SessionStore, "save", original)
     # The restoring mount saves too; on a loaded runner 50 ms is too short for it.
-    monkeypatch.setattr(runtime_module, "EVENT_STATE_SAVE_TIMEOUT_S", raised_bound)
+    monkeypatch.setattr(
+        "djust._internal.transport.save_executor.EVENT_STATE_SAVE_TIMEOUT_S", raised_bound
+    )
     restored, _, _ = await mount(request.session.session_key)
     assert restored.view_instance._get_child_view("menu").count == 2

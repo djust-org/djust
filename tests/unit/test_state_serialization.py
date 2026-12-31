@@ -7,7 +7,7 @@ Verifies that an explicit view's get_state() returns only its ``client=True`` fi
 import pytest
 
 from djust import state
-from djust._exposure import ExposureError
+from djust._internal.exposure.core import ExposureError
 from djust.live_view import LiveView
 
 

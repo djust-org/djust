@@ -35,7 +35,7 @@ from djust import LiveView
 from djust.decorators import background, event_handler
 from djust.testing import LiveViewSmokeTest, LiveViewTestClient
 
-LOGGER = "djust._query_budget"
+LOGGER = "djust._internal.transport.query_budget"
 #: Keeps the text of a view-owned failure in the server log (``log_exception_detail``, #4180).
 DETAIL = {"log_exception_detail": True}
 
@@ -106,7 +106,7 @@ def warned(caplog, settings):
 
 @pytest.fixture(autouse=True)
 def _reset():
-    from djust import _query_budget
+    from djust._internal.transport import query_budget as _query_budget
 
     _query_budget._reset_for_tests()
     yield
@@ -310,7 +310,7 @@ class TestAnInvalidConfigValue:
 
     def test_the_invalid_value_is_logged_once_across_many_calls(self, warned):
         """The gate: ``mode()`` runs on every metered hop, and says it once."""
-        from djust._query_budget import mode
+        from djust._internal.transport.query_budget import mode
 
         with override_settings(DJUST_CONFIG={"query_budget": "WARN"}):
             assert [mode() for _ in range(5)] == ["warn"] * 5
@@ -327,9 +327,9 @@ class TestAnInvalidConfigValue:
 
 
 class TestOneReaderOfTheAttribute:
-    """A pin on the sink: only ``_query_budget.py`` reads ``query_budget`` off a view."""
+    """A pin on the sink: only ``_internal/transport/query_budget.py`` reads ``query_budget`` off a view."""
 
-    ALLOWED = {"_query_budget.py"}
+    ALLOWED = {"_internal/transport/query_budget.py"}
 
     @staticmethod
     def _reads(source):
@@ -528,7 +528,7 @@ class TestWhatIsNotMetered:
 
     def test_only_the_four_phase_steps_are_metered(self):
         """``on_mount`` hooks and ``connected()`` / ``disconnected()`` run in ``lifecycle``."""
-        from djust._query_budget import hop
+        from djust._internal.transport.query_budget import hop
 
         V = view({"mount": 0, "render": 0, "event": 0})
         for step in ("lifecycle", "auth", "hook", "async", "tick"):
@@ -601,7 +601,7 @@ class Hostile:
 
 class TestAMessageNeverCrashesOnTheValueItQuotes:
     def test_the_parser_quotes_a_hostile_value_safely(self):
-        from djust._query_budget import parse_budget
+        from djust._internal.transport.query_budget import parse_budget
 
         with pytest.raises(ValueError, match="Hostile object"):
             parse_budget({"mount": Hostile()})
@@ -611,7 +611,7 @@ class TestAMessageNeverCrashesOnTheValueItQuotes:
             parse_budget({Hostile(): 1})
 
     def test_an_enormous_int_is_quoted_without_crashing(self):
-        from djust._query_budget import parse_budget
+        from djust._internal.transport.query_budget import parse_budget
 
         # ``repr`` of an int over 4300 digits raises ValueError; the message must not.
         with pytest.raises(ValueError, match="non-negative int"):
@@ -680,7 +680,7 @@ class TestAnEnormousBudgetIsInvalidForEveryReader:
     """``valid_count`` caps a budget at ``MAX_BUDGET``; each reader then reports it as invalid."""
 
     def test_the_parser_rejects_it_and_the_cap_itself_is_accepted(self):
-        from djust._query_budget import MAX_BUDGET, parse_budget
+        from djust._internal.transport.query_budget import MAX_BUDGET, parse_budget
 
         assert parse_budget(MAX_BUDGET).total == MAX_BUDGET
         for bad in (MAX_BUDGET + 1, 10**30, {"mount": HUGE}, {"events": {"plain": HUGE}}):

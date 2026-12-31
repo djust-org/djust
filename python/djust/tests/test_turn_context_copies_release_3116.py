@@ -29,7 +29,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import override_settings
 
 from djust import LiveView
-from djust import _exposure_diagnostics as ed
+from djust._internal.exposure import diagnostics as ed
 from djust.decorators import event_handler
 from djust import state
 
@@ -150,7 +150,7 @@ async def test_the_probe_sees_a_pinned_consumer(monkeypatch):
 
 def test_the_explicit_child_render_scope_releases_the_view():
     """A context copied while an explicit view renders must not keep it."""
-    from djust._child_rendering import render_view_with_diff
+    from djust._internal.render.child_rendering import render_view_with_diff
 
     class Explicit:
         exposure_policy = "explicit"

@@ -75,7 +75,7 @@ from django.test import RequestFactory
 if TYPE_CHECKING:
     from .live_view import LiveView
 
-from ._exposure_unsupplied import (  # noqa: F401 - re-exported public API, listed in __all__
+from djust._internal.exposure.unsupplied import (  # noqa: F401 - re-exported public API, listed in __all__
     UnsuppliedTemplateNameError,
 )
 from ._testing_live import (  # re-exported public API, listed in __all__
@@ -135,7 +135,7 @@ def _run_step(view: Any, step: str, fn: Callable[..., Any], /, *args: Any, **kwa
     Without this a test of a handler that reads rows runs without the scope the
     socket and the HTTP fallback both provide (#3625).
     """
-    from ._view_hooks import is_async_hook
+    from djust._internal.transport.view_hooks import is_async_hook
 
     if is_async_hook(fn):
         return fn(*args, **kwargs)
@@ -155,7 +155,7 @@ def _call_hook(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     """
     import asyncio
 
-    from ._view_hooks import call_hook_sync, is_async_hook
+    from djust._internal.transport.view_hooks import call_hook_sync, is_async_hook
 
     try:
         asyncio.get_running_loop()
@@ -305,7 +305,10 @@ def _run_connected(view: Any) -> None:
     wrapped in its ``"lifecycle"`` sync-turn step. A failure is handled as the
     runtime's failed mount handles it: ``run_view_disconnected``, then the error.
     """
-    from ._child_lifecycle import begin_live_connection, run_view_disconnected
+    from djust._internal.transport.child_lifecycle import (
+        begin_live_connection,
+        run_view_disconnected,
+    )
 
     hook = begin_live_connection(view)
     if hook is None:
@@ -329,7 +332,7 @@ def _mount_and_apply_params_inner(
     ``handle_params`` right after ``mount()``, with an empty dict when the URL
     has no query string. This is the one place the test client does the same,
     through ``mixins.request._run_http_handle_params`` (what the GET calls) and
-    so through the shared ``djust._params_form`` decision: a view that declares
+    so through the shared ``djust._internal.transport.params_form`` decision: a view that declares
     ``params_form`` gets its form here exactly as it does in production (#3706).
 
     Before ``mount()`` a view that looks its object up from the route
@@ -338,7 +341,7 @@ def _mount_and_apply_params_inner(
     runs, and a denial raises ``PermissionDenied`` here where a transport would
     answer 403 or a ``permission_denied`` frame (#3977).
     """
-    from ._view_hooks import call_hook_sync
+    from djust._internal.transport.view_hooks import call_hook_sync
     from .auth.core import enforce_object_permission
     from .mixins.request import _run_http_handle_params
 
@@ -433,8 +436,8 @@ def persisted_state(view: "LiveView") -> PersistedState:
     Calling it spends the once-per-class "large state" / "not saved" notices, so a test that
     calls it first hides them from a later real save in the same process.
     """
-    from . import _automatic_state
-    from ._exposure import explicit_state_projection
+    from djust._internal.state import automatic_state as _automatic_state
+    from djust._internal.exposure.core import explicit_state_projection
 
     server = explicit_state_projection(view, "server")
     snapshot = explicit_state_projection(view, "snapshot")
@@ -711,7 +714,7 @@ class LiveViewTestClient:
             RuntimeError: If view not mounted
         """
         self._require_mounted()
-        from ._params_form import run_handle_params_sync
+        from djust._internal.transport.params_form import run_handle_params_sync
         from .mixins.request import _http_url_params
 
         request = self.request_factory.get(_path_with_query(query_params))
@@ -1199,7 +1202,7 @@ class LiveViewTestClient:
         if not template_name:
             raise RuntimeError(f"View {self.view_class.__name__} has no template_name")
 
-        from ._include_guard import include_guard_scope
+        from djust._internal.render.include_guard import include_guard_scope
 
         template = get_template(template_name)
         with include_guard_scope():
@@ -2367,7 +2370,11 @@ def _get_handlers(cls: Type[Any]) -> Dict[str, Any]:
     compiled contract, a legacy handler's from its decorator. Server functions
     are not event handlers and are not included.
     """
-    from djust._parameter_metadata import declaration_method, declared_handlers, handler_metadata
+    from djust._internal.transport.parameter_metadata import (
+        declaration_method,
+        declared_handlers,
+        handler_metadata,
+    )
 
     handlers = {}
     for handler in declared_handlers(cls):
@@ -2498,7 +2505,7 @@ class LiveViewSmokeTest:
     A view can also declare its own budget next to the code that spends it
     (``query_budget = 3`` on the view, or ``{"mount": 2, "render": 1,
     "events": {"search": 2}}``); see :attr:`djust.LiveView.query_budget`. The
-    same declaration is measured at run time in ``DEBUG`` (``djust._query_budget``).
+    same declaration is measured at run time in ``DEBUG`` (``djust._internal.transport.query_budget``).
 
     What it tests:
         - test_smoke_render: Each view mounts and renders without exceptions
@@ -2589,7 +2596,7 @@ class LiveViewSmokeTest:
         :meth:`test_smoke_event_queries`, and validated here as well, so a
         misspelt handler name fails whichever smoke test runs first.
         """
-        from ._query_budget import declared_budget, is_declared, valid_count
+        from djust._internal.transport.query_budget import declared_budget, is_declared, valid_count
 
         config = self.view_config.get(view_class, {})
         if "max_queries" in config:
@@ -2621,7 +2628,11 @@ class LiveViewSmokeTest:
         broad ``event`` number is left out here and reported by
         :meth:`test_smoke_event_queries` as not measured.
         """
-        from ._query_budget import declared_budget, event_handlers, handler_problem
+        from djust._internal.transport.query_budget import (
+            declared_budget,
+            event_handlers,
+            handler_problem,
+        )
 
         parsed = declared_budget(view_class)
         if parsed.event is None and not parsed.events:
@@ -2716,7 +2727,7 @@ class LiveViewSmokeTest:
         """
         import warnings
 
-        from ._query_budget import declared_budget, unmeasurable_handlers
+        from djust._internal.transport.query_budget import declared_budget, unmeasurable_handlers
 
         errors = []
         views = self._get_views()

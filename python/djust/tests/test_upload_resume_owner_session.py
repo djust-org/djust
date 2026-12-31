@@ -319,7 +319,7 @@ def test_status_view_checks_the_principal():
     from django.contrib.sessions.backends.db import SessionStore
     from django.test import RequestFactory
 
-    from djust._exposure_sessions import request_principal_digest
+    from djust._internal.exposure.sessions import request_principal_digest
     from djust.uploads.views import UploadStatusView
 
     session = SessionStore()

@@ -17,9 +17,10 @@ import pytest
 from django.test import RequestFactory
 
 from djust import LiveView, state
-from djust import _exposure_unsupplied, runtime
-from djust._exposure_unsupplied import warn_unsupplied_template_names
-from djust._render_caches import clear_render_caches
+from djust import runtime
+from djust._internal.exposure import unsupplied as _exposure_unsupplied
+from djust._internal.exposure.unsupplied import warn_unsupplied_template_names
+from djust._internal.render.render_caches import clear_render_caches
 from djust.mixins.jit import JITMixin
 
 pytestmark = pytest.mark.django_db
@@ -253,7 +254,7 @@ class ChildShellPage(LiveView):
 @pytest.fixture
 def full_renders(monkeypatch):
     calls: list = []
-    from djust import _child_rendering
+    from djust._internal.render import child_rendering as _child_rendering
 
     monkeypatch.setattr(
         _child_rendering, "render_view_full_template", lambda view, request: calls.append(view)
@@ -324,8 +325,7 @@ def test_the_shell_answer_is_cached_per_template(settings, shell_templates, monk
     scans = []
     original = runtime._templates_may_register_children
     monkeypatch.setattr(
-        runtime,
-        "_templates_may_register_children",
+        "djust._internal.transport.component_scope._templates_may_register_children",
         lambda n, *a: scans.append(n) or original(n, *a),
     )
     for _ in range(3):

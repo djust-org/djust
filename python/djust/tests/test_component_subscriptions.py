@@ -8,7 +8,7 @@ import pytest
 
 from djust import LiveView, event_handler
 from djust.decorators import server_function
-from djust._component_subscriptions import (
+from djust._internal.state.component_subscriptions import (
     ComponentDeclaration,
     OutputContract,
     compile_subscriptions,

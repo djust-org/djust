@@ -73,7 +73,7 @@ from math import copysign as _copysign
 from typing import Any, Callable, Dict, Hashable, List, Optional, Tuple
 from uuid import UUID
 
-from . import _per_turn
+from djust._internal.state import per_turn as _per_turn
 from .turns import current_turn
 
 __all__ = [

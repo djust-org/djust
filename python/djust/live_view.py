@@ -188,7 +188,7 @@ def _protect_http_entry(cls: type, view: Callable[..., Any]) -> Callable[..., An
     """
     from asgiref.sync import iscoroutinefunction, markcoroutinefunction
 
-    from ._exposure_diagnostics import (
+    from djust._internal.exposure.diagnostics import (
         diagnostic_scope,
         diagnostics_allowed,
         protected_http_outcome,
@@ -243,7 +243,7 @@ def _protect_http_entry(cls: type, view: Callable[..., Any]) -> Callable[..., An
 
 def reserved_state_field_error(view_class: type, owner: type, name: str) -> Exception:
     """The error for a ``state()`` field declared under a reserved name (#4070)."""
-    from ._exposure import ExposureConfigurationError
+    from djust._internal.exposure.core import ExposureConfigurationError
 
     where = (
         ""
@@ -275,8 +275,8 @@ def _refuse_reserved_state_names(cls: type) -> None:
     class afterwards. ``StateProperty.__set_name__`` refuses a field in a view's
     own class body even when ``__init_subclass__`` does not run.
     """
-    from ._exposure import reserved_state_names
-    from ._state import StateProperty
+    from djust._internal.exposure.core import reserved_state_names
+    from djust._internal.state.state import StateProperty
 
     reserved = reserved_state_names()
     seen: set[str] = set()
@@ -565,7 +565,7 @@ class LiveView(
     # phases on their own: ``{"mount": 2, "render": 1, "event": 3,
     # "events": {"export": 20}}``. ``LiveViewSmokeTest`` enforces it, and with
     # ``DEBUG`` on a view that declares one is measured per phase while it runs
-    # (``djust._query_budget``). A budget nothing can enforce (any other key, a
+    # (``djust._internal.transport.query_budget``). A budget nothing can enforce (any other key, a
     # bool, a negative number) is an error, not ignored.
     # ``view_config[View]["max_queries"]`` overrides mount/render per test class.
     query_budget: Optional[Union[int, Dict[str, Any]]] = None
@@ -709,7 +709,7 @@ class LiveView(
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        from ._component_subscriptions import compile_subscriptions
+        from djust._internal.state.component_subscriptions import compile_subscriptions
         from ._removed_settings import reject_removed_view_attributes, upgrade_inspection_active
 
         reject_removed_view_attributes(cls)
@@ -717,7 +717,7 @@ class LiveView(
         # object shared by every session. The mount path checks again
         # (``_params_form._refuse_removed_configuration``). 1.3 code has that
         # shape, so djust_exposure_inventory's permit lets the class be created.
-        from ._exposure_providers import class_level_plain_component_error
+        from djust._internal.exposure.providers import class_level_plain_component_error
 
         shared = None if upgrade_inspection_active() else class_level_plain_component_error(cls)
         if shared is not None:
@@ -901,7 +901,7 @@ class LiveView(
             try:
                 value = getattr(self, name)
             except Exception as exc:  # noqa: BLE001 — a broken descriptor is not "dirty"
-                from ._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 # A descriptor getter or component bind is application code;
                 # its error text can carry state (ADR-038).
@@ -1089,7 +1089,7 @@ class LiveView(
         before its reply anyway, and this changes nothing. The same as
         ``@event_handler(save=True)`` for one turn.
         """
-        from ._save_policy import request_save
+        from djust._internal.state.save_policy import request_save
 
         request_save(self)
 
@@ -1145,7 +1145,7 @@ class LiveView(
         Returns:
             The client-permitted declared values.
         """
-        from ._exposure import explicit_state_projection
+        from djust._internal.exposure.core import explicit_state_projection
 
         return explicit_state_projection(self, "client")
 
@@ -1330,7 +1330,7 @@ def _function_view_context(result: Mapping[str, Any], view_class: type) -> Dict[
 
     from django.http import HttpRequest
 
-    from ._exposure import provider_owners
+    from djust._internal.exposure.core import provider_owners
 
     skip = (types.ModuleType, type, HttpRequest)
     supplied = {"view", "streams", "exposure_policy"} | set(provider_owners(view_class))

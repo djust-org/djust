@@ -36,7 +36,8 @@ from typing import Any, List
 
 import pytest
 
-from djust import _per_turn, change_detection
+from djust import change_detection
+from djust._internal.state import per_turn as _per_turn
 from djust.change_detection import deep_digest, deep_fingerprint, fingerprint_digest
 from djust.state_pass import fingerprint_and_convert
 from djust.tests import _per_turn_harness as harness

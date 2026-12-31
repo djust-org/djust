@@ -26,7 +26,8 @@ from asgiref.sync import sync_to_async
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory
 
-from djust import _automatic_state, event_handler
+from djust import event_handler
+from djust._internal.state import automatic_state as _automatic_state
 from djust.tests import _per_turn_harness as harness
 from djust.tests.test_automatic_state_4107 import (
     _Base,
@@ -331,7 +332,7 @@ def test_site_automatic_state_component_values():
 
 
 def test_site_parameter_metadata_event_methods():
-    from djust._parameter_metadata import _event_methods
+    from djust._internal.transport.parameter_metadata import _event_methods
 
     assert "inc" in _event_methods(_explicit_view())
 

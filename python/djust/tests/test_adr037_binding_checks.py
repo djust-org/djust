@@ -22,7 +22,7 @@ from django.core.management import call_command
 from django.test import override_settings
 
 from djust import LiveView
-from djust._template_bindings import django_engine
+from djust._internal.render.template_bindings import django_engine
 from djust.checks.bindings import (
     OwnerReport,
     _messages as _all_messages,
@@ -691,7 +691,7 @@ def _client_sources() -> str:
 def test_every_attribute_the_client_reads_is_classified():
     import re
 
-    from djust._template_bindings import DIRECTIVES, NON_EVENT_ATTRIBUTES
+    from djust._internal.render.template_bindings import DIRECTIVES, NON_EVENT_ATTRIBUTES
 
     source = _client_sources()
     read = set(re.findall(r"""(?:get|has)Attribute\(\s*['"](dj-[a-z-]+)['"]""", source))
@@ -705,7 +705,7 @@ def test_every_attribute_the_client_reads_is_classified():
 
 
 def test_every_directive_is_one_the_client_binds():
-    from djust._template_bindings import DIRECTIVES
+    from djust._internal.render.template_bindings import DIRECTIVES
 
     source = _client_sources()
     for name in DIRECTIVES:
@@ -728,7 +728,7 @@ def test_rendered_markup_events_use_the_same_parser():
 
 def test_the_ai_schema_event_directives_agree_with_the_directive_table():
     """ADR-037 row 21: the schema keeps its prose; its facts match the table."""
-    from djust._template_bindings import DIRECTIVES
+    from djust._internal.render.template_bindings import DIRECTIVES
     from djust.schema import DIRECTIVES as SCHEMA
 
     documented = set()

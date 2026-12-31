@@ -15,7 +15,7 @@ import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 
-from djust._exposure_diagnostics import diagnostic_scope, restrict_diagnostics
+from djust._internal.exposure.diagnostics import diagnostic_scope, restrict_diagnostics
 from djust.pwa import sync as pwa_sync
 from djust.template import rendering
 

@@ -13,7 +13,7 @@ Three scenarios, the ones the issues measured:
 * a 1,000-row list with one cell changed in place.
 
 Every shortcut has a gate-off: the same turn with that one shortcut turned off
-in :mod:`djust._per_turn`, asserting that the work it saves comes back. A
+in :mod:`djust._internal.state.per_turn`, asserting that the work it saves comes back. A
 gate-off that changed no count would mean the shortcut is not reached by the
 scenario, so each asserts a strict difference. The expected figures are derived
 from the view (its rows, its processors), not restated.
@@ -27,7 +27,8 @@ import pytest
 from django.test import RequestFactory
 
 from djust.change_detection import DEFAULT_BUDGET
-from djust import LiveView, _per_turn, event_handler
+from djust import LiveView, event_handler
+from djust._internal.state import per_turn as _per_turn
 from djust.decorators import state
 from djust.tests import _per_turn_harness as harness
 from djust.tests._frames import legacy_type
@@ -237,7 +238,7 @@ async def test_a_counter_turn_compiles_no_contract_and_builds_no_codec(monkeypat
 
 
 async def test_a_turn_after_the_recheck_window_loads_the_session_once(monkeypatch):
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
     now = await turn(monkeypatch, BareCounter, "inc")
     # One session load per turn: the authorization's. The save reuses it.
     assert now["session.load.calls"] == 1
@@ -518,7 +519,8 @@ async def test_an_unchanged_turn_neither_serializes_nor_writes_the_saved_state(m
     """Two ``nothing`` turns after the mount. With the shortcut, the save reads
     the turn's change detection and does no work; without it, each turn
     serializes the view's saved state and writes the session."""
-    from djust import _automatic_state, _session_merge
+    from djust._internal.state import automatic_state as _automatic_state
+    from djust._internal.state import session_merge as _session_merge
 
     seen: Dict[str, int] = {"project": 0, "write": 0}
     real_project, real_save = _automatic_state.project, _session_merge.save_merged

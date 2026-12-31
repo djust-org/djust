@@ -21,7 +21,7 @@ from django.test import RequestFactory, override_settings
 
 import djust
 from djust.config import config
-from djust._client_chunks import CLIENT_CHUNKS
+from djust._internal.transport.client_chunks import CLIENT_CHUNKS
 from djust.mixins.post_processing import PostProcessingMixin
 
 ROOT = Path(__file__).resolve().parents[2]

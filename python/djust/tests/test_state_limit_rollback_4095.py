@@ -29,8 +29,8 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory, override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure import StateLimits
-from djust._exposure_sessions import server_state_adapter
+from djust._internal.exposure.core import StateLimits
+from djust._internal.exposure.sessions import server_state_adapter
 from djust.decorators import state
 from djust.runtime import ViewRuntime
 from djust.tests.test_runtime_state_save_tt_1894 import MockTransport

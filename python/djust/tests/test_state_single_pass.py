@@ -377,7 +377,8 @@ def _drive(monkeypatch, *, single_pass: bool, shipped: bool = False):
     # ``shipped=True`` is the configuration that ships (every shortcut on).
     if not shipped:
         monkeypatch.setattr(
-            "djust._per_turn.disabled", frozenset({"request_scoped_changes", "plain_sub_ids"})
+            "djust._internal.state.per_turn.disabled",
+            frozenset({"request_scoped_changes", "plain_sub_ids"}),
         )
     if not single_pass:
         monkeypatch.setattr(
@@ -500,7 +501,9 @@ class TestSync:
         # subsequent changed keys.
         calls["fused"].clear()
         calls["convert"].clear()
-        monkeypatch.setattr("djust._per_turn.disabled", frozenset({"native_fingerprints"}))
+        monkeypatch.setattr(
+            "djust._internal.state.per_turn.disabled", frozenset({"native_fingerprints"})
+        )
         fallback_view = _make_view()
         fallback_view._sync_state_to_rust()
         assert {"rows", "meta", "pair"} <= set(calls["fused"])

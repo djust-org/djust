@@ -21,7 +21,7 @@ import pytest
 from django import forms
 
 from djust import LiveView
-from djust._params_form import (
+from djust._internal.transport.params_form import (
     construction_problem,
     form_class_problem,
     run_handle_params_sync,
@@ -250,14 +250,14 @@ class TestReservedNames:
 
     @pytest.mark.parametrize("name", NAMES)
     def test_an_explicit_state_field_cannot_use_the_name(self, name):
-        from djust._exposure import ExposureContract, ExposureError, FieldExposure
+        from djust._internal.exposure.core import ExposureContract, ExposureError, FieldExposure
 
         with pytest.raises(ExposureError, match="reserved"):
             ExposureContract("app.View", {name: FieldExposure()})
 
     def test_the_neighbouring_params_errors_stays_available(self):
         """``params_errors`` is deliberately NOT a class attribute (see #3689)."""
-        from djust._exposure import ExposureContract, FieldExposure
+        from djust._internal.exposure.core import ExposureContract, FieldExposure
 
         ExposureContract("app.View", {"params_errors": FieldExposure()})
 

@@ -4,7 +4,7 @@ import html
 from typing import Any, List, Optional, Union
 
 from djust import Component
-from djust._template_guards import call_method_for_template
+from djust._internal.render.template_guards import call_method_for_template
 from djust.components.utils import data_url_attr
 from djust.components.utils import style_attrs
 

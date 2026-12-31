@@ -24,8 +24,8 @@ from asgiref.sync import sync_to_async
 from django.test import override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure import ExposureContract, ExposureError
-from djust._exposure_sessions import server_state_adapter
+from djust._internal.exposure.core import ExposureContract, ExposureError
+from djust._internal.exposure.sessions import server_state_adapter
 from djust.decorators import state
 from djust.runtime import ViewRuntime
 from djust.tests.test_exposure_runtime import make_request
@@ -220,8 +220,8 @@ async def test_mount_frame_upload_configs_are_configuration_only(staged, monkeyp
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
 async def test_explicit_upload_entries_never_reach_state_destinations(staged, rf):
-    from djust._exposure import explicit_debug_projection
-    from djust._exposure_snapshots import snapshot_codec
+    from djust._internal.exposure.core import explicit_debug_projection
+    from djust._internal.exposure.snapshots import snapshot_codec
     from djust.observability.registry import register_view, unregister_view
     from djust.observability.views import view_assigns
 
@@ -608,7 +608,7 @@ async def test_the_record_is_bound_to_the_mount_owner_not_only_the_session(resum
     from django.contrib.sessions.backends.db import SessionStore
     from django.test import RequestFactory
 
-    from djust._exposure_sessions import request_principal_digest
+    from djust._internal.exposure.sessions import request_principal_digest
     from djust.uploads.storage import get_default_store as current_store
 
     alice = await sync_to_async(_user)("alice")

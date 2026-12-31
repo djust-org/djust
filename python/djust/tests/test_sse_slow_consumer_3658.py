@@ -23,7 +23,7 @@ from django.contrib.sessions.backends.cache import SessionStore
 from django.test import RequestFactory, override_settings
 
 from djust import sse
-from djust._outbound_buffer import ByteCountingQueue
+from djust._internal.transport.outbound_buffer import ByteCountingQueue
 from djust.sse import DjustSSEStreamView, SSESession, _sse_sessions
 
 from .test_sse_session_binding_f24_f25 import ALLOWED_ORIGIN, _auth_user, _fake_mount_ok

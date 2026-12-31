@@ -202,7 +202,7 @@ def render_template_with_dirs(
     Render a template with support for {% include %} tags.
 
     ``dj_model_bindings``, when given, receives the ``dj-model`` fields this
-    render emitted from template text (``djust._dj_model_bindings.suspend_recording``).
+    render emitted from template text (``djust._internal.render.dj_model_bindings.suspend_recording``).
 
     Extends render_template to support template inheritance and includes
     by providing template directories for the Rust renderer to search.
@@ -519,7 +519,7 @@ def render_shape_walk(
 
     ``(shape, opaque_paths, client_owned)``, or ``None`` for unbalanced tags.
     *unescape* decodes character references (``html.unescape``). Use
-    ``djust._render_digest.render_shape``, which memoizes and falls back to
+    ``djust._internal.render.render_digest.render_shape``, which memoizes and falls back to
     the Python walk.
     """
     ...
@@ -949,7 +949,7 @@ def register_tag_handler(tag_name: str, handler: Any) -> None:
     after resolution: a positional operand and a keyword one are both just
     text by then (``{% tag v %}`` with ``v = "k=v"`` looks like the keyword
     ``k``). djust's own components use it to name positional operands after
-    the Python tag's parameters (``djust._positional_args``). A handler
+    the Python tag's parameters (``djust._internal.render.positional_args``). A handler
     without the method gets its tokens unchanged.
 
     The return value is ESCAPED unless it is already HTML (#2379), mirroring

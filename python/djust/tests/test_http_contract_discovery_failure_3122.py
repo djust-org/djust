@@ -27,7 +27,7 @@ class Page(LiveView):
 @pytest.fixture
 def discovery_fails():
     with mock.patch(
-        "djust._parameter_metadata.parameter_contract_manifest",
+        "djust._internal.transport.parameter_metadata.parameter_contract_manifest",
         side_effect=RuntimeError("declaration error"),
     ):
         yield

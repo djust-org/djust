@@ -126,7 +126,7 @@ def push_scope_group_name(view_path: str, scope: PushScope, tenant_scope: str = 
     maps to a valid group name (Channels allows only ``[A-Za-z0-9_.-]``, under
     100 characters) and two different scopes never share a group.
 
-    ``tenant_scope`` (``"tenant:<id>"``, see ``djust._tenant_state``) puts the
+    ``tenant_scope`` (``"tenant:<id>"``, see ``djust._internal.state.tenant_state``) puts the
     group in that tenant's namespace: two tenants that use the same scope
     string (a room named ``general``, a document id ``7``) do not share a
     group. ``""`` (a view that is not tenant-scoped) keeps the unqualified
@@ -145,7 +145,7 @@ def push_scope_group_name(view_path: str, scope: PushScope, tenant_scope: str = 
 def _is_tenant_scoped(obj: Any) -> bool:
     """Whether a view (or view class) is tenant-scoped: it has the
     ``get_state_key_prefix`` hook ``TenantMixin`` provides, the test the saved
-    state and the snapshot token use (:mod:`djust._tenant_state`)."""
+    state and the snapshot token use (:mod:`djust._internal.state.tenant_state`)."""
     return callable(getattr(obj, "get_state_key_prefix", None))
 
 
@@ -168,7 +168,7 @@ def view_tenant_scope(view: Any) -> Optional[str]:
     tenant_id = getattr(getattr(view, "_tenant", None), "id", None)
     if tenant_id is None:
         return None
-    from ._tenant_state import tenant_scope_for_id
+    from djust._internal.state.tenant_state import tenant_scope_for_id
 
     return tenant_scope_for_id(tenant_id)
 
@@ -247,7 +247,7 @@ def _publish_tenant_scope(view_path: str, tenant: Any, warn: bool = True) -> str
                     view_path,
                 )
         return ""
-    from ._tenant_state import tenant_scope_for_id
+    from djust._internal.state.tenant_state import tenant_scope_for_id
 
     return tenant_scope_for_id(getattr(tenant, "id", tenant))
 
@@ -316,7 +316,7 @@ async def _live_task_group(view: Any) -> Optional[str]:
         group: Optional[str] = await sync_to_async(sync_step(view, "hook", view._live_task_group))()
         return group
     except Exception as exc:  # noqa: BLE001 - the page works without live progress
-        from ._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,
@@ -358,7 +358,7 @@ async def sync_push_scope_groups(consumer: Any, view: Any) -> None:
     treated as "no scopes"; a failed join or leave is logged and retried on
     the next call.
     """
-    from . import _live_queries
+    from djust._internal.state import live_queries as _live_queries
 
     _live_queries.sync(consumer, view)
     view_path = getattr(consumer, "_view_path", None) or ""
@@ -580,7 +580,7 @@ async def _sync_presence_scope_group(
 async def leave_push_scope_groups(consumer: Any) -> None:
     """Leave every scoped-push group ``consumer`` joined (disconnect, redirect),
     and its presence-scope group (#3095). Its live queries stop too."""
-    from . import _live_queries
+    from djust._internal.state import live_queries as _live_queries
 
     _live_queries.leave(consumer)
     joined: dict = getattr(consumer, "_push_scope_groups", None) or {}

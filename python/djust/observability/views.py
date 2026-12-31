@@ -136,7 +136,7 @@ def view_assigns(request: HttpRequest) -> HttpResponse:
             status=404,
         )
 
-    from djust._exposure import explicit_debug_projection
+    from djust._internal.exposure.core import explicit_debug_projection
 
     assigns = explicit_debug_projection(view)
 

@@ -9,8 +9,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union, cast
 
-from .._exposure import ProviderContract
-from .._exposure_providers import provide_context
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.providers import provide_context
 from .storage import get_storage_backend, OfflineAction, OfflineStorage, SyncQueue
 from .sync import SyncManager
 from .utils import is_online, get_connection_info
@@ -253,7 +253,7 @@ class OfflineMixin:
             return data
 
         except Exception as e:
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(
                 logger, (self,), e, "Failed to fetch data for key %s: %s", key, e, traceback=True
@@ -518,10 +518,10 @@ class SyncMixin:
             logger.info("Sync complete: %d processed, %d failed", total_processed, total_failed)
 
         except Exception as e:
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(logger, (self,), e, "Sync failed: %s", e, traceback=True)
-            from .._exposure_diagnostics import exception_details_allowed_for
+            from djust._internal.exposure.diagnostics import exception_details_allowed_for
 
             # ADR-038: the push frame reaches the client; exception text can
             # echo queued data, so nonlegacy views get a value-free message.
@@ -537,7 +537,7 @@ class SyncMixin:
         stores only the exception class name, since the text can echo the
         client-queued data or view state.
         """
-        from .._exposure_diagnostics import exception_details_allowed_for
+        from djust._internal.exposure.diagnostics import exception_details_allowed_for
 
         if exception_details_allowed_for((self,)):
             return str(exc)
@@ -568,7 +568,7 @@ class SyncMixin:
 
             except Exception as e:
                 failed += 1
-                from .._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 log_failure_for(
                     logger,
@@ -608,7 +608,7 @@ class SyncMixin:
 
             except Exception as e:
                 failed += 1
-                from .._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 log_failure_for(
                     logger,
@@ -648,7 +648,7 @@ class SyncMixin:
 
             except Exception as e:
                 failed += 1
-                from .._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 log_failure_for(
                     logger,
@@ -682,7 +682,7 @@ class SyncMixin:
             return True
 
         except Exception as e:
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(logger, (self,), e, "Default create sync failed: %s", e)
             return False
@@ -714,7 +714,7 @@ class SyncMixin:
             logger.error("Object not found for update: %s", action.id)
             return False
         except Exception as e:
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(logger, (self,), e, "Default update sync failed: %s", e)
             return False
@@ -735,7 +735,7 @@ class SyncMixin:
             logger.warning("Object already deleted: %s", action.id)
             return True  # Consider this successful
         except Exception as e:
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(logger, (self,), e, "Default delete sync failed: %s", e)
             return False

@@ -230,7 +230,7 @@ fn clear_dj_model_fields_cache() {
 
 /// Whether each view's dj-model gate may share its template walk through
 /// [`DJ_MODEL_FIELD_SPLIT_CACHE`]: render caches on (`DEBUG` off), set from
-/// Python by `djust._render_caches` (#4363). Off, every new view walks again,
+/// Python by `djust._internal.render.render_caches` (#4363). Off, every new view walks again,
 /// as before, so a template edit is seen.
 static DJ_MODEL_GATE_SHARED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -787,7 +787,7 @@ impl RustLiveViewBackend {
 
     /// Enable or disable the index-keyed per-item loop store (#4325): a loop
     /// whose item at an index hashes as it did reuses that item's output
-    /// from the previous render. On by default; `djust._per_turn`
+    /// from the previous render. On by default; `djust._internal.state.per_turn`
     /// `loop_item_render` switches it from the Python sync. Off drops what
     /// it holds.
     fn set_loop_item_store_enabled(&mut self, enabled: bool) {
@@ -800,7 +800,7 @@ impl RustLiveViewBackend {
     }
 
     /// Let the per-item loop store keep items whose body holds a nested
-    /// `{% for %}` (#4325; `djust._per_turn` `loop_item_nested`, on by
+    /// `{% for %}` (#4325; `djust._internal.state.per_turn` `loop_item_nested`, on by
     /// default). Changing it drops the stored items.
     fn set_loop_item_store_nested(&mut self, enabled: bool) {
         self.loop_render_cache

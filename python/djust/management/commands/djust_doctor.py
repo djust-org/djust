@@ -950,7 +950,7 @@ def check_prod_session_engine() -> "_CheckResult":
     """Audit SESSION_ENGINE compatibility with server-side LiveView state and cookie flags."""
     from django.conf import settings
 
-    from djust._exposure_sessions import (
+    from djust._internal.exposure.sessions import (
         SUPPORTED_SESSION_ENGINES,
         session_engine_store,
         session_store_supported,

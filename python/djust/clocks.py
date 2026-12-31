@@ -27,8 +27,8 @@ from asgiref.sync import async_to_sync
 from django.db import close_old_connections
 
 from ._clock_loops import is_serving_loop
-from ._exposure_diagnostics import log_failure
-from ._exposure_diagnostics import diagnostic_scope, _details_allowed
+from djust._internal.exposure.diagnostics import log_failure
+from djust._internal.exposure.diagnostics import diagnostic_scope, _details_allowed
 from .presence import PresenceManager, tenant_scoped_presence_key
 from .push import apush_to_view
 from .tenants.middleware import tenant_context
@@ -354,7 +354,7 @@ class RoomClock:
                 self._retry_tasks.discard(task)
             exc = None if task.cancelled() else task.exception()
             if exc is not None:
-                from ._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 log_failure_for(
                     logger, (view,), exc, "Presence clock ensure failed", traceback=True

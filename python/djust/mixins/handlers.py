@@ -31,7 +31,10 @@ class HandlerMixin:
             return self._handler_metadata
 
         logger.debug("[LiveView] Extracting handler metadata for %s", self.__class__.__name__)
-        from .._parameter_metadata import handler_metadata, published_handlers
+        from djust._internal.transport.parameter_metadata import (
+            handler_metadata,
+            published_handlers,
+        )
 
         # The discovery dispatch uses (ADR-037 D1); no property is evaluated.
         metadata = {

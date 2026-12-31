@@ -272,7 +272,7 @@ async def test_a_view_owns_its_own_keys_and_not_a_longer_path_s():
     Moved from ``test_multi_view_trailing_save_3252`` (the legacy trailing save
     went with ``enable_state_snapshot``); ``_is_own`` still decides what the
     HTTP and lazy-child saves take from the stored session."""
-    from djust._tenant_state import _is_own
+    from djust._internal.state.tenant_state import _is_own
 
     own = "liveview_/app"
     for key in (

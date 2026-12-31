@@ -11,7 +11,7 @@ import logging
 
 import pytest
 
-from djust._exposure_diagnostics import diagnostic_scope, restrict_diagnostics
+from djust._internal.exposure.diagnostics import diagnostic_scope, restrict_diagnostics
 from djust.components.assigns import Assign
 from djust.components.base import LiveComponent
 from djust.components.suspense import _render_fallback

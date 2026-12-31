@@ -14,7 +14,8 @@ from asgiref.sync import sync_to_async
 from django.contrib.auth.models import Group
 from django.urls import path
 
-from djust import LiveView, _render_digest, event_handler, state
+from djust import LiveView, event_handler, state
+from djust._internal.render import render_digest as _render_digest
 from djust.testing import open_live_page
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.asyncio]

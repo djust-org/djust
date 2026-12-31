@@ -2,7 +2,7 @@
 
 A differential oracle. Every case below is one view and one sequence of turns,
 run twice in the same process: once with every shortcut in
-:mod:`djust._per_turn` turned OFF (the code path ``main`` had before them) and
+:mod:`djust._internal.state.per_turn` turned OFF (the code path ``main`` had before them) and
 once with all of them on. The frames the client would receive must be equal,
 byte for byte, over a real ``WebsocketCommunicator``, over the SSE endpoints,
 and over a GET plus the page-POST fallback.
@@ -49,7 +49,8 @@ from django.test import RequestFactory
 from django.utils.functional import SimpleLazyObject
 from django.utils.safestring import mark_safe
 
-from djust import LiveView, _per_turn, event_handler
+from djust import LiveView, event_handler
+from djust._internal.state import per_turn as _per_turn
 from djust.components.descriptors.base import LiveComponent, TypedState
 from djust.decorators import state
 from djust.forms import FormMixin
@@ -64,7 +65,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
 def _one_tab(monkeypatch):
     """Every page load here is the same tab (#4106): the GET's id is the one
     the harness's client sends back, and the page bytes are repeatable."""
-    from djust import _automatic_state
+    from djust._internal.state import automatic_state as _automatic_state
 
     monkeypatch.setattr(_automatic_state, "new_tab_id", lambda: harness.TAB)
 
@@ -1285,7 +1286,7 @@ def _normalise(frame: Dict[str, Any]) -> Dict[str, Any]:
     """
     token = frame.get("state_snapshot_signed")
     if isinstance(token, str):
-        from djust._exposure_snapshots import _SALT
+        from djust._internal.exposure.snapshots import _SALT
 
         payload = json.loads(signing.TimestampSigner(salt=_SALT).unsign(token))
         payload.pop("created")
@@ -1400,7 +1401,7 @@ async def observe(run: Callable[[], Any]) -> List[Any]:
     stored state shows as a "non-serializable value" warning (#1786) before it
     shows in any frame.
     """
-    from djust import _automatic_state
+    from djust._internal.state import automatic_state as _automatic_state
 
     # Its once-per-process reports would be in the first run's log only.
     _automatic_state._NOTICED.clear()
@@ -1841,7 +1842,7 @@ async def _redeclared_run() -> Any:
 
 
 def _break_contract_cache(patch: Any) -> None:
-    from djust import _exposure
+    from djust._internal.exposure import core as _exposure
 
     patch.setattr(_exposure._ClassFacts, "fresh", lambda self: True)
 
@@ -1955,7 +1956,7 @@ def _break_deferred_save(patch: Any) -> None:
 
 
 def _break_unchanged_save_skip(patch: Any) -> None:
-    from djust import _automatic_state
+    from djust._internal.state import automatic_state as _automatic_state
 
     # As if every state encoded to what the store already holds.
     real = _automatic_state.project
@@ -2015,7 +2016,7 @@ def _break_native_fingerprints(patch: Any) -> None:
 
 
 def _break_snapshot_reuse(patch: Any) -> None:
-    from djust import _snapshot_reuse
+    from djust._internal.state import snapshot_reuse as _snapshot_reuse
 
     # As if the checks were missing: the kept snapshot is taken as the next
     # pre snapshot even after a push rendered another state in between.

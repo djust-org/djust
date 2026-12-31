@@ -72,7 +72,7 @@ def test_checker_requires_the_bundles(tmp_path):
 
 
 def test_checker_required_chunks_match_client_chunks():
-    from djust._client_chunks import CLIENT_CHUNKS
+    from djust._internal.transport.client_chunks import CLIENT_CHUNKS
 
     assert set(_checker().REQUIRED_CHUNKS) == set(CLIENT_CHUNKS)
 

@@ -29,10 +29,14 @@ from django.http import Http404
 from django.utils.safestring import SafeString
 
 from ._class_snapshot import namespace
-from . import _form_data_bounds
-from ._exposure import ExposureConfigurationError, ExposureError, ProviderContract
-from ._exposure_providers import provide_context_items
-from ._state import StateProperty
+from djust._internal.transport import form_data_bounds as _form_data_bounds
+from djust._internal.exposure.core import (
+    ExposureConfigurationError,
+    ExposureError,
+    ProviderContract,
+)
+from djust._internal.exposure.providers import provide_context_items
+from djust._internal.state.state import StateProperty
 from .decorators import event_handler
 
 logger = logging.getLogger(__name__)

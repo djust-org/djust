@@ -25,8 +25,13 @@ from channels.testing import WebsocketCommunicator
 from django.test import RequestFactory, override_settings
 
 from djust import LiveView, event_handler, state
-from djust._protocol import PROTOCOL_VERSION
-from djust._render_frame import adrain_effects, dom_part, drain_effects, render_frame
+from djust._internal.transport.protocol import PROTOCOL_VERSION
+from djust._internal.render.render_frame import (
+    adrain_effects,
+    dom_part,
+    drain_effects,
+    render_frame,
+)
 from djust.mixins import layout as layout_module
 from djust.runtime import ViewRuntime
 from djust.websocket import LiveViewConsumer, broadcast_render_text

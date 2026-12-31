@@ -89,7 +89,7 @@ the old frame with `type` renamed to `kind`.
 ## The protocol version
 
 The server and the client bundle name one integer, the protocol version
-(`djust._protocol.PROTOCOL_VERSION`, `window.djust.PROTOCOL`). It changes when a
+(`djust._internal.transport.protocol.PROTOCOL_VERSION`, `window.djust.PROTOCOL`). It changes when a
 change to the frames would be misread by an older client. Adding an optional
 field or a new effect kind does not change it.
 

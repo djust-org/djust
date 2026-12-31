@@ -46,7 +46,7 @@ class Tagged(LiveView):
 
     @event_handler
     def probe(self, **kwargs):
-        from djust import _automatic_state
+        from djust._internal.state import automatic_state as _automatic_state
 
         CHANGED.append(_automatic_state.url_changed(self))
         self.count += 1

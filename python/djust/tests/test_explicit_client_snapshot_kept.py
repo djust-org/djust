@@ -54,7 +54,7 @@ class TestExplicitSnapshotIsTenantBound:
         return request
 
     def test_explicit_client_token_from_tenant_a_is_refused_for_tenant_b(self):
-        from djust._exposure_snapshots import snapshot_codec
+        from djust._internal.exposure.snapshots import snapshot_codec
 
         class Explicit(LiveView):
             exposure_policy = "explicit"
@@ -180,7 +180,7 @@ async def test_an_explicit_skip_render_turn_whose_commit_failed_sends_no_token(r
     def refuse(view, request):
         raise OSError("storage down")
 
-    monkeypatch.setattr("djust._exposure_sessions.save_server_state", refuse)
+    monkeypatch.setattr("djust._internal.exposure.sessions.save_server_state", refuse)
     await runtime.dispatch_event(_explicit_event(runtime.view_instance, route))
     assert transport.errors, "the failed commit must answer an error; vacuous"
     assert not [f for f in transport.sent if legacy_type(f) == "noop"], transport.sent

@@ -49,7 +49,7 @@ def check_service_worker_advanced(app_configs: Any, **kwargs: Any) -> list[Check
     # credential or personal data. Only ``state(..., client=True)`` fields
     # reach the browser as data (``persist="client"`` needs ``client=True``).
     try:
-        from djust._exposure import ExposureContract
+        from djust._internal.exposure.core import ExposureContract
         from djust.live_view import LiveView
 
         for cls in _walk_subclasses(LiveView):

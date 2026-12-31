@@ -371,6 +371,14 @@ EXPECTED_ARMED_INVOCATIONS = 6
 EXPECTED_BARE_SEND_SITES = 0
 
 
+def _consumer_source() -> str:
+    """The consumer class and the parts of it in ``_internal/transport/ws_*.py``."""
+    from djust import websocket
+    from djust._internal.transport import ws_push, ws_slots, ws_uploads
+
+    return "\n".join(inspect.getsource(m) for m in (websocket, ws_push, ws_slots, ws_uploads))
+
+
 def _count_version_sites(ws_src: str, helper_src: str) -> dict:
     """Count the ``_next_version*`` call sites in ``ws_src``.
 
@@ -429,7 +437,7 @@ def test_every_client_checked_send_path_uses_next_version():
     import djust.streaming as streaming_mod
     import djust.websocket as ws_mod
 
-    ws_src = inspect.getsource(ws_mod)
+    ws_src = _consumer_source()
     helper_src = inspect.getsource(ws_mod.LiveViewConsumer._next_version_armed)
     counts = _count_version_sites(ws_src, helper_src)
 
@@ -632,7 +640,7 @@ def test_the_pin_does_not_count_prose_that_names_the_pattern():
     """
     import djust.websocket as ws_mod
 
-    ws_src = inspect.getsource(ws_mod)
+    ws_src = _consumer_source()
     helper_src = inspect.getsource(ws_mod.LiveViewConsumer._next_version_armed)
     baseline = _count_version_sites(ws_src, helper_src)
 
@@ -679,7 +687,7 @@ def test_the_pin_notices_a_render_send_path_that_was_commented_out():
     """
     import djust.websocket as ws_mod
 
-    ws_src = inspect.getsource(ws_mod)
+    ws_src = _consumer_source()
     helper_src = inspect.getsource(ws_mod.LiveViewConsumer._next_version_armed)
     baseline = _count_version_sites(ws_src, helper_src)
 

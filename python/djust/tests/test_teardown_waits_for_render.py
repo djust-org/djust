@@ -129,7 +129,7 @@ async def test_a_render_that_starts_after_the_last_thread_hop_is_waited_for(
     from asgiref.sync import sync_to_async
     from channels.testing import WebsocketCommunicator
 
-    from djust import _child_lifecycle
+    from djust._internal.transport import child_lifecycle as _child_lifecycle
     from djust.websocket import LiveViewConsumer
 
     real_hook = _child_lifecycle.fire_view_disconnected

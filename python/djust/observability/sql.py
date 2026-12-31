@@ -53,7 +53,7 @@ def _get_active() -> Optional[Dict[str, Any]]:
 
 def _params_allowed(scope: Dict[str, Any]) -> bool:
     """Raw params only with no owning view, in an unrestricted scope."""
-    from djust._exposure_diagnostics import diagnostics_allowed
+    from djust._internal.exposure.diagnostics import diagnostics_allowed
 
     if scope.get("owner") is not None:
         return False

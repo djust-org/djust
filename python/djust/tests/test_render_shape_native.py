@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from djust import _render_digest as rd
+from djust._internal.render import render_digest as rd
 
 pytestmark = pytest.mark.skipif(rd._native_walk is None, reason="no Rust extension")
 

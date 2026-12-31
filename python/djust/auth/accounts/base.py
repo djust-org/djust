@@ -83,7 +83,7 @@ class AccountBackend:
 
     def client_ip(self, request: HttpRequest) -> Optional[str]:
         """The visitor's IP, honouring ``DJUST_TRUSTED_PROXY_COUNT``."""
-        from djust._client_ip import resolve_client_ip
+        from djust._internal.transport.client_ip import resolve_client_ip
 
         return resolve_client_ip(
             request.META.get("HTTP_X_FORWARDED_FOR"), request.META.get("REMOTE_ADDR")

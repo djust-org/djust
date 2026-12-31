@@ -67,7 +67,7 @@ def strict_policy(example):
     block = re.search(
         r'<script type="application/json" data-djust-parameter-contracts>(.*?)</script>', page, re.S
     )
-    from djust._parameter_metadata import expand_parameter_manifest
+    from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 
     handlers = expand_parameter_manifest(json.loads(block.group(1))["contracts"])[0]["handlers"]
     events = {event for event, _p, _s in PAYLOADS[name]}

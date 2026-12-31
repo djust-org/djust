@@ -171,7 +171,7 @@ def test_core_layout_bridge_keeps_lazy_super_snapshot_alive(tmp_path, monkeypatc
 
 def _registered_chain(name):
     """The handler classes ``register_with_rust_engine`` builds for ``name``, outermost first."""
-    from djust._positional_args import with_argument_contract
+    from djust._internal.render.positional_args import with_argument_contract
     from djust.components import rust_handlers
     from djust.components.templatetags.djust_components import register as library
 
@@ -210,7 +210,7 @@ def test_a_wrapped_layout_handler_keeps_core_layout_authority():
 
 
 def _wrap_like_the_framework(handler):
-    from djust._positional_args import DjangoCheckedTagHandler
+    from djust._internal.render.positional_args import DjangoCheckedTagHandler
     from djust.components.rust_handlers import _TypedBlockOperands
     from djust.components.templatetags.djust_components import register as library
 
@@ -232,7 +232,7 @@ def _subclass_of(base):
 
 
 def _wrapper_variants():
-    from djust._positional_args import DjangoCheckedTagHandler
+    from djust._internal.render.positional_args import DjangoCheckedTagHandler
     from djust.components.rust_handlers import AppContentHandler, _TypedBlockOperands
     from djust.components.templatetags.djust_components import register as library
 

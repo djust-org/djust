@@ -58,8 +58,8 @@ import functools
 import logging
 from typing import Any, Callable, ContextManager, Optional, Tuple, TypeVar
 
-from ._component_ids import render_ids
-from ._held_rows import (
+from djust._internal.state.component_ids import render_ids
+from djust._internal.state.held_rows import (
     RECORDED_STEPS,
     attributed,
     is_marked,
@@ -69,7 +69,7 @@ from ._held_rows import (
     unmark,
     writes_by,
 )
-from ._query_budget import budgeted, hop
+from djust._internal.transport.query_budget import budgeted, hop
 from .observability import tracing
 
 logger = logging.getLogger(__name__)
@@ -167,13 +167,13 @@ def _is_async(fn: Callable[..., Any]) -> bool:
     when no wrapper is configured: with one the hook body would silently never run
     (#3637 review).
     """
-    from ._view_hooks import is_async_hook
+    from djust._internal.transport.view_hooks import is_async_hook
 
     return is_async_hook(fn)
 
 
 def _meter(view: Any, step: str, fn: Callable[..., Any]) -> Any:
-    """The query-budget meter for this hop, or ``None`` (``djust._query_budget``).
+    """The query-budget meter for this hop, or ``None`` (``djust._internal.transport.query_budget``).
 
     ``None`` is the answer for every view that declares no ``query_budget``
     (``hop`` reads one class attribute and returns).
@@ -191,14 +191,14 @@ def run_sync_step(view: Any, step: str, fn: Callable[..., _T], /, *args: Any, **
     """Call ``fn(*args, **kwargs)`` on this thread inside the configured wrapper.
 
     A view that declares a ``query_budget`` also has the hop's queries counted
-    here (``djust._query_budget``), inside the wrapper so a transaction the
+    here (``djust._internal.transport.query_budget``), inside the wrapper so a transaction the
     wrapper opens is not charged to the step.
 
     A step that writes to the database marks the view, and its reads (and a
     ``"render"`` step's) enter the view's read set. The view's next
     ``"render"`` step first decides whether to empty everything it holds; the
     mark is cleared when that render returns (only if no newer mark was made
-    meanwhile), and kept when it raises (``djust._held_rows``, #4112).
+    meanwhile), and kept when it raises (``djust._internal.state.held_rows``, #4112).
 
     The step is a phase of a traced turn (``djust.observability.tracing``).
     """
@@ -266,7 +266,7 @@ def sync_step(view: Any, step: str, fn: Callable[..., _T]) -> Callable[..., _T]:
 
     Returns ``fn`` itself when no wrapper is configured and ``view`` declares no
     ``query_budget`` (for a step that may write, ``fn`` with its statements
-    attributed to ``view``, ``djust._held_rows``), and when ``fn`` is an
+    attributed to ``view``, ``djust._internal.state.held_rows``), and when ``fn`` is an
     ``async def`` (not a sync step; ``sync_to_async`` then refuses it exactly as
     it does with no wrapper).
     """
@@ -398,7 +398,7 @@ def run_teardown_step(
     except Exception as exc:  # noqa: BLE001 — see below: only a wrapper failure is absorbed
         if started and not finished:
             raise  # the teardown's own failure
-        from ._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,

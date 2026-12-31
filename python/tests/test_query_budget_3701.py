@@ -33,14 +33,14 @@ from django.db import connection
 from django.test import override_settings
 from django.urls import path
 from djust import LiveView, state
-from djust._query_budget import Budget, QueryBudgetExceeded, parse_budget
+from djust._internal.transport.query_budget import Budget, QueryBudgetExceeded, parse_budget
 from djust.config import config as djust_config
 from djust.decorators import event_handler
 from djust.testing import LiveViewSmokeTest, LiveViewTestClient
 from djust.tests._frames import legacy_type
 from djust.tests._ws_frames import drain_extra, receive_until
 
-LOGGER = "djust._query_budget"
+LOGGER = "djust._internal.transport.query_budget"
 
 
 def _queries(n):
@@ -51,7 +51,7 @@ def _queries(n):
 def _not_djusts_own(wrappers):
     """Without the two wrappers that stay on a connection for good: the write recorder, and the
     turn timer, which an earlier traced turn in this process may have put there (#4521)."""
-    from djust._held_rows import _recorder
+    from djust._internal.state.held_rows import _recorder
     from djust.observability.tracing import _time_query
 
     return [wrapper for wrapper in wrappers if wrapper not in (_recorder, _time_query)]
@@ -114,7 +114,7 @@ def warned(caplog):
 
 @pytest.fixture(autouse=True)
 def _reset_invalid_warned():
-    from djust import _query_budget
+    from djust._internal.transport import query_budget as _query_budget
 
     _query_budget._reset_for_tests()
     yield
@@ -529,7 +529,7 @@ class TestModes:
 @pytest.mark.django_db
 class TestZeroCostWhenUnused:
     def test_an_unbudgeted_view_never_builds_a_meter_or_installs_a_wrapper(self):
-        from djust import _query_budget
+        from djust._internal.transport import query_budget as _query_budget
 
         built = []
 
@@ -552,7 +552,7 @@ class TestZeroCostWhenUnused:
     def test_no_execute_wrapper_is_left_on_the_connection(self):
         client = LiveViewTestClient(view({"mount": 9, "event": 9}, spend_mount=1)).mount()
         client.send_event("cheap")
-        # The one permanent wrapper is the #4112 write recorder (djust._held_rows).
+        # The one permanent wrapper is the #4112 write recorder (djust._internal.state.held_rows).
         assert _not_djusts_own(connection.execute_wrappers) == []
 
     def test_every_scope_entered_is_exited_explicitly(self):

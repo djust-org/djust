@@ -25,7 +25,9 @@ from django.template import engines
 from django.test import RequestFactory
 from django.urls import include, path
 
-from djust import LiveView, _live_queries, _shared_render, event_handler, state
+from djust import LiveView, event_handler, state
+from djust._internal.state import live_queries as _live_queries
+from djust._internal.render import shared_render as _shared_render
 from djust.db import PostgresNotifyListener, pg_notify_trigger_sql
 from djust.islands import island
 from djust.sse import sse_urlpatterns
@@ -797,7 +799,7 @@ async def test_shared_island_refuses_private_reads_csrf_and_mutations(caplog):
     bob = await sync_to_async(User.objects.create_user)("bob_priv", password="pw")
 
     # 1. Reading request.user -> refuses sharing, warns once, each user sees their own name.
-    with caplog.at_level("WARNING", logger="djust._shared_render"):
+    with caplog.at_level("WARNING", logger="djust._internal.render.shared_render"):
         pa = await sync_to_async(open_live_page)("/leaky/", user=alice)
         pb = await sync_to_async(open_live_page)("/leaky/", user=bob)
     assert "viewer=alice_priv" in pa.html
@@ -807,7 +809,7 @@ async def test_shared_island_refuses_private_reads_csrf_and_mutations(caplog):
 
     # 2. Emitting CSRF token -> refuses sharing, each user gets their own token.
     caplog.clear()
-    with caplog.at_level("WARNING", logger="djust._shared_render"):
+    with caplog.at_level("WARNING", logger="djust._internal.render.shared_render"):
         ca = await sync_to_async(open_live_page)("/csrf-isl/", user=alice)
         cb = await sync_to_async(open_live_page)("/csrf-isl/", user=bob)
     assert ca.html != cb.html
@@ -815,7 +817,7 @@ async def test_shared_island_refuses_private_reads_csrf_and_mutations(caplog):
 
     # 3. Mutating view state -> refuses sharing.
     caplog.clear()
-    with caplog.at_level("WARNING", logger="djust._shared_render"):
+    with caplog.at_level("WARNING", logger="djust._internal.render.shared_render"):
         await sync_to_async(open_live_page)("/mut-isl/", user=alice)
         await sync_to_async(open_live_page)("/mut-isl/", user=bob)
     assert ISLAND_LOADS.count("mutates") == 2

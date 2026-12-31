@@ -25,8 +25,8 @@ from django.test import RequestFactory, override_settings
 from django.test.utils import CaptureQueriesContext
 
 from djust import LiveView
-from djust import _session_merge
-from djust._session_merge import create_on_first_save
+from djust._internal.state import session_merge as _session_merge
+from djust._internal.state.session_merge import create_on_first_save
 from djust.decorators import state
 from djust.security.csrf import csrf_token_for
 

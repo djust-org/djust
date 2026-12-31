@@ -1601,7 +1601,7 @@ def _render_node(
     from django.template import Context
     from django.utils.safestring import mark_safe
 
-    from ._include_guard import include_guard_scope
+    from djust._internal.render.include_guard import include_guard_scope
     from .template_bridge_floor import floor_scope
 
     before = dict(context)
@@ -2150,7 +2150,7 @@ class LibraryRawBlockTagHandler:
         if not dj_model_recording_active():
             yield
             return
-        from ._dj_model_bindings import record_bindings
+        from djust._internal.render.dj_model_bindings import record_bindings
 
         with record_bindings() as fields:
             yield
@@ -2162,7 +2162,7 @@ class LibraryRawBlockTagHandler:
         from django.template import Context
         from django.utils.safestring import mark_safe
 
-        from ._include_guard import include_guard_scope
+        from djust._internal.render.include_guard import include_guard_scope
         from .template_bridge_floor import floor_scope
 
         try:

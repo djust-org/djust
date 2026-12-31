@@ -357,9 +357,9 @@ class TestStructuralChokepoint:
     def test_sensitive_set_is_consulted_only_by_the_chokepoint(self):
         """The set is a pin, not a decoration: exactly ONE production site
         reads it — the chokepoint — so no path can drift from it."""
-        import djust.serialization as m
+        from djust._internal.state import json_encoder, normalizer, sidecar
 
-        src = inspect.getsource(m)
+        src = "\n".join(map(inspect.getsource, (json_encoder, normalizer, sidecar)))
         uses = [
             ln
             for ln in src.splitlines()

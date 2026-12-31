@@ -35,7 +35,7 @@ def widget_assets() -> tuple[dict[str, str], list[str]]:
 
 def widget_asset_urls() -> dict[str, str]:
     """Use the same hashed and versioned URLs as djust's client bundle."""
-    from ._client_chunks import static_url, versioned_url
+    from djust._internal.transport.client_chunks import static_url, versioned_url
 
     assets, _ = widget_assets()
     return {name: versioned_url(static_url(path)) for name, path in assets.items()}
