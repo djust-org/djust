@@ -14,7 +14,7 @@ and the keys the documentation names.
 from __future__ import annotations
 
 import difflib
-from typing import Any
+from typing import Any, Optional
 
 #: Keys with no entry in the defaults table, read through ``djust.config``.
 OPTIONAL_KEYS: frozenset[str] = frozenset(
@@ -97,12 +97,103 @@ SUBSYSTEM_KEYS: frozenset[str] = frozenset(
     }
 )
 
+#: Top-level ``DJUST_*`` Django settings (outside ``DJUST_CONFIG``) that djust
+#: reads directly from ``django.conf.settings`` (#4516).
+#:
+#: ``test_config_keys.py`` pins this set in both directions: every top-level
+#: ``settings.DJUST_*`` read in ``python/djust/`` must appear here, and every
+#: name here must be read somewhere in ``python/djust/``. Secrets (encryption
+#: keys, webhook secrets, DB URLs) and registries stay top-level deliberately so
+#: ``LiveViewConfig.as_dict()`` never holds them.
+TOP_LEVEL_SETTINGS: frozenset[str] = frozenset(
+    {
+        # Security, origins & access
+        "DJUST_ALLOWED_ORIGINS",
+        "DJUST_ALLOW_MISSING_ORIGIN",
+        "DJUST_ALLOW_MISSING_PROTOCOL",
+        "DJUST_API_OPENAPI_PUBLIC",
+        "DJUST_BUG_CAPTURE_PROD_OPT_IN",
+        "DJUST_LIVE_RENDER_ALLOWED_MODULES",
+        "DJUST_S3_WEBHOOK_SECRET",
+        "DJUST_SENSITIVE_FIELDS",
+        "DJUST_TRUSTED_PROXIES",
+        "DJUST_TRUSTED_PROXY_COUNT",
+        # State storage, persistence & exposure
+        "DJUST_AUTOMATIC_STATE",
+        "DJUST_AUTOMATIC_STATE_MAX_KB",
+        "DJUST_AUTOMATIC_STATE_WARN_KB",
+        "DJUST_EXPLICIT_STATE_SAVE_TIMEOUT",
+        "DJUST_IGNORED_WRITE_TABLES",
+        "DJUST_REFRESH_ON_ANY_WRITE",
+        "DJUST_SERVER_STATE_MAX_AGE",
+        "DJUST_STATE_SAVE_INTERVAL",
+        "DJUST_STATE_SNAPSHOT_ENABLED",
+        "DJUST_STATE_SNAPSHOT_MAX_AGE",
+        "DJUST_STATE_STORE",
+        "DJUST_STATE_STORE_DATABASE",
+        "DJUST_STATE_STORE_KEYS",
+        "DJUST_STATE_STORE_STRICT",
+        "DJUST_UNSUPPLIED_NAMES",
+        # Transport, streaming & workers
+        "DJUST_ASGI_WORKERS",
+        "DJUST_EXPOSE_TIMING",
+        "DJUST_LAZY_CHUNK_QUEUE_MAX",
+        "DJUST_NOTIFY_DATABASE_URL",
+        "DJUST_SSE_MAX_SESSIONS_PER_CLIENT",
+        "DJUST_SSE_MAX_SESSIONS_TOTAL",
+        "DJUST_WS_PATH",
+        # Assets, SBOM & static
+        "DJUST_ALLOWED_EXTERNAL_ORIGINS",
+        "DJUST_ALLOW_EXTERNAL_ASSETS",
+        "DJUST_ASSET_MANIFESTS",
+        "DJUST_AUDIO_STATIC_ORIGINS",
+        "DJUST_CLIENT_JS_MINIFIED",
+        "DJUST_SBOM_NAME",
+        "DJUST_SBOM_PATH",
+        "DJUST_TRACK_STATIC_COMPARE_URLS",
+        # Components, theming, widgets & templates
+        "DJUST_COMPONENTS_BADGE_SR_LABEL",
+        "DJUST_COMPONENTS_ICON_SETS",
+        "DJUST_TEMPLATE_GLOBALS",
+        "DJUST_THEMES",
+        "DJUST_THEMING_DOCS_URL",
+        "DJUST_THEMING_GALLERY_PUBLIC",
+        "DJUST_WIDGETS",
+    }
+)
+
 
 def known_keys() -> frozenset[str]:
     """Every key ``DJUST_CONFIG`` accepts, whatever the project's CSS framework."""
     from .config import LiveViewConfig
 
     return OPTIONAL_KEYS | SUBSYSTEM_KEYS | frozenset(LiveViewConfig._defaults)
+
+
+def misplaced_config_key(key: Any) -> Optional[str]:
+    """The top-level ``DJUST_*`` setting a misplaced ``DJUST_CONFIG`` key belongs to.
+
+    Returns ``None`` when ``key`` is not a top-level djust setting (or is already
+    a valid ``DJUST_CONFIG`` key). Matches both the full setting name
+    (``"DJUST_STATE_STORE"``, any case) and the ``DJUST_``-stripped form
+    (``"state_store"``, any case) for every name in :data:`TOP_LEVEL_SETTINGS`.
+    """
+    if not isinstance(key, str):
+        return None
+    if key in known_keys():
+        return None
+    from ._removed_settings import MISPLACED_CONFIG_KEYS
+
+    lowered = key.lower()
+    if lowered in MISPLACED_CONFIG_KEYS:
+        return MISPLACED_CONFIG_KEYS[lowered]
+    for setting_name in TOP_LEVEL_SETTINGS:
+        if (
+            lowered == setting_name.lower()
+            or lowered == setting_name.removeprefix("DJUST_").lower()
+        ):
+            return setting_name
+    return None
 
 
 def unknown_key_problems(config: Any, setting: str = "DJUST_CONFIG") -> list[str]:
@@ -113,7 +204,6 @@ def unknown_key_problems(config: Any, setting: str = "DJUST_CONFIG") -> list[str
     (``{"css_framework": "bulma", "bulma": {...}}``) is known by its name.
     """
     from ._removed_settings import (
-        MISPLACED_CONFIG_KEYS,
         REMOVED_CONFIG_KEYS,
         REMOVED_CONFIG_VALUES,
     )
@@ -129,10 +219,105 @@ def unknown_key_problems(config: Any, setting: str = "DJUST_CONFIG") -> list[str
             continue
         if key in REMOVED_CONFIG_KEYS or key in REMOVED_CONFIG_VALUES:
             continue
-        if isinstance(key, str) and key.lower() in MISPLACED_CONFIG_KEYS:
+        if misplaced_config_key(key) is not None:
             continue
         problems.append("%s[%r] is not a djust setting%s" % (setting, key, _advice(key, known)))
     return problems
+
+
+def _iter_unrecognized_top_level_djust_names(settings_obj: Any) -> list[str]:
+    """Sorted uppercase ``DJUST_*`` attributes on ``settings_obj`` that are neither
+    ``DJUST_CONFIG``, a known top-level setting, nor a removed flat setting."""
+    from ._class_snapshot import attribute_names
+    from ._removed_settings import REMOVED_FLAT_SETTINGS
+
+    known_top = TOP_LEVEL_SETTINGS | frozenset(REMOVED_FLAT_SETTINGS) | {"DJUST_CONFIG"}
+    found: list[str] = []
+    for name in sorted(attribute_names(settings_obj)):
+        if not name.startswith("DJUST_") or name != name.upper():
+            continue
+        if name in known_top:
+            continue
+        if hasattr(settings_obj, name):
+            found.append(name)
+    return found
+
+
+def _classify_top_level_djust_name(name: str) -> tuple[str, str]:
+    """Classify an unrecognized top-level ``DJUST_*`` setting name.
+
+    Returns ``(kind, message)`` where ``kind`` is:
+    - ``"misplaced_config"``: ``DJUST_<KEY>`` where ``<KEY>`` belongs inside ``DJUST_CONFIG``
+    - ``"typo"``: close spelling match to a known top-level or removed ``DJUST_*`` setting
+    - ``"unknown"``: unrecognized ``DJUST_*`` attribute with no close match
+    """
+    from ._removed_settings import REMOVED_FLAT_SETTINGS
+
+    known_by_lower = {k.lower(): k for k in known_keys()}
+    stripped = name.removeprefix("DJUST_").lower()
+    if stripped in known_by_lower:
+        canonical = known_by_lower[stripped]
+        return (
+            "misplaced_config",
+            "settings.%s is not a top-level setting; use DJUST_CONFIG[%r]." % (name, canonical),
+        )
+
+    candidates = sorted(TOP_LEVEL_SETTINGS | frozenset(REMOVED_FLAT_SETTINGS))
+    close = difflib.get_close_matches(name, candidates, n=1, cutoff=0.80)
+    if close:
+        target = close[0]
+        if target in REMOVED_FLAT_SETTINGS:
+            return (
+                "typo",
+                "settings.%s is not a djust setting; did you mean %s?"
+                % (name, REMOVED_FLAT_SETTINGS[target]),
+            )
+        return (
+            "typo",
+            "settings.%s is not a djust setting; did you mean settings.%s?" % (name, target),
+        )
+
+    return (
+        "unknown",
+        "settings.%s is not a recognized djust setting." % name,
+    )
+
+
+def misplaced_top_level_problems(settings_obj: Any) -> list[str]:
+    """Startup refusal lines for ``DJUST_CONFIG`` keys set at the top level
+    (``DJUST_LIVE_QUERIES``).
+
+    A name that only resembles one of djust's is not refused: ``DJUST_SITE_NAME`` may be the
+    project's own, and nothing tells it from a misspelling. ``djust.C048`` warns about it.
+    """
+    problems: list[str] = []
+    for name in _iter_unrecognized_top_level_djust_names(settings_obj):
+        kind, message = _classify_top_level_djust_name(name)
+        if kind == "misplaced_config":
+            problems.append(message)
+    return problems
+
+
+def unrecognized_top_level_settings(settings_obj: Any) -> list[tuple[str, str, str]]:
+    """Every unrecognized top-level ``DJUST_*`` setting on ``settings_obj`` for
+    system check ``djust.C048``: ``(name, message, hint)``."""
+    own = (
+        "If it is a setting of your own, rename it outside the DJUST_ prefix or silence djust.C048."
+    )
+    results: list[tuple[str, str, str]] = []
+    for name in _iter_unrecognized_top_level_djust_names(settings_obj):
+        kind, message = _classify_top_level_djust_name(name)
+        if kind == "misplaced_config":
+            hint = message
+        elif kind == "typo":
+            hint = "%s %s" % (message, own)
+        else:
+            hint = (
+                "Check the spelling against DJUST_CONFIG and djust's top-level DJUST_* "
+                "settings. %s" % own
+            )
+        results.append((name, "settings.%s is not a recognized djust setting." % name, hint))
+    return results
 
 
 def _advice(key: Any, known: frozenset[str]) -> str:

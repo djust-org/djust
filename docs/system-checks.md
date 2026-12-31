@@ -2,7 +2,7 @@
 
 <!-- BEGIN GENERATED check-count: do not edit by hand; edit docs/checks/<ID>.md and run make generated-docs -->
 
-Quick reference for all 133 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
+Quick reference for all 134 djust system checks — IDs, severities, suppression patterns, and known false positive conditions.
 
 <!-- END GENERATED check-count -->
 
@@ -58,6 +58,7 @@ Run checks with: `python manage.py check --deploy` or `python manage.py djust_ch
 | C045 | Config | Retired | Retired in 2.0 when the keys were refused (#4199): `event_parameter_policy`, `reauth_on_event` or `reauth_server_turn_interval` was set. Never emitted; the ID is not reused |
 | C046 | Config | Info | The state save interval is on and the channel layer reaches only one process |
 | C047 | Config | Warning | A routed LiveView declares persistent state without Django authentication middleware |
+| C048 | Config | Warning | Unrecognized top-level DJUST_* setting in Django settings |
 | C301 | Config | Retired | Retired in 2.0 with the `service_worker` settings it validated, which never reached the service worker. Never emitted; the ID is not reused |
 | C302 | Config | Retired | Retired in 2.0 with the `service_worker` settings it validated, which never reached the service worker. Never emitted; the ID is not reused |
 | C303 | Config | Retired | Retired in 2.0 with the `service_worker` settings it validated, which never reached the service worker. Never emitted; the ID is not reused |
@@ -446,6 +447,12 @@ console.log("debug info"); // noqa: Q003
 - **Method**: Inspect the exposure contracts of concrete URL-routed views and the configured middleware.
 - **What it detects**: A view declares server or client persistence and `MIDDLEWARE` holds neither Django's `AuthenticationMiddleware` nor a subclass of it. Binding saved state to a visitor requires `request.user` even on a public page.
 - **False positives**: Custom authentication middleware that does not subclass `AuthenticationMiddleware` may already supply the required user. After verifying that it handles both authenticated and anonymous requests, silence `djust.C047`.
+
+### C048 — Unrecognized top-level `DJUST_*` setting
+- **Severity**: Warning
+- **Method**: Inspect uppercase `DJUST_*` attributes on `django.conf.settings` against `DJUST_CONFIG`, djust's registered top-level `DJUST_*` settings (`djust._config_keys.TOP_LEVEL_SETTINGS`), and the removed-settings table.
+- **What it detects**: A top-level `DJUST_*` setting that djust does not read — a typo (such as `DJUST_ALLOWED_ORIGNS`), a `DJUST_CONFIG` key placed at the top level (`DJUST_LIVE_QUERIES`), or an unknown setting using the `DJUST_` prefix.
+- **False positives**: An application-specific setting named with the `DJUST_` prefix will trigger this warning. Rename it outside the `DJUST_` prefix, or silence `djust.C048`.
 
 ### C301 — Retired
 - **Retired in**: 2.0
