@@ -85,6 +85,10 @@ EXCLUDED: dict[str, str] = {
     "python/tests/test_query_budget_review_3722.py": _SOURCE,
     "python/tests/test_render_call_guard_3815.py": _SOURCE,
     "python/tests/test_safe_markup_audit_3774.py": _SOURCE,
+    "tests/test_ci_change_scope.py": (
+        "globs only .github/workflows, not the test tree; the test roots it names are text it "
+        "looks for in the workflow, the scope script and the testing-strategy doc"
+    ),
     "tests/test_red_main_attribution_behaviour_2139.py": (
         "builds a throwaway repository and globs the Rust extension inside it"
     ),
