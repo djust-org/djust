@@ -44,12 +44,17 @@
                     types: [],
                     severity: 'all',
                     eventName: '',
-                    eventStatus: 'all'
+                    eventStatus: 'all',
+                    timingTransport: 'all',
+                    timingFlaggedOnly: false
                 }
             };
 
             this.tabs = new Map();
             this.eventHistory = [];
+            this.turnHistory = [];
+            this.maxTurnHistory = this.config.maxHistory || 100;
+            this._seenTurnIds = new Set();
             this.patchHistory = [];
             this.networkHistory = [];
             this.stateHistory = [];  // State timeline tracking

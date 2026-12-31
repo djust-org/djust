@@ -904,7 +904,7 @@ class TestResidualFoldObservability:
         the mount frame uses — MUST remain (the #1921 deletion was consumer-only)."""
         from djust.runtime import ViewRuntime
 
-        assert hasattr(ViewRuntime, "_extract_cache_config")
+        assert hasattr(ViewRuntime, "_extract_handler_config")
         assert hasattr(ViewRuntime, "_extract_optimistic_rules")
 
 

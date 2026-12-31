@@ -1,0 +1,1 @@
+- **LiveViews in AI chats and the djust MCP server work with version 2 of the MCP package.** `pip install 'mcp[cli]'` now installs `mcp` 2, which renamed `FastMCP` to `MCPServer`. `djust.mcp.apps.add_live_view()` then failed with `ModuleNotFoundError`, and `manage.py djust_mcp` said that the package was not installed. Both now work with version 1 and version 2.

@@ -22,6 +22,8 @@
 
         clear() {
             this.eventHistory = [];
+            this.turnHistory = [];
+            this._seenTurnIds = new Set();
             this.patchHistory = [];
             this.networkHistory = [];
             this.errorCount = 0;
@@ -141,6 +143,7 @@
                 version: '1.0.0',
                 timestamp: Date.now(),
                 events: this.eventHistory,
+                timings: this.turnHistory || [],
                 network: this.networkHistory,
                 patches: this.patchHistory,
                 state: this.state
@@ -167,6 +170,13 @@
                         try {
                             const data = JSON.parse(e.target.result);
                             this.eventHistory = data.events || [];
+                            this.turnHistory = [];
+                            this._seenTurnIds = new Set();
+                            if (Array.isArray(data.timings)) {
+                                for (const item of [...data.timings].reverse()) {
+                                    this.captureTurnTiming(item);
+                                }
+                            }
                             this.networkHistory = data.network || [];
                             this.patchHistory = data.patches || [];
                             this.renderTabContent();
@@ -197,6 +207,8 @@
 
             // Clear data
             this.eventHistory = [];
+            this.turnHistory = [];
+            this._seenTurnIds = new Set();
             this.networkHistory = [];
             this.patchHistory = [];
             this.stateHistory = [];

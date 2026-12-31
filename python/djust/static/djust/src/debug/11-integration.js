@@ -210,6 +210,11 @@
                 }
             }
 
+            // Capture per-turn phase timing flamebar data (#4521)
+            if (debugInfo.turn_timing && typeof this.captureTurnTiming === 'function') {
+                this.captureTurnTiming(debugInfo.turn_timing);
+            }
+
             // Update performance metrics
             if (debugInfo.performance) {
                 this.performance = debugInfo.performance;

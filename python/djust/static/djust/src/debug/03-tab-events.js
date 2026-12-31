@@ -43,7 +43,8 @@
                 <div class="events-list">
                     ${filtered.length === 0 ? '<div class="empty-state">No events match the current filters.</div>' :
                     filtered.map((event, index) => {
-                        const hasDetails = event.params || event.error || event.result;
+                        const turnTiming = event.turnTiming || null;
+                        const hasDetails = event.params || event.error || event.result || turnTiming;
                         const paramCount = event.params ? Object.keys(event.params).length : 0;
 
                         return `
@@ -52,6 +53,8 @@
                                     ${hasDetails ? '<span class="expand-icon">▶</span>' : ''}
                                     <span class="event-name">${this.escapeHtml(event.handler || event.name || 'unknown')}</span>
                                     ${event.element ? this.renderElementBadge(event.element) : ''}
+                                    ${turnTiming ? `<span class="event-inline-flamebar">${this.renderFlamebarTrack(turnTiming, turnTiming.total, true)}</span>` : ''}
+                                    ${turnTiming ? this.renderTurnHighlightBadges(turnTiming.highlights) : ''}
                                     ${event.duration ? `<span class="event-duration">${event.duration.toFixed(1)}ms</span>` : ''}
                                     ${paramCount > 0 ? `<span class="event-param-count">${paramCount} param${paramCount === 1 ? '' : 's'}</span>` : ''}
                                     ${event.error ? '<span class="event-status">❌</span>' : ''}
@@ -60,6 +63,12 @@
                                 </div>
                                 ${hasDetails ? `
                                     <div class="event-details" style="display: none;">
+                                        ${turnTiming ? `
+                                            <div class="event-section">
+                                                <div class="event-section-title">Turn Timing Breakdown:</div>
+                                                ${this.renderTurnBreakdownTable(turnTiming)}
+                                            </div>
+                                        ` : ''}
                                         ${event.element ? `
                                             <div class="event-section">
                                                 <div class="event-section-title">Element:</div>

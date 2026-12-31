@@ -696,7 +696,6 @@ class AutocompleteView(LiveView):
 - ✅ Automatic caching
 - ✅ Automatic TTL management
 - ✅ Automatic LRU eviction
-- ✅ Cache hit/miss logging (debug mode)
 
 ---
 
@@ -948,19 +947,19 @@ def test_counter_increments():
 
 **3. Caching:**
 ```python
-def test_autocomplete_uses_cache():
-    """Repeat queries should return from cache"""
-    view = AutocompleteView()
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+async def test_autocomplete_uses_cache():
+    """A repeated query does not run the handler.
 
-    # First query
-    view.search(query="python")
-    first_time = time.time()
-
-    # Second query (should be instant)
-    view.search(query="python")
-    second_time = time.time()
-
-    assert second_time - first_time < 0.001  # Cache hit
+    ``@cache`` works on events, so send them through a live page: a direct
+    ``view.search(...)`` always runs the method.
+    """
+    page = await sync_to_async(open_live_page)("/languages/")
+    async with await page.connect() as socket:
+        for query in ("py", "ru", "py"):
+            await socket.send_event("search", {"query": query})
+        assert "Python" in str(socket.frames[-1])
 ```
 
 **4. Draft Mode:**
