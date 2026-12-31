@@ -175,24 +175,6 @@ function _releaseControls() {
 
 async function handleServerResponse(data: ServerFrame, eventName: string | null, triggerElement: HTMLElement | null, transport: any = null) {
     try {
-        // Handle cache storage (from @cache decorator)
-        if (data.cache_request_id && pendingCacheRequests.has(data.cache_request_id)) {
-            const { cacheKey, ttl, timeoutId } = pendingCacheRequests.get(data.cache_request_id);
-            // Clear the cleanup timeout since we received a response
-            if (timeoutId) {
-                clearTimeout(timeoutId);
-            }
-            const expiresAt = Date.now() + (ttl * 1000);
-            addToCache(cacheKey, {
-                patches: data.patches,
-                expiresAt
-            });
-            if (globalThis.djustDebug) {
-                djLog(`[LiveView:cache] Cached patches: ${cacheKey} (TTL: ${ttl}s)`);
-            }
-            pendingCacheRequests.delete(data.cache_request_id);
-        }
-
         // Handle version tracking and mismatch
         if (data.version !== undefined) {
             if (clientVdomVersion === null) {

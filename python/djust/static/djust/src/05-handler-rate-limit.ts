@@ -8,9 +8,7 @@
 // `mixins/template.py` — had zero readers. A decorated handler fired on
 // every event exactly as an undecorated one did.
 //
-// Transport. The config arrives on the MOUNT FRAME as `handler_config`,
-// the same route `@cache` already uses for `cache_config`
-// (runtime.py `_extract_cache_config` -> 03-websocket.ts `setCacheConfig`).
+// Transport. The config arrives on the MOUNT FRAME as `handler_config`.
 // That route is CSP-strict by construction (#1175/#2183): no inline
 // <script>, so nothing depends on a script tag surviving the #1610 mount
 // morph, and it works identically over WebSocket and SSE.
@@ -79,37 +77,31 @@ window.addEventListener('pagehide', flushPendingRateLimits);
 
 // The PAGE-LEVEL view's mount replaces the complete configuration, including
 // omitted/empty maps. Share this between WS and SSE to avoid cross-view rules
-// and cached patches surviving a navigation.
+// surviving a navigation.
 //
 // #2721: call this ONLY for the page view's own mount frame. `case 'mount'`
 // is the reply to EVERY mount request on the socket — per-element lazy
 // hydration (13-lazy-hydration.ts `mountElement`), `hydrateAll()`, and the
 // `mount_batch` fallback (#1031) all mount ADDITIONAL views onto the same
 // page over the SAME socket. Resetting on one of those wiped the primary
-// view's @debounce/@throttle/@cache config and its optimistic rules, silently
+// view's @debounce/@throttle config and its optimistic rules, silently
 // turning the decorators into no-ops. Sibling mounts take
 // `installAdditionalMountEventConfig` instead.
 function installMountEventConfig(data: ServerFrame) {
     cancelPendingRateLimits();
     handlerRateConfig.clear();
-    cacheConfig.clear();
-    resultCache.clear();
-    pendingCacheRequests.forEach(state => clearTimeout(state.timeoutId));
-    pendingCacheRequests.clear();
     optimisticUpdates.clear();
     window.djust._optimisticRules = data.optimistic_rules || {};
     handlerMountConfigured = true;
     setHandlerConfig(data.handler_config);
-    setCacheConfig(data.cache_config);
 }
 
 // An ADDITIONAL view mounting onto the page the primary view already owns
 // (lazy hydration / mount_batch fallback). Its config is ADDITIVE: it adds
-// its own handlers and cache rules and must not disturb any sibling's.
+// its own handlers' rules and must not disturb any sibling's.
 function installAdditionalMountEventConfig(data: ServerFrame) {
     handlerMountConfigured = true;
     setHandlerConfig(data.handler_config);
-    setCacheConfig(data.cache_config);
     if (data.optimistic_rules) {
         window.djust._optimisticRules = data.optimistic_rules;
     }
