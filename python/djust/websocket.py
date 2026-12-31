@@ -2843,7 +2843,7 @@ class LiveViewConsumer(
         if buffer is not None:
             buffer.abandon()
 
-    def _on_outbound_overflow(self, pending: int, limit: int) -> None:
+    def _on_outbound_overflow(self, pending: int, limit: int) -> None:  # noqa: dead-method-allowed
         """The client cannot keep up: close with 1013 so it reconnects (#3658, D12).
 
         Called by the buffer, which has already dropped its frames. Later sends

@@ -38,7 +38,7 @@ base = importlib.util.module_from_spec(_spec)
 sys.modules["parity_gateoff"] = base
 _spec.loader.exec_module(base)
 
-TAGS = ROOT / "python/djust/components/templatetags/djust_components.py"
+TAGS = ROOT / "python/djust/components/templatetags/_layout.py"
 HANDLERS = ROOT / "python/djust/components/rust_handlers.py"
 UTILS = ROOT / "python/djust/components/utils.py"
 COMP = ROOT / "python/djust/components/components"

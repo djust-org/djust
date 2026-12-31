@@ -530,7 +530,7 @@ class _Live:
         except RuntimeError:  # the loop closed since
             forget(self)
 
-    def _schedule(self, tables: Optional[List[str]], at: float) -> None:
+    def _schedule(self, tables: Optional[List[str]], at: float) -> None:  # noqa: dead-method-allowed
         self._told = max(self._told, at)
         if tables is None:
             self._all = True

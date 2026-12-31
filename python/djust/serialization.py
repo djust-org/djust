@@ -7,6 +7,8 @@ Public facade over the focused modules in ``djust._internal.state`` (#4530):
 - ``normalizer`` — direct Python-to-Python value normalizer and model-ref round-trip
 """
 
+import copy  # noqa: F401 — re-exported for SplitFacadeModule monkeypatch compatibility
+
 from djust._internal._facade import install_facade as _install_facade
 from djust._internal.state import (
     form_sidecar as _form_sidecar,

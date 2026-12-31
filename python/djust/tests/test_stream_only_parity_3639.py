@@ -438,15 +438,15 @@ class TestCallSiteInventory:
         ("python/djust/mixins/request.py", "_post_turn_body"): 2,
         # ViewRuntime: the event spine's pre/post and noop-token, the deferred
         # twin, the bound-component route
-        ("python/djust/runtime.py", "_dispatch_component_event"): 2,
+        ("python/djust/_internal/transport/runtime_children.py", "_dispatch_component_event"): 2,
         # (two call expressions: the post-event snapshot is taken before the
         # commit and reused, or taken after it, #4107; the pre-event one is
         # ``_snapshot_reuse.pre_snapshot(view, _snapshot_assigns)``, which
         # passes the function rather than calling it)
         ("python/djust/runtime.py", "_dispatch_event_render"): 2,
-        ("python/djust/runtime.py", "_dispatch_single_event_body"): 2,
+        ("python/djust/_internal/transport/runtime_children.py", "_dispatch_single_event_body"): 2,
         # the tick, over both transports: the pre/post pair of ``handle_tick``
-        ("python/djust/_server_turn.py", "calls"): 2,
+        ("python/djust/_internal/transport/server_turn.py", "calls"): 2,
     }
 
     def test_the_call_sites_are_exactly_the_ones_this_file_covers(self):

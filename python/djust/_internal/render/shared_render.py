@@ -216,7 +216,7 @@ def _delegate(operation: str) -> Callable[..., Any]:
     return call
 
 
-def _watched_getattribute(self: Any, name: str) -> Any:
+def _watched_getattribute(self: Any, name: str) -> Any:  # noqa: dead-method-allowed
     value, watch, label = object.__getattribute__(self, "_djust_watched")
     watch.note(label)
     return getattr(value, name)
@@ -253,7 +253,7 @@ for _operation in (
     setattr(_WatchedValue, _operation, _delegate(_operation))
 
 
-def _watched_bool(self: Any) -> bool:
+def _watched_bool(self: Any) -> bool:  # noqa: dead-method-allowed
     value, watch, name = object.__getattribute__(self, "_djust_watched")
     watch.note(name)
     return bool(value)

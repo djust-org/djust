@@ -12,6 +12,8 @@ instance from ``_registry`` (#4530).
 
 import importlib
 
+from djust._internal._facade import install_facade as _install_facade
+from djust.components.utils import attr_text  # noqa: F401
 from djust.components.templatetags._registry import (  # noqa: F401
     _parse_kv_args,
     _resolve,
@@ -366,3 +368,22 @@ from djust.components.templatetags._workflows import (  # noqa: E402, F401
 )
 
 __all__ = ("_get_field_type", "_infer_columns", "_queryset_to_rows", "register")
+
+from djust.components.templatetags import (  # noqa: E402
+    _core_helpers as _mod_core_helpers,
+    _data_display as _mod_data_display,
+    _inputs as _mod_inputs,
+    _layout as _mod_layout,
+    _overlays as _mod_overlays,
+    _workflows as _mod_workflows,
+)
+
+_install_facade(
+    __name__,
+    _mod_core_helpers,
+    _mod_overlays,
+    _mod_inputs,
+    _mod_layout,
+    _mod_data_display,
+    _mod_workflows,
+)

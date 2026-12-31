@@ -426,10 +426,15 @@ def test_every_client_checked_send_path_uses_next_version():
     ``_count_version_sites``. The two canaries that follow prove that in both
     directions against the real module.
     """
+    import djust._internal.transport.ws_push as ws_push_mod
+    import djust._internal.transport.ws_slots as ws_slots_mod
+    import djust._internal.transport.ws_uploads as ws_uploads_mod
     import djust.streaming as streaming_mod
     import djust.websocket as ws_mod
 
-    ws_src = inspect.getsource(ws_mod)
+    ws_src = "\n".join(
+        inspect.getsource(m) for m in (ws_mod, ws_uploads_mod, ws_slots_mod, ws_push_mod)
+    )
     helper_src = inspect.getsource(ws_mod.LiveViewConsumer._next_version_armed)
     counts = _count_version_sites(ws_src, helper_src)
 
