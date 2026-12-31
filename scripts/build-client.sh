@@ -85,14 +85,12 @@ minify_and_compress() {
         return 0
     fi
 
-    # --keep-fnames (#1676): after the #1635 single-IIFE wrap, terser's
-    # name-mangling renamed cross-module function declarations (e.g.
-    # applyPatches -> ie) inconsistently across the IIFE scope, so a call
-    # site / export referencing the mangled name threw
-    # `ReferenceError: <name> is not defined` in the MINIFIED bundle only
-    # (the unminified client.js resolves via the shared outer-IIFE scope).
-    # Preserving function names keeps every cross-module reference resolvable.
-    # Costs ~2 KB gzipped; correctness > size for a prod-breaking class of bug.
+    # Function names are mangled too (#4526). They were kept (#1676) while a
+    # module could name a function of another module that was out of its scope:
+    # sloppy-mode hoisting made that work in client.js, and mangling broke it.
+    # Three checks now stop such a reference before it ships: tsc, which does
+    # not resolve it, scripts/check-cross-iife-refs.mjs, and the lint of every
+    # .min.js for undeclared names (tests/js/client-chunks-4007.test.js).
     #
     # --source-map WITHOUT `url=` (#2662): still writes <output>.map next to
     # the bundle for local DevTools use, but appends NO `//# sourceMappingURL`
@@ -103,7 +101,6 @@ minify_and_compress() {
     "$terser_bin" "$input" \
         --compress \
         --mangle \
-        --keep-fnames \
         --comments=false \
         --source-map "includeSources,root='./'" \
         --output "$output_min" 2>/dev/null || {

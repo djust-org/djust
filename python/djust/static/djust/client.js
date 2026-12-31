@@ -1,4 +1,12 @@
 ;(function () {
+// A second copy of the client in one page (a <script> in the base template and
+// one djust injects) stops here. The build wraps every module in one function,
+// so this `return` leaves it, and all modules share that function's scope.
+if (window._djustClientLoaded) {
+    if (globalThis.djustDebug) console.log('[LiveView] client.js already loaded, skipping duplicate initialization');
+    return;
+}
+window._djustClientLoaded = true;
 // djust - WebSocket + HTTP Fallback Client
 
 // ============================================================================
@@ -210,10 +218,6 @@ window.djust.csrfToken = function csrfToken() {
 // ============================================================================
 // Prevent double execution when client.js is included in both base template
 // (for TurboNav compatibility) and injected by LiveView.
-if (window._djustClientLoaded) {
-    if (globalThis.djustDebug) console.log('[LiveView] client.js already loaded, skipping duplicate initialization');
-} else {
-window._djustClientLoaded = true;
 
 // ============================================================================
 // Security Constants
@@ -14805,11 +14809,8 @@ window.djust._chunkReady = function (name) {
 // (liveViewWS) is read live. Only the core bundle exposes it: the build calls
 // this from the core bundle's last line.
 //
-// That line is outside the double-load guard's block (00-namespace.ts) while
-// this function is inside it, so the build must reach it through window.djust.
-// Called by name, it works unminified, but terser inlines the function at the
-// call, outside the block, where none of these bindings exist: every read of
-// the scope then threw a ReferenceError in client-core.min.js only.
+// It is reached through window.djust: the build adds that line, so tsc and
+// ESLint would report the function as unused.
 function _djustExposeChunkScope() {
     window.djust._chunkScope = Object.freeze({
         get liveViewWS() { return liveViewWS; },
@@ -18496,7 +18497,6 @@ function _bindModelIn(root) {
 
 // Export
 window.djust.bindModelElements = bindModelElements;
-} // End of double-load guard
 // ============================================================================
 // Prefetch on Hover
 // ============================================================================
@@ -22057,15 +22057,9 @@ function _installCloseListenerOnce(el) {
             _reopenIfStillOpen(el);
             return;
         }
-        // #1706: read the published alias, NOT the bare `handleEvent` symbol.
-        // `handleEvent` is declared in 11-event-handler.ts, inside the
-        // double-load-guard `else {}` block (block-scoped); this module runs
-        // at bundle top level, OUTSIDE that block, so the bare reference is
-        // out of scope even unminified (the `typeof` guard silently returns
-        // "undefined" and the close-event never fires) and throws
-        // ReferenceError under terser-minified bundles. Reading
-        // `globalThis.djust.handleEvent` is minification-independent. Same
-        // class as #1676 / #1688. Pass the dialog element as the trigger for
+        // Read the published alias, not the bare `handleEvent` (#1706): in the
+        // split build this module is its own file and does not share the
+        // core's scope. Pass the dialog element as the trigger for
         // loading-state and activity-gate machinery.
         const _handleEvent = globalThis.djust && globalThis.djust.handleEvent;
         if (typeof _handleEvent === 'function') {
@@ -24821,7 +24815,8 @@ globalThis.djust.djTransitionGroup = {
                 }
             }
         });
-        _observer.observe(document.body || document.documentElement, {
+        // Not <body>: a layout switch (40-dj-layout.ts) or Turbo replaces it.
+        _observer.observe(document.documentElement, {
             attributes: true,
             attributeOldValue: true,
             attributeFilter: ['hidden'],
@@ -25062,7 +25057,8 @@ globalThis.djust.djTransitionGroup = {
             queued = true;
             queueMicrotask(function () { queued = false; syncAudio(); });
         });
-        observer.observe(document.body, { childList: true, subtree: true,
+        // Not <body>: a layout switch (40-dj-layout.ts) or Turbo replaces it.
+        observer.observe(document.documentElement, { childList: true, subtree: true,
             attributes: true, attributeFilter: ['dj-audio'] });
         window.addEventListener('pagehide', function () { observer.disconnect(); }, { once: true });
     }
@@ -25157,13 +25153,9 @@ globalThis.djust.djTransitionGroup = {
     // Dispatch a server event by reading the event name off an element's
     // `dj-click` attribute.
     //
-    // #1706: read the published alias `globalThis.djust.handleEvent`, NOT the
-    // bare `handleEvent` symbol. `handleEvent` is declared in
-    // 11-event-handler.ts inside the double-load-guard `else {}` block
-    // (block-scoped); this module runs at bundle top level, OUTSIDE that
-    // block, so the bare reference is out of scope even unminified and throws
-    // ReferenceError under terser-minified bundles. Same class as #1676 /
-    // #1688.
+    // Read the published alias `globalThis.djust.handleEvent`, not the bare
+    // name (#1706): in the split build this module is its own file and does
+    // not share the core's scope.
     function _dispatchFrom(el) {
         if (!el) return false;
         const name = el.getAttribute('dj-click');

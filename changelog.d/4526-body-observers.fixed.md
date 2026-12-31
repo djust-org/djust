@@ -1,0 +1,1 @@
+- **Activities and `dj-audio` keep working after a layout switch** — the client watched the `<body>` element that a runtime layout switch replaces, so a hidden activity shown later sent no `djust:activity-shown` event, and a new `dj-audio` element was not picked up.

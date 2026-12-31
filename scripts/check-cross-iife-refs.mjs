@@ -214,11 +214,12 @@ function collectPatternNames(pattern, out) {
 //       inside module 22's IIFE is NOT visible as a bare name inside module
 //       23's IIFE — each IIFE is a separate function scope. (#1716)
 //
-//   (b) The double-load-guard `else {}` block. 00-namespace.ts opens
-//       `if (window._djustClientLoaded) { … } else { … }` and
-//       21-guard-close.js closes the `else {}`. Modules 00–20 sit INSIDE
-//       that block (block scope); modules 22–51 sit at the program's true
-//       top level, OUTSIDE it. `function foo() {}` declared in the `else {}`
+//   (b) A double-load-guard `else {}` block. Until #4526 the guard was
+//       `if (window._djustClientLoaded) { … } else { … }` with modules 00–20
+//       INSIDE the `else` (block scope) and modules 22–51 OUTSIDE it. It is
+//       now an early `return` (00-double-load-guard.js) and all modules share
+//       one function scope; the check still models the block, so bringing it
+//       back is caught. `function foo() {}` declared in the `else {}`
 //       block is block-scoped and NOT visible at program top level. (#1706)
 //
 // THE BARRIER of a declaration is the INNERMOST enclosing scope span that is

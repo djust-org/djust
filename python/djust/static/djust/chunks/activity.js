@@ -123,7 +123,8 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
                 }
             }
         });
-        _observer.observe(document.body || document.documentElement, {
+        // Not <body>: a layout switch (40-dj-layout.ts) or Turbo replaces it.
+        _observer.observe(document.documentElement, {
             attributes: true,
             attributeOldValue: true,
             attributeFilter: ['hidden'],

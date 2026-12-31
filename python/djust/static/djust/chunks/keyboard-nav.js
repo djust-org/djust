@@ -87,13 +87,9 @@ const __djScope = window.djust._chunkScope;
     // Dispatch a server event by reading the event name off an element's
     // `dj-click` attribute.
     //
-    // #1706: read the published alias `globalThis.djust.handleEvent`, NOT the
-    // bare `handleEvent` symbol. `handleEvent` is declared in
-    // 11-event-handler.ts inside the double-load-guard `else {}` block
-    // (block-scoped); this module runs at bundle top level, OUTSIDE that
-    // block, so the bare reference is out of scope even unminified and throws
-    // ReferenceError under terser-minified bundles. Same class as #1676 /
-    // #1688.
+    // Read the published alias `globalThis.djust.handleEvent`, not the bare
+    // name (#1706): in the split build this module is its own file and does
+    // not share the core's scope.
     function _dispatchFrom(el) {
         if (!el) return false;
         const name = el.getAttribute('dj-click');
