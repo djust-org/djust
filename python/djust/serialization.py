@@ -245,9 +245,27 @@ class ModelName(str):
     and only that makes a map a model there (``Value::model_str``); a dict from user data with a
     plain-text ``__model__`` beside ``__str__`` and ``pk`` stays a dict. Nothing else constructs
     it.
+
+    ``label`` names the CONCRETE model (``shop.Order``), which is what ``Model.__eq__`` compares:
+    the engine's ``==`` between a serialized row and a model reads it (#4502).
     """
 
-    __slots__ = ()
+    __slots__ = ("label",)
+
+    label: str
+
+    def __new__(cls, name: str, label: str = "") -> "ModelName":
+        self = super().__new__(cls, name)
+        self.label = label
+        return self
+
+
+@functools.lru_cache(maxsize=None)
+def _model_name(model_class: type) -> ModelName:
+    """The one :class:`ModelName` of ``model_class``."""
+    concrete = getattr(getattr(model_class, "_meta", None), "concrete_model", None)
+    label = getattr(getattr(concrete, "_meta", None), "label", None)
+    return ModelName(model_class.__name__, label if isinstance(label, str) else "")
 
 
 class CalledName(str):
@@ -311,7 +329,7 @@ def model_identity(obj: Any) -> Dict[str, Any]:
         "id": obj.pk,
         "pk": obj.pk,
         "__str__": str(obj),
-        "__model__": ModelName(obj.__class__.__name__),
+        "__model__": _model_name(obj.__class__),
     }
 
 
@@ -2498,6 +2516,13 @@ def _model_proxy_class_name(proxy: Any) -> str:
     ``RvRaises object`` (what it was before the handle) and not as ``_SidecarModelProxy object``.
     """
     return type(_SMP_GET(proxy)[0]).__name__
+
+
+def _model_proxy_identity(proxy: Any) -> "tuple[ModelName, Any]":
+    """The model and the primary key behind a floor proxy, for the engine's ``==`` between a
+    carried model and a serialized row (#4502). It answers only whether two are the same row."""
+    obj = _SMP_GET(proxy)[0]
+    return _model_name(obj.__class__), obj.pk
 
 
 class _SidecarQuerySetProxy:

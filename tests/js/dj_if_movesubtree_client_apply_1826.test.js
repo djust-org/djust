@@ -4,7 +4,7 @@
  * PR #1828 fixed the Rust `diff_html` so a `{% if %}`-wrapped `<tr>` in a
  * `{% for %}` loop emits 0 spurious `MoveSubtree` for later boundaries. But
  * #1828 added only SERVER-side tests (Rust + a Python `diff_html` pack). The
- * ORIGINAL symptom was CLIENT-side: `12-vdom-patch.js`'s `applyMoveSubtree` →
+ * ORIGINAL symptom was CLIENT-side: `12-vdom-patch.ts`'s `applyMoveSubtree` →
  * `_findDjIfCloseMarker` returning null → `console.warn('MoveSubtree: close
  * marker not found id=%s')` → 15/22 patches fail → `html_recovery` morph drops
  * a row per toggle.
@@ -12,13 +12,13 @@
  * The Rust `apply_all` harness is NOT faithful to the JS client: Rust
  * `match_close_idx` pairs within the PARENT's child slice; the JS client walks
  * the WHOLE document with a depth-counting `TreeWalker`
- * (`_findDjIfCloseMarker`, `12-vdom-patch.js:1290`). So GENUINE `MoveSubtree`
+ * (`_findDjIfCloseMarker`, `12-vdom-patch.ts:1290`). So GENUINE `MoveSubtree`
  * emissions were unverified against the real client. This file closes that gap.
  *
  * REPRODUCTION FIDELITY (CLAUDE.md #1724):
  *   - imports the REAL `applyMoveSubtree` / `_findDjIfCloseMarker` /
  *     `_applySinglePatch` / `_sortPatches` from
- *     `python/djust/static/djust/src/12-vdom-patch.js` — NOT a reimplementation;
+ *     `python/djust/static/djust/src/12-vdom-patch.ts` — NOT a reimplementation;
  *   - builds the OLD DOM via `container.innerHTML = "..."` WITH the
  *     inter-element whitespace a real SSR page carries (NOT
  *     `appendChild`/`createElement`, which omit insignificant whitespace text
@@ -41,17 +41,17 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 // Load JUST the real VDOM-patch source module (not the bundled client.js).
-// 12-vdom-patch.js is self-contained for the dj-if marker logic — every helper
+// 12-vdom-patch.ts is self-contained for the dj-if marker logic — every helper
 // (sanitizeIdForLog, isDjIfComment, getNodeByPath, getSignificantChildren,
 // _findDjIfOpenMarker, _findDjIfCloseMarker, applyMoveSubtree, applyInsertSubtree,
 // applyRemoveSubtree, _applySinglePatch, _sortPatches) is defined in this file.
 // Its only external dependency is the `window.djust` namespace object (normally
-// created by 00-namespace.js), which we seed below.
-const vdomPatchCode = readFileSync(
-    './python/djust/static/djust/src/12-vdom-patch.js',
-    'utf-8'
+// created by 00-namespace.ts), which we seed below.
+const vdomPatchCode = readClientSource(
+    './python/djust/static/djust/src/12-vdom-patch.ts'
 );
 
 let dom;
@@ -62,7 +62,7 @@ beforeEach(() => {
     dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
         runScripts: 'dangerously',
     });
-    // Seed the namespace object 00-namespace.js would otherwise create, plus the
+    // Seed the namespace object 00-namespace.ts would otherwise create, plus the
     // CSS.escape shim other JSDOM tests rely on.
     dom.window.eval('window.djust = window.djust || {};');
     if (!dom.window.CSS) dom.window.CSS = {};

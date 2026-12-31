@@ -48,7 +48,7 @@ PACKAGE = ROOT / "python" / "djust"
 FIXTURE = ROOT / "tests" / "js" / "fixtures" / "framework_dj_value_4186.json"
 _MODULE = "djust.tests.test_framework_dj_value_4186"
 
-# Every client binder an element can carry (09-event-binding.js, 30-infinite-scroll.js).
+# Every client binder an element can carry (09-event-binding.ts, 30-infinite-scroll.ts).
 EVENT_ATTR = re.compile(
     r"dj-(click|change|input|submit|blur|focus|keydown|keyup|paste|click-away|"
     r"mouseenter|mouseleave|mounted|poll|shortcut|window-[a-z-]+|document-[a-z-]+)(\.[a-z.]+)?"
@@ -62,16 +62,16 @@ FORM_FIELD_EVENTS = {"change", "input", "submit", "blur", "focus", "keydown", "k
 NON_ARGUMENTS: Dict[str, Tuple[str, Optional[Tuple[str, ...]]]] = {
     # Never collected: no binder sends data-*.
     "data-component-id": ("routing: names the component the event is sent to", None),
-    "data-dj-close": ("marks a dialog's close control (51-keyboard-nav.js); stripped", None),
+    "data-dj-close": ("marks a dialog's close control (51-keyboard-nav.ts); stripped", None),
     "data-loading": ("loading-state marker; stripped", None),
     # Read by other code.
     "data-field": (
         "on a form-field binding it names the generated `field` (getFieldName, "
-        "09-event-binding.js); never on a click",
+        "09-event-binding.ts); never on a click",
         None,
     ),
-    "data-debounce": ("rate-limit setting read by 09-event-binding.js", None),
-    "data-throttle": ("rate-limit setting read by 09-event-binding.js", None),
+    "data-debounce": ("rate-limit setting read by 09-event-binding.ts", None),
+    "data-throttle": ("rate-limit setting read by 09-event-binding.ts", None),
     "data-placeholder": ("CSS attr() placeholder of the rich text editor", None),
     "data-open": ("open state the component CSS keys on", None),
     "data-density": (
@@ -731,7 +731,7 @@ _EXPECTED_USER_RESULTS = {
 def _client_params(entry: Dict[str, Any]) -> Dict[str, Any]:
     params = dict(entry["params"])
     if "form_value" in entry:
-        # A form-field binding also generates `value` and `field` (09-event-binding.js).
+        # A form-field binding also generates `value` and `field` (09-event-binding.ts).
         params["value"] = entry["form_value"]
     return params
 

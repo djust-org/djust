@@ -1,9 +1,9 @@
 /**
  * Tests for the client half of ``@debounce`` / ``@throttle``
- * (src/05-handler-rate-limit.js, wired into ``handleEvent``) — #2656.
+ * (src/05-handler-rate-limit.ts, wired into ``handleEvent``) — #2656.
  *
  * Before this module the two decorators stamped metadata nothing read:
- * ``debounceTimers`` / ``throttleState`` were declared in 04-cache.js and
+ * ``debounceTimers`` / ``throttleState`` were declared in 04-cache.ts and
  * only ever CLEARED, and ``window.handlerMetadata`` had zero readers.
  *
  * CLOCK DISCIPLINE (canon #1830). Every timing here runs on a fake clock
@@ -18,6 +18,7 @@ import { PROTOCOL } from './_helpers.js';
 import { JSDOM } from 'jsdom';
 import { openContracts } from './_open_contracts.js';
 import fs from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const clientCode = fs.readFileSync('./python/djust/static/djust/client.js', 'utf-8');
 
@@ -112,7 +113,7 @@ function createHarness(handlerConfig) {
     // binding, not a property read).
     //
     // It goes on the PROTOTYPE, not the instance: the bundle re-creates
-    // `liveViewWS` (01-dom-helpers-turbo.js:115) during init, so an
+    // `liveViewWS` (01-dom-helpers-turbo.ts:115) during init, so an
     // instance-level stub is silently bypassed afterwards. That was the
     // first version of this harness, and it reported "0 events sent" for
     // every deferred dispatch — a false RED that looked exactly like a
@@ -266,7 +267,7 @@ describe('#2656 — @throttle client gate', () => {
 
     it('8b. arms ONE trailing timer per window, not one per in-window event', async () => {
         // The #2700 review's gate-off M10: flipping the scheduling guard at
-        // 05-handler-rate-limit.js `if (state.timeoutId === null || ...)` to
+        // 05-handler-rate-limit.ts `if (state.timeoutId === null || ...)` to
         // `if (true)` survived the whole suite. It is not a semantic no-op —
         // it leaks a timer per in-window event, and once the duplicates drain
         // the `else` branch DELETES the state entry, so the NEXT event reads
@@ -603,7 +604,7 @@ it('#2705 a delayed old socket close cannot cancel a new mount edit', async () =
 describe('#2721 — a sibling mount is not a view-replacement boundary', () => {
     /**
      * `case 'mount'` is the reply to EVERY mount request on the socket, not
-     * only the page view's. `13-lazy-hydration.js` mounts each `dj-lazy`
+     * only the page view's. `13-lazy-hydration.ts` mounts each `dj-lazy`
      * element through `liveViewWS.mount()` on the SAME socket by design
      * (`:146`), and so does `hydrateAll()`. Resetting the whole client config on any of those wiped the
      * PAGE view's `@debounce` / `@throttle` / `@cache` gate and its optimistic
@@ -723,7 +724,7 @@ it('#2721 a teardown response is never parsed or applied to the next view', asyn
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
-    // `11-event-handler.js` returns before `response.json()` when a teardown
+    // `11-event-handler.ts` returns before `response.json()` when a teardown
     // transport is active, so the outgoing view's patches never reach the DOM.
     expect(jsonReads).toBe(0);
     expect(window._lastPatchTiming).toBeUndefined();
@@ -761,10 +762,10 @@ describe('#2705 — live_redirect is the view-replacement boundary', () => {
     function redirectHarness() {
         const h = createHarness(null);
         // Resolve the instance AT CALL TIME. The bundle's init sequence
-        // re-creates `liveViewWS` / `liveViewInstance` (14-init.js:110) on a
+        // re-creates `liveViewWS` / `liveViewInstance` (14-init.ts:110) on a
         // real timer after `createHarness` returns, so an instance captured
         // here goes stale: driving its socket exercises a DIFFERENT object
-        // than the one 18-navigation.js sends through, and a per-instance
+        // than the one 18-navigation.ts sends through, and a per-instance
         // field like `primaryViewPath` diverges between the two. (The #2721
         // harness above survives this only because it asserts module-global
         // state.)
@@ -780,7 +781,7 @@ describe('#2705 — live_redirect is the view-replacement boundary', () => {
         };
         h.mountA = async () => {
             // `djustInit()` is deferred to a MICROTASK when the document is
-            // not 'loading' (14-init.js #2185) and creates the instance that
+            // not 'loading' (14-init.ts #2185) and creates the instance that
             // owns the socket from then on. Settle it BEFORE the connect
             // frame, or the frame lands on the pre-init instance and the
             // mount reply on its replacement, one await later.
@@ -914,7 +915,7 @@ describe('#2705 — back/forward is the same boundary as live_redirect (#1646 tw
         // Structural pin (#1646): the boundary lives in ONE method. A future
         // sender that calls `sendMessage` with a `live_redirect_mount` frame
         // directly would re-open the gap for that path only.
-        const nav = fs.readFileSync('./python/djust/static/djust/src/18-navigation.js', 'utf-8');
+        const nav = readClientSource('./python/djust/static/djust/src/18-navigation.ts');
         const senders = nav.match(/type: 'live_redirect_mount'/g) || [];
         const routed = nav.match(/liveViewWS\.liveRedirectMount\(outgoing\)/g) || [];
         expect(senders.length).toBe(2);   // handleLiveRedirect + popstate

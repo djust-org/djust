@@ -966,6 +966,9 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm ci
 
+      - name: Type-check the client (#4526)
+        run: npm run typecheck
+
       - name: Bundle init-order static lint (#1372)
         run: node scripts/check-bundle-init-order.mjs
 

@@ -258,7 +258,7 @@ def _live_components() -> List[type]:
 
 
 def _client_params(attrs: Dict[str, str]) -> Dict[str, Any]:
-    """What ``extractTypedParams`` (08-event-parsing.js) would send for the
+    """What ``extractTypedParams`` (08-event-parsing.ts) would send for the
     element: every ``data-*`` (except the routing attribute) as a snake_case key."""
     params: Dict[str, Any] = {}
     for name, value in attrs.items():

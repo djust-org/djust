@@ -7,21 +7,21 @@
  * a root precedes the page container in document order, `autoMount` read
  * `""` as the view path and refused the mount ("Container found but no view
  * path specified") against a correct template. Two sibling lookups in
- * 03-websocket.js excluded sticky roots; this one did not (#1646 drift).
+ * 03-websocket.ts excluded sticky roots; this one did not (#1646 drift).
  *
- * Structural pin: every page-container lookup in 03-websocket.js goes through
+ * Structural pin: every page-container lookup in 03-websocket.ts goes through
  * ONE helper, so the next site added without the qualifier fails loudly.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
+import { clientModules, readClientSource } from '../../scripts/client-source.mjs';
 
 const SRC_DIR = './python/djust/static/djust/src';
 const CLIENT_SRC = fs.readFileSync('./python/djust/static/djust/client.js', 'utf-8');
-const WS_MODULE = fs.readFileSync(`${SRC_DIR}/03-websocket.js`, 'utf-8');
-const MODULES = fs.readdirSync(SRC_DIR)
-    .filter((f) => /^[0-9].*\.js$/.test(f))
-    .map((f) => [f, fs.readFileSync(`${SRC_DIR}/${f}`, 'utf-8')]);
+const WS_MODULE = readClientSource(`${SRC_DIR}/03-websocket.ts`);
+const MODULES = clientModules(SRC_DIR)
+    .map((f) => [f, readClientSource(`${SRC_DIR}/${f}`)]);
 
 function boot(bodyHtml) {
     const dom = new JSDOM(
@@ -132,18 +132,18 @@ describe('structural pin: ONE page-container helper across src/ (#2632, #1646)',
     // and attribute-qualified lookups ([dj-view][data-djust-embedded=…]) are
     // different questions and are not counted.
     const EXPECTED_CALL_SITES = {
-        '03-websocket.js': 5,   // onopen, mount dj-view follow, prerender morph, html_update replace, autoMount
-        '03b-sse.js': 1,        // SSE mount html target
-        '09-event-binding.js': 6, // recovery capture + restore use the same page-root selector // delegated-listener root, getLiveViewRoot, form recovery, native-observation readiness
-        '11-event-handler.js': 2, // ADR-036 page contract scope + binder contract resolution
-        '12-vdom-patch.js': 2,  // positional-fallback root, dj-id stamping root
-        '13-lazy-hydration.js': 1, // a lazy view inside the page view waits for its mount
-        '14-init.js': 1,        // _switchToSSETransport
-        '18-navigation.js': 3,  // page-view check, getCurrentViewPath fallback, SW fast-path container
-        '46-state-snapshot.js': 1, // snapshot view-path fallback
+        '03-websocket.ts': 5,   // onopen, mount dj-view follow, prerender morph, html_update replace, autoMount
+        '03b-sse.ts': 1,        // SSE mount html target
+        '09-event-binding.ts': 6, // recovery capture + restore use the same page-root selector // delegated-listener root, getLiveViewRoot, form recovery, native-observation readiness
+        '11-event-handler.ts': 2, // ADR-036 page contract scope + binder contract resolution
+        '12-vdom-patch.ts': 2,  // positional-fallback root, dj-id stamping root
+        '13-lazy-hydration.ts': 1, // a lazy view inside the page view waits for its mount
+        '14-init.ts': 1,        // _switchToSSETransport
+        '18-navigation.ts': 3,  // page-view check, getCurrentViewPath fallback, SW fast-path container
+        '46-state-snapshot.ts': 1, // snapshot view-path fallback
     };
 
-    it('defines findPageViewContainer once, in 03-websocket.js, with every exclusion', () => {
+    it('defines findPageViewContainer once, in 03-websocket.ts, with every exclusion', () => {
         // Sticky and embedded roots (#2632), and a view that hydrates beside the
         // page view: `dj-lazy`, or mounted at a `data-djust-target` (#3252). `<html>` and
         // `<head>` are never a container (#3302: unsupported and ignored).

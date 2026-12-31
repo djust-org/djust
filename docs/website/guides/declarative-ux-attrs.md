@@ -153,7 +153,7 @@ Any one `[dj-track-static="reload"]` element going stale triggers `window.locati
 
 - **Rolling deploys.** While old and new pods both serve traffic, a client that reconnects to a pod still running the older build is told that its newer assets are stale. A `"reload"` asset can then reload the page more than once until the rollout completes. Pin reconnects to the new build (for example with session affinity), or use the `djust:stale-assets` event and show a prompt instead of `"reload"`.
 - The snapshot is taken once at page load. If an asset is removed from the DOM by a VDOM morph, it's treated as unchanged (we can't distinguish "removed" from "replaced"). Low-impact in practice because `[dj-track-static]` elements live in `<head>` and rarely get morphed.
-- The `djust:ws-reconnected` CustomEvent (dispatched by `03-websocket.js` on every reconnect) is the trigger. Application code can listen for that event too if you want custom reconnect behavior — it's a public contract.
+- The `djust:ws-reconnected` CustomEvent (dispatched by `03-websocket.ts` on every reconnect) is the trigger. Application code can listen for that event too if you want custom reconnect behavior — it's a public contract.
 
 ---
 
@@ -265,7 +265,7 @@ This attribute does not introduce a new animation runner. It wires the existing 
 </ul>
 ```
 
-New `<li>` children animate in via `dj-transition`. Children removed by a VDOM patch animate out via `dj-remove` (the deferral hook is already wired in `12-vdom-patch.js`).
+New `<li>` children animate in via `dj-transition`. Children removed by a VDOM patch animate out via `dj-remove` (the deferral hook is already wired in `12-vdom-patch.ts`).
 
 > **You author the CSS.** Like `dj-transition`, `dj-transition-group` only
 > orchestrates *class application* — it ships no CSS. The class names above
@@ -518,7 +518,7 @@ Result: the toast fades + slides into view without any JS or declarative attribu
 |---|---|---|
 | Browser support | Chrome 117+, Safari 17.5+, Firefox 129+ | Any evergreen browser |
 | Where you write it | In your CSS stylesheet | On the HTML element as an attribute |
-| Runtime cost | Zero JS | Small JS module (`41-dj-transition.js`) |
+| Runtime cost | Zero JS | Small JS module (`41-dj-transition.ts`) |
 | Per-element customization | Requires a unique class or selector | Inline attribute token list |
 | Works with `display: none` toggle | ✅ Yes (spec treats that as a DOM insertion) | ✅ Yes |
 | Works with server-side conditional insert | ✅ Yes | ✅ Yes |
@@ -628,7 +628,7 @@ owner each path reaches.
 
 ### Scope
 
-`python/djust/static/djust/src/35-dj-dialog.js` (~130 LOC). 13 JSDOM
+`python/djust/static/djust/src/35-dj-dialog.ts` (~130 LOC). 13 JSDOM
 tests in `tests/js/dj_dialog.test.js`.
 
 ---
@@ -697,10 +697,10 @@ family still works alongside it.
 
 ### Scope
 
-`python/djust/static/djust/src/34-form-polish.js` (~120 LOC) +
+`python/djust/static/djust/src/34-form-polish.ts` (~120 LOC) +
 `self.trigger_submit()` in `python/djust/mixins/push_events.py`.
 The `dj-loading="event"` shorthand lives in
-`python/djust/static/djust/src/10-loading-states.js`.
+`python/djust/static/djust/src/10-loading-states.ts`.
 14 JSDOM tests in `tests/js/form_polish.test.js`, plus Python tests
 covering the push-event shape.
 
@@ -784,8 +784,8 @@ now honored by both broadcast-sweep call sites too.
 
 `morphElement` (`dj-force-value`) and the shared `syncBroadcastTextareas`
 helper (`dj-update="ignore"` opt-out) in
-`python/djust/static/djust/src/12-vdom-patch.js`, plus the broadcast call site
-in `02-response-handler.js`. 11 JSDOM cases in
+`python/djust/static/djust/src/12-vdom-patch.ts`, plus the broadcast call site
+in `02-response-handler.ts`. 11 JSDOM cases in
 `tests/js/form_value_preservation_1990_1991.test.js`. Shipped in v1.1.0-5
 (#1990, #1991).
 

@@ -8,7 +8,7 @@ mechanism.
 
 Of the five decorators used below, @cache, @debounce and @throttle are wired
 end-to-end — the last two as of #2656, whose client gate is
-static/djust/src/05-handler-rate-limit.js. @client_state and @optimistic are
+static/djust/src/05-handler-rate-limit.ts. @client_state and @optimistic are
 still INERT (#2680, #2699): they stamp metadata nothing in the shipped client
 reads, so those handlers behave exactly as they would undecorated. The
 StateBus this demo used to credit had zero consumers and was deleted in #2680.
@@ -255,10 +255,9 @@ class SmartDashboardView(BaseViewWithNavbar):
 
         Flow:
         1. User clicks device
-        2. Client checks cache (1 minute TTL)
-        3. If cache hit: Returns instantly (< 1ms)
-        4. If cache miss: Debounces for 500ms, then queries server
-        5. Server response cached for future requests
+        2. Client debounces for 500ms, then asks the server
+        3. The server reuses a result younger than 1 minute
+        4. Without one, this method runs and its result is kept
 
         Demonstrates: Efficient data fetching with caching
         """

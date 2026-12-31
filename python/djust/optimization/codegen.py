@@ -216,6 +216,27 @@ ALL_UPTO_KEY = "__djust_upto__"
 _TREE_MARKERS = ("__list_item__", ALL_WHOLE_KEY, ROW_TEXT_KEY, LENGTH_KEY, ALL_UPTO_KEY)
 
 
+def _only_compared(subtree: Any) -> bool:
+    """``team.__str__`` alone: the template compares ``team`` with another value and
+    reads no field of it (#4502). See :func:`compared_value`."""
+    return isinstance(subtree, dict) and set(subtree) == {ROW_TEXT_KEY}
+
+
+def compared_value(value: Any) -> Any:
+    """The value of a name the template only compares: a related model's identity map, and
+    for anything else what :func:`leaf_value` ships. The Rust twin is in
+    ``serialize_object_with_paths``."""
+    if callable(value) and not _is_manager_or_queryset(value):
+        called = _call_method(value)
+        if called is not _OMITTED:
+            value = called
+    if hasattr(value, "_meta") and hasattr(value, "pk") and not isinstance(value, type):
+        row: Dict[str, Any] = {}
+        add_row_text(value, row)
+        return row or None
+    return leaf_value(value)
+
+
 def add_row_text(value: Any, row: Dict[str, Any]) -> None:
     """Give *row* what a serialized model carries for a whole read (#3911).
 
@@ -632,6 +653,9 @@ def take_by_tree(value: Any, tree: Dict[str, Any]) -> Any:
             continue
         if found is None:
             continue
+        if name != "all" and _only_compared(tree[name]):
+            taken[name] = compared_value(found)
+            continue
         if tree[name]:
             row = manager_method_row(value, name, tree[name])
             if row is _OMITTED:
@@ -942,7 +966,9 @@ def _generate_nested_access(
             f"not _djust_empty_file({obj_var}) and hasattr({obj_var}, '{root_attr}') and {obj_access} is not None:"
         )
 
-        if tree:
+        if root_attr != "all" and _only_compared(tree):
+            lines.append(f"{ind}    {result_var}['{root_attr}'] = _djust_compared({obj_access})")
+        elif tree:
             # If the value is a dict (e.g., JSONField), serialize it whole —
             # dict keys aren't Python attributes, so nested attribute access
             # would fail. Otherwise, create empty dict and recurse for models.
@@ -1066,7 +1092,10 @@ def _generate_nested_access(
             f"not _djust_empty_file({obj_var}) and hasattr({obj_var}, '{attr_name}') and {obj_access} is not None:"
         )
 
-        if subtree:
+        if attr_name != "all" and _only_compared(subtree):
+            compared_path = _build_dict_path(result_var, new_path)
+            lines.append(f"{ind}    {compared_path} = _djust_compared({obj_access})")
+        elif subtree:
             # Check if subtree contains list iteration marker. A relation's
             # ``all`` read by index is the ``all`` branch's (#3862).
             if "__list_item__" in subtree and attr_name != "all":
@@ -1271,6 +1300,7 @@ def compile_serializer(code: str, func_name: str) -> Callable:
         "_djust_all_rows": capped_all_rows,
         "_djust_row_text": add_row_text,
         "_djust_leaf": leaf_value,
+        "_djust_compared": compared_value,
     }
 
     try:

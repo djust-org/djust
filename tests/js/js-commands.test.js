@@ -1,6 +1,6 @@
 /**
  * Tests for the client-side JS Commands interpreter + fluent chain API
- * (src/26-js-commands.js).
+ * (src/26-js-commands.ts).
  *
  * Covers:
  * - Each of the 11 ops (show, hide, toggle, add_class, remove_class,

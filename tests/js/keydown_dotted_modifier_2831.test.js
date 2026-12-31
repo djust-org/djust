@@ -2,7 +2,7 @@
  * #2831 — a dotted `dj-keydown.<key>` must actually fire its handler.
  *
  * The framework documents the dotted form as legitimate in two places: the
- * `_warnUnrecognizedDjModifiers` comment in `09-event-binding.js` explicitly
+ * `_warnUnrecognizedDjModifiers` comment in `09-event-binding.ts` explicitly
  * lists `dj-keydown.enter` among the "legitimate dotted conventions … which are
  * real key / loading-state modifiers", and `dj-input-modifier-warning-1999`
  * asserts the form produces NO warning. Both are true — and the directive

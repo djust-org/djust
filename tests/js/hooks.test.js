@@ -1,5 +1,5 @@
 /**
- * Tests for dj-hook — client-side JavaScript hooks (src/19-hooks.js)
+ * Tests for dj-hook — client-side JavaScript hooks (src/19-hooks.ts)
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

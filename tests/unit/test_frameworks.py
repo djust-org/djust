@@ -337,7 +337,7 @@ class TestNoDataFieldNameAttribute:
     def test_every_widget_carries_name(self, adapter, field, field_name):
         """``name`` is why deleting ``data-field_name`` was safe.
 
-        The client's ``getFieldName`` (``09-event-binding.js:504``) resolves
+        The client's ``getFieldName`` (``09-event-binding.ts:504``) resolves
         the field name as ``data-field`` → ``name`` → ``id``. The adapters
         never emitted ``data-field``, so the live path already ran on the
         ``name`` branch; the reconnect path (``_processFormRecovery``,
@@ -352,10 +352,10 @@ class TestNoDataFieldNameAttribute:
         """Pins the reachability chain that made removal safe.
 
         ``data-*`` is collected by exactly two client functions:
-        ``extractTypedParams`` (``08-event-parsing.js:248``), which runs only
+        ``extractTypedParams`` (``08-event-parsing.ts:248``), which runs only
         for ``dj-click`` / ``dj-poll`` / ``dj-mounted`` / ``dj-click-away`` /
         ``dj-shortcut`` / ``dj-window-*`` / ``dj-document-*``; and
-        ``_processAutoRecover`` (``09-event-binding.js:1684``), which reads the
+        ``_processAutoRecover`` (``09-event-binding.ts:1684``), which reads the
         ``dj-auto-recover`` container's own ``data-*``. The adapters emit none
         of those, which is why ``data-field_name`` could never be read.
 

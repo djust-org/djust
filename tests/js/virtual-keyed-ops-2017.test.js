@@ -368,7 +368,7 @@ describe('#2017 iteration 2: applying keyed splice ops', () => {
         const textNode = dom.window.document.createTextNode('not an element');
 
         // Bypass the patcher: put a non-element in the pool, which renderFixed
-        // throws on (it sets `.style.height` on every item — 29-virtual-list.js
+        // throws on (it sets `.style.height` on every item — 29-virtual-list.ts
         // `renderFixed`). That coupling is the one brittle part of this test:
         // if that line is ever made defensive, the `toThrow()` below fails for
         // a reason unrelated to the `finally` it is pinning. If that happens,

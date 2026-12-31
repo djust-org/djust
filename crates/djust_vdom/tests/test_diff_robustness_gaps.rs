@@ -201,7 +201,7 @@ fn mixed_three_way_reorder_round_trip() {
 fn keyed_insert_ref_d_is_safe_not_a_wrong_guess() {
     // Insert a fresh keyed child BEFORE an existing keyed sibling.
     //
-    // The client (12-vdom-patch.js) HONORS InsertChild.ref_d — it does
+    // The client (12-vdom-patch.ts) HONORS InsertChild.ref_d — it does
     // `insertBefore(node, querySelector(':scope > [dj-id=ref_d]'))` — and only
     // falls back to the index when ref_d is absent/unresolved. InsertChild is
     // applied LAST (after removes/moves/subtrees settle the structure), so the

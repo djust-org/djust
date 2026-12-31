@@ -3,7 +3,7 @@
 For ``?a=1&a=2&b=x`` the page GET and the fallback POST hand ``handle_params()``
 ``{"a": ["1", "2"], "b": "x"}`` (``mixins/request.py::_http_url_params``). The
 socket and SSE mounts must hand it the same: the client sends every value of a
-repeated key (``djustQueryParams`` in ``00-namespace.js``, pinned by
+repeated key (``djustQueryParams`` in ``00-namespace.ts``, pinned by
 ``tests/js/query_params_repeated_key_4125.test.js``), the SSE stream view keeps
 them, and the request the runtime builds encodes them as repeated keys. URL
 comparison for saved state counts every value too.
