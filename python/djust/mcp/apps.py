@@ -623,8 +623,7 @@ class _App:
         return await self._connect(
             _owner_of(user),
             Page(self.view_path, self.url, params),
-            lambda: _open_session(user),
-            new_session=True,
+            user=user,
         )
 
     async def _connect(
@@ -768,8 +767,7 @@ class _App:
         connection = await self._connect(
             record.owner,
             Page(**record.page),
-            lambda: _stored_session(record.session_key),
-            new_session=False,
+            session_key=record.session_key,
         )
         try:
             if not await sync_to_async(record.update_record)(
