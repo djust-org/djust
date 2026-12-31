@@ -24,10 +24,16 @@ describe('mcp-app-bridge', () => {
         return tick();
     };
     const toolCalls = () => posted.filter((m) => m.method === 'tools/call');
-    const answer = (call, reply) => fromHost({
-        id: call.id,
-        result: { content: [{ type: 'text', text: JSON.stringify({ connection: 'c1', frames: [], closed: null, poll: null, ...reply }) }] },
-    });
+    // Frames are numbered in the order they are answered with, unless `first` says otherwise.
+    let numbered;
+    const answer = (call, reply) => {
+        const first = reply.first ?? numbered;
+        numbered = Math.max(numbered, first + (reply.frames || []).length);
+        const full = { connection: 'c1', epoch: 0, first, frames: [], closed: null, poll: null, wait: false, ended: '', ...reply };
+        return fromHost({ id: call.id, result: { content: [{ type: 'text', text: JSON.stringify(full) }] } });
+    };
+    const texts = (events) => events.filter(([kind]) => kind === 'message').map(([, data]) => data);
+    const last = () => toolCalls().at(-1).params.arguments;
     const open = async (reply) => {
         const socket = new window.WebSocket('ws://x/ws/live/');
         const events = [];
@@ -46,6 +52,7 @@ describe('mcp-app-bridge', () => {
         );
         window = dom.window;
         posted = [];
+        numbered = 0;
         host = { postMessage: (message) => posted.push(message) };
         window.__host = host;
         window.eval(source);
@@ -77,7 +84,7 @@ describe('mcp-app-bridge', () => {
         socket.send('3');
         expect(toolCalls()).toHaveLength(2);
         await answer(toolCalls()[1], { frames: ['c'] });
-        expect(toolCalls()[2].params.arguments).toEqual({ connection: 'c1', frames: ['2', '3'] });
+        expect(toolCalls()[2].params.arguments).toEqual({ connection: 'c1', seen: [0, 3], frames: ['2', '3'] });
     });
 
     it('polls only when asked to', async () => {
@@ -110,6 +117,76 @@ describe('mcp-app-bridge', () => {
         await answer(toolCalls()[1], { closed: 1000 });
         await tick();
         expect(posted.at(-1)).toEqual({ jsonrpc: '2.0', id: 'bye', result: {} });
+    });
+
+    describe('live updates', () => {
+        it('keeps one call open, and sends a click in a second one', async () => {
+            const { socket, events } = await open({ frames: ['a'], wait: true });
+            expect(last()).toEqual({ connection: 'c1', seen: [0, 1], wait: 2000 });
+            socket.send('click');
+            const [, waiting, click] = toolCalls();
+            expect(click.params.arguments).toEqual({ connection: 'c1', seen: [0, 1], frames: ['click'] });
+            await answer(waiting, { wait: true, ended: 'call' });
+            expect(toolCalls()).toHaveLength(3); // not while the click is out
+            await answer(click, { frames: ['b'], wait: true });
+            expect(texts(events)).toEqual(['a', 'b']);
+            expect(last()).toEqual({ connection: 'c1', seen: [0, 2], wait: 25000 });
+        });
+
+        it('delivers replies that cross in the order the server made them', async () => {
+            const { socket, events } = await open({ wait: true });
+            socket.send('click');
+            const [, waiting, click] = toolCalls();
+            await answer(click, { first: 1, frames: ['second'], wait: true });
+            expect(texts(events)).toEqual([]);
+            await answer(waiting, { first: 0, frames: ['first'], wait: true, ended: 'frames' });
+            expect(texts(events)).toEqual(['first', 'second']);
+        });
+
+        it('goes on waiting when an older reply, that says not to, comes last', async () => {
+            const { socket } = await open({ wait: true });
+            socket.send('work');
+            const [, waiting, work] = toolCalls();
+            await answer(work, { frames: ['started'], wait: true });
+            await answer(waiting, { first: 0, wait: false, ended: 'call' });
+            expect(last().wait).toBe(25000);
+        });
+
+        it('polls when the host makes a click wait for the open call', async () => {
+            let now = 1000;
+            window.Date.now = () => now;
+            const { socket } = await open({ wait: true, poll: 5 });
+            now += 1000;
+            socket.send('click');
+            const [, waiting, click] = toolCalls();
+            now += 2000;
+            await answer(waiting, { wait: true, poll: 5, ended: 'timeout' });
+            await answer(click, { wait: true, poll: 5 });
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            expect(toolCalls()).toHaveLength(4);
+            expect(last()).toEqual({ connection: 'c1', seen: [0, 0], frames: [] });
+        });
+
+        it('asks again for what a lost open call held, without a new view', async () => {
+            const { events } = await open({ frames: ['a'], wait: true, poll: 5 });
+            await fromHost({ id: toolCalls()[1].id, error: { code: -32001, message: 'timed out' } });
+            expect(last()).toEqual({ connection: 'c1', seen: [0, 1], frames: [], resend: true });
+            await answer(toolCalls()[2], { first: 1, frames: ['b', 'c'], wait: true, poll: 5 });
+            expect(texts(events)).toEqual(['a', 'b', 'c']);
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            expect(last().wait).toBeUndefined();
+        });
+
+        it('starts counting anew when the view moved, and ignores the process it left', async () => {
+            const { socket, events } = await open({ frames: ['a', 'b'], wait: true });
+            socket.send('click');
+            const [, waiting, click] = toolCalls();
+            await answer(click, { epoch: 1, first: 0, frames: ['recovery'], wait: true });
+            await answer(waiting, { epoch: 0, first: 2, frames: ['stale'], closed: 1000, ended: 'frames' });
+            expect(texts(events)).toEqual(['a', 'b', 'recovery']);
+            expect(socket.readyState).toBe(window.WebSocket.OPEN);
+            expect(last()).toMatchObject({ seen: [1, 1], wait: 2000 });
+        });
     });
 
     it('ignores messages that are not from the host', async () => {

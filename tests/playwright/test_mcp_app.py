@@ -125,6 +125,24 @@ PROJECT = {
             def disconnected(self):
                 with LOG.open("a") as log:
                     log.write("%s\\n" % self.count)
+
+        class Clock(LiveView):
+            template = """
+            <div dj-root><b id="ticks">{{ ticks }}</b><i id="clicks">{{ clicks }}</i>
+              <button id="click" dj-click="click">+</button></div>
+            """
+            tick_every = 0.5
+            ticks = state(0)
+            clicks = state(0)
+
+            def handle_tick(self):
+                # Quiet between bursts, so that calls do wait.
+                if time.time() % 4 < 1:
+                    self.ticks += 1
+
+            @event_handler()
+            def click(self):
+                self.clicks += 1
     ''',
     "serve.py": """
         import os, sys
@@ -146,6 +164,8 @@ PROJECT = {
         add_live_view(server, "mcpapp.views.Board", name="show_board", title="Board",
                       description="Show the board.", stylesheets=["mcpapp/app.css"])
 
+        add_live_view(server, "mcpapp.views.Clock", name="show_clock", description="Show a clock.")
+
         @server.custom_route("/{name}", methods=["GET"])
         async def page(request):
             return FileResponse(request.path_params["name"])
@@ -161,7 +181,14 @@ PROJECT = {
 # The least a host does. Records what the app sent in ``window.seen``.
 HOST_JS = """
 let last = 0;
+let queue = Promise.resolve();
 async function rpc(method, params) {
+  if (!window.oneAtATime) return send(method, params);
+  const result = queue.then(() => send(method, params));
+  queue = result.catch(() => {});
+  return result;
+}
+async function send(method, params) {
   if (window.loseNextCall && method === 'tools/call') {
     window.loseNextCall = false;
     throw new Error('lost');
@@ -451,6 +478,39 @@ def main():
                 after[len(before) :] == ["1" if count == 1 else "3"],
                 json.dumps([before, after]),
             )
+
+            # Updates nobody clicked for, in a host that runs calls side by side
+            # and in one that runs them one at a time.
+            for label, queued in (("", False), (" (host queues calls)", True)):
+                page = browser.new_page()
+                page.goto(base + "/host.html")
+                page.evaluate(
+                    "([url, queued]) => { window.oneAtATime = queued;"
+                    " return startHost(url, 'show_clock', {}); }",
+                    [f"http://127.0.0.1:{sandbox.server_port}/", queued],
+                )
+                app = page.frame_locator("iframe").frame_locator("iframe")
+                app.locator("#ticks").wait_for(timeout=1500)
+                clicks = []
+                deadline = time.time() + 6
+                while time.time() < deadline:
+                    start = time.time()
+                    app.locator("#click").click()
+                    done = app.locator("#clicks").get_by_text(str(len(clicks) + 1), exact=True)
+                    done.wait_for(timeout=8000)
+                    clicks.append(time.time() - start)
+                    page.wait_for_timeout(700)
+                ticks = int(app.locator("#ticks").inner_text())
+                calls = page.evaluate("() => seen.calls")
+                waits = sum(1 for call in calls if call["arguments"].get("wait"))
+                print(
+                    "     %d ticks, %d calls, %d of them open; click to patch: worst %.0f ms, last %.0f ms"
+                    % (ticks, len(calls), waits, max(clicks) * 1000, clicks[-1] * 1000)
+                )
+                check("updates arrive by themselves" + label, ticks >= 2, ticks)
+                check("a click is quick while a call is open" + label, clicks[-1] < 0.6, clicks)
+                if not queued:
+                    check("no click ever waited", max(clicks) < 0.6, clicks)
             browser.close()
     finally:
         for server in servers.values():
