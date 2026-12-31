@@ -326,4 +326,13 @@ if (typeof window !== 'undefined') {
             globalDraftManager.clearDraft(payload.key);
         }
     });
+    if (window.djust) {
+        window.djust._drafts = {
+            init: initDraftMode,
+            sync: syncDraftFields,
+            restore: restoreDraftFields,
+            applyClearFlag: applyDraftClearFlag,
+            clearDraft: function (key) { globalDraftManager.clearDraft(key); },
+        };
+    }
 }

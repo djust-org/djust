@@ -15,8 +15,6 @@ pytest.importorskip("mcp")
 from django.contrib.auth import get_user_model  # noqa: E402
 from django.contrib.sessions.models import Session  # noqa: E402
 from django.test import override_settings  # noqa: E402
-from mcp.server.fastmcp import FastMCP  # noqa: E402
-from mcp.shared.memory import create_connected_server_and_client_session  # noqa: E402
 from pydantic import AnyUrl  # noqa: E402
 
 from djust import LiveView, state  # noqa: E402
@@ -25,6 +23,7 @@ from djust.decorators import event_handler  # noqa: E402
 from djust.live_tasks import LiveTaskMixin, live_task  # noqa: E402
 from djust.uploads import UploadMixin  # noqa: E402
 from djust.mcp import apps  # noqa: E402
+from djust.mcp._sdk import load_sdk  # noqa: E402
 from djust.mcp.apps import (  # noqa: E402
     add_live_view,
     agent_action,
@@ -37,6 +36,11 @@ from djust.state_store import (  # noqa: E402
     SealedSessionViewStateStore,
     generate_key,
 )
+
+try:
+    from mcp import Client  # version 2 of the mcp package
+except ImportError:
+    Client = None
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -185,7 +189,7 @@ class AgentControlledApp(LiveView):
 
 
 def _server(view=CounterApp, **options):
-    server = FastMCP("test")
+    server = load_sdk().Server("test")
     options = {"name": "show", "description": "Show it.", **options}
     add_live_view(server, view, **options)
     return server
@@ -193,16 +197,31 @@ def _server(view=CounterApp, **options):
 
 @asynccontextmanager
 async def _client(server, *, message_handler=None):
+    if Client is not None and message_handler is None:
+        async with Client(server) as client:
+            yield client
+        return
+    from mcp.shared.memory import create_connected_server_and_client_session
+
     async with create_connected_server_and_client_session(
         server._mcp_server, message_handler=message_handler
     ) as client:
         yield client
 
 
+def _wire(result):
+    """A result as sent: version 2 renamed its Python attributes to snake_case."""
+    return result.model_dump(mode="json", by_alias=True)
+
+
+def _is_error(result):
+    return bool(_wire(result).get("isError"))
+
+
 async def _socket(client, tool="show_socket", **payload):
     result = await client.call_tool(tool, payload)
     text = result.content[0].text
-    if result.isError:
+    if _is_error(result):
         raise RuntimeError(text)
     reply = json.loads(text)
     reply["frames"] = [json.loads(frame) for frame in reply["frames"]]
@@ -241,12 +260,12 @@ class TestDeclaration:
 
         assert tools["show"].meta == {"ui": {"resourceUri": "ui://djust/show"}}
         assert tools["show_socket"].meta["ui"]["visibility"] == ["app"]
-        schema = tools["show"].inputSchema["properties"]
+        schema = _wire(tools["show"])["inputSchema"]["properties"]
         assert {key: value["type"] for key, value in schema.items()} == {
             "who": "string",
             "start": "integer",
         }
-        assert contents.mimeType == "text/html;profile=mcp-app"
+        assert _wire(contents)["mimeType"] == "text/html;profile=mcp-app"
         assert contents.meta["ui"]["csp"] == {"resourceDomains": ["https://cdn.example"]}
 
     async def test_page_is_self_contained_and_holds_no_data(self):
@@ -277,7 +296,7 @@ class TestModelTool:
     async def test_returns_the_rendered_text(self):
         async with _client(_server()) as client:
             result = await client.call_tool("show", {"who": "Ada <b>", "start": 4})
-        assert not result.isError
+        assert not _is_error(result)
         assert result.content[0].text.split("\n") == ["Hello Ada <b>", "4", "main", "+"]
 
     async def test_leaves_no_session_or_view_behind(self):
@@ -289,14 +308,14 @@ class TestModelTool:
 
     async def test_bad_arguments_are_refused(self):
         async with _client(_server()) as client:
-            assert (await client.call_tool("show", {"start": "many"})).isError
+            assert _is_error(await client.call_tool("show", {"start": "many"}))
             with pytest.raises(RuntimeError):
                 await _socket(client, arguments={"start": "many"})
 
     async def test_list_mount_arguments_are_supported(self):
         async with _client(_server(TaggedListApp)) as client:
             result = await client.call_tool("show", {"tags": ["urgent", "vip"]})
-        assert not result.isError
+        assert not _is_error(result)
         assert "urgent" in result.content[0].text
         assert "vip" in result.content[0].text
 
@@ -803,7 +822,7 @@ class TestBidirectionalContextAndConsentActions:
             undeclared = await client.call_tool(
                 "show_act", {"connection": conn, "action": "internal_only"}
             )
-            assert undeclared.isError
+            assert _is_error(undeclared)
             audit = get_audit_log(server, "show")
             outcomes = {entry["outcome"] for entry in audit}
             assert {
@@ -825,7 +844,7 @@ class TestUsers:
     async def test_login_required_view_needs_a_user(self):
         async with _client(_server(MembersApp)) as client:
             result = await client.call_tool("show", {})
-        assert result.isError and "signed-in" in result.content[0].text
+        assert _is_error(result) and "signed-in" in result.content[0].text
 
     async def test_view_runs_as_the_given_user(self):
         user = await self._user("ada")
@@ -845,7 +864,7 @@ class TestUsers:
             shown = await client.call_tool("show", {})
             reply = await _socket(client)
             mounted = await _socket(client, connection=reply["connection"], frames=[_mount()])
-        assert shown.isError
+        assert _is_error(shown)
         assert "gone" not in shown.content[0].text
         assert not [frame for frame in mounted["frames"] if frame["type"] == "mount"]
         assert "gone" not in json.dumps(mounted["frames"])
@@ -856,7 +875,7 @@ class TestUsers:
 
         async with _client(_server(MembersApp, get_user=get_user)) as client:
             shown = await client.call_tool("show", {})
-        assert shown.isError
+        assert _is_error(shown)
         assert "could not determine the user" in shown.content[0].text
         assert "secret detail" not in shown.content[0].text
 

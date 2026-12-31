@@ -49,6 +49,7 @@ window.djustInitialized = false;
 
 // Track pending turbo:load reinit
 let pendingTurboReinit = false;
+let _djustTurboSwapping = false;
 
 window.addEventListener('turbo:load', function(_event) {
     if (globalThis.djustDebug) console.log('[LiveView:TurboNav] turbo:load event received!');
@@ -62,7 +63,9 @@ window.addEventListener('turbo:load', function(_event) {
     }
 
     // #4007: the new page's client chunks load before it is bound.
+    _djustTurboSwapping = true;
     _djustWithChunks(document, function () {
+        _djustTurboSwapping = false;
         try {
             reinitLiveViewForTurboNav();
         } catch (error) {
@@ -96,7 +99,7 @@ function reinitLiveViewForTurboNav() {
     clearSlots();
 
     // Clear lazy hydration state
-    lazyHydrationManager.init();
+    window.djust.lazyHydration?.init();
 
     // Auto-stamp root attributes on new content before querying containers
     autoStampRootAttributes();
@@ -111,7 +114,7 @@ function reinitLiveViewForTurboNav() {
 
     // Register lazy containers with the lazy hydration manager
     lazyContainers.forEach(container => {
-        lazyHydrationManager.register(container);
+        window.djust.lazyHydration?.register(container);
     });
 
     // The page's transport, chosen as on the first load: the HTTP marker

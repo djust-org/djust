@@ -29,10 +29,10 @@ MCP tool calls, so this module carries the socket over it:
 The view, its handlers and its template stay unchanged, and events go through
 the same authorization, validation and rate limits as on a web page::
 
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.mcpserver import MCPServer  # version 1: mcp.server.fastmcp.FastMCP
     from djust.mcp.apps import add_live_view
 
-    server = FastMCP("shop")
+    server = MCPServer("shop")
     add_live_view(server, OrderBoard, name="show_orders",
                   description="Show the open orders.")
     server.run()
@@ -54,7 +54,6 @@ import weakref
 from collections import deque
 from html.parser import HTMLParser
 from typing import (
-    TYPE_CHECKING,
     Any,
     Callable,
     Dict,
@@ -94,9 +93,6 @@ from ._session_store import (
     restore_view_state,
     snapshot_view_state,
 )
-
-if TYPE_CHECKING:
-    from mcp.server.fastmcp import FastMCP
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +160,10 @@ _REFUSAL = json.dumps(
 )
 
 
+class _Refused(ValueError):
+    """A refusal whose message the chat client may see."""
+
+
 def push_mcp_context(view: Any, context: Union[str, Mapping[str, Any]]) -> None:
     """Push updated context from ``view`` to the hosting AI chat model (``ui/update-model-context``)."""
     payload: Dict[str, Any] = (
@@ -180,16 +180,18 @@ def send_mcp_message(view: Any, text: str, *, role: str = "user") -> None:
 
 
 class _SubscriptionHub:
-    """Per-``FastMCP`` registry for MCP ``resources/subscribe`` push notifications."""
+    """Per-server registry for MCP ``resources/subscribe`` push notifications."""
 
-    def __init__(self, server: "FastMCP") -> None:
+    def __init__(self, server: Any) -> None:
         self._server = server
         self._subscribers: Dict[str, "weakref.WeakSet[Any]"] = {}
         self._apps: Dict[str, "_App"] = {}
         self._install_handlers()
 
     def _install_handlers(self) -> None:
-        lowlevel = self._server._mcp_server
+        lowlevel = getattr(self._server, "_mcp_server", None)
+        if lowlevel is None or not hasattr(lowlevel, "subscribe_resource"):
+            return
         hub = self
 
         @lowlevel.subscribe_resource()
@@ -251,7 +253,7 @@ class _SubscriptionHub:
 _SERVER_HUBS: "weakref.WeakKeyDictionary[Any, _SubscriptionHub]" = weakref.WeakKeyDictionary()
 
 
-def _hub_for(server: "FastMCP") -> _SubscriptionHub:
+def _hub_for(server: Any) -> _SubscriptionHub:
     hub = _SERVER_HUBS.get(server)
     if hub is None:
         hub = _SubscriptionHub(server)
@@ -259,7 +261,7 @@ def _hub_for(server: "FastMCP") -> _SubscriptionHub:
     return hub
 
 
-def get_audit_log(server: "FastMCP", name: str) -> List[Dict[str, Any]]:
+def get_audit_log(server: Any, name: str) -> List[Dict[str, Any]]:
     """Return the append-only ADR-005 consent audit entries for app ``name`` on ``server``."""
     hub = _SERVER_HUBS.get(server)
     if hub is None:
@@ -819,9 +821,9 @@ class _App:
         params = self._arguments.model_validate(dict(arguments)).model_dump(mode="json")
         for key, value in params.items():
             if isinstance(value, dict):
-                raise ValueError("argument %r must be a scalar or flat list of scalars" % key)
+                raise _Refused("argument %r must be a scalar or flat list of scalars" % key)
             if isinstance(value, list) and any(isinstance(item, (list, dict)) for item in value):
-                raise ValueError("argument %r must be a scalar or flat list of scalars" % key)
+                raise _Refused("argument %r must be a scalar or flat list of scalars" % key)
         return {key: value for key, value in params.items() if value is not None}
 
     # -- connections ---------------------------------------------------------
@@ -837,9 +839,9 @@ class _App:
             else:
                 user = await sync_to_async(self.get_user)(context)
         except Exception as exc:
-            # FastMCP would send the exception's text to the chat client.
+            # Version 1 of the MCP package would send the exception's text to the chat client.
             log_failure(logger, exc, "MCP App get_user failed", traceback=True)
-            raise ValueError("could not determine the user") from None
+            raise _Refused("could not determine the user") from None
         return user if user is not None else AnonymousUser()
 
     def _build_scope(self, session: Any, principal: Any) -> Dict[str, Any]:
@@ -873,7 +875,7 @@ class _App:
         user = await self._user(context)
         self._expire()
         if len(self._connections) + self._opening >= self.max_connections:
-            raise ValueError("too many open views; close one and try again")
+            raise _Refused("too many open views; close one and try again")
         self._opening += 1
         try:
             session, principal = await sync_to_async(_open_session)(user)
@@ -1521,7 +1523,7 @@ class _App:
                     return _html_text(frame.get("html") or "") or self.title
         finally:
             await asyncio.shield(self._disconnect(connection))
-        raise ValueError("the view could not be shown (it may need a signed-in user)")
+        raise _Refused("the view could not be shown (it may need a signed-in user)")
 
     def html(self) -> str:
         """The app's page: no data in it, so a host may fetch and cache it."""
@@ -1587,7 +1589,7 @@ def _resolve_and_validate_view(view: Union[str, type]) -> Tuple[type, str]:
 
 
 def add_live_view(
-    server: "FastMCP",
+    server: Any,
     view: Union[str, type],
     *,
     name: str,
@@ -1616,7 +1618,8 @@ def add_live_view(
     schema the model sees.
 
     Args:
-        server: The ``FastMCP`` server to add the tool to.
+        server: The MCP server to add the tool to: an ``MCPServer``, or a
+            ``FastMCP`` with version 1 of the ``mcp`` package.
         view: The ``LiveView`` class, or its dotted path.
         name: The tool's name. ``<name>_socket`` is registered too (app-only).
             When ``view`` declares ``@agent_action`` handlers (or ``agent_actions``
@@ -1661,7 +1664,10 @@ def add_live_view(
         consent_timeout: Optional seconds ``<name>_act`` waits for the user to
             click Allow/Deny in the iframe before returning ``consent_required``.
     """
-    from mcp.server.fastmcp import Context
+    from ._sdk import load_sdk
+
+    sdk = load_sdk()
+    Context = sdk.Context
 
     view_class, view_path = _resolve_and_validate_view(view)
     validated_allowed = [_resolve_and_validate_view(extra) for extra in allowed_views]
@@ -1696,12 +1702,15 @@ def add_live_view(
     uri = app.resource_uri
 
     async def show(mcp_context: Any, **arguments: Any) -> str:
-        return await app.text(mcp_context, arguments)
+        try:
+            return await app.text(mcp_context, arguments)
+        except _Refused as exc:
+            raise sdk.ToolError(str(exc)) from None
 
     context_parameter = inspect.Parameter(
         "mcp_context", inspect.Parameter.KEYWORD_ONLY, annotation=Context
     )
-    # FastMCP builds the tool's schema from the signature, and finds the
+    # The MCP package builds the tool's schema from the signature, and finds the
     # context parameter from the annotations.
     setattr(
         show,
@@ -1718,8 +1727,8 @@ def add_live_view(
         close: bool = False,
         wait_ms: int = 0,
     ) -> str:
-        return json.dumps(
-            await app.socket(
+        try:
+            reply = await app.socket(
                 mcp_context,
                 connection,
                 frames,
@@ -1727,7 +1736,9 @@ def add_live_view(
                 close,
                 wait_ms=wait_ms,
             )
-        )
+        except _Refused as exc:
+            raise sdk.ToolError(str(exc)) from None
+        return json.dumps(reply)
 
     socket.__annotations__ = {
         "mcp_context": Context,
