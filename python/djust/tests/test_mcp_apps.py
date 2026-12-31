@@ -493,6 +493,7 @@ class TestNavigation:
     def urls(self, settings):
         settings.ROOT_URLCONF = __name__
         settings.ALLOWED_HOSTS = ["shop.example"]
+        settings.DJUST_ALLOW_MISSING_PROTOCOL = False
 
     @staticmethod
     async def _go(client, connection, how, to, **fields):
@@ -590,7 +591,7 @@ class TestNavigation:
                 moved = await self._go(two, connection, "patch", "?sort=x")
                 assert "at /list/?who=Ada&page=2&sort=x" in _texts(moved)
                 await self._go(two, connection, "link", "/orders/7/")
-                mount = json.dumps({"type": "live_redirect_mount"})
+                mount = _mount(type="live_redirect_mount")
                 await _socket(two, connection=connection, frames=[mount])
                 await _socket(two, connection=connection, frames=[_event("click", 1)])
                 back = await _socket(one, connection=connection, frames=[_event("click", 2)])
@@ -603,13 +604,17 @@ class TestNavigation:
             try:
                 clear_url_caches()
                 await self._go(client, connection, "link", "/private/")
-                mount = json.dumps({"type": "live_redirect_mount"})
+                mount = _mount(type="live_redirect_mount")
                 reply = await _socket(client, connection=connection, frames=[mount])
             finally:
                 urlpatterns.pop()
                 clear_url_caches()
         assert not [frame for frame in reply["frames"] if frame["type"] == "mount"]
         assert "Member" not in json.dumps(reply["frames"])
+        # The login page opens outside, and the page returns to the first view.
+        assert self._told(reply) == [{"do": "open", "url": "https://shop.example/accounts/login/"}]
+        assert "navigate" not in json.dumps(reply["frames"])
+        assert reply["closed"] == 1006
 
 
 class TestLiveUpdates:

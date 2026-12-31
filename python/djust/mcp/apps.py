@@ -123,6 +123,10 @@ def _to_bridge(action: str, **fields: Any) -> str:
     return json.dumps({"type": "mcp_app", "do": action, **fields})
 
 
+def _absolute(found: Union[Page, str], host: str) -> str:
+    return found if isinstance(found, str) else "https://" + host + found.uri
+
+
 class _Gone(Exception):
     """The view was closed, or its session ended, while a call was for it."""
 
@@ -140,6 +144,8 @@ class _Connection:
         #: Where the page is, and where it was told to go next.
         self.page = page
         self.next_page: Optional[Page] = None
+        #: Whether it went there, and the new view has not answered yet.
+        self._moving = False
         #: Answers a call another process handed over; set by the app.
         self.on_call: Optional[Callable[[Dict[str, Any]], Any]] = None
         self._consumer: Any = None
@@ -201,10 +207,23 @@ class _Connection:
             self._accepted = True
         elif kind == "websocket.close":
             self.closed = message.get("code") or 1000
+            if self._moving:
+                # The next view refused its user. A lost connection, to the
+                # page: it connects again and shows the app's own view.
+                self.closed = _ABNORMAL_CLOSE
         elif kind == "websocket.send" and message.get("text") is not None:
             text = message["text"]
+            frame = json.loads(text)
+            self._note_reply(frame)
+            leave = [e for e in frame.get("effects") or () if e.get("kind") == "navigate"]
+            if leave:  # the sandbox cannot load a page
+                frame["effects"] = [e for e in frame["effects"] if e not in leave]
+                text = json.dumps(frame)
             self._outbox.append(text)
-            self._note_reply(json.loads(text))
+            for effect in leave:
+                found = target(self.page, self._host, str(effect.get("to", "")))
+                if found is not None:
+                    self._outbox.append(_to_bridge("open", url=_absolute(found, self._host)))
             if len(self._outbox) > _MAX_QUEUED_FRAMES:
                 self.close()
         self._changed.set()
@@ -232,15 +251,21 @@ class _Connection:
             # A refused mount answers with a ``render`` that navigates.
             self._awaiting.pop("mount", None)
             self.mounted = True
+            if kind == "mount":
+                self._moving = False
         elif kind == "html_recovery":
             self._awaiting.pop("request_html", None)
+
+    @property
+    def _host(self) -> str:
+        return dict(self.scope["headers"])[b"host"].decode("ascii")
 
     def _patched(self, effect: Dict[str, Any]) -> None:
         """The view gave its page another URL (``live_patch``)."""
         params = effect.get("params")
         found = target(
             self.page,
-            dict(self.scope["headers"])[b"host"].decode("ascii"),
+            self._host,
             effect.get("path") or self.page.url,
             merge=params is None and not effect.get("path"),
             params=params,
@@ -270,6 +295,7 @@ class _Connection:
             kind = frame["type"]
             if kind == "live_redirect_mount":
                 self._awaiting["mount"] = now
+                self._moving = True
             elif kind != "event":
                 self._awaiting[kind] = now
             elif frame.get("ref") is not None:
@@ -830,8 +856,7 @@ class _App:
                 connection.next_page = Page(path or page.view, found.url, found.params)
                 tell.append(_to_bridge("mount", **asdict(connection.next_page)))
                 return None
-        url = found if isinstance(found, str) else "https://" + self.host + found.uri
-        tell.append(_to_bridge("open", url=url))
+        tell.append(_to_bridge("open", url=_absolute(found, self.host)))
         return None
 
     def _mount_fields(self, connection: _Connection) -> Dict[str, Any]:

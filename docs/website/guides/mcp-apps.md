@@ -104,9 +104,10 @@ check the issuer too, because a subject is unique only within one.
 
 It is called for every tool call. As on a web page, the user is then read back
 through Django's authentication backend, so a deactivated user is anonymous. A
-view opened by one user does not answer another. The page cannot choose the view
-or its URL. It can open the view with other arguments, as the model can, so
-`mount()` must treat them as it treats a page's query parameters.
+view opened by one user does not answer another. The page reaches only
+the view and the ones in `views`, each at a URL of your project. It can open
+them with other arguments, as the model can, so `mount()` must treat them as it
+treats a page's query parameters.
 
 The view's own checks run (`login_required`, `permission_required`,
 `check_permissions`, object permissions). ASGI middleware of your
@@ -153,7 +154,8 @@ The page has no address bar, so djust keeps the view's URL on the server.
   ```
 
   Which view a URL shows, and with which arguments, comes from your URLconf.
-  The view checks its user as it does on the site.
+  The view checks its user as it does on the site. If it refuses, the login page
+  opens outside the chat and the page returns to the first view.
 - Every other link opens outside the chat, through the chat client. So do links
   with `download`, `target="_blank"`, `rel="external"` or `data-no-navigate`,
   and clicks with a modifier key.

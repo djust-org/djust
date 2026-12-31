@@ -77,6 +77,7 @@ PROJECT = {
         urlpatterns = [
             path("orders/", views.Orders.as_view()),
             path("orders/<int:pk>/", views.Order.as_view()),
+            path("staff/", views.Staff.as_view()),
         ]
     """,
     "mcpapp/static/mcpapp/app.css": """
@@ -145,7 +146,7 @@ PROJECT = {
               <a id="next" dj-patch="?page=2" href="?page=2">Next</a>
               <select id="sort" dj-patch="?sort={value}"><option value="">-</option><option>name</option></select>
               <a id="plain" href="/orders/?page=5">Five</a> <a id="order" href="/orders/7/">Order 7</a>
-              <a id="help" href="/help/">Help</a></div>
+              <a id="help" href="/help/">Help</a> <a id="staff" href="/staff/">Staff</a></div>
             """
             page = state("1")
             sort = state("")
@@ -173,6 +174,10 @@ PROJECT = {
             @event_handler()
             def back(self):
                 self.live_redirect("/orders/?page=3")
+
+        class Staff(LiveView):
+            login_required = True
+            template = "<div dj-root><h1>Staff</h1></div>"
 
         class Clock(LiveView):
             template = """
@@ -215,7 +220,7 @@ PROJECT = {
         add_live_view(server, "mcpapp.views.Clock", name="show_clock", description="Show a clock.")
 
         add_live_view(server, "mcpapp.views.Orders", name="show_orders", description="Show orders.",
-                      url="/orders/", views=["mcpapp.views.Order"])
+                      url="/orders/", views=["mcpapp.views.Order", "mcpapp.views.Staff"])
 
         @server.custom_route("/{name}", methods=["GET"])
         async def page(request):
@@ -561,6 +566,11 @@ def main():
             page.wait_for_timeout(500)
             links = page.evaluate("() => seen.links")
             check("another page opens outside", links == ["https://shop.example/help/"], links)
+            app.locator("#staff").click()
+            expect("a view that refuses gives the first one back", "#page", "page 1")
+            links = page.evaluate("() => seen.links")[1:]
+            login = "https://shop.example/accounts/login/"
+            check("its login opens outside", links == [login], links)
             check("navigation causes no error", not console, console)
 
             # Updates nobody clicked for, in a host that runs calls side by side
