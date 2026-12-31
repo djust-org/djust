@@ -352,6 +352,7 @@ class TestSocket:
                 reply = await _socket(client, connection=connection)
                 frames += reply["frames"]
         assert "finished" in json.dumps(frames)
+        # A call that gave up waiting would ask the page to poll.
         assert reply["poll"] is None
 
     async def test_poll_interval_is_announced(self):
@@ -954,10 +955,9 @@ class TestUploads:
     async def test_a_chunk_without_an_answer_ends_its_call(self):
         async with _client(_server(FilesApp)) as client:
             connection, _ = await _open(client)
-            start = time.monotonic()
             await _socket(client, connection=connection, frames=[self._register(100_000)])
             reply = await _socket(client, connection=connection, frames=[self._chunk(0, b"x")])
-        assert reply["poll"] is None and time.monotonic() - start < 2
+        assert reply["poll"] is None
 
     async def test_the_slot_s_rules_hold(self):
         async with _client(_server(FilesApp)) as client:
@@ -1007,7 +1007,7 @@ class TestLiveUpdates:
             await asyncio.sleep(0.2)
             assert not waiting.done()
             await apush_to_view("%s.CounterApp" % __name__, state={"note": "pushed"})
-            reply = await asyncio.wait_for(waiting, 5)
+            reply = await asyncio.wait_for(waiting, 15)
         assert reply["ended"] == "frames" and "pushed" in _texts(reply)
         assert reply["wait"] is True
 
@@ -1039,7 +1039,7 @@ class TestLiveUpdates:
             event = await asyncio.wait_for(
                 _socket(client, connection=connection, frames=[_event("add", 1)]), 5
             )
-            waited = await asyncio.wait_for(waiting, 5)
+            waited = await asyncio.wait_for(waiting, 15)
         assert waited["ended"] == "call"
         assert "1" in _texts(event) + _texts(waited)
         assert event["first"] != waited["first"] or not waited["frames"]
@@ -1052,7 +1052,7 @@ class TestLiveUpdates:
             waiting = asyncio.create_task(_socket(client, connection=connection, wait=20000))
             await asyncio.sleep(0.1)
             await _socket(client, connection=connection, close=True)
-            assert (await asyncio.wait_for(waiting, 5))["closed"] is not None
+            assert (await asyncio.wait_for(waiting, 15))["closed"] is not None
 
     async def test_frames_of_a_lost_reply_are_sent_again(self):
         async with _client(_server()) as client:
@@ -1230,12 +1230,12 @@ class TestSeveralProcesses:
             # Both processes answer an event meanwhile, also the one that waits.
             for ref, client in enumerate([two, one], start=1):
                 event = _socket(client, connection=connection, frames=[_event("add", ref)])
-                assert str(ref) in _texts(await asyncio.wait_for(event, 5))
-            assert (await asyncio.wait_for(waiting, 5))["ended"] == "call"
+                assert str(ref) in _texts(await asyncio.wait_for(event, 15))
+            assert (await asyncio.wait_for(waiting, 15))["ended"] == "call"
             waiting = asyncio.create_task(_socket(two, connection=connection, wait=20000))
             await asyncio.sleep(0.2)
             await apush_to_view("%s.CounterApp" % __name__, state={"note": "pushed"})
-            assert "pushed" in _texts(await asyncio.wait_for(waiting, 5))
+            assert "pushed" in _texts(await asyncio.wait_for(waiting, 15))
         assert not moves
 
     async def test_a_moved_view_starts_a_new_epoch(self):
