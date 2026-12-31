@@ -7,9 +7,9 @@ import pytest
 
 from djust import LiveView
 from djust.decorators import state
-from djust._exposure import ExposureContract, ExposureError
-from djust._exposure_sessions import StateBinding
-from djust._exposure_snapshots import ClientSnapshot
+from djust._internal.exposure.core import ExposureContract, ExposureError
+from djust._internal.exposure.sessions import StateBinding
+from djust._internal.exposure.snapshots import ClientSnapshot
 
 
 class SnapshotView(LiveView):
@@ -51,9 +51,9 @@ def test_identity_changes_reject_replay(codec, part):
 # Written more than the clock-skew tolerance (30 s) "in the future" (#4105).
 @pytest.mark.parametrize("elapsed", [-31, 60, 61])
 def test_future_or_expired_envelopes_are_rejected(codec, monkeypatch, elapsed):
-    monkeypatch.setattr("djust._exposure_snapshots.time.time", lambda: 1000)
+    monkeypatch.setattr("djust._internal.exposure.snapshots.time.time", lambda: 1000)
     token = codec.capture(object.__new__(SnapshotView))
-    monkeypatch.setattr("djust._exposure_snapshots.time.time", lambda: 1000 + elapsed)
+    monkeypatch.setattr("djust._internal.exposure.snapshots.time.time", lambda: 1000 + elapsed)
     assert codec.restore(token) is None
 
 
@@ -88,7 +88,7 @@ def test_permitted_value_failure_never_uses_repr(codec):
 def test_signed_but_invalid_envelope_is_rejected(codec, mutation):
     import json
     from django.core.signing import TimestampSigner
-    from djust._exposure_snapshots import _SALT
+    from djust._internal.exposure.snapshots import _SALT
 
     signer = TimestampSigner(salt=_SALT)
     raw = json.loads(signer.unsign(codec.capture(object.__new__(SnapshotView))))
@@ -108,9 +108,9 @@ def test_signed_but_invalid_envelope_is_rejected(codec, mutation):
 
 
 def test_signature_overhead_counts_toward_wire_limit(codec):
-    from djust._exposure import StateLimits
+    from djust._internal.exposure.core import StateLimits
     from django.core.signing import TimestampSigner
-    from djust._exposure_snapshots import _SALT
+    from djust._internal.exposure.snapshots import _SALT
 
     token = codec.capture(object.__new__(SnapshotView))
     payload_bytes = len(TimestampSigner(salt=_SALT).unsign(token).encode("utf-8"))
@@ -163,7 +163,7 @@ def test_one_lifetime_for_the_codec_and_the_service_worker(codec, settings, conf
     token the server no longer issues."""
     from types import SimpleNamespace
 
-    from djust._exposure_snapshots import get_max_age
+    from djust._internal.exposure.snapshots import get_max_age
     from djust.security.service_worker import mount_frame_metadata
 
     settings.DJUST_STATE_SNAPSHOT_MAX_AGE = configured

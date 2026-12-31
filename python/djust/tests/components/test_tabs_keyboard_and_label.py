@@ -2,7 +2,7 @@
 
 - **Roving tabindex.** Only the selected tab is in the Tab order
   (``tabindex="0"``); the others carry ``tabindex="-1"`` and are reached with
-  the arrow keys (``51-keyboard-nav.js``). When ``active`` names no tab, the
+  the arrow keys (``51-keyboard-nav.ts``). When ``active`` names no tab, the
   first tab is the Tab stop, so the tab list is never unreachable.
 - **An accessible name** for the tab list: ``label=`` (``aria-label``) or
   ``labelledby=`` (``aria-labelledby``).

@@ -2,7 +2,7 @@
  * Tests for Hot View Replacement (HVR, v0.6.1) client-side indicator.
  *
  * Exercises:
- *   1. An incoming ``hvr-applied`` message routes through 03-websocket.js,
+ *   1. An incoming ``hvr-applied`` message routes through 03-websocket.ts,
  *      dispatches a ``djust:hvr-applied`` CustomEvent on ``document``, and
  *      (in debug mode) triggers the toast indicator.
  *   2. The toast DOM element is appended with the expected aria / text

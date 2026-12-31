@@ -13,7 +13,7 @@ from typing import FrozenSet
 
 import pytest
 
-from djust import _client_chunks as cc
+from djust._internal.transport import client_chunks as cc
 
 
 def _reference(masked: str) -> FrozenSet[str]:

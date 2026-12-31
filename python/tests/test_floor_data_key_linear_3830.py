@@ -355,7 +355,8 @@ class Counting:
             self.chars += len(name) if isinstance(name, str) else 0
             return original(floor, name)
 
-        monkeypatch.setattr(serialization, "_floor_field_readable", counted)
+        for module in ("djust._internal.state.sidecar", "djust.serialization"):
+            monkeypatch.setattr(f"{module}._floor_field_readable", counted)
 
 
 def dashes(key):
@@ -458,8 +459,7 @@ class TestWorkIsLinearInTheKeyNotQuadratic:
         built = []
         original = serialization._floor_special_name_bound
         monkeypatch.setattr(
-            serialization,
-            "_floor_special_name_bound",
+            "djust._internal.state.sidecar._floor_special_name_bound",
             lambda fl: built.append(1) or original(fl),
         )
         names_read = []

@@ -538,7 +538,7 @@ def test_websocket_consumer_wins_over_sse_session():
 
 
 def test_slot_view_stream_frame_carries_target_id():
-    from djust._sse_slots import SSESlotSession
+    from djust._internal.transport.sse_slots import SSESlotSession
     from djust.runtime import SSESessionTransport
 
     parent = _FakeSSEParent()
@@ -575,7 +575,7 @@ def _push_state_view(view, patches='[{"op":"x"}]', rust_version=7):
 
 
 def test_push_state_over_sse_sends_patch_with_rust_version_then_push_events(monkeypatch):
-    from djust import _background_render
+    from djust._internal.render import background_render as _background_render
 
     monkeypatch.setattr(_background_render, "render_contract_fields", lambda v, rt: {})
     view, session = _sse_view()
@@ -598,7 +598,7 @@ def test_push_state_over_sse_sends_patch_with_rust_version_then_push_events(monk
 
 
 def test_push_state_over_sse_sends_html_update_without_patches(monkeypatch):
-    from djust import _background_render
+    from djust._internal.render import background_render as _background_render
 
     monkeypatch.setattr(_background_render, "render_contract_fields", lambda v, rt: {})
     view, session = _sse_view()
@@ -618,7 +618,7 @@ def test_push_state_over_sse_sends_html_update_without_patches(monkeypatch):
 
 
 def test_push_state_skips_a_view_the_sse_session_no_longer_serves(monkeypatch):
-    from djust import _background_render
+    from djust._internal.render import background_render as _background_render
 
     monkeypatch.setattr(_background_render, "render_contract_fields", lambda v, rt: {})
     view, session = _sse_view()
@@ -633,7 +633,7 @@ def test_push_state_skips_a_view_the_sse_session_no_longer_serves(monkeypatch):
 
 
 def test_push_state_websocket_wins_over_sse_and_stamps_consumer_counter(monkeypatch):
-    from djust import _background_render
+    from djust._internal.render import background_render as _background_render
 
     monkeypatch.setattr(_background_render, "render_contract_fields", lambda v, rt: {})
     view, session = _sse_view()
@@ -659,7 +659,7 @@ def test_push_state_websocket_wins_over_sse_and_stamps_consumer_counter(monkeypa
 def test_push_state_websocket_html_update_stamps_consumer_counter(monkeypatch):
     """No patches: the WebSocket ``html_update`` frame carries the consumer's next
     version too, not the Rust one (#1788 HIDDEN #2, #4256)."""
-    from djust import _background_render
+    from djust._internal.render import background_render as _background_render
 
     monkeypatch.setattr(_background_render, "render_contract_fields", lambda v, rt: {})
     view, session = _sse_view()

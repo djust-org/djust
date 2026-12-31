@@ -116,7 +116,7 @@ def _rust(source: str, ctx: dict, dirs: list | None = None) -> str:
 
 
 def _rust_planned(source: str, ctx: dict, dirs: list) -> str:
-    """The HTTP render path: ``djust._render_provenance.render_html``.
+    """The HTTP render path: ``djust._internal.render.render_provenance.render_html``.
 
     ``template_needs_provenance`` is its source-only gate; when it says yes the
     render goes through ``render_lazy_html``, whose resolved planning pass is

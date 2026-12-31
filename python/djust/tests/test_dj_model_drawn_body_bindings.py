@@ -19,7 +19,7 @@ def _django_render(src: str, **context):
     """Render ``src`` with Django's engine; return (html, recorded fields)."""
     from django.template import Context, Engine
 
-    from djust._dj_model_bindings import record_bindings
+    from djust._internal.render.dj_model_bindings import record_bindings
 
     engine = Engine(libraries={"c": "djust.components.templatetags.djust_components"})
     tpl = engine.from_string("{% load c %}" + src)

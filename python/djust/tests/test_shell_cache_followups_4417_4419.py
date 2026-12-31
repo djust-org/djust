@@ -82,7 +82,7 @@ def test_the_named_partial_return_resets_the_shell_child_source(monkeypatch):
     import django
     from django.template import loader
 
-    from djust import _named_partials
+    from djust._internal.render import named_partials as _named_partials
     from djust import LiveView
 
     class _Source:

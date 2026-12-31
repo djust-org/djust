@@ -104,7 +104,7 @@ describe('dj-chart adapter — registration', () => {
         dom.window.Chart = makeFakeChartLib(calls);
         loadAdapter(dom);
 
-        // _registry is a Map (26-js-commands.js) — not a plain object.
+        // _registry is a Map (26-js-commands.ts) — not a plain object.
         expect(dom.window.djust.commands._registry.has('chart_update')).toBe(true);
         expect(dom.window.djust.commands._registry.has('chart_set_data')).toBe(true);
 
@@ -371,7 +371,7 @@ describe('dj-chart adapter — lifecycle', () => {
 
     it('never sets dj-update="ignore" on the canvas — that would freeze values', () => {
         // dj-update="ignore" makes the patcher return BEFORE attribute sync
-        // (12-vdom-patch.js), so dj-hook-value-* could never change and
+        // (12-vdom-patch.ts), so dj-hook-value-* could never change and
         // updated() would read stale data forever. The adapter must not add
         // it, and must work with it absent — which the update test above
         // demonstrates, since no test here sets it.

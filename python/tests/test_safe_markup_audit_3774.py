@@ -603,7 +603,7 @@ class TestEverySinkIsReached:
         # render_modal has two flagged sinks, PromptEditorNode.render one: coverage is per sink.
         # (RibbonNode.render and OrgChartNode.render were the one-sink example until #3846 and
         # #3845 proved them.)
-        modal = audit.sink_groups((audit.DC, "render_modal"))
+        modal = audit.sink_groups((audit.OV, "render_modal"))
         one = audit.sink_groups((audit.ADV, "PromptEditorNode.render"))
         assert len(modal) == 2 and len(one) == 1
         assert not modal[0] & modal[1]

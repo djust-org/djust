@@ -461,14 +461,14 @@ Trusting it verbatim is CWE-345 (insufficient authenticity) / CWE-915 (mass
 assignment).
 
 **Canonical site.**
-`python/djust/_exposure_snapshots.py` (the signed client snapshot of a view's
+`python/djust/_internal/exposure/snapshots.py` (the signed client snapshot of a view's
 `state(..., persist="client", client=True)` fields):
 
 - `ClientSnapshot.capture(view)` signs only the fields the view declared for
   the client, in a `django.core.signing.TimestampSigner` with its own salt
   (`_SALT`; keyed on `SECRET_KEY`). The envelope **binds** the payload to the
   session, the user, the tenant and the route (`request_binding()` in
-  `python/djust/_exposure_sessions.py`), and carries a `created` timestamp and
+  `python/djust/_internal/exposure/sessions.py`), and carries a `created` timestamp and
   a digest of the declared schema. It is signed, not encrypted, so it carries
   only the binding digest, never the session key itself.
 - `ClientSnapshot.restore(token)` verifies signature **+ TTL** (`get_max_age()`
@@ -651,9 +651,9 @@ these guards: the Rust sidecar resolution walk
 generated code (`python/djust/optimization/codegen.py`), and eager model
 serialization (`python/djust/serialization.py::_add_safe_model_methods`).
 
-The same guard covers two calls the framework makes by a fixed name on an object a template hands it (#3815). `{% include obj %}` calls `obj.render()` (`python/djust/template/operands.py::render_template_object`) on the five entries `DjustTemplateBackend`, `_rust.render_template`, `RustLiveView`, a LiveView's WebSocket render and a LiveView's HTTP GET render, and (#3880) wherever Django's own engine renders a view's or component's context (below); the component tags (`avatar_group`, `AvatarGroup`, `LiveIndicator`, `PresenceAvatars`) call `user.get_full_name()`. A `render` or `get_full_name` whose `alters_data` or `do_not_call_in_templates` is truthy (truthiness, as in Django and the Rust guard) is not called: the include renders the empty string, the avatar falls back to `str(user)`, and a WARNING is logged once per type and method. **Stricter than Django on purpose** — stock Django's `{% include obj %}` calls a `render` marked `alters_data`. A marker read that raises anything but `AttributeError` also refuses (fail closed; `python/djust/_template_guards.py::refused_marker`). The method is looked up once and the markers are read off that same object, so a property that returns a different callable on each read cannot pass the check and have another one called.
+The same guard covers two calls the framework makes by a fixed name on an object a template hands it (#3815). `{% include obj %}` calls `obj.render()` (`python/djust/template/operands.py::render_template_object`) on the five entries `DjustTemplateBackend`, `_rust.render_template`, `RustLiveView`, a LiveView's WebSocket render and a LiveView's HTTP GET render, and (#3880) wherever Django's own engine renders a view's or component's context (below); the component tags (`avatar_group`, `AvatarGroup`, `LiveIndicator`, `PresenceAvatars`) call `user.get_full_name()`. A `render` or `get_full_name` whose `alters_data` or `do_not_call_in_templates` is truthy (truthiness, as in Django and the Rust guard) is not called: the include renders the empty string, the avatar falls back to `str(user)`, and a WARNING is logged once per type and method. **Stricter than Django on purpose** — stock Django's `{% include obj %}` calls a `render` marked `alters_data`. A marker read that raises anything but `AttributeError` also refuses (fail closed; `python/djust/_internal/render/template_guards.py::refused_marker`). The method is looked up once and the markers are read off that same object, so a property that returns a different callable on each read cannot pass the check and have another one called.
 
-Django's stock engine renders the templates of embedded, sticky and `{% live_render %}` child views, streamed fragments, pending layouts, the native renderer, a component's Django-engine fallback, an inclusion tag bridged into a LiveView render, and the test client's `engine="django"` (#3880). The engine is not replaced there: those sites enter `python/djust/_include_guard.py::include_guard_scope`, and a patched `IncludeNode.render` applies the same `refused_marker` check to the operand, which it resolves once and runs through the one bound `render` it checked. Outside the scope the patch is inert, so a render that no djust view or component is making keeps Django's behaviour. A new site that renders through Django's engine must enter the scope or be listed with a reason (`test_every_django_engine_render_is_inside_the_scope_or_says_why_not`). The guard reads the markers off the bound `render` it will call, so a `functools.partial`, a lambda that wraps a flagged function, or a marker set on the class instead of on `render` is not refused, exactly as on the five #3879 entries. A patch of `IncludeNode.render` made by someone else (with or without `functools.wraps`, including a wrapper that names the guard) is held to the guard from the next scope entry on: the entry puts the guard on top of it, and the guard delegates to that patch, outside a scope untouched and inside one with the operand already checked (#3931). One gap remains: a patch swapped in while a scope is already active renders unguarded until the next scope entry.
+Django's stock engine renders the templates of embedded, sticky and `{% live_render %}` child views, streamed fragments, pending layouts, the native renderer, a component's Django-engine fallback, an inclusion tag bridged into a LiveView render, and the test client's `engine="django"` (#3880). The engine is not replaced there: those sites enter `python/djust/_internal/render/include_guard.py::include_guard_scope`, and a patched `IncludeNode.render` applies the same `refused_marker` check to the operand, which it resolves once and runs through the one bound `render` it checked. Outside the scope the patch is inert, so a render that no djust view or component is making keeps Django's behaviour. A new site that renders through Django's engine must enter the scope or be listed with a reason (`test_every_django_engine_render_is_inside_the_scope_or_says_why_not`). The guard reads the markers off the bound `render` it will call, so a `functools.partial`, a lambda that wraps a flagged function, or a marker set on the class instead of on `render` is not refused, exactly as on the five #3879 entries. A patch of `IncludeNode.render` made by someone else (with or without `functools.wraps`, including a wrapper that names the guard) is held to the guard from the next scope entry on: the entry puts the guard on top of it, and the guard delegates to that patch, outside a scope untouched and inside one with the operand already checked (#3931). One gap remains: a patch swapped in while a scope is already active renders unguarded until the next scope entry.
 
 **Why it matters**: without the `alters_data` refusal, a template typo like
 `{{ user.delete }}` or `{{ qs.update }}` would execute a destructive ORM
@@ -714,7 +714,7 @@ coverage lives in `python/tests/test_context_item_safety_2287.py`.
 ## 7. Saved view state is storage, never exposure
 
 A view's state is saved in the server-side session between requests, as in
-1.x (`python/djust/_automatic_state.py`, #4107). What keeps that safe:
+1.x (`python/djust/_internal/state/automatic_state.py`, #4107). What keeps that safe:
 
 - **One name rule for both directions.** `_Names.eligible` (public) and
   `_Names.private` decide what is saved AND what a stored envelope may put
@@ -755,7 +755,7 @@ A view's state is saved in the server-side session between requests, as in
 
 ```python
 # Saving and restoring go through these functions; nothing else touches the store.
-from djust._exposure_sessions import load_saved_view, load_server_state, save_server_state
+from djust._internal.exposure.sessions import load_saved_view, load_server_state, save_server_state
 ```
 
 ---

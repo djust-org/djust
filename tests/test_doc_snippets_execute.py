@@ -534,7 +534,11 @@ def _check_2_0_declarations(classes: list[type]) -> None:
       define). Handlers the class inherits from djust are checked too, and
       djust's own pass.
     """
-    from djust._parameter_metadata import component_stop, declared_handlers, view_stop
+    from djust._internal.transport.parameter_metadata import (
+        component_stop,
+        declared_handlers,
+        view_stop,
+    )
     from djust.checks.parameters import _handler_messages
     from djust.live_view import LiveView
 
@@ -571,7 +575,7 @@ def _binding_arguments(
 ) -> list[dict[str, str]]:
     """What the browser sends for each element of ``template`` bound to ``handler``.
 
-    The strict collection (``_strictBinding`` in ``09-event-binding.js``): its
+    The strict collection (``_strictBinding`` in ``09-event-binding.ts``): its
     ``dj-value-*`` arguments (``dj-value-item-id`` arrives as ``item_id``),
     always; and the values the browser generates, only those the handler
     declares (``declared``, None for a ``**`` catch-all): ``value`` and
@@ -1467,7 +1471,7 @@ def test_an_unfired_handler_is_still_held_to_a_strict_signature(settings):
 
 # ``data-*`` attributes on an event element that are not event arguments: the
 # client's routing and behaviour markers (``extractTypedParams`` in
-# ``static/djust/src/08-event-parsing.js`` skips the routing ones; the rest are
+# ``static/djust/src/08-event-parsing.ts`` skips the routing ones; the rest are
 # read by the draft manager and the rate limiter, not sent).
 _DATA_MARKERS = re.compile(
     r"data-(?:component-id|debounce|throttle|loading|dj-close|draft(?:-[a-z-]+)?"

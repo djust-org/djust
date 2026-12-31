@@ -9,7 +9,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Callable
 from dataclasses import dataclass
 
-from .._exposure_diagnostics import log_failure
+from djust._internal.exposure.diagnostics import log_failure
 from ..security import sanitize_for_log
 from .storage import OfflineAction
 

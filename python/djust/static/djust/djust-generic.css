@@ -4,19 +4,43 @@
 .dj-generic { max-width: 64rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
 .dj-generic-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .dj-generic-button { padding: .4rem .9rem; border: 1px solid currentcolor; border-radius: .4rem; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+.dj-generic-button:disabled { opacity: .45; cursor: not-allowed; }
+.dj-generic-link-btn { padding: .2rem .45rem; border: none; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.dj-generic :is(button, a, input, select, textarea):focus-visible { outline: 2px solid currentcolor; outline-offset: 2px; }
 .dj-generic-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin: 1rem 0; }
 .dj-generic-filters label { display: grid; gap: .25rem; font-size: .875rem; }
 .dj-generic-filters :is(input, select, button) { padding: .35rem .5rem; font: inherit; }
+.dj-generic-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .75rem 0; padding: .5rem .75rem; border: 1px solid #8884; border-radius: .4rem; }
+.dj-generic-bulk-count { font-size: .875rem; font-weight: 600; margin-inline-end: .4rem; }
+.dj-generic-table-wrap { overflow-x: auto; max-inline-size: 100%; }
 .dj-generic-table { width: 100%; border-collapse: collapse; }
 .dj-generic-table :is(th, td) { padding: .5rem; border-bottom: 1px solid #8884; text-align: start; }
 .dj-generic-table [aria-sort="ascending"] a::after { content: " ↑"; }
 .dj-generic-table [aria-sort="descending"] a::after { content: " ↓"; }
+.dj-generic-select-col { width: 2.25rem; }
+.dj-generic-actions-col { white-space: nowrap; }
+.dj-generic-row-selected { background: color-mix(in srgb, currentcolor 7%, transparent); }
+.dj-generic-inline-cell { display: grid; gap: .25rem; }
+.dj-generic-inline-cell :is(input:not([type="checkbox"]), select, textarea) { padding: .25rem .4rem; font: inherit; max-width: 14rem; }
 .dj-generic-pages { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
 .dj-generic-fields div { display: grid; grid-template-columns: minmax(8rem, 1fr) 3fr; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid #8884; }
 .dj-generic-fields dt { font-weight: 600; }
 .dj-generic-fields dd { margin: 0; }
 .dj-generic-form { display: grid; gap: 1rem; max-width: 36rem; justify-items: start; }
+.dj-generic-field { display: grid; gap: .25rem; width: 100%; }
 .dj-generic-form label { display: block; }
-.dj-generic-form :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { padding: .35rem .5rem; font: inherit; }
-.dj-generic-error { color: #c62828; }
-.dj-generic-success { color: #2e7d32; }
+.dj-generic-checkbox-label { display: inline-flex; align-items: center; gap: .5rem; }
+.dj-generic-form :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { padding: .35rem .5rem; font: inherit; width: 100%; box-sizing: border-box; }
+.dj-generic-help { font-size: .8125rem; opacity: .75; }
+.dj-generic-error { color: #c62828; margin: .25rem 0; }
+.dj-generic-success { color: #2e7d32; margin: .25rem 0; }
+
+/* Native <dialog> modal and drawer (#4522) */
+.dj-generic-dialog { border: 1px solid #8886; border-radius: .5rem; padding: 1.25rem; max-width: min(32rem, 92vw); width: 100%; background: canvas; color: canvastext; }
+.dj-generic-dialog:modal { overscroll-behavior: contain; }
+.dj-generic-dialog::backdrop { background: rgb(0 0 0 / 45%); overflow: hidden; overscroll-behavior: contain; }
+.dj-generic-dialog--drawer[open] { margin-block: 0; margin-inline: auto 0; height: 100dvh; max-height: 100dvh; max-width: min(28rem, 92vw); border-radius: .5rem 0 0 .5rem; display: flex; flex-direction: column; overflow-y: auto; }
+.dj-generic-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-block-end: 1rem; }
+.dj-generic-dialog-head h1 { margin: 0; font-size: 1.25rem; }
+.dj-generic-close { min-inline-size: 2rem; min-block-size: 2rem; border: 1px solid #8885; border-radius: .35rem; background: none; color: inherit; font-size: 1.15rem; line-height: 1; cursor: pointer; }
+.dj-generic-dialog-actions { display: flex; align-items: center; gap: .75rem; margin-block-start: .5rem; }

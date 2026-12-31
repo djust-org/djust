@@ -58,9 +58,11 @@ from djust.serialization import (
     normalize_django_value,
 )
 
-SER_PY = Path(ser.__file__)
-JIT_PY = SER_PY.parent / "mixins" / "jit.py"
-RENDERING_PY = SER_PY.parent / "template" / "rendering.py"
+PKG = Path(ser.__file__).parent
+SER_PY = PKG / "_internal" / "state" / "json_encoder.py"
+NORMALIZER_PY = SER_PY.parent / "normalizer.py"
+JIT_PY = PKG / "mixins" / "jit.py"
+RENDERING_PY = PKG / "template" / "rendering.py"
 
 #: The order the wire carries, which is the order `_serialize_model_safely`
 #: has always used. Pinned as a LIST, not a set: a dict's key order survives
@@ -380,12 +382,12 @@ class TestOneProducerNotSix:
     that exactly one place BUILDS the map.
     """
 
-    FILES = ("serialization.py", "jit.py", "rendering.py")
+    FILES = ("json_encoder.py", "normalizer.py", "jit.py", "rendering.py")
 
     def _stamp_sites(self) -> list[str]:
         """Every ``"__str__": str(...)`` dict-literal stamp, as file:line."""
         out = []
-        for path in (SER_PY, JIT_PY, RENDERING_PY):
+        for path in (SER_PY, NORMALIZER_PY, JIT_PY, RENDERING_PY):
             for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if re.search(r'"__str__":\s*str\(', line):
                     out.append(f"{path.name}:{i}")
@@ -399,7 +401,7 @@ class TestOneProducerNotSix:
             f"producer must call it. This is the #1646 cure #2322 chose over "
             f"stamping the key at six sites that can drift again."
         )
-        assert sites[0].startswith("serialization.py:"), sites
+        assert sites[0].startswith("json_encoder.py:"), sites
 
     def test_that_one_site_is_inside_model_identity(self) -> None:
         src = SER_PY.read_text(encoding="utf-8")
@@ -413,16 +415,17 @@ class TestOneProducerNotSix:
     def test_every_other_producer_calls_the_helper(self) -> None:
         callers = {
             path.name: len(re.findall(r"\bmodel_identity\(", path.read_text(encoding="utf-8")))
-            for path in (SER_PY, JIT_PY, RENDERING_PY)
+            for path in (SER_PY, NORMALIZER_PY, JIT_PY, RENDERING_PY)
         }
-        # serialization.py: the def, the main path, the FK shorthand, the
-        # max-depth shorthand. jit.py: the identity-only subset, and the
+        # json_encoder.py: the def, the main path, the FK shorthand.
+        # normalizer.py: the max-depth shorthand. jit.py: the identity-only subset, and the
         # identity rows of a QuerySet read only through its methods (#4272),
         # and the same for a nested QuerySet's rows (#4326).
         # rendering.py: the serialization-raised fallback (the JIT-unavailable
         # one went with the optional extension in 2.0).
         assert callers == {
-            "serialization.py": 4,
+            "json_encoder.py": 3,
+            "normalizer.py": 1,
             "jit.py": 3,
             "rendering.py": 1,
         }, (

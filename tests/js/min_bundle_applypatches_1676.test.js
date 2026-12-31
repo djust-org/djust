@@ -1,42 +1,65 @@
 /**
- * #1676 — guard the minified bundle against terser-mangle × IIFE cross-module
- * reference breakage (`Uncaught ReferenceError: ie is not defined` in
- * client.min.js, production-only).
+ * #1676: `ReferenceError: ie is not defined` in client.min.js only.
  *
- * ROOT CAUSE: after the #1635 single-IIFE wrap, terser `--mangle` could rename a
- * cross-module function declaration (`applyPatches` → `ie`) and relocate it so a
- * caller's `await ie(...)` no longer resolved → ReferenceError, crashing the
- * minified client (the unminified bundle resolves via the shared outer-IIFE
- * scope, so the unit suite never caught it). FIX: `--keep-fnames` in
- * `scripts/build-client.sh` — function names are preserved through mangling, so
- * no cross-module reference can be renamed out of scope. Terser-version
- * independent and covers the whole class (every cross-module function), unlike
- * namespacing individual call sites.
+ * Modules 00 to 20 used to sit in the double-load guard's `else { }` block, so
+ * the functions they declare were scoped to that block. Later modules reached
+ * them only through sloppy-mode hoisting, which shortened names do not get.
+ * The build then kept every function name. Now the guard is an early `return`
+ * and all modules share one function scope, so names can be shortened (#4526).
  *
- * REPRODUCTION NOTE: the crash is browser-runtime / terser-version specific and
- * does NOT reproduce under jsdom/Node V8 (the IIFE-hoisted mangled declaration
- * resolves at the call site there) — a behavioral jsdom test is tautological
- * (it passes on the broken bundle too; verified via gate-off). The reporter has
- * a bit-exact prod console repro. So this is a STRUCTURAL guard on the fix,
- * non-tautological: revert `--keep-fnames`, rebuild → `applyPatches` mangles to
- * `ie` and both assertions fail (verified).
+ * Here: that scope stays flat, and a second copy of the client does nothing.
+ * The lint of every .min.js for undeclared names, which finds the error
+ * itself, is in client-chunks-4007.test.js.
  */
 
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
+import { parse } from 'acorn';
+import { JSDOM } from 'jsdom';
 
-const MIN = fs.readFileSync('./python/djust/static/djust/client.min.js', 'utf-8');
+const read = (name) => fs.readFileSync(`./python/djust/static/djust/${name}`, 'utf-8');
 
-describe('minified bundle: cross-module function names preserved (#1676)', () => {
-    it('preserves the applyPatches function name (--keep-fnames active)', () => {
-        // Gate-off: drop `--keep-fnames` from build-client.sh + rebuild →
-        // `applyPatches` mangles to a 2-char name (`ie`) → this fails.
-        expect(MIN).toMatch(/function applyPatches\(/);
+function functionsInBlocks(code) {
+    // Not simply the first statement: a coverage run puts its counters before it.
+    const wrapper = parse(code, { ecmaVersion: 2022 }).body
+        .find((n) => n.expression?.callee?.type === 'FunctionExpression');
+    const names = [];
+    const visit = (node, inBlock) => {
+        if (!node || typeof node.type !== 'string') return;
+        if (node.type === 'FunctionDeclaration') {
+            if (inBlock) names.push(node.id.name);
+            return;
+        }
+        if (/Function|Class/.test(node.type)) return;
+        for (const child of Object.values(node).flat()) visit(child, inBlock || node.type === 'BlockStatement');
+    };
+    for (const statement of wrapper.expression.callee.body.body) visit(statement, false);
+    return names;
+}
+
+describe('all client modules share one function scope (#1676, #4526)', () => {
+    it.each(['client.js', 'client-core.js'])('%s declares no shared function inside a block', (name) => {
+        expect(functionsInBlocks(read(name))).toEqual([]);
     });
 
-    it('exports applyPatches by its preserved name, not a mangled identifier', () => {
-        // The export `globalThis.djust.applyPatches = applyPatches` must
-        // reference the real name (so it resolves), not `=ie`.
-        expect(MIN).toMatch(/\.applyPatches=applyPatches/);
+    it('the check sees a function inside a guard block', () => {
+        expect(functionsInBlocks('(function () { if (a) {} else { function f() {} } })();')).toEqual(['f']);
+    });
+});
+
+describe('a second copy of the client on the page', () => {
+    it.each(['client.js', 'client.min.js', 'client-core.min.js'])('%s adds no listener and replaces nothing', (name) => {
+        const { window } = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'dangerously', url: 'http://localhost/' });
+        window.console.log = () => {};
+        window.eval(read(name));
+        const before = { ...window.djust };
+        let added = 0;
+        const add = window.EventTarget.prototype.addEventListener;
+        window.EventTarget.prototype.addEventListener = function (...args) { added += 1; return add.apply(this, args); };
+        window.eval(read(name));
+        expect(added).toBe(0);
+        const changed = Object.keys(window.djust).filter((key) => window.djust[key] !== before[key]);
+        expect(changed).toEqual([]);
+        window.close();
     });
 });

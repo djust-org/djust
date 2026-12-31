@@ -1,5 +1,5 @@
 /**
- * Tests for v0.9.0 PR-B `50-lazy-fill.js` — `window.djust.lazyFill(slotId)`
+ * Tests for v0.9.0 PR-B `50-lazy-fill.ts` — `window.djust.lazyFill(slotId)`
  * client-side reception of `<template id="djl-fill-X">` chunks.
  *
  * Verifies:
@@ -177,7 +177,7 @@ describe('lazy-fill: error / timeout envelopes', () => {
 
 describe('lazy-fill: auto-scan on DOMContentLoaded', () => {
     it('processes templates that landed before the bundle loaded', () => {
-        // 50-lazy-fill.js installs either a DOMContentLoaded listener
+        // 50-lazy-fill.ts installs either a DOMContentLoaded listener
         // (document.readyState === 'loading') OR auto-fills inline
         // (already complete). JSDOM with `runScripts: outside-only`
         // lands in 'loading' state when the bundle is eval'd, so

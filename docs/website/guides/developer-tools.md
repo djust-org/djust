@@ -18,7 +18,13 @@ A single management command that verifies your entire djust environment -- Rust 
 ### Basic Usage
 
 ```bash
+djust doctor
+# or as a Django management command:
 python manage.py djust_doctor
+
+# Production readiness audit:
+djust doctor --prod
+python manage.py djust_doctor --prod --json
 ```
 
 Output:
@@ -57,6 +63,7 @@ djust doctor
 
 | Flag | Purpose |
 |------|---------|
+| `--prod` | Include production-readiness audit (`DJUST_CONFIG`, Redis, origins, proxy WS headers, CSP, session engine, Django Tasks) |
 | `--json` | Output results as JSON (useful for CI pipelines) |
 | `--quiet` | No output; exit code only (0=pass, 1=warn, 2=fail) |
 | `--check NAME` | Run a single check by name (e.g., `--check redis`) |
@@ -77,7 +84,21 @@ djust doctor
 | `template_dirs` | templates | Template directories exist |
 | `rust_render` | templates | Rust engine can render a test template |
 | `static_files` | static | `djust/client.js` is findable |
-| `asgi_server` | routing | daphne or uvicorn is installed |
+| `asgi_server` | routing | daphne or uvicorn is installed (optional when `use_websocket=False`) |
+
+### Production Readiness Audit (`--prod`)
+
+Run `djust doctor --prod` (or `python manage.py djust_doctor --prod`) before deploying. It adds seven checks under the `production` category (each can also be run individually via `--check <name>`):
+
+| Check Name | What It Verifies |
+|------------|-----------------|
+| `prod_djust_config` | `DEBUG=False`, strong `SECRET_KEY`, `DJUST_CONFIG` key validity, `STATE_BACKEND`, `LIVEVIEW_ALLOWED_MODULES` |
+| `prod_redis` | Redis reachability for `CHANNEL_LAYERS` / `STATE_BACKEND` and `channels_redis` `socket_timeout > 5` (skipped as `INFO` in HTTP-only WSGI mode) |
+| `prod_origins` | `ALLOWED_HOSTS`, `DJUST_ALLOWED_ORIGINS` / `CSRF_TRUSTED_ORIGINS` syntax & HTTPS scheme, `DJUST_ALLOW_MISSING_ORIGIN` |
+| `prod_proxy_headers` | `SECURE_PROXY_SSL_HEADER`, `USE_X_FORWARDED_HOST` safety, and ASGI `DjustOriginValidator` wrapping |
+| `prod_csp` | Content-Security-Policy presence (`SECURE_CSP` / `django-csp`) and absence of `'unsafe-eval'` |
+| `prod_session_engine` | Server-side `SESSION_ENGINE` compatibility for `persist="server"` and secure session cookie flags |
+| `prod_tasks_worker` | Django Tasks backend (`django_tasks_db.DatabaseBackend`) & `db_worker` readiness for `@live_task` |
 
 ### CI Integration
 

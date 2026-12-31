@@ -25,7 +25,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import override_settings
 
 from djust import LiveView, state
-from djust._background_render import UNCHANGED, snapshot_delivers_nothing
+from djust._internal.render.background_render import UNCHANGED, snapshot_delivers_nothing
 from djust.decorators import background, event_handler
 from djust.tests._frames import legacy_type
 from djust.websocket import LiveViewConsumer

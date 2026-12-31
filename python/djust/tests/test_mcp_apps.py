@@ -18,7 +18,7 @@ from django.contrib.sessions.models import Session  # noqa: E402
 from django.urls import clear_url_caches, path  # noqa: E402
 
 from djust import LiveView, state  # noqa: E402
-from djust._protocol import PROTOCOL_VERSION  # noqa: E402
+from djust._internal.transport.protocol import PROTOCOL_VERSION  # noqa: E402
 from djust.decorators import event_handler, permission_required  # noqa: E402
 from djust.mcp import _app_actions, _app_assets, _app_sessions, apps  # noqa: E402
 from djust.mcp._sdk import load_sdk  # noqa: E402

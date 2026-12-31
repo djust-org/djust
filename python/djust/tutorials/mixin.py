@@ -11,8 +11,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Awaitable, Dict, List, Optional
 
-from djust._exposure import ProviderContract
-from djust._exposure_providers import provide_context
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.providers import provide_context
 from djust.decorators import background, event_handler
 from djust.js import JS, JSChain
 
@@ -237,7 +237,7 @@ class TutorialMixin:
             logger.debug("Tutorial cancelled via asyncio.CancelledError")
             raise
         except Exception as exc:
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(
                 logger,
@@ -260,7 +260,7 @@ class TutorialMixin:
                 self.push_commands(JS.dispatch("tour:hide"))
                 await self.flush_push_events()
             except Exception as exc:
-                from .._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 log_failure_for(
                     logger, (self,), exc, "Tutorial hide push failed: %s", exc, level="debug"
@@ -477,7 +477,7 @@ class TutorialMixin:
                 )
             )
         except Exception as exc:
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(
                 logger, (self,), exc, "Tutorial cleanup push failed: %s", exc, level="debug"

@@ -3,14 +3,14 @@
 Every turn result is one ``{"type": "render", ..., "effects": [...]}`` frame:
 the DOM part is at most one of ``patches`` (``html`` alongside for the
 compression fallback), ``html``, or ``view_id`` + ``html`` (an embedded child),
-and the side effects ride in ``effects``. See ``djust._render_frame``.
+and the side effects ride in ``effects``. See ``djust._internal.render.render_frame``.
 """
 
 from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Optional, Union
 
-from djust._render_frame import dom_part
+from djust._internal.render.render_frame import dom_part
 
 Frame = Dict[str, Any]
 

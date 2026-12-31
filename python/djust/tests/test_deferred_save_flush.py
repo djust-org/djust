@@ -25,7 +25,10 @@ from asgiref.sync import sync_to_async
 from django.test import override_settings
 from django.urls import path as _path
 
-from djust import LiveView, _automatic_state, _per_turn, _save_policy, runtime, state
+from djust import LiveView, runtime, state
+from djust._internal.state import automatic_state as _automatic_state
+from djust._internal.state import per_turn as _per_turn
+from djust._internal.state import save_policy as _save_policy
 from djust.decorators import event_handler
 from djust.tests import _per_turn_harness as harness
 from djust.tests import _save_frequency as sf
@@ -390,7 +393,7 @@ async def test_a_flush_that_is_not_authorized_writes_nothing(runtimes, monkeypat
         try:
 
             async def refused(view):
-                from djust._exposure import ExposureError
+                from djust._internal.exposure.core import ExposureError
 
                 raise ExposureError("Explicit event session is no longer valid")
 
@@ -436,7 +439,7 @@ async def test_a_refusal_at_a_close_or_shutdown_is_final_at_once(
         try:
 
             async def refused(view):
-                from djust._exposure import ExposureError
+                from djust._internal.exposure.core import ExposureError
 
                 raise ExposureError("Explicit event session is no longer valid")
 
@@ -608,7 +611,7 @@ async def test_a_storage_error_while_authorizing_keeps_the_change(runtimes, monk
     failure like any other: retried, and written by the close once it is back."""
     from django.db import OperationalError
 
-    from djust import _exposure_auth
+    from djust._internal.exposure import auth as _exposure_auth
 
     real = _exposure_auth.fresh_socket_request
     down = {"on": False}

@@ -1,11 +1,12 @@
 /**
- * Tests for file upload support (src/15-uploads.js)
+ * Tests for file upload support (src/15-uploads.ts)
  */
 
 import { describe, it, expect, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { randomBytes } from 'node:crypto';
 import fs from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const clientCode = fs.readFileSync('./python/djust/static/djust/client.js', 'utf-8');
 
@@ -220,7 +221,7 @@ describe('uploads', () => {
 
     describe('default chunk size fits under the default frame limit (#1993)', () => {
         it('DEFAULT_CHUNK_SIZE payload + frame header stays under max_message_size (65536)', () => {
-            const src = fs.readFileSync('./python/djust/static/djust/src/15-uploads.js', 'utf-8');
+            const src = readClientSource('./python/djust/static/djust/src/15-uploads.ts');
             const chunkMatch = src.match(/const DEFAULT_CHUNK_SIZE = ([0-9]+)\s*\*\s*([0-9]+)/);
             const headerMatch = src.match(/const FRAME_HEADER_BYTES = ([0-9]+)/);
             expect(chunkMatch).toBeTruthy();

@@ -1,6 +1,6 @@
 /**
- * Tests for 45-child-view.js sticky-preservation surface + the new
- * scoped ``applyPatches(patches, rootEl)`` variant in 12-vdom-patch.js
+ * Tests for 45-child-view.ts sticky-preservation surface + the new
+ * scoped ``applyPatches(patches, rootEl)`` variant in 12-vdom-patch.ts
  * (Phase B of Sticky LiveViews, v0.6.0).
  *
  * Covers:
@@ -19,6 +19,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { createDom, nextFrame as sharedNextFrame } from './_helpers.js';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 function nextFrame(dom) {
     return sharedNextFrame(dom, 40);
@@ -33,7 +34,7 @@ function createDomWithSticky(initialBodyHtml) {
     return createDom(html);
 }
 
-describe('45-child-view.js — sticky preservation (Phase B)', () => {
+describe('45-child-view.ts — sticky preservation (Phase B)', () => {
     it('1. detaches subtree on stashStickySubtrees()', async () => {
         const dom = createDomWithSticky();
         await nextFrame(dom);
@@ -295,11 +296,11 @@ describe('45-child-view.js — sticky preservation (Phase B)', () => {
     // -------------------------------------------------------------------
     it('11. popstate redirect stashes sticky subtrees before sending mount', async () => {
         // Static-source assertion: the popstate handler in
-        // 18-navigation.js MUST call ``stashStickySubtrees()`` inside
+        // 18-navigation.ts MUST call ``stashStickySubtrees()`` inside
         // its redirect branch BEFORE sending ``live_redirect_mount``.
         //
         // Why source-inspection instead of a live DOM drive: the
-        // popstate listener is installed by 18-navigation.js and
+        // popstate listener is installed by 18-navigation.ts and
         // reads a module-local ``liveViewWS`` (client.js:1430, a
         // script-scoped ``let``) that jsdom cannot rebind from
         // outside the concatenated script's realm. We verified the
@@ -309,9 +310,8 @@ describe('45-child-view.js — sticky preservation (Phase B)', () => {
         // the redirect branch. That's a textual contract and we
         // assert it directly.
         const fs = require('fs');
-        const src = fs.readFileSync(
-            './python/djust/static/djust/src/18-navigation.js',
-            'utf-8'
+        const src = readClientSource(
+            './python/djust/static/djust/src/18-navigation.ts'
         );
         // Locate the popstate listener body.
         const popstateIdx = src.indexOf("window.addEventListener('popstate'");
@@ -358,15 +358,14 @@ describe('45-child-view.js — sticky preservation (Phase B)', () => {
         api.clearStash();
         expect(api._stash.size).toBe(0);
 
-        // Static-source assertion: the 03-websocket.js onclose
+        // Static-source assertion: the 03-websocket.ts onclose
         // handler MUST call clearStash() on the abnormal-close
         // branch (i.e. AFTER the _intentionalDisconnect early-return).
         // This anchors the Fix #5 contract in the source file so a
         // future refactor can't silently drop the cleanup.
         const fs = require('fs');
-        const wsSrc = fs.readFileSync(
-            './python/djust/static/djust/src/03-websocket.js',
-            'utf-8'
+        const wsSrc = readClientSource(
+            './python/djust/static/djust/src/03-websocket.ts'
         );
         const oncloseIdx = wsSrc.indexOf('onclose');
         expect(oncloseIdx).toBeGreaterThan(-1);
@@ -427,16 +426,15 @@ describe('45-child-view.js — sticky preservation (Phase B)', () => {
     // -------------------------------------------------------------------
     // Phase C Fix F1 — skipMountHtml branch reattaches sticky subtrees
     // -------------------------------------------------------------------
-    it('14. skipMountHtml branch in 03-websocket.js calls reattachStickyAfterMount', async () => {
+    it('14. skipMountHtml branch in 03-websocket.ts calls reattachStickyAfterMount', async () => {
         // Static-source assertion: the ``skipMountHtml`` branch of the
         // mount handler MUST invoke ``reattachStickyAfterMount()`` — the
         // sibling ``data.html`` branch already does, but skipMountHtml
         // was a foot-gun if any future path sets it on a redirect. This
         // anchors the invariant in source so it can't regress silently.
         const fs = require('fs');
-        const src = fs.readFileSync(
-            './python/djust/static/djust/src/03-websocket.js',
-            'utf-8'
+        const src = readClientSource(
+            './python/djust/static/djust/src/03-websocket.ts'
         );
         // Locate the ``if (this.skipMountHtml)`` block opening brace.
         const skipIdx = src.indexOf('if (this.skipMountHtml)');

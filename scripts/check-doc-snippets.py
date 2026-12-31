@@ -136,6 +136,21 @@ _LOGGER_METHODS = frozenset(
 # Matches the `Django>=X.Y` floor in pyproject.toml's dependency list.
 _DJANGO_FLOOR_RE = re.compile(r'"Django>=(\d+\.\d+)')
 
+# Matches the package version in pyproject.toml.
+_PYPROJECT_VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"', re.MULTILINE)
+
+# Matches an explicit 2.0.0 pre-release version claim in docs/website/releases/2.0.md.
+_RELEASE_20_PRERELEASE_RE = re.compile(r"\b(2\.0\.0(?:a|b|rc)\d+)\b")
+
+# Phrases that must not remain in docs/website/releases/2.0.md once 2.0.0 GA ships.
+_RELEASE_20_GA_STALE_PHRASES = (
+    "is the current release candidate",
+    "pip install --pre djust",
+)
+
+# Escape hatch for a historical pre-release reference in docs/website/releases/2.0.md.
+_RELEASE_VERSION_HISTORICAL_MARKER = "release-version: historical"
+
 # Matches a `django-X.Y+` shields.io badge slug.
 _DJANGO_BADGE_RE = re.compile(r"django-(\d+\.\d+)\+")
 
@@ -474,6 +489,52 @@ def check_django_floor(pyproject: Path, readme: Path, quickstart: Path) -> list[
     return errors
 
 
+def check_release_version(pyproject: Path, release_doc: Path) -> list[str]:
+    """Part (b.3): keep docs/website/releases/2.0.md's current-release version
+    synced with pyproject.toml on the 2.0.0 line (#4517).
+
+    Returns a list of error strings (empty when synced or when pyproject is
+    not on a 2.0.0 pre-release / 2.0.0 GA version).
+    """
+    if not release_doc.is_file():
+        return []
+
+    pp_match = _PYPROJECT_VERSION_RE.search(pyproject.read_text(encoding="utf-8"))
+    if not pp_match:
+        return []
+    version = pp_match.group(1)
+
+    is_20_prerelease = bool(re.fullmatch(r"2\.0\.0(?:a|b|rc)\d+", version))
+    is_20_ga = version == "2.0.0"
+    if not (is_20_prerelease or is_20_ga):
+        return []
+
+    errors: list[str] = []
+    for lineno, line in enumerate(release_doc.read_text(encoding="utf-8").splitlines(), start=1):
+        if _RELEASE_VERSION_HISTORICAL_MARKER in line:
+            continue
+        for match in _RELEASE_20_PRERELEASE_RE.finditer(line):
+            stated = match.group(1)
+            if is_20_prerelease and stated != version:
+                errors.append(
+                    f"{release_doc.name}:{lineno} — release page claims `{stated}` "
+                    f"but pyproject.toml version is `{version}`"
+                )
+            elif is_20_ga:
+                errors.append(
+                    f"{release_doc.name}:{lineno} — release page still mentions pre-release "
+                    f"`{stated}` while pyproject.toml version is `{version}`"
+                )
+        if is_20_ga:
+            for phrase in _RELEASE_20_GA_STALE_PHRASES:
+                if phrase in line:
+                    errors.append(
+                        f"{release_doc.name}:{lineno} — release page still says `{phrase}` "
+                        f"while pyproject.toml version is `{version}`"
+                    )
+    return errors
+
+
 def _load_size_manifest(bundle: Path) -> dict | None:
     """The generated size manifest, or None if this tree has no build.
 
@@ -706,6 +767,7 @@ def run(
     pyproject: Path,
     bundle: Path,
     guides: list[Path] | None = None,
+    release_doc: Path | None = None,
 ) -> tuple[int, str]:
     """Core logic exposed for testing.
 
@@ -718,14 +780,21 @@ def run(
     all_errors: list[str] = []
     all_warnings: list[str] = []
 
+    resolved_release_doc = (
+        release_doc
+        if release_doc is not None
+        else (pyproject.parent / "docs" / "website" / "releases" / "2.0.md")
+    )
+
     # Part (a): README + QUICKSTART + every guide.
     all_errors.extend(check_snippets(readme, quickstart, *(guides or [])))
     # Part (c): README + QUICKSTART only (style lint — see check_security_style).
     style_errors, style_warnings = check_security_style(readme, quickstart)
     all_errors.extend(style_errors)
     all_warnings.extend(style_warnings)
-    # Part (b): README + QUICKSTART only (claim assertions).
+    # Part (b): README + QUICKSTART + 2.0 release-page version pin.
     all_errors.extend(check_django_floor(pyproject, readme, quickstart))
+    all_errors.extend(check_release_version(pyproject, resolved_release_doc))
     size_errors, size_warnings = check_js_size(bundle, readme)
     all_errors.extend(size_errors)
     all_warnings.extend(size_warnings)
@@ -786,6 +855,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Skip the docs/website/guides/*.md part-(a) scan (#1707)",
     )
     p.add_argument(
+        "--release-doc",
+        default=None,
+        help=(
+            "Path to docs/website/releases/2.0.md for release-version pin "
+            "(default: <pyproject dir>/docs/website/releases/2.0.md)"
+        ),
+    )
+    p.add_argument(
         "--verbose",
         action="store_true",
         help="Currently a no-op; reserved for parity with other linters",
@@ -831,7 +908,15 @@ def main(argv=None):
             sys.exit(2)
         guides = collect_guides(guides_dir)
 
-    exit_code, msg = run(readme, quickstart, pyproject, bundle, guides)
+    if args.release_doc is not None:
+        release_doc: Path | None = Path(args.release_doc)
+        if not release_doc.is_file():
+            print(f"ERROR: release doc file not found: {release_doc}")
+            sys.exit(2)
+    else:
+        release_doc = None
+
+    exit_code, msg = run(readme, quickstart, pyproject, bundle, guides, release_doc=release_doc)
     print(msg)
     sys.exit(exit_code)
 

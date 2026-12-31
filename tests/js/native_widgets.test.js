@@ -1,8 +1,9 @@
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
-const source = readFileSync('python/djust/static/djust/src/55-widgets.js', 'utf8');
+const source = readClientSource('python/djust/static/djust/src/55-widgets.ts');
 let dom;
 afterEach(() => dom?.window.close());
 

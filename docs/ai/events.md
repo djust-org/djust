@@ -8,6 +8,8 @@ Strict is the default parameter policy (ADR-036, #4189):
 - The browser sends a generated value (`value`/`field` for input/change, form fields and the pressed submit button's `name=value` for submit, `key`/`code` for keyboard) only when the handler declares that parameter name or a `**` catch-all.
 - A `dj-value-*` name colliding with a generated name is rejected. `_target` is never sent: use `field` or `dj-value-*`.
 - Invalid input is rejected before the handler runs, so don't add defaults just to survive malformed events.
+- Handlers can annotate a single structured payload parameter with a `@dataclass`, `TypedDict`, or concrete Django `Form` (explicit `fields`, never `fields="__all__"`): `<form dj-submit="handler">` automatically packs matching inputs into that payload, and refusals return structured per-field errors in `validation_details["field_errors"]` across WebSocket, SSE, and HTTP fallback.
+- `dj-submit` also accepts `JS` command chains (for example `JS.optimistic_append("#list", from_input="#title", clear_input=True).push("create_task")`), capturing form values before optimistic DOM mutations and rolling back automatically on error, rate limit, timeout, or disconnect (`djust:optimistic-rollback`).
 
 <!-- djust-example: ai-item-view scenario=strict-policy -->
 ```python

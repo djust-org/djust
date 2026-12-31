@@ -11,7 +11,7 @@ import logging
 import pytest
 from django.test import RequestFactory, override_settings
 
-from djust._client_ip import resolve_client_ip
+from djust._internal.transport.client_ip import resolve_client_ip
 from djust.rate_limit import IPConnectionTracker
 
 
@@ -49,7 +49,7 @@ def test_chain_shorter_than_count_falls_back_to_peer():
 def test_malformed_setting_treated_as_zero_and_warns(caplog):
     import logging
 
-    with caplog.at_level(logging.WARNING, logger="djust._client_ip"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.transport.client_ip"):
         assert resolve_client_ip("6.6.6.6, peer", "peer") == "peer"
     assert any("DJUST_TRUSTED_PROXY_COUNT" in r.message for r in caplog.records), (
         "a malformed proxy-count setting must be logged, not silently ignored"
@@ -61,7 +61,7 @@ def test_float_setting_coerces_with_warning(caplog):
     """A float count is coerced (fail-safe) but warns — it's a config footgun."""
     import logging
 
-    with caplog.at_level(logging.WARNING, logger="djust._client_ip"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.transport.client_ip"):
         # 1.0 -> 1 trusted hop => rightmost entry
         assert resolve_client_ip("6.6.6.6, 203.0.113.10", "lb") == "203.0.113.10"
     assert any("DJUST_TRUSTED_PROXY_COUNT" in r.message for r in caplog.records)
@@ -72,7 +72,7 @@ def test_bool_setting_does_not_grant_a_hop_silently(caplog):
     """`True` must not be silently treated as 1 trusted hop without a warning."""
     import logging
 
-    with caplog.at_level(logging.WARNING, logger="djust._client_ip"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.transport.client_ip"):
         resolve_client_ip("6.6.6.6, 203.0.113.10", "lb")
     assert any("DJUST_TRUSTED_PROXY_COUNT" in r.message for r in caplog.records)
 
@@ -98,7 +98,7 @@ def test_bool_setting_does_not_grant_a_hop_silently(caplog):
 )
 def test_non_integer_proxy_count_preserves_exact_floor_and_warning(value, expected, caplog):
     with override_settings(DJUST_TRUSTED_PROXY_COUNT=value):
-        with caplog.at_level(logging.WARNING, logger="djust._client_ip"):
+        with caplog.at_level(logging.WARNING, logger="djust._internal.transport.client_ip"):
             assert resolve_client_ip("first, second", "peer") == (
                 ("first", "second")[2 - expected] if expected in (1, 2) else "peer"
             )

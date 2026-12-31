@@ -24,7 +24,7 @@ from django.conf import settings
 from django.test import override_settings
 
 from djust import LiveView
-from djust._accumulating_containers import (
+from djust._internal.state.accumulating_containers import (
     accumulating_container_ids,
     view_accumulating_container_ids,
 )
@@ -188,7 +188,7 @@ class TestIncludedTemplatesAreScanned:
         assert found == ("list",)
 
     def test_more_included_files_than_the_limit_stay_conservative(self, tmp_path):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         files = {f"p{i}.html": "plain" for i in range(mod.MAX_INCLUDED_TEMPLATES + 6)}
 
@@ -204,7 +204,7 @@ class TestIncludedTemplatesAreScanned:
     def test_a_cycle_is_cut_at_the_second_visit_not_at_the_depth_limit(self, tmp_path, monkeypatch):
         """Either would end the scan with the same answer; only the cycle guard does it
         without reading the files over and over."""
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         reads = []
         real = mod._resolve_include
@@ -275,7 +275,7 @@ class TestAliasesOfATemporaryKey:
         assert accumulating_container_ids(page, ("rows",)) == ()
 
     def test_an_alias_chain_is_followed_up_to_the_limit_and_no_further(self):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         def chain(links):
             opens = "{% with a0=rows %}" + "".join(
@@ -495,7 +495,7 @@ class TestTheScanIsBounded:
     ):
         import logging
 
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         # "Not scanned" is asserted as what it means (#3711): the scanner is never
         # built for the oversized source, which a wall-clock bound only approximated.
@@ -519,7 +519,7 @@ class TestTheScanIsBounded:
     def test_a_scan_that_outlasts_its_budget_accumulates_nothing(self, monkeypatch, caplog):
         import logging
 
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         monkeypatch.setattr(mod, "SCAN_BUDGET_SECONDS", 0.0)
         with caplog.at_level(logging.WARNING, logger=mod.logger.name):
@@ -529,7 +529,7 @@ class TestTheScanIsBounded:
     def test_markup_nested_absurdly_deep_accumulates_nothing(self, caplog):
         import logging
 
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         page = container("{{ rows }}" + "<b>" * (mod.MAX_ELEMENT_DEPTH + 1))
         with caplog.at_level(logging.WARNING, logger=mod.logger.name):
@@ -637,7 +637,7 @@ class TestTheScanNeverRaises:
     def test_a_failure_inside_the_scan_accumulates_nothing_and_says_so(self, monkeypatch, caplog):
         import logging
 
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         def boom(self):
             raise RuntimeError("scan blew up")
@@ -955,7 +955,7 @@ class TestTheDocumentedNumbers:
     """BEST_PRACTICES.md states these limits; the guide and the module must agree."""
 
     def test_limits(self):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         assert mod.MAX_INCLUDE_DEPTH == 8
         assert mod.MAX_INCLUDED_TEMPLATES == 64
@@ -1038,7 +1038,7 @@ def _fresh_view(template=None):
 
 @pytest.fixture
 def counted_scans(monkeypatch):
-    from djust import _accumulating_containers as mod
+    from djust._internal.state import accumulating_containers as mod
 
     calls = []
     real = mod._scan_outcome
@@ -1055,7 +1055,7 @@ class TestATransientFailureIsNotKept:
     def test_a_timeout_is_retried_on_the_next_render(self, monkeypatch, caplog):
         import logging
 
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         view = _fresh_view()
         with (
@@ -1071,7 +1071,7 @@ class TestATransientFailureIsNotKept:
         assert len(warnings) == 1, "one warning per class and cause, not one per render"
 
     def test_a_scan_exception_is_retried_on_the_next_render(self, monkeypatch):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         view = _fresh_view()
         real = mod._Scan.containers
@@ -1111,7 +1111,7 @@ class TestATransientFailureIsNotKept:
         assert len([r for r in caplog.records if "Flaky" in r.getMessage()]) == 1
 
     def test_an_included_file_that_could_not_be_read_is_retried(self, tmp_path, monkeypatch):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         real = mod._resolve_include
         state = {"fail": True}
@@ -1142,7 +1142,7 @@ class TestADeterministicOutcomeIsKept:
         assert len(counted_scans) == 1
 
     def test_an_oversize_template_is_scanned_once(self, counted_scans):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         view = _fresh_view(container("{{ rows }}") + " " * (mod.MAX_SOURCE_CHARS + 1))
         for _ in range(3):
@@ -1150,7 +1150,7 @@ class TestADeterministicOutcomeIsKept:
         assert len(counted_scans) == 1
 
     def test_a_template_nested_too_deep_is_scanned_once(self, counted_scans):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         view = _fresh_view(container("{{ rows }}" + "<b>" * (mod.MAX_ELEMENT_DEPTH + 1)))
         for _ in range(3):
@@ -1158,7 +1158,7 @@ class TestADeterministicOutcomeIsKept:
         assert len(counted_scans) == 1
 
     def test_too_many_includes_is_scanned_once(self, tmp_path, counted_scans):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         count = mod.MAX_INCLUDED_TEMPLATES + 1
         files = {f"p{i}.html": "plain" for i in range(count)}
@@ -1172,7 +1172,7 @@ class TestADeterministicOutcomeIsKept:
     def test_the_watcher_clears_the_warning_memory_too(self, monkeypatch, caplog):
         import logging
 
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
         from djust.hot_view_replacement import note_template_change
 
         view = _fresh_view()
@@ -1195,7 +1195,7 @@ class TestARepeatedTimeoutStopsRetrying:
     ):
         import logging
 
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         view = _fresh_view()
         with (
@@ -1215,7 +1215,7 @@ class TestARepeatedTimeoutStopsRetrying:
         assert view_accumulating_container_ids(view) == ()
 
     def test_a_recovery_before_the_limit_resets_the_count(self, monkeypatch, counted_scans):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         views = [_fresh_view()]
         view = views[0]
@@ -1236,7 +1236,7 @@ class TestARepeatedTimeoutStopsRetrying:
         assert view_accumulating_container_ids(view) == ("list",)
 
     def test_a_template_change_clears_the_count(self, monkeypatch, counted_scans):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
         from djust.hot_view_replacement import note_template_change
 
         view = _fresh_view()
@@ -1259,7 +1259,7 @@ class TestARepeatedTimeoutStopsRetrying:
         assert view_accumulating_container_ids(view) == ("list",)
 
     def test_the_count_is_per_class(self, monkeypatch):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         slow, other = _fresh_view(), _fresh_view()
         with monkeypatch.context() as patch:
@@ -1269,7 +1269,7 @@ class TestARepeatedTimeoutStopsRetrying:
         assert view_accumulating_container_ids(other) == ("list",)
 
     def test_an_exception_is_not_counted_and_keeps_retrying(self, monkeypatch, counted_scans):
-        from djust import _accumulating_containers as mod
+        from djust._internal.state import accumulating_containers as mod
 
         view = _fresh_view()
 

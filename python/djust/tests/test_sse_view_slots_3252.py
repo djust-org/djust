@@ -564,7 +564,7 @@ async def test_a_view_beside_the_page_view_mounts_while_the_limit_has_room():
 
 
 async def test_a_page_whose_path_looks_like_a_slot_does_not_share_the_slots_binding():
-    from djust._exposure_sessions import request_binding
+    from djust._internal.exposure.sessions import request_binding
 
     key = await sync_to_async(_fresh_key)()
     base = await sync_to_async(_request)("GET", "/a", {}, key)

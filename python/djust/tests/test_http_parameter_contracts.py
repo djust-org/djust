@@ -13,7 +13,7 @@ import pytest
 from djust import LiveView
 from djust.decorators import event_handler
 from djust import state
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 
 BLOCK = re.compile(
     r'<script type="application/json" data-djust-parameter-contracts>(.*?)</script>', re.S
@@ -93,7 +93,7 @@ def test_initial_page_carries_root_contracts_outside_the_live_root():
 def test_discovery_failure_marks_the_page_scope_invalid_without_breaking_it(monkeypatch):
     # An invalid declaration already fails the page render itself (handler
     # metadata compiles the contract); this covers a failing discovery step.
-    from djust import _parameter_metadata
+    from djust._internal.transport import parameter_metadata as _parameter_metadata
 
     def fail(view):
         raise _parameter_metadata.ContractError("owner limit")

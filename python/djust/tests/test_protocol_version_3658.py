@@ -31,7 +31,7 @@ from django.test import RequestFactory, override_settings
 
 import djust
 from djust import LiveView, event_handler, state
-from djust._protocol import (
+from djust._internal.transport.protocol import (
     PROTOCOL_CLOSE_CODE,
     PROTOCOL_HEADER,
     PROTOCOL_VERSION,
@@ -51,10 +51,10 @@ from .test_sse_session_binding_f24_f25 import ALLOWED_ORIGIN, _anon_user, _fake_
 
 MOD = __name__
 NAMESPACE_JS = (
-    Path(djust.__file__).resolve().parent / "static" / "djust" / "src" / "00-namespace.js"
+    Path(djust.__file__).resolve().parent / "static" / "djust" / "src" / "00-namespace.ts"
 )
 
-#: A mount frame as the 1.3 client sends it (03-websocket.js ``mount``): no ``protocol``.
+#: A mount frame as the 1.3 client sends it (03-websocket.ts ``mount``): no ``protocol``.
 LEGACY_MOUNT = {
     "type": "mount",
     "view": MOD + ".Counter",
@@ -106,7 +106,7 @@ class TestProtocolModule:
 
     async def test_only_legacy_ws_trips_handshake_cooldown_for_its_session(self, strict):
         from types import SimpleNamespace
-        from djust._protocol import legacy_ws_cooldown
+        from djust._internal.transport.protocol import legacy_ws_cooldown
 
         scope = {"session": SimpleNamespace(session_key="one")}
         for _ in range(3):
@@ -169,10 +169,10 @@ class TestProtocolModule:
         assert PROTOCOL_CLOSE_CODE == 4409
 
     def test_python_and_js_constants_agree(self):
-        """``window.djust.PROTOCOL`` in 00-namespace.js is ``PROTOCOL_VERSION``."""
+        """``window.djust.PROTOCOL`` in 00-namespace.ts is ``PROTOCOL_VERSION``."""
         source = NAMESPACE_JS.read_text(encoding="utf-8")
         found = re.findall(r"window\.djust\.PROTOCOL\s*=\s*(\d+)\s*;", source)
-        assert found, "00-namespace.js does not set window.djust.PROTOCOL"
+        assert found, "00-namespace.ts does not set window.djust.PROTOCOL"
         assert [int(n) for n in found] == [PROTOCOL_VERSION]
 
 
@@ -513,7 +513,7 @@ class TestHTTP:
 
 class TestBundleUrl:
     def test_versioned_url(self):
-        from djust._client_chunks import versioned_url as _versioned_url
+        from djust._internal.transport.client_chunks import versioned_url as _versioned_url
 
         v = djust.__version__
         assert _versioned_url("/static/djust/client-core.min.js") == (
@@ -523,7 +523,7 @@ class TestBundleUrl:
 
     @pytest.mark.django_db
     def test_script_and_chunk_urls_carry_the_version(self, settings, monkeypatch):
-        from djust._client_chunks import CLIENT_CHUNKS
+        from djust._internal.transport.client_chunks import CLIENT_CHUNKS
 
         monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
         settings.LIVEVIEW_ALLOWED_MODULES = ["djust", MOD]

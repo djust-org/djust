@@ -259,7 +259,7 @@ def _suggest(name: str, kind: str, type_name: Optional[str], declared: bool) -> 
 
 def inventory_view(view_class: type) -> dict[str, Any]:
     """Build the redacted inventory for one LiveView class. Never instantiates it."""
-    from djust._state import StateProperty
+    from djust._internal.state.state import StateProperty
 
     framework = _framework_names()
     scan = _MethodScan()

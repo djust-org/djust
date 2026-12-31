@@ -1,5 +1,5 @@
 /**
- * Tests for dj-paste — paste event handling (src/09-event-binding.js).
+ * Tests for dj-paste — paste event handling (src/09-event-binding.ts).
  *
  * `dj-paste` fires a server event when the user pastes into a bound
  * element. The client extracts `text/plain`, `text/html`, and any

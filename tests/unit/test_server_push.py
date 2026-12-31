@@ -34,7 +34,7 @@ class TestPushToView:
                 "payload": None,
                 "group": "djust_view_myapp_views_DashboardView",  # #3252
                 "sender_channel": None,  # #1677: None outside an event handler
-                "share_id": ANY,  # one push, one render (djust._shared_render)
+                "share_id": ANY,  # one push, one render (djust._internal.render.shared_render)
             },
         )
 
@@ -86,7 +86,7 @@ class TestPushToView:
                 "payload": None,
                 "group": "djust_view_app_views_V",  # #3252
                 "sender_channel": None,  # #1677
-                "share_id": ANY,  # one push, one render (djust._shared_render)
+                "share_id": ANY,  # one push, one render (djust._internal.render.shared_render)
             },
         )
 

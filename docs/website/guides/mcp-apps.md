@@ -19,6 +19,9 @@ a LiveView that way. The view, its handlers and its template stay as they are.
 This is separate from the [MCP server](mcp-server.md) that helps an AI
 assistant write djust code. Here you build an MCP server for your own users.
 
+New to MCP? Start with the tutorial,
+[Show a LiveView inside an AI chat](tutorial-ai-chat.md).
+
 ## Serve a view
 
 Install version 2 of the MCP package (`pip install 'mcp[cli]>=2'`) and write a
@@ -304,5 +307,5 @@ first leaves them, so that another process can continue the view;
 `manage.py clearsessions` removes the ones nobody came back to.
 
 Tested against the official host library (`@modelcontextprotocol/ext-apps`) in
-Chromium, under the specification's default policy. It has not been tried in a
-released chat client.
+Chromium, under the specification's default policy, and tried by hand in Claude
+Desktop with an orders app like the one in the tutorial.

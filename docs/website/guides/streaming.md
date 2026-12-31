@@ -193,7 +193,7 @@ await self.astream_delete("messages", "#msg-42")
 > handler's event-completion `render_with_diff()` will re-write the region the
 > stream ops just wrote — the client receives the content twice through two
 > paths in close succession (visible duplicate/flicker). Add `dj-update="ignore"`
-> to the target (checked client-side in `12-vdom-patch.js`) so the stream ops
+> to the target (checked client-side in `12-vdom-patch.ts`) so the stream ops
 > are authoritative for that region.
 
 ## Client-Side Events

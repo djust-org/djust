@@ -9,7 +9,7 @@ import json
 import pytest
 
 from djust import LiveView
-from djust._exposure import explicit_debug_projection
+from djust._internal.exposure.core import explicit_debug_projection
 from djust.decorators import state
 from djust.observability.registry import register_view, unregister_view
 from djust.observability.views import view_assigns

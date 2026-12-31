@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from djust import event_handler
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 from djust.tests._frames import legacy_type
 from djust.tests._live_session import amount_on_consumer
 from djust.tests.test_background_html_fallback import BackgroundView
@@ -118,7 +118,9 @@ async def test_contract_failure_withholds_frame_and_resets_unsent_baseline(sourc
         raise ValueError("SECRET_DISCOVERY_FAILURE")
 
     with monkeypatch.context() as patch:
-        patch.setattr("djust._parameter_metadata.parameter_contract_manifest", broken)
+        patch.setattr(
+            "djust._internal.transport.parameter_metadata.parameter_contract_manifest", broken
+        )
         await produce(consumer, source)
     consumer.send_json.assert_not_awaited()
     consumer.send_error.assert_awaited_once()
@@ -230,7 +232,7 @@ async def test_strict_background_snapshot_requires_its_mounted_runtime(failure, 
         runtime.view_instance = None
         consumer.close = AsyncMock()
     else:
-        monkeypatch.setitem(sys.modules, "djust._parameter_metadata", None)
+        monkeypatch.setitem(sys.modules, "djust._internal.transport.parameter_metadata", None)
     await produce(consumer, "tick")
     consumer.send_json.assert_not_awaited()
     if failure == "owner":
@@ -252,7 +254,9 @@ async def test_real_debug_error_is_redacted(source, monkeypatch, settings, caplo
     def broken(_view):
         raise ValueError("SECRET_CONTRACT_FAILURE")
 
-    monkeypatch.setattr("djust._parameter_metadata.parameter_contract_manifest", broken)
+    monkeypatch.setattr(
+        "djust._internal.transport.parameter_metadata.parameter_contract_manifest", broken
+    )
     await produce(consumer, source)
     frame = consumer.send_json.call_args.args[0]
     assert frame["type"] == "error"
@@ -274,7 +278,9 @@ async def test_failed_background_render_preserves_previous_recovery_pair(monkeyp
         raise ValueError("SECRET_CONTRACT_FAILURE")
 
     with monkeypatch.context() as patch:
-        patch.setattr("djust._parameter_metadata.parameter_contract_manifest", broken)
+        patch.setattr(
+            "djust._internal.transport.parameter_metadata.parameter_contract_manifest", broken
+        )
         await produce(consumer, "tick")
     consumer.send_json.assert_not_awaited()
     assert consumer._recovery_html == raw_html

@@ -200,7 +200,7 @@ async def test_each_answer_is_the_expected_kind(recorded):
 @pytest.mark.asyncio
 async def test_a_dropped_state_field_turns_the_differential_red(monkeypatch):
     """Gate-off: with the declared state not restored, the transports disagree."""
-    from djust import _exposure_sessions
+    from djust._internal.exposure import sessions as _exposure_sessions
 
     monkeypatch.setattr(_exposure_sessions, "load_server_state", lambda view, request: None)
     # The fallback reads its saved state through ``load_saved_view`` (#4107).

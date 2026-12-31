@@ -15,7 +15,7 @@ KNOWN = {
     "_attr_policy.py": {
         "djust.components.utils": 1,
     },
-    "_template_bindings.py": {
+    "_internal/render/template_bindings.py": {
         "djust.components.tag_events": 1,
     },
     "ai_discovery/catalog.py": {

@@ -15,7 +15,8 @@ import pytest
 from asgiref.sync import sync_to_async
 from django.contrib.sessions.backends.db import SessionStore
 
-from djust import LiveView, _exposure_auth
+from djust import LiveView
+from djust._internal.exposure import auth as _exposure_auth
 from djust.tests.test_exposure_runtime import make_request, mount
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]

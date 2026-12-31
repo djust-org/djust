@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 from django.test import RequestFactory, override_settings
 
-from djust._exposure import ExposureError
+from djust._internal.exposure.core import ExposureError
 from djust import LiveView, state
 
 

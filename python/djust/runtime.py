@@ -39,62 +39,44 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
-import contextvars
-import hashlib
 import inspect
-import logging
-import os
-import re
-import sys
-import threading
 import time
-import weakref
-from concurrent.futures import ThreadPoolExecutor
-from functools import wraps
 from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
     Any,
-    Awaitable,
     AsyncIterator,
     Callable,
-    ContextManager,
     Dict,
     List,
     Optional,
-    Protocol,
     Tuple,
     Union,
-    runtime_checkable,
 )
 
 from urllib.parse import unquote, urlsplit
 
 from asgiref.sync import sync_to_async
 
-from . import _per_turn, _shared_render
-from ._protocol import PROTOCOL_VERSION
-from ._params_form import run_handle_params
-from ._view_hooks import call_async_result, call_hook
-from ._handler_cache import cached
-from ._held_rows import rows_written, writes_by
-from ._background_render import snapshot_delivers_nothing, sync_reports_render_needed
+from djust._internal.state import per_turn as _per_turn
+from djust._internal.transport.protocol import PROTOCOL_VERSION
+from djust._internal.transport.params_form import run_handle_params
+from djust._internal.transport.view_hooks import call_hook
+from djust._internal.transport.handler_cache import cached
+from djust._internal.state.held_rows import rows_written, writes_by
 
 if TYPE_CHECKING:
-    from ._async_batch import AsyncBatch
-    from ._exposure_children import ChildStateSession
-    from ._server_turn import ServerWork
+    from djust._internal.transport.async_batch import AsyncBatch
 
-from ._class_snapshot import attribute_names
-from ._late_save import LateSaveDropped
-from ._turn_ports import RuntimeTurnPort
+from djust._internal.state.late_save import LateSaveDropped
+from djust._internal.transport.turn_ports import RuntimeTurnPort
 from .rate_limit import ConnectionRateLimiter
 from .security import handle_exception, sanitize_for_log
 from .security.error_handling import event_error_ref
 from .serialization import fast_json_loads
 from .turns import Turn, current_turn, run_turn
 from .validation import (
-    validate_handler_params,
+    avalidate_handler_params,
     validated_call_arguments,
 )
 from .websocket_utils import (
@@ -103,789 +85,128 @@ from .websocket_utils import (
     _validate_event_security,
     get_handler_coerce_setting,
 )
-
-# How long an explicit turn waits for its own state save, by default (#4098).
-#
-# An ADR-038 explicit save is the turn's commit: the success frame is withheld
-# until storage has the state. The turn waits this long for the save, under
-# the runtime's event lock, so the next event of the same page starts after
-# it: back-to-back events all take effect in order, each with its own frame.
-#
-# Until #4098 this was 0.150, inherited from the best-effort legacy save
-# (#1475) that 2.0 removed. For an explicit turn that was too tight: one slow
-# fsync or a loaded process (#3200 measured a p95 near 200 ms) had the
-# event's frame replaced by a transient ``state_error`` and a later full-HTML
-# catch-up. 2 s absorbs those spikes, so nearly every event keeps its own
-# frame.
-#
-# It is deliberately NOT the 10 s stuck cap. While a turn waits, the page's
-# event lock is held: later events queue behind it with no timeout of their
-# own, a single-view socket's receive loop is in that turn, ticks and
-# ``db_notify`` turns are skipped and pushes are queued. With storage that is
-# slow but working (2 s writes) a 10 s wait would answer event k after about
-# k x 2 s and never escalate. Past this deadline the deferral path of #3200
-# takes over instead (:class:`ExplicitSaveDeferred`): a transient error, one
-# catch-up turn that saves the newest state, and the reload error after
-# ``_EXPLICIT_MAX_DEFERRALS`` deferrals in a row, so stuck storage is reported
-# within seconds. ``DJUST_EXPLICIT_STATE_SAVE_TIMEOUT`` changes it.
-#
-# The deadline counts only the save's own running time, never its queueing on
-# the Django thread: see explicit_state_save_timeout / _run_explicit_save.
-#
-# It stays a module constant, read at call time, so a test can change it.
-EVENT_STATE_SAVE_TIMEOUT_S = 2.0
-
-
-logger = logging.getLogger(__name__)
-
-
-def explicit_state_save_timeout() -> float:
-    """The storage deadline of an explicit turn's save, in seconds (#3200).
-
-    ``DJUST_EXPLICIT_STATE_SAVE_TIMEOUT`` when set to a valid value, otherwise
-    :data:`EVENT_STATE_SAVE_TIMEOUT_S` (2 s since #4098). The constant is read
-    at call time, so a test that changes it changes this. An invalid setting falls back to the
-    default rather than failing every save; system check ``djust.C024``
-    reports it at startup.
-    """
-    from django.conf import settings
-
-    from ._exposure_sessions import valid_explicit_state_save_timeout
-
-    value = getattr(settings, "DJUST_EXPLICIT_STATE_SAVE_TIMEOUT", None)
-    if valid_explicit_state_save_timeout(value):
-        return float(value)
-    return EVENT_STATE_SAVE_TIMEOUT_S
-
-
-#: The static error an explicit turn sends when its save outran the deadline
-#: (or waited too long for a save thread).
-#: Not "reload": the values are kept and the next turn saves them (#3200).
-_EXPLICIT_SAVE_DEFERRED_MESSAGE = (
-    "Your last change is still being saved. It will appear with your next update."
+from djust._internal.transport.save_executor import (  # noqa: F401
+    EVENT_STATE_SAVE_TIMEOUT_S,
+    logger,
+    explicit_state_save_timeout,
+    _EXPLICIT_SAVE_DEFERRED_MESSAGE,
+    ExplicitSaveDeferred,
+    _await_save,
+    _log_unobserved_save_failure,
+    _detach_from_finished_request,
+    _in_request_scoped_executor,
+    _leave_request_executors,
+    _SAVE_POOL_SIZE,
+    _save_executor,
+    _save_executor_lock,
+    _close_old_connections_quietly,
+    _run_with_connection_hygiene,
+    _SaveExecutor,
+    _request_save_executor,
+    _spawn_save,
+    _SAVE_START_TIMEOUT_S,
+    _save_started_at,
+    _save_running_for,
+    _UNSAVED_NOTICE_MESSAGE,
+    _REFUSALS_BEFORE_FORGET,
+    _STATE_FLUSH_LOCK_WAIT_S,
+    _STATE_FLUSH_RETRY_S,
+    _LIVE_FLUSHES,
+    _FLUSH_REQUEST_LOCK_WAIT_S,
+    _UNSAVED_RUNTIMES,
+    SHUTDOWN_FLUSH_DEADLINE_S,
+    flush_unsaved_states,
+    _load_and_name_flush_group,
+    _save_session_writes,
+    _save_session_writes_unless,
+    _WorkReleased,
+    _unless_released,
+    _turn_session,
+    _store_session_writes_sync,
+    _session_row_gone,
+    store_turn_session_writes,
+    _is_refusal,
+    _state_jitter,
+    _EXPLICIT_MAX_DEFERRALS,
+    _drop_processor_replay,
+    _mints_no_client_snapshot,
+    _run_explicit_save,
+    _SAVE_NEVER_STARTED,
+    _discard_turn_effects,
+    _abandon_failed_turn,
+    apply_restored_state,
+    _diagnostics_policy_allows,
+    _mount_tenant_scope,
+    _unmount_on_failure,
+    _TurnLockBusy,
+    _runtime_diagnostic_scope,
+    _tenant_context,
+    take_consumer_view_groups,
+    view_groups_of,
+    _groups_of_other_views,
+    leave_consumer_view_groups,
+    join_view_push_group,
+    join_listen_channels,
+    maybe_start_tick_task,
+    _DOCUMENT_HEAD_RE,
+    _DOCUMENT_TITLE_RE,
+    _head_title_inner,
+    document_title,
+    _view_document_source,
+    template_source,
+    _queued_title,
+    navigation_title_variables,
+    _title_value,
+    navigation_title,
 )
-
-
-class ExplicitSaveDeferred(Exception):
-    """An explicit save outran its storage deadline (#3200).
-
-    Transient, and distinct from a refused or failed save. The turn's values
-    are still on the view. If the save started, it keeps running in the Django
-    thread (sync work cannot be cancelled) and usually lands; the next save of
-    the same runtime waits for it first, so it can never overwrite a newer one.
-
-    ``work`` is that running save (``None`` when this save never started,
-    because the previous one was still running at the deadline).
-
-    ``waited`` is the storage deadline the turn waited out, in seconds:
-    ``None`` when no storage time was used (the save was still queued for a
-    pool thread at the start bound). A turn that waited the stuck cap (a
-    deadline configured at 10 s) has nothing left to promise, so its deferral
-    is the reload error (#4098).
-    """
-
-    work: "Optional[asyncio.Future[None]]" = None
-    waited: Optional[float] = None
-
-
-async def _await_save(work: "asyncio.Future[None]", timeout: float) -> None:
-    """Wait up to ``timeout`` for ``work`` without cancelling it.
-
-    Raises ``asyncio.TimeoutError`` when it is still running at the deadline
-    and re-raises whatever it raised when it finished in time.
-
-    This is the ``wait_for(shield(work))`` shape minus ``shield``. Since
-    Python 3.14 a shield whose waiter has gone adds a done callback to the
-    inner future that hands its exception to the loop's exception handler, and
-    the ``asyncio`` logger then writes that exception's message and traceback
-    at ERROR (``OSError exception in shielded future``). A save that outruns
-    its deadline and then fails is exactly that case, and a storage exception
-    can carry server-only values: this module reports the failure without them
-    (:func:`_log_unobserved_save_failure`) and must be the only reporter.
-    ``asyncio.wait`` leaves ``work`` alone on timeout and on cancellation, so
-    the save keeps running and nothing else observes its failure.
-    """
-    done, _pending = await asyncio.wait({work}, timeout=timeout)
-    if not done:
-        raise asyncio.TimeoutError
-    work.result()
-
-
-def _log_unobserved_save_failure(work: "asyncio.Future[None]") -> None:
-    """Report a save failure nobody is waiting for any more (value-free)."""
-    if work.cancelled() or work.exception() is None:
-        return
-    if isinstance(work.exception(), (LateSaveDropped, _WorkReleased)):
-        return  # a logged-out session (#3247), or released work (#4211): nothing failed
-    logger.warning("State save failed after its turn stopped waiting")
-
-
-def _detach_from_finished_request() -> None:
-    """Stop routing a detached task's sync calls to the request that spawned it.
-
-    A task created while an HTTP request is being served through an
-    ``async_to_sync`` bridge (the SSE message POST) inherits that request's
-    asgiref routing: ``AsyncToSync.executors.current``, the request thread's
-    ``CurrentThreadExecutor``, and its per-request ``ThreadSensitiveContext``.
-    Both die with the request. After that every ``sync_to_async`` in the task
-    raises "CurrentThreadExecutor already quit or is broken", or is queued on
-    a thread that never runs it (#3200 review: the SSE catch-up and background
-    turns). Called at the start of tasks that outlive their turn, it routes
-    their sync work to the loop's default sync thread instead, which is where
-    a WebSocket session's work runs.
-
-    Without a bridge (an all-async middleware stack) the task kept the
-    request's ``ThreadSensitiveContext``, so its sync work ran on the
-    request's executor, and a callback still running when the POST ended
-    blocked the event loop in that context's ``__aexit__`` (#3212). That case
-    is detached too. A WebSocket worker-pool slot (#3074) and a
-    ``PooledHTTP`` slot are long-lived and left alone.
-    """
-    if _in_request_scoped_executor():
-        _leave_request_executors()
-
-
-def _in_request_scoped_executor() -> bool:
-    """Whether thread-sensitive calls made here run on executors a request owns.
-
-    Django's ASGI handler serves every HTTP request inside a per-request
-    ``ThreadSensitiveContext``, whose single-thread executor is shut down, and
-    WAITED for, when the request ends. Under a sync middleware stack the
-    calls go to the ``async_to_sync`` bridge thread of the request instead.
-    A WebSocket session's worker-pool slot (#3074) and a ``PooledHTTP`` slot
-    (#3114) are long-lived and never shut down, so they do not count.
-    """
-    from asgiref.sync import AsyncToSync, SyncToAsync, ThreadSensitiveContext
-
-    if getattr(AsyncToSync.executors, "current", None) is not None:
-        return True
-    return isinstance(SyncToAsync.thread_sensitive_context.get(None), ThreadSensitiveContext)
-
-
-def _leave_request_executors() -> None:
-    """Route this context's thread-sensitive calls to the loop's default sync
-    thread. Both writes are context-local (an asgiref ``Local`` and a
-    contextvar), so only the context this runs in is changed."""
-    from asgiref.sync import AsyncToSync, SyncToAsync
-
-    AsyncToSync.executors.current = None
-    SyncToAsync.thread_sensitive_context.set(None)  # type: ignore[arg-type]
-
-
-#: Threads for saves made inside a request's executors (#3212). A pool, not
-#: one thread: one hung store write must not hold every other session's save
-#: (review B2). A runtime has at most one save in flight
-#: (:func:`_run_explicit_save`), so a pool keeps each view's saves ordered.
-_SAVE_POOL_SIZE = min(32, (os.cpu_count() or 1) * 4)
-_save_executor: Optional[ThreadPoolExecutor] = None
-_save_executor_lock = threading.Lock()
-
-
-def _close_old_connections_quietly() -> None:
-    from django.db import close_old_connections
-
-    try:
-        close_old_connections()
-    except Exception:  # noqa: BLE001 - never fail a save over connection hygiene
-        # Value-free: a database error's message can carry query values.
-        logger.warning("djust state save: close_old_connections() failed")
-
-
-def _run_with_connection_hygiene(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    """One job on a long-lived save thread, bracketed like a request (#3095).
-
-    A request thread gets ``close_old_connections()`` from
-    ``request_started``/``request_finished``; these threads live as long as
-    the process, so without it ``CONN_MAX_AGE`` and ``CONN_HEALTH_CHECKS``
-    never apply and a connection broken under a thread (a failover, an idle
-    timeout) stays broken for every later save on it (review B1).
-    """
-    _close_old_connections_quietly()
-    try:
-        return fn(*args, **kwargs)
-    finally:
-        _close_old_connections_quietly()
-
-
-class _SaveExecutor(ThreadPoolExecutor):
-    """The save pool: every job runs with the connection hygiene above."""
-
-    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
-        return super().submit(_run_with_connection_hygiene, fn, *args, **kwargs)
-
-
-def _request_save_executor() -> ThreadPoolExecutor:
-    """The long-lived pool for saves made inside a request's executors.
-
-    Every thread is started here, from an EMPTY context: on Python 3.14+ a new
-    thread copies its starter's context, and these live as long as the
-    process (the worker pool does the same, #3114). ``ThreadPoolExecutor``
-    starts a thread only when none is idle, so the warm-up jobs hold a barrier
-    until all of them run at once.
-    """
-    global _save_executor
-    with _save_executor_lock:
-        if _save_executor is None:
-            size = _SAVE_POOL_SIZE
-            executor = _SaveExecutor(max_workers=size, thread_name_prefix="djust-state-save")
-            barrier = threading.Barrier(size)
-
-            def warm() -> None:
-                try:
-                    barrier.wait(timeout=5)
-                except threading.BrokenBarrierError:
-                    # A warm-up that timed out only leaves a thread to start lazily.
-                    pass
-
-            empty = contextvars.Context()
-            for _ in range(size):
-                empty.run(ThreadPoolExecutor.submit, executor, warm)
-            _save_executor = executor
-        return _save_executor
-
-
-def _spawn_save(run: Callable[[], None]) -> "asyncio.Future[None]":
-    """Start ``run`` in a Django thread, outside any request's executors (#3212).
-
-    A save can outlive the turn that started it (its deadline passed, or the
-    turn was cancelled). Run on a request's executor, it then held the
-    request's end: ``ThreadSensitiveContext.__aexit__`` waits for the executor,
-    which blocked the EVENT LOOP on the SSE event POST until storage answered,
-    and under sync middleware it held the request's bridge thread. Inside a
-    request's executors the save therefore runs on a dedicated pool of its
-    own, so a request ends when its turn does. It is not the loop's shared
-    sync thread: the request's own sync code may be running there, waiting for
-    this turn. Anywhere else (a WebSocket session, a ``PooledHTTP`` request)
-    the thread is unchanged. Saves of one runtime stay ordered either way
-    (:func:`_run_explicit_save`).
-
-    A pool save can still be running after its request ended, when another
-    request may have logged the user out. Its session writes re-check the
-    session first (:mod:`djust._late_save`, #3247).
-    """
-    if not _in_request_scoped_executor():
-        return asyncio.ensure_future(sync_to_async(run)())
-    from ._late_save import detached
-
-    call = sync_to_async(detached(run), thread_sensitive=False, executor=_request_save_executor())
-    return asyncio.ensure_future(call())
-
-
-#: How long a REQUEST-SCOPED save (the SSE/HTTP pool) may wait for a thread
-#: before its turn is deferred (#3212). Strictly below the 10 s stuck cap, so a
-#: first deferral is transient. WebSocket saves keep #3206's unbounded queue
-#: wait on their session's thread (#3229 re-review R1).
-_SAVE_START_TIMEOUT_S = 5.0
-
-#: When each save started RUNNING (loop time), keyed by its future. "Stuck"
-#: (the terminal escalation) counts from here, not from when it was queued,
-#: and the entry follows the future when a new runtime inherits it (SSE
-#: navigation or reconnect).
-_save_started_at: "weakref.WeakKeyDictionary[asyncio.Future[None], float]" = (
-    weakref.WeakKeyDictionary()
+from djust._internal.transport.adapters import (  # noqa: F401
+    Transport,
+    _joins_presence_group,
+    WSConsumerTransport,
+    SSESessionTransport,
 )
-
-
-def _save_running_for(pending: "Optional[asyncio.Future[None]]") -> float:
-    """Seconds ``pending`` has been running; 0 while queued or when done."""
-    if pending is None or pending.done():
-        return 0.0
-    started = _save_started_at.get(pending)
-    if started is None:
-        return 0.0
-    return asyncio.get_running_loop().time() - started
-
-
-#: The page's notice when its changes could not be saved three times in a row
-#: (#4164 item 1). Transient: the values are kept and saving goes on.
-_UNSAVED_NOTICE_MESSAGE = "Your recent changes are not saved yet. Saving keeps trying."
-
-#: Consecutive refused authorizations after which a flush forgets the change
-#: (a logout). Fewer would drop it on one ``cache``-engine blip, which reads
-#: as an empty session (design: save frequency, review finding 5).
-_REFUSALS_BEFORE_FORGET = 3
-
-#: How long the interval flush waits for a connection's turn locks before it
-#: tries again a moment later (a turn in progress holds them).
-_STATE_FLUSH_LOCK_WAIT_S = 0.1
-_STATE_FLUSH_RETRY_S = 0.5
-#: Flushes made while the connection is up: a busy connection or a failure
-#: is retried, and a refusal is final only when it repeats. The interval's,
-#: and a reconnect's request to save (#4164 item 1).
-_LIVE_FLUSHES = ("interval", "flush_request")
-#: A flush request waits this long for the turn locks: within the
-#: reconnect's own wait (``_state_flush_request.WAIT_S``), so the save can
-#: still land before the reconnect restores.
-_FLUSH_REQUEST_LOCK_WAIT_S = 0.5
-
-
-#: Every runtime holding a change no save has written, in this process: what
-#: the shutdown flush (:func:`flush_unsaved_states`) writes. Weak: a runtime
-#: that is gone has nothing to flush.
-_UNSAVED_RUNTIMES: "weakref.WeakSet[Any]" = weakref.WeakSet()
-
-
-#: The whole shutdown flush, every runtime together, gets this long: a
-#: server's graceful timeout is short, and a stalled store must not hold it.
-SHUTDOWN_FLUSH_DEADLINE_S = 5.0
-
-
-async def flush_unsaved_states(reason: str = "shutdown", deadline: Optional[float] = None) -> int:
-    """Flush every runtime of this process that holds an unsaved change.
-
-    For a server that stops without closing its sockets first (the close
-    flushes them): ``djust.lifespan`` runs it before the application's own
-    shutdown hooks. All at once, the whole of it (authorization included)
-    bounded by ``deadline`` (:data:`SHUTDOWN_FLUSH_DEADLINE_S`); what has not
-    finished then is abandoned and counted in one WARNING, without values.
-    Returns how many were written. Never raises.
-    """
-    runtimes = list(_UNSAVED_RUNTIMES)
-    if not runtimes:
-        return 0
-    limit = SHUTDOWN_FLUSH_DEADLINE_S if deadline is None else deadline
-    tasks = [asyncio.ensure_future(runtime.flush_state(reason=reason)) for runtime in runtimes]
-    done, pending = await asyncio.wait(tasks, timeout=limit)
-    for task in pending:
-        task.cancel()
-    written = 0
-    failed = 0
-    for task in done:
-        if task.cancelled() or task.exception() is not None or not task.result():
-            failed += 1
-        else:
-            written += 1
-    if pending or failed:
-        logger.warning(
-            "djust: view state of %d connection(s) not saved at %s (%d did not finish within "
-            "%s s, %d failed); they restore their last save",
-            len(pending) + failed,
-            reason,
-            len(pending),
-            limit,
-            failed,
-        )
-    return written
-
-
-def _load_and_name_flush_group(load: Callable[[Any, Any], Any], view: Any, request: Any) -> Any:
-    """The mount's restore (``load``), then, for a view whose turns may be
-    deferred, the name of its tab's flush group, in the same sync hop: a
-    deferred turn joins it later without one (#4164 item 1)."""
-    restored = load(view, request)
-    from ._save_policy import holder_claims
-
-    if holder_claims(view):
-        from ._state_flush_request import flush_group
-
-        try:
-            view.__dict__["_djust_flush_group"] = flush_group(view, request) or ""
-        except Exception:  # noqa: BLE001 — named later, in the join's own hop
-            logger.debug("djust: the tab's state flush group was not named at the mount")
-    return restored
-
-
-def _save_session_writes(view: Any) -> None:
-    """Store what the turn's handler wrote to ``request.session`` when the
-    view's own state could not be saved (over its limit, option A): the
-    refusal left the session dict untouched apart from those writes."""
-    from ._session_merge import save_session_writes
-
-    request = getattr(view, "_djust_event_request", None)
-    save_session_writes(getattr(request, "session", None))
-
-
-def _save_session_writes_unless(view: Any, released: Callable[[], bool]) -> None:
-    """:func:`_save_session_writes`, unless the work no longer belongs to the
-    live view (#4211). The check and the save are one thread step, so a
-    teardown run in that executor cannot fall between them."""
-    if released():
-        return
-    _save_session_writes(view)
-
-
-class _WorkReleased(Exception):
-    """A background result's save found, as its first step, that the work no
-    longer belongs to the live view (#4211): nothing was written."""
-
-
-def _unless_released(
-    save: Callable[[], None], released: Optional[Callable[[], bool]]
-) -> Callable[[], None]:
-    """``save``, preceded IN ITS OWN THREAD STEP by the ``released`` check, so
-    a teardown that lands while the save waits for its thread (unbounded on
-    the WebSocket) cannot fall between the check and the write (#4211)."""
-    if released is None:
-        return save
-
-    def run() -> None:
-        if released():
-            raise _WorkReleased
-        save()
-
-    return run
-
-
-def _turn_session(view: Any) -> Any:
-    """The session a turn's handlers write through ``self.request.session``:
-    the view's authorized turn request."""
-    request = getattr(view, "_djust_event_request", None)
-    return getattr(request, "session", None)
-
-
-def _store_session_writes_sync(session: Any, source: str) -> None:
-    from django.contrib.sessions.backends.base import UpdateError
-
-    from ._session_merge import save_session_writes
-    from .state_store import StateSuperseded
-
-    try:
-        save_session_writes(session)
-    except (LateSaveDropped, StateSuperseded):
-        # The tab restored elsewhere while the turn ran: nothing more is written.
-        logger.debug("Session writes of a %s turn dropped: the session moved on", source)
-    except UpdateError:
-        # Django's db store raises UpdateError for ANY database error on the
-        # update, not only for a deleted row (#4274). Only a row that is really
-        # gone is a logout, dropped quietly; anything else is a storage error.
-        if _session_row_gone(session):
-            logger.debug("Session writes of a %s turn dropped: the session moved on", source)
-        else:
-            logger.warning("Session writes of a %s turn were not stored", source)
-    except Exception:  # noqa: BLE001 — storage errors can carry server-only values
-        logger.warning("Session writes of a %s turn were not stored", source)
-
-
-def _session_row_gone(session: Any) -> bool:
-    """Whether ``session``'s stored row no longer exists (a logout deleted it).
-    False when that cannot be told: a failed check is a storage error too."""
-    try:
-        return not type(session)().exists(session.session_key)
-    except Exception as exc:  # noqa: BLE001 — the store did not answer: not a logout
-        # The type only: a storage error can carry server-only values.
-        logger.debug("Could not tell whether the session row still exists (%s)", type(exc).__name__)
-        return False
-
-
-async def store_turn_session_writes(view: Any, source: str = "event") -> None:
-    """Store what a turn's hooks wrote to ``request.session`` (#4162, #4168).
-
-    For a turn that has no commit of its own: a tick, push or ``db_notify``
-    turn that renders nothing.
-    Merged with what other requests stored meanwhile. Costs nothing, not even
-    a thread hop, when the session is untracked or nothing but djust's own
-    keys changed. Never raises.
-    """
-    from ._session_merge import TrackedSessionData
-
-    session = _turn_session(view)
-    data = getattr(session, "_session_cache", None)
-    if type(data) is not TrackedSessionData or not data.has_foreign_changes():
-        return
-    if not getattr(session, "session_key", None):
-        # A socket mounted without a session cookie (an anonymous view):
-        # saving would create a session row whose key no browser ever
-        # receives, one orphan per socket (#4168 review N5). The writes stay
-        # on the socket's session object only.
-        return
-    await sync_to_async(_store_session_writes_sync)(session, source)
-
-
-def _is_refusal(exc: BaseException) -> bool:
-    """Whether a flush's authorization failed because the turn is refused (the
-    session logged out or rotated, the identity changed, permission revoked),
-    not because storage did not answer: only a refusal drops the unsaved
-    change."""
-    from django.core.exceptions import PermissionDenied
-
-    from ._exposure import ExposureError
-
-    return isinstance(exc, (ExposureError, PermissionDenied, LateSaveDropped))
-
-
-def _state_jitter() -> float:
-    """The share of the interval a flush timer waits: 0.75 to 1.0, so a
-    broadcast that dirties many connections at once does not flush them at
-    once, and the interval stays an upper bound."""
-    return 0.75 + 0.25 * (int.from_bytes(os.urandom(2), "big") / 65535.0)
-
-
-#: Consecutive deferred saves after which a deferral is reported as the terminal
-#: reload error, as before #3200: storage is not recovering (review I-a).
-_EXPLICIT_MAX_DEFERRALS = 3
-
-
-def _drop_processor_replay(view: Any) -> None:
-    """End of the page render that follows a refused scoped component render:
-    the processor outputs the check recorded for it are dropped, used or not,
-    so they cannot be taken by a later turn (#3996)."""
-    from .mixins.context import PROCESSOR_REPLAY_ATTR
-
-    storage = getattr(view, "__dict__", None)
-    if storage is not None:
-        storage.pop(PROCESSOR_REPLAY_ATTR, None)
-
-
-def _mints_no_client_snapshot(view: Any) -> bool:
-    """True when ``snapshot_codec`` would return None for *view*: an explicit
-    view whose contract compiles and declares no ``persist="client"`` field.
-
-    Anything else (an unreadable policy, a contract that does not compile) is
-    False, so the caller takes the path that reports it.
-    """
-    from ._exposure import ExposureContract
-
-    try:
-        policy = getattr(view, "exposure_policy", None)
-        if type(policy) is not str or policy != "explicit":
-            return False
-        fields = ExposureContract.from_view_class(type(view)).fields
-        return not any(field.persist == "client" for field in fields.values())
-    except Exception:  # noqa: BLE001 — the checked path raises and reports it
-        return False
-
-
-async def _run_explicit_save(
-    owner: Any, save: Callable[[], None], *, deadline: Optional[float] = None
-) -> None:
-    """Run one explicit save in ONE Django-thread hop, timed from when it starts.
-
-    The old shape made two or three ``sync_to_async`` hops inside a single
-    ``asyncio.wait_for``. With the default single sync thread, those hops queue
-    behind every other session's handlers and renders, so under load the
-    150 ms budget was spent waiting for the thread, not on storage (#3200).
-
-    Here the whole save (binding check, projection, write) is one sync
-    callable, and the deadline starts only when the thread begins running it.
-    The queue wait is not bounded here; it is the same wait the turn's handler
-    and render hops already accept on that thread.
-
-    Saves are ORDERED per ``owner`` (the runtime). A save that outran its
-    deadline is still running; the next save waits for it, within its own
-    deadline, before starting. Without that, a turn whose request runs on
-    another thread (SSE, the pooled executor) could be acknowledged and then
-    overwritten by the older save landing late. If the previous save is still
-    running at the deadline, this save does not start and is deferred too.
-
-    ``deadline`` overrides the configured bound; the catch-up turn passes the
-    10 s cap, since nobody waits on its save interactively.
-
-    Raises :class:`ExplicitSaveDeferred` when the deadline passes, and
-    re-raises whatever ``save`` raised otherwise.
-    """
-    if deadline is None:
-        deadline = explicit_state_save_timeout()
-    previous = getattr(owner, "_explicit_save_pending", None)
-    if previous is not None and not previous.done():
-        try:
-            await _await_save(previous, deadline)
-        except asyncio.TimeoutError:
-            if not previous.done():
-                behind = ExplicitSaveDeferred("Previous explicit save still running")
-                behind.waited = deadline
-                raise behind from None
-        except Exception:  # noqa: BLE001 — its failure is logged by its own callback
-            logger.debug("Previous explicit save failed; this save writes current values")
-
-    loop = asyncio.get_running_loop()
-    started: "asyncio.Future[None]" = loop.create_future()
-
-    work: "Optional[asyncio.Future[None]]" = None
-
-    def mark_started() -> None:
-        if work is not None:
-            _save_started_at[work] = loop.time()
-        if not started.done():
-            started.set_result(None)
-
-    def run() -> None:
-        loop.call_soon_threadsafe(mark_started)
-        save()
-
-    # Only a request-scoped save waits for a pool thread with a bound (#3212
-    # review B2): the pool is shared by every SSE session. A WebSocket save
-    # keeps the unbounded wait described above (#3229 re-review R1).
-    start_bound = _SAVE_START_TIMEOUT_S if _in_request_scoped_executor() else None
-    work = _spawn_save(run)
-    owner._explicit_save_pending = work
-    waited: Optional[float] = None
-    try:
-        # Bounded for a request-scoped save: queued past the bound (every pool
-        # thread busy), it is deferred rather than holding the turn. It still
-        # runs when a thread frees, and the runtime's next save waits for it.
-        await asyncio.wait(
-            {started, work}, timeout=start_bound, return_when=asyncio.FIRST_COMPLETED
-        )
-        if not started.done() and not work.done():
-            raise asyncio.TimeoutError
-        waited = deadline
-        await _await_save(work, deadline)
-    except asyncio.TimeoutError:
-        if work.done():
-            raise  # the save's own TimeoutError (a backend timeout): a failure
-        work.add_done_callback(_log_unobserved_save_failure)
-        deferred = ExplicitSaveDeferred("Explicit state save exceeded its storage deadline")
-        deferred.work = work
-        deferred.waited = waited
-        raise deferred from None
-    except asyncio.CancelledError:
-        # The turn was cancelled (socket closed) while the save runs on.
-        work.add_done_callback(_log_unobserved_save_failure)
-        raise
-
-
-#: Marks a deferred root save that never started (``ExplicitSaveDeferred.work``
-#: is None): its values are on the view only (#4095).
-_SAVE_NEVER_STARTED = object()
-
-
-def _discard_turn_effects(view: Any) -> None:
-    """Drop what a refused turn's handler queued for after its turn (#4095).
-
-    The queues the turn-end drain (``ViewRuntime._flush_all_pending``) and the
-    background dispatch read: dropped, not sent, because the turn's state was
-    refused. Stream operations stay: they are applied by the next render, and
-    the restore asks for full HTML.
-    """
-    tasks = getattr(view, "_async_tasks", None)
-    if tasks:
-        view._async_tasks = {}
-    for drain in ("_drain_outbound", "_drain_deferred"):
-        method = getattr(view, drain, None)
-        if callable(method):
-            method()
-
-
-def _abandon_failed_turn(view: Any, started: float) -> None:
-    """Drop what a handler queued before it raised.
-
-    Otherwise its redirect, push events and background work go out with the user's
-    next, unrelated event. An upload it was reading when it raised goes back to its
-    slot, so the user can try again. ``started`` is when the handler was called
-    (``time.perf_counter()``).
-    """
-    manager = getattr(view, "_upload_manager", None)
-    if manager is not None:
-        manager.restore_unfinished_entry(started)
-    _discard_turn_effects(view)
-
-
-async def apply_restored_state(
-    view: Any, restored: Dict[str, Any], request: Any, *, run_hook: bool = True
-) -> None:
-    """Put validated declared state back on ``view``, then let it reconcile.
-
-    The one runtime restore (#4095): the reconnect mount and the over-limit
-    rollback both apply stored values this way, so they cannot drift. The
-    values come from the explicit codecs, JSON primitives only, never tagged,
-    so there is nothing to decode. ``handle_restore(request)`` then runs, as it
-    does after every restore (#3989): the values came back after the view's
-    other state was set, so the view rebuilds what it derives from them (rows
-    read for a restored id, a "running" flag whose work did not survive).
-    ``run_hook=False`` leaves the hook to the caller: the mount runs it later,
-    after ``handle_params()`` and the object-permission check, the point every
-    transport runs it at (#4088). Exceptions propagate; each caller answers
-    them its own way.
-    """
-    from ._component_state import apply_declared_state
-
-    # Fields, then interactive components' records (#4046), as the HTTP
-    # fallback applies them.
-    apply_declared_state(view, restored)
-    if run_hook:
-        handle_restore = getattr(view, "handle_restore", None)
-        if callable(handle_restore):
-            await call_hook(handle_restore, request)
-
-
-def _diagnostics_policy_allows(owner: Any) -> bool:
-    """See ``_exposure_diagnostics.diagnostics_policy_allows``."""
-    from ._exposure_diagnostics import diagnostics_policy_allows
-
-    return diagnostics_policy_allows(owner)
-
-
-def _mount_tenant_scope(method: Callable[..., Awaitable[None]]) -> Callable[..., Awaitable[None]]:
-    """Restore mount-local tenant/diagnostic scopes on failure and early return."""
-
-    @wraps(method)
-    async def scoped(*args: Any, **kwargs: Any) -> None:
-        from ._exposure_diagnostics import diagnostic_scope
-
-        with diagnostic_scope(), _tenant_context(None):
-            await method(*args, **kwargs)
-
-    return scoped
-
-
-def _unmount_on_failure(method: Callable[..., Awaitable[None]]) -> Callable[..., Awaitable[None]]:
-    """Leave nothing mounted when a mount step raises after admission.
-
-    The steps most likely to raise (``mount()``, ``handle_params()``,
-    ``connected()``, the render) end through ``_fail_mount``; any other step
-    after ``on_view_mounted`` (the state restore, the route binding, the
-    baselines, the post-render hooks) raised out with the view still on the
-    runtime, in its groups and in presence. The exception still propagates,
-    so its error frame is unchanged. A mount cancelled by a client
-    disconnect (``CancelledError``) is undone the same way (#3885): the
-    view's tick, channel-layer groups and presence do not outlive it."""
-
-    @wraps(method)
-    async def guarded(runtime: Any, *args: Any, **kwargs: Any) -> None:
-        runtime._admitted_mount_view = None
-        try:
-            await method(runtime, *args, **kwargs)
-        except BaseException:
-            view = runtime._admitted_mount_view
-            if view is not None and runtime.view_instance is view:
-                await runtime._on_mount_failed(view)
-                runtime.view_instance = None
-                runtime._explicit_mount_binding = None
-                await _release_failed_view(view)
-            raise
-        finally:
-            runtime._admitted_mount_view = None
-
-    return guarded
-
-
-class _TurnLockBusy(Exception):
-    """A server turn's locks stayed held past its bounded wait (db_notify, #3885)."""
-
-
-def _runtime_diagnostic_scope(
-    method: Callable[..., Awaitable[None]],
-) -> Callable[..., Awaitable[None]]:
-    """Keep a mounted owner's diagnostic restriction across one runtime turn."""
-
-    @wraps(method)
-    async def scoped(runtime: Any, *args: Any, **kwargs: Any) -> None:
-        from ._exposure_diagnostics import diagnostic_scope, watch_diagnostic_owner
-
-        with diagnostic_scope():
-            watch_diagnostic_owner(runtime, "view_instance")
-            await method(runtime, *args, **kwargs)
-
-    return scoped
-
-
-def _tenant_context(tenant: Any) -> ContextManager[Any]:
-    """Bind *tenant* as the current tenant for a runtime dispatch (Finding #6).
-
-    The runtime drives the SSE mount/event/url-change path and the WS
-    url-change path. ``TenantMiddleware`` only binds the tenant on the HTTP
-    path, so without this the tenant-scoped managers see ``None`` here and
-    (fail-closed) return empty querysets. Lazily imports the canonical
-    ``tenant_context`` and falls back to a no-op when tenants is unavailable.
-    """
-    try:
-        from .tenants.middleware import tenant_context
-
-        return tenant_context(tenant)
-    except Exception:  # noqa: BLE001 — tenants is optional; never break the live path
-        from contextlib import nullcontext
-
-        return nullcontext()
+from djust._internal.transport.component_scope import (  # noqa: F401
+    _COMPONENT_SLOT_PREFIX,
+    _TEMPLATE_TOKEN_RE,
+    _UNRESOLVED_TEMPLATE_RE,
+    _release_failed_view,
+    _scoped_component_for,
+    _template_is_component_opaque,
+    _context_changed_besides,
+    _view_is_component_opaque,
+    _reconstruct_explicit_page_shell,
+    _CHILDLESS_TAG_LIBRARIES,
+    _LIBRARY_RENDERED_TEMPLATES,
+    _DJUST_LIBRARY_MODULES,
+    _LIBRARY_UNSCANNED_TAGS,
+    _LOAD_TAG_RE,
+    _TEMPLATE_REF_RE,
+    _SHELL_SCAN_MAX_TEMPLATES,
+    _project_childless_libraries,
+    _page_shell_may_register_children,
+    _unloaded_tags_may_mount_children,
+    _templates_may_register_children,
+    _library_rendered_templates,
+    _template_file_source,
+    _source_childless_loads,
+    _source_may_register_children,
+    _library_is_childless,
+    _explicit_descendant,
+    _owned_descendants,
+    _still_owned,
+    _public_decorator_metadata,
+    _class_decorator_metadata,
+    _BACKLOG_POLL_S,
+    _derive_missing_principal,
+    _take_form_reset,
+)
+from djust._internal.transport.runtime_children import (  # noqa: F401
+    _RuntimeChildrenMixin,
+)
+from djust._internal.transport.runtime_async import (  # noqa: F401
+    _RuntimeAsyncMixin,
+)
+from concurrent.futures import ThreadPoolExecutor  # noqa: F401
 
 
 # The tenant *bind* step (set_current_tenant) for the mount path is now
@@ -901,2585 +222,7 @@ def _lifecycle_step(view: Any, fn: Callable[..., Any]) -> Callable[..., Any]:
     return sync_step(view, "lifecycle", fn)
 
 
-def take_consumer_view_groups(consumer: Any) -> List[str]:
-    """Hand over the channel-layer groups the consumer's current view joined.
-
-    Its server-push view group, presence and presence-scope groups, db_notify
-    groups and scoped server-push groups, as group names. The consumer's group
-    attributes are reset, so they describe the next mounted view only, but no
-    group is left: the caller either leaves them
-    (:func:`leave_consumer_view_groups`) or keeps them on record for the view
-    they belong to.
-    """
-    groups: List[str] = []
-    from .presence import presence_groups_of
-
-    groups.extend(presence_groups_of(consumer))
-    consumer._presence_groups = set()
-    consumer._presence_group = None
-    for attr in ("_view_group", "_presence_scope_group"):
-        group = getattr(consumer, attr, None)
-        if isinstance(group, str) and group:
-            groups.append(group)
-            setattr(consumer, attr, None)
-    channels = getattr(consumer, "_db_notify_channels", None)
-    if isinstance(channels, set) and channels:
-        groups.extend(f"djust_db_notify_{ch}" for ch in channels)
-        consumer._db_notify_channels = set()
-    scoped = getattr(consumer, "_push_scope_groups", None)
-    if isinstance(scoped, dict) and scoped:
-        groups.extend(scoped.values())
-        consumer._push_scope_groups = {}
-    return groups
-
-
-def view_groups_of(consumer: Any) -> set:
-    """The channel-layer groups the consumer's current view has joined, as names.
-
-    What :func:`take_consumer_view_groups` hands over, read without forgetting
-    it: a channel-layer message addressed to one of these groups is for this
-    view (#3252).
-    """
-    groups: set = set()
-    from .presence import presence_groups_of
-
-    groups.update(presence_groups_of(consumer))
-    for attr in ("_view_group", "_presence_scope_group"):
-        group = getattr(consumer, attr, None)
-        if isinstance(group, str) and group:
-            groups.add(group)
-    channels = getattr(consumer, "_db_notify_channels", None)
-    if isinstance(channels, set):
-        groups.update(f"djust_db_notify_{ch}" for ch in channels)
-    scoped = getattr(consumer, "_push_scope_groups", None)
-    if isinstance(scoped, dict):
-        groups.update(scoped.values())
-    return groups
-
-
-def _groups_of_other_views(consumer: Any) -> set:
-    """The groups the other mounted views of ``consumer``'s socket have joined."""
-    socket = getattr(consumer, "_slot_consumer", consumer)
-    view_consumers = getattr(socket, "_view_consumers", None)
-    if not callable(view_consumers):
-        return set()
-    others = view_consumers()
-    if not isinstance(others, list):
-        return set()
-    kept: set = set()
-    for other in others:
-        if other is not consumer:
-            kept |= view_groups_of(other)
-    return kept
-
-
-async def leave_consumer_view_groups(consumer: Any, groups: Any = None) -> None:
-    """Leave every channel-layer group the consumer's current view joined.
-
-    Used when a mount is refused after it joined, and when a mounted view is
-    replaced by ``live_redirect`` or a second ``mount`` / ``mount_batch`` frame
-    (#3245). ``groups`` adds names to leave as well (the groups a
-    ``mount_batch`` sibling joined). Resets the consumer's group attributes so
-    ``disconnect`` does not discard them a second time. Discard failures are
-    logged, never raised.
-    """
-    names = take_consumer_view_groups(consumer)
-    for group in groups or ():
-        if group not in names:
-            names.append(group)
-    channel_layer = getattr(consumer, "channel_layer", None)
-    if channel_layer is None:
-        return
-    # Group membership belongs to the socket's channel, not to a view: two views
-    # of one class, on one db_notify channel or tracking one presence key joined
-    # the same group. Leaving it for one would silence the other, so a group a
-    # remaining view still names stays joined (#3252 review I1).
-    kept = _groups_of_other_views(consumer)
-    for group in names:
-        if group in kept:
-            continue
-        try:
-            await channel_layer.group_discard(group, consumer.channel_name)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("Error leaving channel group %s: %s", group, e)
-
-
-async def join_view_push_group(member: Any, view: Any) -> None:
-    """Join ``member`` to the server-push group of ``view``'s class.
-
-    ``member`` is what holds a channel on the channel layer: the WebSocket
-    consumer, or an SSE view's :class:`~djust._sse_channels.SSEChannelMember`
-    (#3885). The group name is keyed on the dotted path the mount frame named
-    (``_djust_mount_view_path``), byte-for-byte the string a publisher's
-    ``push_to_view("app.MyView")`` mangles, and it is recorded on ``member``
-    as ``_view_path`` / ``_view_group`` so :func:`leave_consumer_view_groups`
-    and the scoped-push sync (``push.sync_push_scope_groups``) find it.
-    """
-    from .push import view_group_name
-
-    dotted = getattr(view, "_djust_mount_view_path", None) or ""
-    member._view_path = dotted
-    member._view_group = view_group_name(dotted)
-    await member.channel_layer.group_add(member._view_group, member.channel_name)
-
-
-async def join_listen_channels(member: Any, view: Any) -> None:
-    """Join the ``djust_db_notify_<channel>`` group for every channel the
-    view listens on that ``member`` has not joined yet (#2962).
-
-    ``NotificationMixin.listen()`` only records the channel and starts the
-    process listener; the group join is transport work, the same for the
-    WebSocket consumer and an SSE view's channel member (#3885). It is
-    idempotent (already-joined channels are skipped), so it is safe to call
-    after mount() and after every turn. A join failure is logged and the
-    channel is retried on the next call.
-    """
-    listen_channels = getattr(view, "_listen_channels", None)
-    if not listen_channels:
-        return
-    joined = getattr(member, "_db_notify_channels", None)
-    if not isinstance(joined, set):
-        joined = set()
-        member._db_notify_channels = joined
-    for ch in sorted(set(listen_channels) - joined):
-        try:
-            await member.channel_layer.group_add(f"djust_db_notify_{ch}", member.channel_name)
-            joined.add(ch)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("Error joining db_notify group for %s: %s", ch, e)
-
-
-def maybe_start_tick_task(consumer: Any, view_class: Any) -> bool:
-    """Start the periodic tick task for ``view_class`` if it opted in.
-
-    A view opts in by setting ``tick_every`` AND overriding ``handle_tick``
-    — the base implementation is a no-op, so starting a loop for it would burn
-    a task per connection to render nothing.
-
-    Extracted from the mount hook so a test can assert "mount starts the tick
-    task" against THIS function rather than re-implementing the condition
-    (#2124). A test that duplicates the rule passes even when the runtime stops
-    applying it, which is the decorative-pin failure mode (#1859).
-
-    Returns whether a task was started.
-    """
-    tick_every = getattr(view_class, "tick_every", None)
-    if not tick_every:
-        return False
-
-    from .live_view import LiveView as _LV
-
-    if view_class.handle_tick is _LV.handle_tick:
-        return False
-
-    consumer._tick_task = asyncio.create_task(consumer._run_tick(tick_every))
-    # The view this task ticks for, so a failed mount stops only its own task
-    # (#3027). The runtime holds the mounting view when this runs.
-    runtime = getattr(consumer, "_runtime", None)
-    if runtime is None and isinstance(consumer, ViewRuntime):
-        # SSE has no consumer: the runtime owns the tick (#3809).
-        runtime = consumer
-    try:
-        consumer._tick_task._djust_tick_view = getattr(runtime, "view_instance", None)
-    except AttributeError:
-        # A custom task factory whose tasks take no new attributes: the
-        # failed-mount hook then cancels whatever tick the consumer holds.
-        pass
-    return True
-
-
-_DOCUMENT_HEAD_RE = re.compile(r"<head\b[^>]*>(.*?)</head\s*>", re.IGNORECASE | re.DOTALL)
-_DOCUMENT_TITLE_RE = re.compile(r"<title\b[^>]*>(.*?)</title\s*>", re.IGNORECASE | re.DOTALL)
-
-
-def _head_title_inner(markup: Optional[str]) -> Optional[str]:
-    """The raw inner text of the ``<title>`` inside ``markup``'s ``<head>``.
-
-    Only the ``<head>`` is searched, so an SVG ``<title>`` in the body never
-    counts."""
-    if not markup:
-        return None
-    head = _DOCUMENT_HEAD_RE.search(markup)
-    if head is None:
-        return None
-    match = _DOCUMENT_TITLE_RE.search(head.group(1))
-    return None if match is None else match.group(1)
-
-
-def document_title(html: Optional[str]) -> Optional[str]:
-    """The text of the ``<title>`` inside rendered ``html``'s ``<head>``.
-
-    Entities are decoded (the client assigns ``document.title``, a text sink)
-    and whitespace is collapsed the way the browser does for a title.
-    """
-    inner = _head_title_inner(html)
-    if inner is None:
-        return None
-    import html as html_lib
-
-    text = " ".join(html_lib.unescape(inner).split())
-    return text or None
-
-
-def _view_document_source(view: Any) -> Optional[str]:
-    """The view's page template source with inheritance flattened, or None."""
-    inline = getattr(view, "template", None)
-    if inline:
-        return str(inline)
-    template_name = getattr(view, "template_name", None)
-    if not template_name:
-        return None
-    return template_source(template_name)
-
-
-def template_source(template_name: str) -> str:
-    """The source of ``template_name`` with inheritance flattened."""
-    from django.template import loader
-
-    source = loader.get_template(template_name).template.source
-    if "{% extends" in source or "{%extends" in source:
-        from ._rust import resolve_template_inheritance
-        from .utils import get_template_dirs
-
-        return str(resolve_template_inheritance(template_name, get_template_dirs()))
-    return str(source)
-
-
-def _queued_title(view: Any) -> bool:
-    """Whether ``view`` has a ``page_title`` command waiting to be sent."""
-    pending = getattr(view, "_pending", None)
-    if not callable(pending):
-        return False
-    return any(cmd.get("action") == "title" for cmd in pending("page_metadata"))
-
-
-def navigation_title_variables(view: Any) -> Tuple[str, ...]:
-    """The variable names ``navigation_title`` would read for ``view``'s ``<title>``.
-
-    Empty when the title has none, when the template has no ``<head><title>`` and
-    when anything fails (the title is then left alone, as ``navigation_title``
-    leaves it). A ``static_render`` view uses this to keep exactly those values of
-    its last render when it drops the rest (#3626). Never raises.
-    """
-    try:
-        inner = _head_title_inner(_view_document_source(view))
-        if inner is None or "block.super" in inner or "{" not in inner:
-            return ()
-        from ._rust import extract_template_variables
-
-        return tuple(extract_template_variables(inner))
-    except Exception:  # noqa: BLE001 — losing the title is the fallback, not an error
-        return ()
-
-
-def _title_value(value: Any) -> Any:
-    """A view value for the ``<title>`` render: its serialized dict, or with
-    ``state_models_as_handles`` on (#3936) a floored handle for a model, so the
-    title reads a model as the page body does (plain text, as the overlay's
-    handles are). A floor that raises falls back to the dict (fail closed)."""
-    from .mixins.context import _state_model_values
-    from .serialization import (
-        _overlay_plain_text_handles,
-        _protect_sidecar_tree,
-        normalize_django_value,
-    )
-
-    if _state_model_values({"v": value}):
-        try:
-            return _overlay_plain_text_handles(_protect_sidecar_tree(value, 0, {}, set()), {})
-        except Exception:  # noqa: BLE001 -- fail closed: the dict
-            pass
-    return normalize_django_value(value)
-
-
-def navigation_title(view: Any) -> Optional[str]:
-    """The ``<title>`` the destination page would have on a full load (#3036).
-
-    ``live_redirect`` mounts the destination view and swaps only its
-    ``dj-root``, so the tab kept the previous page's title unless the view set
-    ``page_title``. This renders just the ``<title>`` element of the view's
-    page template (``{% block title %}`` included) with the values the mount
-    render just used, instead of rendering the whole page shell, which could
-    run ``{% live_render %}`` and other tags with side effects.
-
-    Conservative by design: returns ``None`` (the title is left alone, as it
-    was before) when the template has no ``<head><title>``, when the title
-    reads ``block.super`` in an expression (flattened inheritance has no value for it),
-    when a variable it reads is not a value the view holds, or when anything
-    fails. Never raises.
-    """
-    try:
-        inner = _head_title_inner(_view_document_source(view))
-        if inner is None or "block.super" in inner:
-            return None
-        if "{" not in inner:
-            return document_title(f"<head><title>{inner}</title></head>")
-        from ._rust import extract_template_variables, render_template
-
-        immutables = getattr(view, "_prev_context_immutables", None) or {}
-        context: Dict[str, Any] = {}
-        for name in extract_template_variables(inner):
-            if name in immutables:
-                context[name] = immutables[name]
-            elif not name.startswith("_") and name in getattr(view, "__dict__", {}):
-                value = view.__dict__[name]
-                if callable(value):
-                    return None
-                context[name] = _title_value(value)
-            else:
-                return None
-        rendered = render_template(inner, context)
-        return document_title(f"<head><title>{rendered}</title></head>")
-    except Exception as exc:  # noqa: BLE001 — a title must never break navigation
-        from ._exposure_diagnostics import log_failure_for
-
-        # The title renders view values; its error text can carry them (ADR-038).
-        log_failure_for(
-            logger,
-            (view,),
-            exc,
-            "navigation title unavailable for %s",
-            type(view).__name__,
-            level="debug",
-            traceback=True,
-        )
-        return None
-
-
-# ------------------------------------------------------------------ #
-# Transport Protocol + adapters
-# ------------------------------------------------------------------ #
-
-
-@runtime_checkable
-class Transport(Protocol):
-    """Wire-level transport for a mounted LiveView session.
-
-    Implementations: :class:`WSConsumerTransport`, :class:`SSESessionTransport`.
-
-    The runtime requires only this minimal surface — ``send`` for ordinary
-    frames, ``send_error`` for error envelopes, ``close`` for forced
-    disconnect, plus ``session_id`` and ``client_ip`` for observability and
-    rate-limiting. The ``websocket_utils._validate_event_security`` helper
-    already calls ``send_error`` and ``close`` on its first argument; the
-    same shape works for both WS and SSE.
-    """
-
-    @property
-    def session_id(self) -> str:
-        """Stable per-session identifier (for observability + rate-limiting)."""
-
-    @property
-    def client_ip(self) -> Optional[str]:
-        """Resolved client IP, or ``None`` when unavailable."""
-
-    @property
-    def holds_view(self) -> bool:
-        """Whether this process keeps the view between the connection's turns.
-
-        True for WebSocket and SSE: the next turn finds the same view object,
-        so its state need not be read back from storage. The HTTP fallback is
-        not a transport of this protocol; it rebuilds the view per request.
-        :func:`djust._save_policy.save_mode` reads it; a transport that does
-        not define it is taken to hold nothing.
-        """
-        return False
-
-    async def send(self, data: Dict[str, Any]) -> None:
-        """Send an ordinary outbound frame to the client."""
-
-    async def send_error(self, error: str, **kwargs: Any) -> None:
-        """Send an error envelope to the client."""
-
-    async def close(self, code: int = 1000) -> None:
-        """Force-disconnect the transport with the given close ``code``."""
-
-    def next_client_version(self, html: Optional[str], rust_version: int) -> int:
-        """Return the wire ``version`` to stamp on a client-CHECKED render frame.
-
-        Client-checked frames (``patch`` / ``html_update``) are validated by the
-        client's ``clientVdomVersion === data.version - 1`` rule, so their version
-        must come from the SAME monotonic source as ``mount`` / ``event`` for that
-        transport — never the raw Rust render counter (#1858, the #1788
-        parallel-path twin).
-
-        - WS: returns ``consumer._next_version_armed(html)`` — the per-connection
-          counter that ``_mount_page`` / ``handle_event`` use, AND arms
-          ``request_html`` recovery to that version (#1788 / #1817).
-        - SSE: returns ``rust_version`` unchanged (SSE has no consumer counter;
-          its existing behavior is preserved).
-        """
-
-    def build_request(self) -> Optional[Any]:
-        """Return the transport's real Django request, or ``None`` to synthesize.
-
-        SSE-backed runtimes hold the REAL HTTP request that established the
-        stream (with its authenticated ``request.user``, ``request.session``,
-        cookies, and path). The pre-mount auth sequence
-        (``run_pre_mount_auth`` → ``check_view_auth``) and the post-mount
-        object-permission check (``enforce_object_permission``) all read
-        ``request.user`` / ``get_object()`` off this request, so the runtime
-        MUST mount against it — synthesizing a userless ``RequestFactory``
-        request would deny every authenticated SSE view (#1887, ADR-022 Iter 1).
-
-        - SSE: returns the real request captured at stream-GET.
-        - WS: returns ``None`` — the runtime synthesizes from ``self.scope``
-          (which carries the authenticated ``user`` + ``session``) as before.
-        """
-        return None
-
-    async def on_view_mounted(self, view_instance: Any) -> None:
-        """Stamp transport-specific identity + post-mount setup on the freshly-mounted view.
-
-        Called by ``dispatch_mount`` once ``self.view_instance`` is set and the
-        pre-mount auth sequence + on_mount hooks have admitted it, so a
-        transport can attach its own back-references the way the legacy bespoke
-        mount paths did. SSE stamps ``_sse_session_id`` / ``_sse_session`` (used
-        for introspection + limits) and the real query string, and joins its
-        view's channel to the server-push view group and the class-level NOTIFY
-        groups (#3885). WS performs the post-mount channel-layer wiring (server-push view group,
-        db_notify groups; the presence group is joined later, after mount(), by
-        ``on_mount_render_ready`` — #3202), the periodic ``_tick_task`` start,
-        and the real-scope path/query-string stamps (ADR-022
-        Iter 3 Phase 3.3b, Finding B residual). Async because the WS impl awaits
-        ``channel_layer.group_add(...)``. Behavior-preserving extension hook — the
-        runtime stays wire-blind (#1887, ADR-022 Iter 1 / #1919, ADR-022 Iter 3).
-        """
-
-    def on_handler_timing(self, view: Any, event_name: str, duration_ms: float) -> None:
-        """Record per-handler execution time for percentile telemetry.
-
-        ADR-022 Iter 2 Phase 2.3b (#1907, THE FLIP). The WS bespoke event handler
-        recorded the handler duration via ``observability.timings.record_handler_timing``
-        in TWO spots — the component path (websocket.py:3498) and the view path
-        (websocket.py:3645) — right after the handler call. Once Phase 2.3b routes
-        WS events through ``dispatch_event``, that telemetry must keep flowing, so
-        the runtime calls this hook after the handler completes on the single-view
-        render path (the component path's own port keeps its inline recording).
-
-        - WS: forwards to ``record_handler_timing`` (the same global percentile
-          registry the bespoke path populated), so a runtime-routed WS event keeps
-          feeding ``djust_audit`` / debug-panel handler-timing stats.
-        - SSE: a no-op — the legacy SSE event path never recorded handler timing,
-          so adding it here would be a behavior change for SSE; kept WS-scoped.
-
-        Best-effort by contract: implementations MUST swallow their own errors
-        (telemetry must never disturb the event turn).
-        """
-
-    def on_render_emitted(
-        self,
-        view: Any,
-        *,
-        reason: str,
-        version: int,
-        event_name: Optional[str],
-        html: Optional[str] = None,
-        patch_count: Optional[int] = None,
-        context: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        """Emit the per-render observability the WS bespoke render branch owned.
-
-        ``context`` (#1908 item 2): the rendered ``get_context_data()`` dict, when
-        the caller has it in hand on the ``no_patches`` branch, so the WS impl can
-        build the ``context_snapshot`` the bespoke ``_emit_full_html_update`` carried
-        for the ``no_patches`` reason. DEBUG-tooling-only metadata — ``None`` on
-        every other reason and on transports/callers that do not surface it (the
-        signal's load-bearing fields are ``reason`` / ``version`` / ``event_name`` /
-        ``html_size``, all unaffected).
-
-        ADR-022 Iter 2 Phase 2.3b (#1907, THE FLIP). Called by ``_render_and_send``
-        whenever a SINGLE-VIEW event render falls into the full-HTML (no-patch)
-        branch — i.e. the runtime is about to emit an ``html_update`` instead of a
-        ``patch`` because there were no VDOM patches, the view forced full HTML, or
-        patch-compression discarded the patches. The WS bespoke handler emitted two
-        things here that the runtime ``_render_and_send`` did not:
-
-          1. The **DJE-053 ``logger.warning``** (websocket.py:4215-4237): a
-             user-facing diagnostic warning when an event with an established VDOM
-             baseline (``version > 1``) falls back to full HTML — it tells the
-             developer their event listeners + DOM state may be lost and points at
-             the dj-root / push_event / system-check remedies. This is the ONE
-             residual that is production-visible (not DEBUG-gated) and MUST SURVIVE
-             the flip (#1079). ``reason == "first_render"`` (``version <= 1``) emits
-             a DEBUG log instead, matching the WS ``else`` branch (websocket.py:4239).
-          2. The **``_emit_full_html_update`` signal** (websocket.py:4254 +
-             3962/4074/4091/4129): a transport-agnostic observability signal the
-             debug tooling subscribes to, carrying the reason
-             (``first_render`` / ``no_patches`` / ``force_full_html`` /
-             ``patch_compression``) + a context snapshot (for ``no_patches``).
-
-        ``reason`` is one of ``first_render`` / ``no_patches`` / ``force_full_html``
-        / ``patch_compression`` / ``static_render`` (a ``static_render`` view's
-        full frame, #3626; no DJE-053). ``version`` is the RAW Rust render counter (NOT the
-        wire version) — the DJE-053 gate keys on ``version > 1`` to distinguish a
-        true first render from a diff failure, mirroring websocket.py:4215.
-
-        - WS: emits the DJE-053 warning + the ``_emit_full_html_update`` signal
-          verbatim (single source — the bespoke call sites are deleted by the flip).
-        - SSE: a no-op — SSE has no debug-panel signal subscriber and the legacy SSE
-          render path emitted neither, so this is WS-scoped (zero SSE behavior
-          change).
-
-        Best-effort by contract: implementations MUST swallow their own errors.
-        Not called on the patch branch (patches emitted → no full-HTML fallback) nor
-        the noop / skip-render branch (no render at all).
-        """
-
-    def on_event_frame(
-        self,
-        view: Any,
-        frame: Dict[str, Any],
-        *,
-        event_name: Optional[str],
-        event_ref: Optional[int] = None,
-    ) -> None:
-        """Decorate an outbound EVENT render frame with the DEBUG residuals (#1908).
-
-        Called by ``_render_and_send`` for EVERY ``patch`` / ``html_update`` frame it
-        emits on a user-event turn — IN-PLACE, just before ``transport.send(frame)``.
-        Folds the three DEBUG-only / cosmetic residuals the bespoke WS ``_send_update``
-        owned that the runtime render path (which sends via ``transport.send``
-        directly) dropped after THE FLIP (#1907):
-
-          1. the per-event ``_debug`` panel payload (DEBUG-
-             gated) + the top-level ``timing`` / ``performance`` fields (gated on
-             ``_should_expose_timing()`` = DEBUG or ``DJUST_EXPOSE_TIMING``); and
-          3. the ``_current_event_name`` / ``_current_event_ref`` consumer attrs the
-             bespoke handler set for its no-arg ``_dispatch_async_work()`` (cosmetic
-             parity for any out-of-band consumer reader).
-
-        PRODUCTION is byte-identical: all attached fields are DEBUG/timing-gated, so a
-        prod-mode frame is unchanged (matching the bespoke path, where both were also
-        absent in prod).
-
-        - WS: attaches the gated ``_debug`` + ``timing`` / ``performance`` (verbatim
-          ``_attach_debug_payload`` + ``_should_expose_timing`` shape from the deleted
-          bespoke ``_send_update``) and stamps the consumer event attrs.
-        - SSE / partial test transports: not implemented → the runtime's defensive
-          ``getattr`` makes the call a no-op (SSE has no debug panel; zero change).
-
-        Best-effort by contract: implementations MUST swallow their own errors — a
-        debug-decoration failure must never break the event turn.
-        """
-
-    def event_context(self, view: Any) -> "contextlib.AbstractAsyncContextManager[None]":
-        """Async context manager wrapping a single event handler+render turn.
-
-        Establishes (on enter) and tears down (in ``finally``) the per-event
-        serialization + observability scope that the WS bespoke event handler
-        owns today, so a WS event routed through the runtime in the Phase 2.3
-        final flip serializes against the WS-only tick / server-push / db-notify
-        render loops IDENTICALLY (the #560 version-interleave guard).
-
-        The runtime CANNOT own this lock: the render serialization is
-        consumer-owned (``LiveViewConsumer._render_lock`` websocket.py:619 +
-        ``_processing_user_event`` :622) and SHARED with the ``_run_tick`` /
-        ``server_push`` / ``db_notify`` loops. A runtime-local lock would be a
-        DIFFERENT object and could not serialize against ticks. So the WS
-        transport BORROWS the consumer's existing lock via this hook (it does
-        NOT create a new one); the dead runtime-local ``_render_lock`` is gone.
-
-        - WS: ``await consumer._render_lock.acquire()``; set
-          ``consumer._processing_user_event = True``; set the #1677 origin-channel
-          contextvar; start a ``PerformanceTracker`` + the SQL ``capture_for_event``
-          observability scope. On exit (``finally``): reset the origin token, clear
-          ``_processing_user_event``, RELEASE the borrowed lock, stop the SQL
-          capture + clear the tracker. Mirrors websocket.py:3393-3400 / 3150-3154
-          (enter) and websocket.py:4311-4313 (exit).
-        - SSE: holds the session render lock so event/background results cannot
-          race with another POST replacing the page.
-        """
-        return contextlib.nullcontext()
-
-    async def explicit_event_request(self, view: Any) -> Any:
-        """Return a fresh trusted event request; unsupported transports fail closed."""
-        raise NotImplementedError("Explicit event requests are not supported")
-
-    # ------------------------------------------------------------------ #
-    # Mount hooks (ADR-022 Iter 3 Phase 3.2, #1915)
-    #
-    # Phase 3.3a (#1917) wired these hooks into ``dispatch_mount``; Phase 3.3b
-    # (#1919) routed WS mounts through it. ``LiveViewConsumer.RUNTIME_OWNED_VERBS``
-    # includes "mount", and ``_mount_page`` delegates direct callers to the
-    # same runtime path. WS implements consumer-specific behavior; SSE keeps
-    # its no-op / raw-version behavior.
-    # ------------------------------------------------------------------ #
-
-    def on_view_instantiated(self, view: Any) -> None:
-        """Stamp transport back-references on a freshly-instantiated view.
-
-        ADR-022 Iter 3 Phase 3.2 (#1915, Finding B — ``view_instance``
-        ownership INVERTS at mount: url_change/event mirror consumer→runtime,
-        but mount CREATES the view, so every WS-only consumer attr that the
-        bespoke ``_mount_page`` stamped right after instantiation must move
-        into a transport hook that writes onto the consumer during the runtime
-        mount). Called by ``dispatch_mount`` (Phase 3.3a) immediately after the
-        view is instantiated, BEFORE auth / mount / render.
-
-        - WS: sets ``view._ws_consumer`` (streaming support, websocket.py:2128),
-          registers the view in the observability
-          registry (websocket.py:2161-2167), and stashes the validated
-          ``view._websocket_host`` / ``_websocket_secure`` (websocket.py:2268-2270).
-        - SSE: a no-op — SSE has no consumer to back-reference; its identity
-          stamp already lands in :meth:`on_view_mounted`.
-
-        Live in ``dispatch_mount`` since Phase 3.3a (#1917), including WS
-        mounts since Phase 3.3b (#1919).
-        """
-
-    def next_mount_version(self, html: Optional[str], rust_version: int = 1) -> int:
-        """Return the wire ``version`` to stamp on the MOUNT frame.
-
-        ADR-022 Iter 3 Phase 3.2 (#1915, Finding C). Mount ESTABLISHES the client
-        VDOM baseline — it must NOT arm ``request_html`` recovery (a fresh mount
-        has no prior frame to recover to). This is distinct from
-        :meth:`next_client_version`, which arms recovery (``_next_version_armed``)
-        because it stamps render-SEND frames (patch / html_update). The mount
-        frame is client-checked too (the client sets ``clientVdomVersion =
-        data.version`` on mount, ``static/djust/src/03-websocket.js:382``), so the
-        version MUST come from the SAME monotonic per-connection source as
-        ``event`` — just WITHOUT the recovery arm.
-
-        ``rust_version`` is the raw ``render_with_diff()`` version (SSE's source);
-        it mirrors :meth:`next_client_version`'s second arg so the runtime can hand
-        every transport the same inputs. WS ignores it (returns the consumer
-        counter); SSE returns it unchanged. The default preserves compatibility
-        with single-argument callers.
-
-        - WS: returns ``consumer._next_version()`` — the no-arm counter the
-          mount path uses. It does NOT call
-          ``_next_version_armed`` / ``_arm_recovery``, so ``_recovery_html`` stays
-          ``None`` after a mount.
-        - SSE: returns ``rust_version`` (the raw Rust ``render_with_diff()``
-          version the runtime stamped inline before Phase 3.3a) — SSE has no
-          consumer counter (the #1788 unification never reached SSE); ``html`` is
-          accepted for signature parity and ignored.
-
-        Wired into ``dispatch_mount`` (Phase 3.3a). The Protocol default raises so
-        a transport that participates in mounts MUST override it.
-        """
-        raise NotImplementedError("next_mount_version is transport-specific.")
-
-    async def on_mount_render_ready(self, view: Any, html: Optional[str]) -> Optional[str]:
-        """Post-render mount hook: sticky preservation + ``sticky_hold`` frame.
-
-        ADR-022 Iter 3 Phase 3.2 (#1915, Finding B residual). Called by
-        ``dispatch_mount`` (Phase 3.3a) AFTER the initial render produced ``html``
-        but BEFORE the mount frame is sent, so a transport can adjust the
-        outgoing HTML and/or emit pre-mount frames. Returns the (possibly
-        adjusted) HTML the caller should use for the mount frame.
-
-        - WS: on the ``live_redirect`` path (when the consumer staged a
-          ``_sticky_preserved`` dict), keeps the survivors the destination's
-          ``{% live_render %}`` tags re-registered, discards the rest, and emits the
-          ``sticky_hold`` frame BEFORE the mount frame so the client's
-          ``reattachStickyAfterMount`` reconciliation is authoritative
-          (websocket.py:2080-2082 reset + 2836-2903 emit). Returns ``html``
-          unchanged (sticky preservation adjusts registration + emits a frame,
-          not the mount HTML).
-        - SSE: returns ``html`` unchanged (no sticky / live_redirect surface).
-
-        Live in ``dispatch_mount`` since Phase 3.3a (#1917); WS sticky
-        preservation runs here since the Phase 3.3b mount flip (#1919).
-        """
-        return html
-
-    async def finalize_mount_auth(self, view: Any, verdict: Any) -> None:
-        """Apply the transport-level finalization of a BLOCKING mount-auth verdict.
-
-        ADR-022 Iter 3 Phase 3.2 (#1915, Finding E — auth verdict→frame drift).
-        The runtime's ``_check_auth`` / ``run_on_mount_hooks`` paths already SEND
-        the verdict frame in the runtime's shape (``{type:error, error:...}`` for
-        a permission denial, ``{type:navigate, to:...}`` for a login/hook
-        redirect) and clear ``view_instance``. The runtime's
-        ``_finalize_mount_auth`` invokes this hook to apply the WS-specific
-        socket ``close(4403)`` after sending the verdict frame.
-
-        ``verdict`` is a marker describing the kind of block. The two redirect
-        verdicts (login-redirect at websocket.py:2347-2370 and the
-        ``run_on_mount_hooks`` redirect at 2389-2400) MUST gate the close on
-        ``not consumer._mounting_in_batch`` — a batched login-required view
-        reports as ``navigate[]`` and closing would kill the shared socket's
-        sibling mounts (#291 / #1780; ``test_ws_auth_close_socket.py`` is the
-        net). A permission denial (websocket.py:2344-2346) closes unconditionally
-        in the WS bespoke path.
-
-        - WS: ``await consumer.close(code=4403)``, gated on
-          ``not consumer._mounting_in_batch`` for the redirect verdicts (the
-          ``_mounting_in_batch`` flag is exposed via :attr:`mounting_in_batch`).
-        - SSE: no socket close — SSE has no persistent socket to drop; the
-          verdict frame (error / navigate) the runtime already sent is the
-          SSE-side finalization. A no-op here.
-
-        Wired through ``_finalize_mount_auth`` in Phase 3.3a (#1917); live WS
-        mounts use it since the Phase 3.3b mount flip (#1919).
-        """
-
-    @property
-    def mounting_in_batch(self) -> bool:
-        """Whether this transport is mid-``mount_batch`` on a shared socket.
-
-        ADR-022 Iter 3 Phase 3.2 (#1915, #291 / #1780). Exposes the consumer's
-        ``_mounting_in_batch`` flag through the transport seam so
-        :meth:`finalize_mount_auth` can gate the ``close(4403)`` without reaching
-        into a WS-specific attr. Default ``False`` (single mount).
-        """
-        return False
-
-
-def _joins_presence_group(view: Any) -> bool:
-    """Whether a mounted view joins a presence group (#3202).
-
-    Any view with a ``get_presence_key`` does, except one whose only source of
-    it is ``TenantMixin`` (tenant-scoped, but with no presence to broadcast):
-    reading its key would cost a thread hop per mount for a group nothing
-    sends to.
-    """
-    if not hasattr(view, "get_presence_key"):
-        return False
-    from .presence import PresenceMixin
-
-    if isinstance(view, PresenceMixin):
-        return True
-    tenant_mixin_module = sys.modules.get("djust.tenants.mixin")
-    tenant_mixin = getattr(tenant_mixin_module, "TenantMixin", None)
-    if tenant_mixin is not None and isinstance(view, tenant_mixin):
-        # Join if any class other than TenantMixin defines get_presence_key,
-        # wherever it sits in the MRO (TenantMixin's own calls super()).
-        return any(
-            "get_presence_key" in vars(klass)
-            for klass in type(view).__mro__
-            if klass is not tenant_mixin
-        )
-    return True
-
-
-class WSConsumerTransport:
-    """Transport adapter wrapping ``LiveViewConsumer``.
-
-    Forwards all outbound frames through ``send_json`` so existing client
-    JSON-mode behavior is preserved verbatim.
-    """
-
-    #: ``Turn.transport`` for turns this transport carries (ADR-044).
-    turn_transport = "ws"
-    #: The consumer keeps the view between turns (``Transport.holds_view``).
-    holds_view = True
-
-    def __init__(self, consumer: Any):
-        self._consumer = consumer
-
-    @property
-    def mount_turn_source(self) -> Optional[str]:
-        """``"navigation"`` while a ``live_redirect_mount`` mounts its destination."""
-        return "navigation" if getattr(self._consumer, "_live_redirect_mounting", False) else None
-
-    @property
-    def session_id(self) -> str:
-        return getattr(self._consumer, "session_id", None) or ""
-
-    @property
-    def client_ip(self) -> Optional[str]:
-        return getattr(self._consumer, "_client_ip", None)
-
-    # The following pass-throughs let existing helpers (e.g.
-    # ``_validate_event_security``) treat the transport interchangeably
-    # with the consumer they used to receive directly.
-    @property
-    def _client_ip(self) -> Optional[str]:
-        return self.client_ip
-
-    def turn_lock(self) -> Optional[asyncio.Lock]:
-        """The lock every turn of this connection holds while it renders: the
-        consumer's render lock (also taken by its ticks and pushes, #560). A
-        save-only flush takes it too (``ViewRuntime.flush_state``)."""
-        return getattr(self._consumer, "_render_lock", None)
-
-    async def send(self, data: Dict[str, Any]) -> None:
-        capture = getattr(self._consumer, "_capture_recovery_contracts", None)
-        if callable(capture):
-            capture(data)
-        await self._consumer.send_json(data)
-
-    async def send_error(self, error: str, **kwargs: Any) -> None:
-        await self._consumer.send_error(error, **kwargs)
-
-    async def close(self, code: int = 1000) -> None:
-        await self._consumer.close(code=code)
-
-    def next_client_version(self, html: Optional[str], rust_version: int) -> int:
-        """Stamp the consumer-owned wire version + arm recovery (#1858 / #1788 / #1817).
-
-        Routes runtime-emitted client-checked frames (``url_change`` patch /
-        html_update) through the SAME ``_next_version_armed`` helper ``handle_event``
-        uses, so the wire version stays monotonic with the mount baseline and a later
-        ``request_html`` recovery serves the matching version. ``html`` MUST be the full
-        PRE-STRIP HTML returned by ``render_with_diff()`` (see
-        ``LiveViewConsumer._next_version_armed``). ``rust_version`` is ignored on WS.
-        """
-        return int(self._consumer._next_version_armed(html))
-
-    #: An event turn's page HTML may be left unserialized (``""``): recovery
-    #: serializes the committed tree on request (``_deferred_html``).
-    defers_recovery_html = True
-
-    def build_request(self) -> Optional[Any]:
-        """WS has no captured HTTP request — the runtime synthesizes from
-        ``self.scope`` (carrying the authenticated user + session)."""
-        return None
-
-    async def join_state_flush_group(self, group: str) -> bool:
-        """Join the tab's state flush group (#4164 item 1): a reconnect of the
-        same tab elsewhere can then ask this socket to save. False without a
-        channel layer. Left at disconnect, with the view's other groups."""
-        consumer = self._consumer
-        layer = getattr(consumer, "channel_layer", None)
-        name = getattr(consumer, "channel_name", None)
-        if layer is None or not name:
-            return False
-        await layer.group_add(group, name)
-        joined = consumer.__dict__.setdefault("_djust_state_flush_groups", set())
-        joined.add(group)
-        return True
-
-    async def on_view_mounted(self, view_instance: Any) -> None:
-        """WS post-mount channel-layer wiring + tick + flags (#1919, Finding B residual).
-
-        Verbatim fold of the WS bespoke ``_mount_page`` post-instantiation setup
-        block (websocket.py:2148-2217 + the per-mount ``_sticky_auto_reattached``
-        reset at websocket.py:2082) that ``dispatch_mount`` did NOT carry pre-flip.
-        The runtime calls this hook AFTER instantiation + back-refs AND after the
-        pre-mount auth sequence + on_mount hooks have admitted the view, BEFORE
-        state restore / mount(). A refused or redirected mount therefore joins no
-        channel-layer group. It writes onto the CONSUMER (the runtime→consumer
-        ownership direction at mount, Finding B):
-
-          * real-scope path/query-string stamps for path-aware VDOM cache keys
-            (websocket.py:2153-2156) — the runtime set ``_websocket_path =
-            page_url`` + ``_websocket_query_string = ""``; the WS bespoke path uses
-            the handshake ``scope`` values, so overwrite them here for parity;
-          * server-push view group join (``view_group_name`` + ``group_add``,
-            websocket.py:2172-2174);
-          * NOT the presence group: a templated ``presence_key`` reads
-            attributes mount() sets, so ``on_mount_render_ready`` joins it
-            after mount() / restore (#3202);
-          * db_notify group joins for the class-level ``_listen_channels``
-            (websocket.py:2190-2200). This runs PRE-mount(), so channels
-            ``listen()`` adds in mount() are joined later, by
-            ``on_mount_render_ready`` (#2962);
-          * periodic tick task start when the subclass overrides ``handle_tick``
-            (websocket.py:2202-2208).
-
-        Async because ``channel_layer.group_add`` is a coroutine. Mirrors the
-        bespoke try/except envelope shape (a setup failure surfaces the same way
-        the bespoke instantiation try/except did — see ``dispatch_mount``'s
-        instantiation guard, which wraps this hook's call site is the
-        instantiation block; here we keep the per-step ``try/except`` the bespoke
-        path used for presence + db_notify).
-        """
-        consumer = self._consumer
-
-        # Reset the per-mount sticky auto-reattach tracker (websocket.py:2082): each
-        # mount starts with an empty set; the template tag pushes ids onto it as it
-        # claims survivors. The live_redirect path also resets it before calling the
-        # shim (websocket.py:3768), but a plain mount needs the reset too — and this
-        # hook fires for EVERY runtime mount, so it is the single source post-flip.
-        consumer._sticky_auto_reattached = set()
-
-        # Real-scope path + query string for path-aware VDOM cache keys
-        # (websocket.py:2153-2156). The runtime stamped ``page_url`` + ``""``; the
-        # WS bespoke path sources these from the handshake ``scope`` so /emails/ and
-        # /emails/?sender=1 get separate VDOM caches. Overwrite for parity.
-        scope = getattr(consumer, "scope", None) or {}
-        view_instance._websocket_path = scope.get("path", "/")
-        view_instance._websocket_query_string = scope.get("query_string", b"").decode("utf-8")
-
-        # The dotted view path is the client-supplied frame value
-        # (``data["view"]``), stashed on the view by ``dispatch_mount`` as
-        # ``_djust_mount_view_path``. The bespoke path keyed the server-push group
-        # name on this EXACT string (websocket.py:2172-2174), and external
-        # broadcasters (``apush_to_view("app.MyView")``) string-mangle the same
-        # value — so they MUST agree byte-for-byte. The consumer also stashes it as
-        # ``_view_path`` (websocket.py:2172) for server-push introspection.
-        # Join per-view channel group for server-push (websocket.py:2169-2174);
-        # shared with the SSE transport (#3885).
-        await join_view_push_group(consumer, view_instance)
-
-        # The presence group is joined AFTER mount() / session restore, by
-        # ``_join_presence_group`` from ``on_mount_render_ready`` (#3202): a
-        # templated ``presence_key`` ("chat:{room}") interpolates attributes
-        # mount() sets, so reading it here joined the unformatted group. The
-        # groups a previous view joined were left by its teardown
-        # (disconnect / live_redirect), so nothing is reset here.
-
-        # Join db_notify groups for every channel the view subscribed to via
-        # NotificationMixin.listen() (websocket.py:2186-2200). Addressed
-        # per-channel (djust_db_notify_<channel>) so a NOTIFY on one channel never
-        # fans out to views listening on another. This runs BEFORE mount(), so it
-        # only sees class-level ``_listen_channels``; channels ``listen()`` adds in
-        # mount(), on a session restore, or in a later handler are joined by
-        # ``_join_listen_channels`` from ``on_mount_render_ready`` and at the end
-        # of every event turn (#2962).
-        consumer._db_notify_channels = set()
-        await self._join_listen_channels(view_instance)
-
-        # Start periodic tick if the subclass overrides handle_tick
-        # (websocket.py:2202-2208).
-        view_class = type(view_instance)
-        maybe_start_tick_task(consumer, view_class)
-
-    async def _join_listen_channels(self, view: Any) -> None:
-        """Join the ``djust_db_notify_<channel>`` group for every channel the
-        view listens on that this consumer has not joined yet (#2962).
-
-        ``NotificationMixin.listen()`` only records the channel and starts the
-        process listener; the group join is transport work. It is idempotent
-        (already-joined channels are skipped), so it is safe to call after
-        mount() and after every event turn. A join failure is logged and the
-        channel is retried on the next call.
-        """
-        await join_listen_channels(self._consumer, view)
-
-    async def _join_presence_group(self, view: Any) -> None:
-        """Join the presence group of the view's FORMATTED presence key (#3202).
-
-        Called from ``on_mount_render_ready``, once mount() (or a session
-        restore) has set the attributes a templated ``presence_key``
-        interpolates. ``broadcast_to_presence`` sends to the group of
-        ``get_presence_key()``, so this must read the key after mount() too.
-        The group is recorded in ``consumer._presence_groups`` (a
-        ``mount_batch`` can join several; ``_presence_group`` is the latest),
-        and ``leave_presence_groups`` discards every one of them on
-        disconnect and on a ``live_redirect`` teardown.
-
-        ``get_presence_key`` is application code that may touch the database,
-        so it runs on the session's thread. A failure is logged and the
-        session joins no presence group.
-        """
-        from .presence import PresenceManager
-
-        if not _joins_presence_group(view):
-            return
-        consumer = self._consumer
-        try:
-            from .sync_turn import sync_step
-
-            presence_key = await sync_to_async(sync_step(view, "hook", view.get_presence_key))()
-            group = PresenceManager.presence_group_name(presence_key)
-            joined = getattr(consumer, "_presence_groups", None)
-            if not isinstance(joined, set):
-                joined = set()
-                consumer._presence_groups = joined
-            if group not in joined:
-                await consumer.channel_layer.group_add(group, consumer.channel_name)
-                joined.add(group)
-            consumer._presence_group = group
-        except Exception as e:  # noqa: BLE001
-            from ._exposure_diagnostics import log_failure
-
-            log_failure(logger, e, "Error setting up presence group: %s", e, level="warning")
-
-    async def _sync_push_scopes(self, view: Any) -> None:
-        """Match the consumer's scoped-push groups to ``view.push_scope`` (#3004).
-
-        See ``push.sync_push_scope_groups``: idempotent, joins new scopes and
-        leaves dropped ones, logs (never raises) on a bad value or a layer
-        error.
-        """
-        from .push import sync_push_scope_groups
-
-        await sync_push_scope_groups(self._consumer, view)
-
-    def on_handler_timing(self, view: Any, event_name: str, duration_ms: float) -> None:
-        """Forward handler timing to the global percentile registry (#1907).
-
-        Verbatim port of the WS bespoke view-path recording (websocket.py:3645):
-        ``record_handler_timing(view_class, event_name, handler_ms)``. Best-effort —
-        a telemetry failure must never disturb the event turn, so the import +
-        record is wrapped (mirroring the bespoke ``try/except Exception: pass``)."""
-        try:
-            from djust.observability.timings import record_handler_timing
-
-            record_handler_timing(view.__class__.__name__, event_name, duration_ms)
-        except Exception:  # noqa: BLE001 — telemetry must never break the event turn
-            pass
-
-    def on_render_emitted(
-        self,
-        view: Any,
-        *,
-        reason: str,
-        version: int,
-        event_name: Optional[str],
-        html: Optional[str] = None,
-        patch_count: Optional[int] = None,
-        context: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        """Emit the DJE-053 warning + ``_emit_full_html_update`` signal (#1907).
-
-        Verbatim fold of the WS bespoke render-branch observability the flip moves
-        off ``_handle_event_inner``:
-
-          * DJE-053 ``logger.warning`` for the ``version > 1`` no-patch fallback
-            (websocket.py:4215-4237) — the production-visible developer diagnostic
-            that MUST SURVIVE the flip (#1079). ``version <= 1`` (a genuine first
-            render) logs at DEBUG instead, matching websocket.py:4239.
-          * The ``_emit_full_html_update`` signal carrying ``reason`` +
-            (for ``no_patches``) a context snapshot — the single source now that
-            the bespoke call sites (websocket.py:4074/4091/4129/4254) are deleted.
-
-        Best-effort: a telemetry/signal failure must never break the event turn."""
-        from .websocket import _emit_full_html_update
-
-        # The WS bespoke DJE-053 warning fires for EVERY no-patch html_update frame
-        # whose Rust version is > 1 — including a deliberate ``_force_full_html``
-        # (the bespoke ``force_full_html`` branch sets ``patches = None`` then falls
-        # into the SAME no-patches ``else`` arm that logs DJE-053, websocket.py:4087
-        # → 4215). Reproduce that exactly: the warning gate is "this frame carried no
-        # patches AND the view had an established VDOM baseline", i.e. NOT a
-        # first_render and NOT a patch-compression fallback (which had patches).
-        _emits_dje053 = reason in ("no_patches", "force_full_html") and version > 1
-        try:
-            if _emits_dje053:
-                template = getattr(view, "template_name", None) or "<inline template>"
-                logger.warning(
-                    "[djust] Event '%s' on %s fell back to full HTML update "
-                    "(DJE-053). Template: %s. "
-                    "VDOM diff returned no patches — this may "
-                    "cause event listeners and DOM state to be lost. "
-                    "Debugging steps: "
-                    "(1) Verify your template has <div dj-root> wrapping "
-                    "all dynamic content. "
-                    "(2) If this event only updates client-side state, use "
-                    "push_event + _skip_render = True instead. "
-                    "(3) Run with DJUST_VDOM_TRACE=1 for detailed diff output. "
-                    "(4) Run 'python manage.py check --tag djust' to detect "
-                    "common configuration issues. "
-                    "See: https://djust.org/errors/DJE-053",
-                    sanitize_for_log(event_name or ""),
-                    view.__class__.__name__,
-                    sanitize_for_log(str(template)),
-                )
-            elif reason == "first_render":
-                logger.debug("[WebSocket] First render, sending full HTML update.")
-        except Exception:  # noqa: BLE001 — diagnostic logging must never break the turn
-            logger.debug("DJE-053 diagnostic emit failed", exc_info=True)
-
-        # Emit the transport-agnostic full-HTML-update signal. The signal subscriber
-        # is dev tooling; a failure here must never disturb the event turn. The
-        # ``html`` passed in is the rendered (pre-strip) full HTML so ``html_size`` +
-        # ``html_snippet`` match the WS bespoke emit (websocket.py:4254-4269). The
-        # ``no_patches`` context snapshot (#1908 item 2): the WS bespoke path captured
-        # the ``get_context_data()`` dict it had in hand and passed it as
-        # ``context_snapshot`` for the ``no_patches`` reason. ``_render_and_send`` now
-        # threads that same dict in via ``context`` (only on the no-patch branch, only
-        # when it had to call ``get_context_data()`` anyway — no extra render-cost),
-        # so the runtime path carries the snapshot the bespoke path did. It is
-        # DEBUG-tooling-only metadata (the signal's load-bearing fields are ``reason``
-        # / ``version`` / ``event_name`` / ``html_size``); ``None`` everywhere else.
-        # ``_previous_html`` is read-only (never assigned in production), so
-        # ``previous_html_snippet`` is inert on both paths.
-        try:
-            from ._exposure import explicit_debug_projection
-
-            html_for_snapshot = getattr(view, "_previous_html", None)
-            context_snapshot = (
-                explicit_debug_projection(view)
-                if reason == "no_patches" and context is not None
-                else None
-            )
-            _emit_full_html_update(
-                view,
-                reason,
-                event_name,
-                html,
-                version,
-                context_snapshot=context_snapshot,
-                patch_count=patch_count,
-                html_snippet=(html[:500] if reason == "no_patches" and html else None),
-                previous_html_snippet=(
-                    html_for_snapshot[:500]
-                    if reason == "no_patches" and html_for_snapshot
-                    else None
-                ),
-            )
-        except Exception as exc:  # noqa: BLE001 — observability signal must never break the turn
-            from ._exposure_diagnostics import log_failure
-
-            # full_html_update uses send(), so application receivers'
-            # exceptions arrive here.
-            log_failure(
-                logger, exc, "full-HTML-update signal emit failed", level="debug", traceback=True
-            )
-
-    def on_event_frame(
-        self,
-        view: Any,
-        frame: Dict[str, Any],
-        *,
-        event_name: Optional[str],
-        event_ref: Optional[int] = None,
-    ) -> None:
-        """Fold the DEBUG event-render residuals onto a runtime-emitted WS frame (#1908).
-
-        Verbatim fold of the three residuals the bespoke ``_send_update`` owned (now
-        deleted for the event path) that the runtime ``_render_and_send`` dropped:
-
-          1. top-level ``timing`` / ``performance`` — gated on ``_should_expose_timing()``
-             (DEBUG or ``DJUST_EXPOSE_TIMING``), exactly the bespoke gate
-             (websocket.py:1407-1411); ``performance`` is the borrowed
-             ``PerformanceTracker`` summary established by ``event_context``; and
-          1b. the per-event ``_debug`` panel payload, via the consumer's existing
-             ``_attach_debug_payload`` (its own DEBUG gate,
-             websocket.py:1627); plus
-          3. the cosmetic ``_current_event_name`` / ``_current_event_ref`` consumer
-             attrs the bespoke handler set for its no-arg ``_dispatch_async_work()``.
-
-        PRODUCTION byte-identical: ``_should_expose_timing()`` is False and
-        ``_attach_debug_payload`` early-returns when ``DEBUG`` is False, so a prod
-        frame is unchanged (both were absent in prod on the bespoke path too). The
-        consumer event attrs are internal-only (never serialized).
-
-        Best-effort: any failure here is swallowed — a debug decoration must never
-        break the event turn.
-        """
-        consumer = self._consumer
-        # (3) cosmetic parity: stamp the consumer event attrs the bespoke handler set.
-        # Internal-only — never serialized onto the frame; read by the consumer's
-        # ``_dispatch_async_work`` (not on the runtime event path, but kept for any
-        # out-of-band consumer reader).
-        try:
-            consumer._current_event_name = event_name
-            consumer._current_event_ref = event_ref
-        except Exception:  # noqa: BLE001 — cosmetic attr stamp must never break the turn
-            pass
-
-        try:
-            from .websocket import _should_expose_timing
-
-            # (1) Performance summary from the borrowed tracker (event_context set it
-            # current); mirrors the bespoke ``tracker.get_summary()`` feed.
-            from .performance import PerformanceTracker
-
-            tracker = PerformanceTracker.get_current()
-            performance = tracker.get_summary() if tracker is not None else None
-
-            # Top-level timing/performance — production-gated identically to the
-            # bespoke ``_send_update`` (websocket.py:1402-1411). ``timing`` carries the
-            # render duration the runtime stamped on the frame under ``_timing_render_ms``
-            # (popped here so it never leaks onto the wire when the gate is closed).
-            render_ms = frame.pop("_timing_render_ms", None)
-            # ADR-032 D4: ``scope == "component"`` marks a scoped patch so the
-            # debug panel and ``benchmark_event`` can tell it from a page render.
-            scope = frame.pop("_timing_scope", None)
-            if _should_expose_timing():
-                if render_ms is not None:
-                    frame["timing"] = {"render": render_ms}
-                    if scope is not None:
-                        frame["timing"]["scope"] = scope
-                if performance:
-                    frame["performance"] = performance
-
-            # (1b) The per-event ``_debug`` panel payload (DEBUG + panel-active gated
-            # inside the helper). Reuse the consumer's existing implementation so the
-            # runtime path and the still-bespoke tick/broadcast/async paths share
-            # ONE ``_debug`` shape (#1646). ``performance`` rides into ``_debug`` too,
-            # matching the bespoke ``_attach_debug_payload(response, event_name, performance)``.
-            attach = getattr(consumer, "_attach_debug_payload", None)
-            if attach is not None:
-                attach(frame, event_name, performance)
-        except Exception:  # noqa: BLE001 — debug decoration must never break the event turn
-            logger.debug("on_event_frame debug decoration failed", exc_info=True)
-
-    @contextlib.asynccontextmanager
-    async def event_context(self, view: Any) -> AsyncIterator[None]:
-        """Borrow the consumer's render-lock + origin + observability for one event.
-
-        ENTER mirrors the WS bespoke ``_handle_event_inner`` setup VERBATIM:
-
-          * ``await consumer._render_lock.acquire()`` — the EXISTING consumer lock
-            (websocket.py:3393), NOT a new one, so the runtime serializes against
-            the WS-only ``_run_tick`` / ``server_push`` / ``db_notify`` render
-            loops (the #560 version-interleave guard);
-          * ``consumer._processing_user_event = True`` (websocket.py:3394) so ticks
-            yield priority to user interactions;
-          * set the #1677 origin-channel contextvar to the consumer's
-            ``channel_name`` (websocket.py:3398-3400) so push_to_view broadcasts
-            this handler emits skip this session's own redundant self-broadcast;
-          * start a ``PerformanceTracker`` + the SQL ``capture_for_event`` scope
-            (websocket.py:3150-3154 + 3469-3475) for observability.
-
-        EXIT (``finally``) mirrors websocket.py:4311-4313: reset the origin token,
-        clear ``_processing_user_event``, RELEASE the borrowed lock, then close the
-        SQL-capture scope + restore the task-local tracker. Separate consumer
-        tasks cannot overwrite each other's tracker; nested scopes restore the
-        enclosing tracker even on exception or cancellation (#3089).
-        """
-        consumer = self._consumer
-
-        # Acquire render lock to serialize with tick renders (#560). The lock is
-        # the consumer's EXISTING object (websocket.py:3393) — borrowed, never
-        # re-created — so it serializes against the WS tick/push/notify loops.
-        await consumer._render_lock.acquire()
-        consumer._processing_user_event = True
-
-        # Tag any push_to_view broadcasts this handler emits with the originating
-        # channel, so this same session skips its OWN redundant self-broadcast
-        # (#1677). Reset in the finally below (websocket.py:3398-3400 / 4311).
-        from djust import push as _djust_push
-
-        _origin = getattr(consumer, "_origin_token", None)
-        # Scoped to this turn: work the handler starts does not keep the tag
-        # once the turn is over (the pushes it sends later are news here).
-        _origin_turn = _djust_push.originating_turn(
-            _origin() if callable(_origin) else getattr(consumer, "channel_name", None)
-        )
-        _origin_turn.__enter__()
-
-        # Observability: comprehensive performance tracking (websocket.py:3150-3154)
-        # + per-handler SQL-query capture (websocket.py:3469-3475). Both are
-        # transport-owned scopes the runtime borrows so a runtime-routed WS event
-        # populates the same debug/perf surfaces the bespoke path did.
-        from djust.observability.sql import capture_for_event as _dj_sql_capture
-        from djust.performance import PerformanceTracker
-
-        tracker = PerformanceTracker()
-        _tracker_token = PerformanceTracker.set_current(tracker)
-
-        _sid = getattr(consumer, "session_id", None)
-        # ``capture_for_event`` reads ``handler_name`` at enter, but the runtime
-        # parses ``event_name`` INSIDE the wrapped body (after this CM has
-        # entered), so it isn't available here. The session_id + event_id tags
-        # are the load-bearing ones for query attribution; the per-event handler
-        # name is omitted (the WS bespoke path tags it because its SQL scope wraps
-        # only the handler call, where event_name is already known). See #1899.
-        sql_scope = _dj_sql_capture(
-            session_id=_sid,
-            event_id=f"{_sid}:{time.perf_counter()}" if _sid else None,
-            owner=view,  # ADR-038 D-d: params are redacted unless the owner allows details
-        )
-        sql_scope.__enter__()
-        try:
-            yield
-            # A handler that called ``listen()`` joins its NOTIFY group now,
-            # while the turn still holds the render lock (#2962).
-            await self._join_listen_channels(view)
-            # Likewise a handler that changed ``push_scope`` (#3004) -- unless
-            # the view was replaced during the turn (a live_redirect does not
-            # take the render lock): its scopes are not this socket's any more.
-            if getattr(consumer, "view_instance", None) is view:
-                await self._sync_push_scopes(view)
-        finally:
-            sql_scope.__exit__(None, None, None)
-            PerformanceTracker.reset_current(_tracker_token)
-            _origin_turn.__exit__(None, None, None)
-            consumer._processing_user_event = False
-            consumer._render_lock.release()
-
-    async def explicit_event_request(self, view: Any) -> Any:
-        """Supply freshly loaded session authentication for explicit events."""
-        from ._exposure_auth import fresh_socket_request
-
-        return await sync_to_async(fresh_socket_request)(view)
-
-    # ------------------------------------------------------------------ #
-    # Mount hooks (ADR-022 Iter 3 Phase 3.2, #1915)
-    # WS implementations extracted from the former bespoke ``_mount_page``.
-    # Wired into ``dispatch_mount`` in Phase 3.3a (#1917), and live for WS
-    # mounts since Phase 3.3b (#1919).
-    # ------------------------------------------------------------------ #
-
-    def on_view_instantiated(self, view: Any) -> None:
-        """Stamp WS consumer back-references on the freshly-instantiated view.
-
-        Verbatim fold of the WS bespoke ``_mount_page`` post-instantiation
-        stamps (#1915, Finding B):
-
-          * ``view._ws_consumer = consumer`` (streaming support, and the
-            ``flush_push_events()`` lookup that lets ``@background`` handlers
-            flush push_commands mid-execution);
-          * observability ``register_view(session_id, view)`` (weakref registry;
-            never break the connection, websocket.py:2161-2167);
-          * ``view._websocket_host`` / ``view._websocket_secure`` from the
-            validated handshake scope (websocket.py:2268-2270) so
-            runtime-rebuilt requests carry the same host (#1646).
-        """
-        consumer = self._consumer
-        view._ws_consumer = consumer
-        # A view mounted beside the page view knows its slot (#3252).
-        slot_target = getattr(consumer, "target_id", None)
-        if isinstance(slot_target, str) and slot_target:
-            view._djust_slot_target = slot_target
-
-        # Observability registry (weakrefs — best-effort; must never break the
-        # connection, mirroring websocket.py:2161-2167).
-        try:
-            from djust.observability.registry import register_view
-
-            register_view(consumer.session_id, view)
-        except Exception as e:  # noqa: BLE001 — observability must never break a WS connection
-            logger.warning("Failed to register view in observability registry: %s", e)
-
-        # Validated handshake host/scheme stash (websocket.py:2243-2270). The
-        # bespoke path computes this from ``validated_host_from_scope(scope)`` and
-        # stamps it onto the view so runtime-rebuilt requests carry the same host
-        # (#1646). Compute from the SAME validator + scope here. ``(None, False)``
-        # for absent/invalid Hosts (non-browser clients) so the runtime falls back
-        # to RequestFactory's default — matching the bespoke ``if host:`` guard.
-        from .websocket import validated_host_from_scope
-
-        scope = getattr(consumer, "scope", None) or {}
-        host, is_secure = validated_host_from_scope(scope)
-        view._websocket_host = host
-        view._websocket_secure = is_secure
-
-    def next_mount_version(self, html: Optional[str], rust_version: int = 1) -> int:
-        """Stamp the consumer-owned NO-ARM wire version for the mount frame (#1915, Finding C).
-
-        Returns ``consumer._next_version()`` — the SAME monotonic per-connection
-        counter the bespoke ``_mount_page`` uses (websocket.py:2746). Crucially
-        this is NOT ``_next_version_armed`` / ``_arm_recovery``: a mount
-        ESTABLISHES the client VDOM baseline and has no prior frame to recover to,
-        so ``_recovery_html`` MUST stay unset after a mount (distinct from
-        :meth:`next_client_version`, which arms recovery for render-SEND frames).
-        ``html`` and ``rust_version`` are accepted for signature parity with the
-        Protocol but are unused on WS (the no-arm consumer counter is the source).
-        """
-        return int(self._consumer._next_version())
-
-    async def on_mount_render_ready(self, view: Any, html: Optional[str]) -> Optional[str]:
-        """Sticky preservation + ``sticky_hold`` frame before the mount frame (#1915, Finding B residual).
-
-        Verbatim fold of the WS bespoke sticky block (websocket.py:2836-2903).
-        On the ``live_redirect`` path the consumer staged a ``_sticky_preserved``
-        dict; this keeps the survivors the template tag re-registered (it checks
-        each child's expected class, inputs and request identity; bare slot
-        markup never reattaches one), discards the rest, updates
-        ``consumer._sticky_preserved`` to the authoritative survivor set, and emits the ``sticky_hold`` frame BEFORE the
-        mount frame (ordering matters — the client's ``reattachStickyAfterMount``
-        must see the hold first). The ``_sticky_auto_reattached`` set (reset per
-        mount at websocket.py:2082) records survivors the template tag already
-        re-registered, so we don't double-register them.
-
-        It first joins the NOTIFY groups for channels ``listen()`` added in
-        mount() or a session restore (#2962), and the presence group of the
-        view's formatted ``presence_key`` (#3202): this is the first transport
-        hook after mount() on every admitted mount.
-
-        Returns ``html`` unchanged: sticky preservation adjusts child
-        registration + emits a frame, it does not rewrite the mount HTML. No-op
-        (returns ``html``) when no stickys were staged.
-        """
-        from ._child_lifecycle import discard_sticky_child
-
-        consumer = self._consumer
-        # mount() (or a session restore) has run and the view is admitted:
-        # join the NOTIFY groups for channels ``listen()`` added (#2962), and
-        # the scoped-push groups for the view's ``push_scope`` (#3004).
-        await self._join_listen_channels(view)
-        await self._sync_push_scopes(view)
-        await self._join_presence_group(view)
-        sticky_preserved = getattr(consumer, "_sticky_preserved", None)
-        if not sticky_preserved:
-            return html
-
-        try:
-            survivors_final: Dict[str, Any] = {}
-            auto_reattached: set[str] = getattr(consumer, "_sticky_auto_reattached", set())
-            for sticky_id, child in list(sticky_preserved.items()):
-                if sticky_id in auto_reattached:
-                    # The tag already re-registered this survivor at render time;
-                    # don't call _register_child again (it would ValueError), but
-                    # keep it in survivors_final for an authoritative hold list.
-                    survivors_final[sticky_id] = child
-                else:
-                    # No slot on the new page (or the tag did not reattach
-                    # it): drop it, waiters included (#3244).
-                    discard_sticky_child(child)
-            consumer._sticky_preserved = survivors_final
-            await consumer.send_json(
-                {
-                    "type": "sticky_hold",
-                    "views": list(survivors_final.keys()),
-                }
-            )
-        except Exception:  # noqa: BLE001 — defensive: never break mount
-            logger.exception("failed to emit sticky_hold frame before mount")
-        return html
-
-    async def finalize_mount_auth(self, view: Any, verdict: Any) -> None:
-        """Close the socket (4403) after a blocking mount-auth verdict (#1915, Finding E).
-
-        The runtime path already SENT the verdict frame (error / navigate) and
-        cleared ``view_instance``; this adds the transport-level
-        ``close(code=4403)`` the WS bespoke ``_mount_page`` performed
-        (websocket.py:2344-2399).
-
-        ``verdict`` is a marker string describing the block kind. ALL verdicts
-        gate the ``close(4403)`` on ``not consumer._mounting_in_batch`` (#291 /
-        #1780, #1922): inside a ``mount_batch`` the socket is SHARED across
-        sibling mounts, so closing it on ANY single view's blocking verdict —
-        login redirect OR object/permission denial — collaterally drops the
-        siblings (the #291 multiplexed-path failure). The denial still holds
-        regardless: the runtime already sent the verdict frame (error /
-        navigate) and cleared ``view_instance`` BEFORE this hook runs, so the
-        blocked view is not mounted; only the socket-level close is suppressed
-        in the batch case (the denied view simply reports in ``failed[]`` /
-        ``navigate[]``, exactly as the redirect case already did).
-
-          * ``"permission_denied"`` → close GATED on ``not mounting_in_batch``
-            (#1922 — was unconditional, websocket.py:2345; over-closed the
-            shared socket on a batched object/perm denial);
-          * ``"redirect"`` / ``"hook_redirect"`` → close GATED on
-            ``not consumer._mounting_in_batch`` (websocket.py:2368 / 2398) so a
-            batched login-required view does NOT drop the shared socket's sibling
-            mounts (#291 / #1780).
-
-        A SINGLE (non-batch) blocking mount still closes 4403 for every verdict
-        (``mounting_in_batch`` is ``False`` outside a batch).
-        """
-        consumer = self._consumer
-        # The refused mount leaves the consumer with no mounted view, so it also
-        # leaves every channel-layer group it holds. This matters inside a
-        # mount_batch, where the socket stays open: the post-mount object-permission
-        # refusal runs after ``on_view_mounted`` joined the view's groups.
-        await self._leave_view_groups()
-        # #1922 / #291: gate the close on the batch flag for ALL verdicts so a
-        # single denied/redirected view inside a shared-socket mount_batch does
-        # not kill the sibling mounts. The denial itself is already enforced
-        # upstream (verdict frame sent + view_instance cleared).
-        if not self.mounting_in_batch:
-            await consumer.close(code=4403)
-
-    async def send_view_refusal(self, reason: str, to: Optional[str] = None) -> bool:
-        """Report a refused view beside the page view to its own container (#3252).
-
-        True when this transport runs such a view (the ``view_refused`` frame is
-        sent, addressed to it) and the caller sends nothing else; False for the
-        page view, whose refusal is the page's: an error, or a navigation.
-        """
-        consumer = self._consumer
-        if not (isinstance(getattr(consumer, "target_id", None), str) and consumer.target_id):
-            return False
-        await consumer.send_refusal(reason, to)
-        return True
-
-    @property
-    def capture_document_title(self) -> bool:
-        """True while the consumer mounts a ``live_redirect`` destination
-        (#3036), so the runtime records the page's document ``<title>``."""
-        return bool(getattr(self._consumer, "_live_redirect_mounting", False))
-
-    @property
-    def capture_page_shell(self) -> bool:
-        """True while the consumer mounts a ``live_redirect`` destination
-        (#3036), so the mount frame carries its page-shell fingerprint."""
-        return bool(getattr(self._consumer, "_live_redirect_mounting", False))
-
-    async def on_mount_failed(self, view: Any) -> None:
-        """Undo what the mount set up for a view whose mount then failed.
-
-        Stops the tick task ``on_view_mounted`` started (#3027), leaves the
-        view / presence / db_notify groups it joined and untracks the presence
-        ``mount()`` may have tracked: the view is not mounted, so nothing may
-        still reach it or announce it."""
-        await self._stop_tick_of(view)
-        await self._leave_view_groups()
-        if getattr(view, "_presence_tracked", False):
-            from ._child_lifecycle import untrack_view_presence
-
-            await sync_to_async(untrack_view_presence)(view)
-
-    async def _stop_tick_of(self, view: Any) -> None:
-        """Only a task still ticking for THIS view is cancelled; a later mount
-        on the socket owns its own task."""
-        consumer = self._consumer
-        task = getattr(consumer, "_tick_task", None)
-        if task is None or task.done():
-            return
-        ticking_for = getattr(task, "_djust_tick_view", None)
-        if ticking_for is not None and ticking_for is not view:
-            return
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            # Expected: we just cancelled the tick task and only wait for it to
-            # unwind.
-            pass
-        except Exception as exc:  # noqa: BLE001 — the loop logs its own errors
-            from ._exposure_diagnostics import log_failure_for
-
-            log_failure_for(
-                logger,
-                (view,),
-                exc,
-                "tick task ended with an error after a failed mount",
-                level="debug",
-                traceback=True,
-            )
-        if getattr(consumer, "_tick_task", None) is task:
-            consumer._tick_task = None
-
-    async def _leave_view_groups(self) -> None:
-        """Leave the view / presence / db_notify groups the mount joined."""
-        await leave_consumer_view_groups(self._consumer)
-
-    @property
-    def mounting_in_batch(self) -> bool:
-        """Expose the consumer's ``_mounting_in_batch`` flag (#1915, #291)."""
-        return bool(getattr(self._consumer, "_mounting_in_batch", False))
-
-
-class SSESessionTransport:
-    """Transport adapter wrapping ``SSESession``.
-
-    Frames are pushed onto the session queue; the SSE stream generator
-    drains them and writes ``data:`` lines to the client.
-    """
-
-    #: ``Turn.transport`` for turns this transport carries (ADR-044).
-    turn_transport = "sse"
-    #: The SSE session keeps the view between turns (``Transport.holds_view``):
-    #: an event POST that reaches another process gets a 404, never a read
-    #: of saved state.
-    holds_view = True
-
-    def __init__(self, session: Any):
-        from ._sse_channels import SSEChannelMember
-
-        self._session = session
-        #: This view's channel on the channel layer (#3885): what joins the
-        #: ``push_to_view`` / push-scope / ``db_notify`` groups for it.
-        self.channel_member = SSEChannelMember(self)
-
-    @property
-    def runtime(self) -> Any:
-        """The runtime this transport carries (the page's, or a slot's)."""
-        return self._session.runtime
-
-    def turn_lock(self) -> Optional[asyncio.Lock]:
-        """The SSE session's render lock, held by every turn and by a page
-        replacement (``event_context``); a save-only flush takes it too."""
-        return getattr(self._session, "_render_lock", None)
-
-    @property
-    def origin_token(self) -> Optional[str]:
-        """What a push sent from one of this view's handlers is tagged with (#1677).
-
-        The view's own channel: each SSE view has one, so only a view's push
-        to its own class is skipped as its own echo."""
-        return self.channel_member.channel_name
-
-    def release_channel_member(self) -> None:
-        """Stop receiving channel-layer messages and leave every group (#3885).
-
-        Part of :meth:`ViewRuntime.stop_server_work`, the teardown every SSE
-        close, navigation, slot release and failed mount runs."""
-        self.channel_member.release()
-
-    @property
-    def turn_request(self) -> Any:
-        """The page request this turn's view is (being) mounted under.
-
-        The stream GET's, or the destination ``page_request`` a navigation or
-        slot mount built from the live event POST -- so the principal is the
-        POST's and the route the page's, never ``/djust/sse/<id>/message/``
-        (#4255). The event POST itself is only a defensive fallback."""
-        session = self._session
-        return getattr(session, "_request", None) or getattr(session, "_event_request", None)
-
-    @property
-    def mount_turn_source(self) -> Optional[str]:
-        """``"navigation"`` while a ``live_redirect_mount`` replaces the page view."""
-        return "navigation" if getattr(self._session, "_replacing_view", False) else None
-
-    @property
-    def mount_is_reconnect(self) -> bool:
-        """An EventSource reconnect re-opened the stream with a known session id."""
-        return bool(getattr(self._session, "_mount_reconnect", False))
-
-    @property
-    def session_id(self) -> str:
-        return str(self._session.session_id)
-
-    @property
-    def client_ip(self) -> Optional[str]:
-        return getattr(self._session, "_client_ip", None)
-
-    @property
-    def _client_ip(self) -> Optional[str]:
-        return self.client_ip
-
-    @property
-    def capture_page_shell(self) -> bool:
-        """True while the session mounts a ``live_redirect_mount`` destination
-        (#3036), so the mount frame carries its page-shell fingerprint."""
-        return bool(getattr(self._session, "_replacing_view", False))
-
-    async def send(self, data: Dict[str, Any]) -> None:
-        # SSESession.push is a sync method (it uses queue.put_nowait).
-        self._session.push(data)
-
-    async def send_error(self, error: str, **kwargs: Any) -> None:
-        await self._session.send_error(error, **kwargs)
-
-    async def close(self, code: int = 1000) -> None:
-        await self._session.close(code=code)
-
-    def next_client_version(self, html: Optional[str], rust_version: int) -> int:
-        """SSE has no per-connection consumer counter — preserve the Rust version (#1858).
-
-        SSE stamps the raw ``render_with_diff()`` version on its frames today (see
-        ``sse.py``); the #1788 consumer-counter unification never reached SSE, so SSE
-        clients are calibrated to the Rust counter. Returning it unchanged keeps SSE
-        behavior identical. (If SSE ever adopts a consumer-owned counter, this is the
-        single place to wire it — tracked alongside #1858.)
-        """
-        return rust_version
-
-    def build_request(self) -> Optional[Any]:
-        """Return the REAL HTTP request that established the SSE stream.
-
-        The stream-GET view stashes the request on the session
-        (``session._request``) before driving ``dispatch_mount`` so the runtime
-        mounts against the authenticated victim/owner request — preserving the
-        legacy ``_sse_mount_view`` behavior (real ``request.user`` / session /
-        path for auth + object-perm) after convergence (#1887, ADR-022 Iter 1).
-        Returns ``None`` if no request was stashed (defensive — falls back to
-        the runtime's synthesized request).
-        """
-        return getattr(self._session, "_request", None)
-
-    async def on_view_mounted(self, view_instance: Any) -> None:
-        """Stamp SSE-transport identity on the mounted view (legacy parity).
-
-        ``_sse_mount_view`` set ``session.view_instance`` (the endpoint-level
-        "is this session mounted?" reference the ``/message/``
-        guards read, plus SSE introspection) and ``_sse_session_id`` /
-        ``_sse_session`` on the view, and the real ``_websocket_query_string``
-        from the request. The runtime already sets ``_websocket_session_id`` /
-        ``_websocket_path``; this adds the SSE-only attrs so nothing the legacy
-        path exposed is lost (#1887, ADR-022 Iter 1). Setting
-        ``session.view_instance`` is load-bearing: the runtime owns
-        ``runtime.view_instance`` for dispatch, but the SSE endpoints gate on
-        ``session.view_instance`` — the two must agree after a successful mount.
-        """
-        session = self._session
-        session.view_instance = view_instance
-        view_instance._sse_session_id = session.session_id
-        view_instance._sse_session = session
-        request = getattr(session, "_request", None)
-        if request is not None:
-            view_instance._websocket_query_string = request.META.get("QUERY_STRING", "")
-            # The stream built its request for the page (``page_request``);
-            # unlike the mount frame's url, its path keeps a script prefix.
-            view_instance._djust_page_path = request.path
-        # The server-push view group and the class-level NOTIFY groups, joined
-        # here as the WebSocket transport joins them (#3885): after the mount
-        # was admitted, before mount().
-        await self.channel_member.attach(view_instance)
-        # The periodic tick, as the WebSocket starts it (#3809): the same
-        # opt-in rule, run by this session's runtime.
-        maybe_start_tick_task(session.runtime, type(view_instance))
-
-    def client_backlogged(self) -> bool:
-        """Whether the client has stopped reading server-driven frames (#3809).
-
-        The session queue holds every frame until the stream writes it, and a
-        producer never waits on it, so a stalled reader would grow it without
-        bound. At ``_MAX_QUEUED_SERVER_FRAMES`` queued frames a tick is skipped
-        and a push is deferred (see the runtime's back-pressure note)."""
-        from . import sse as _sse
-
-        return bool(self._session.queue.qsize() >= _sse._MAX_QUEUED_SERVER_FRAMES)
-
-    def render_busy(self, view: Any) -> bool:
-        """Whether a turn holds the session's render lock right now (#3809).
-
-        A server push that finds the session busy is deferred, as the
-        WebSocket's is, instead of waiting inside the caller."""
-        return bool(self._session._render_lock.locked())
-
-    async def on_mount_failed(self, view: Any) -> None:
-        """A view whose mount failed is not the session's mounted view.
-
-        ``on_view_mounted`` set ``session.view_instance``, which the event and
-        message endpoints read; clear it, stop the tick it started (#3809), and
-        untrack the presence ``mount()`` may have tracked."""
-        session = self._session
-        session.runtime.stop_server_work(view)
-        if getattr(session, "view_instance", None) is view:
-            session.view_instance = None
-        if getattr(view, "_presence_tracked", False):
-            from ._child_lifecycle import untrack_view_presence
-
-            await sync_to_async(untrack_view_presence)(view)
-
-    def on_handler_timing(self, view: Any, event_name: str, duration_ms: float) -> None:
-        """No-op for SSE (#1907).
-
-        The legacy SSE event path never recorded per-handler percentile timing —
-        ``record_handler_timing`` was a WS-only telemetry call. Forwarding it here
-        would be a behavior change for SSE (new telemetry rows), so it stays
-        WS-scoped: SSE drops the timing exactly as it always has."""
-        return None
-
-    def on_render_emitted(
-        self,
-        view: Any,
-        *,
-        reason: str,
-        version: int,
-        event_name: Optional[str],
-        html: Optional[str] = None,
-        patch_count: Optional[int] = None,
-        context: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        """No-op for SSE (#1907).
-
-        SSE has no debug-panel ``full_html_update`` signal subscriber and the legacy
-        SSE render path emitted neither the DJE-053 warning nor the signal, so this
-        WS-scoped fold is a no-op on SSE — zero SSE behavior change. (The DJE-053
-        warning is a developer diagnostic for the WS VDOM-baseline-loss case; SSE's
-        own render path retains its existing logging.) ``context`` (#1908) is ignored
-        — the SSE path never built a context snapshot."""
-        return None
-
-    def on_event_frame(
-        self,
-        view: Any,
-        frame: Dict[str, Any],
-        *,
-        event_name: Optional[str],
-        event_ref: Optional[int] = None,
-    ) -> None:
-        """No-op for SSE (#1908).
-
-        The DEBUG event-render residuals (``_debug`` panel payload, top-level
-        ``timing`` / ``performance``, the ``_current_event_*`` consumer attrs) are a
-        WS debug-panel surface; the legacy SSE event path never carried them, so this
-        fold is a no-op on SSE — zero SSE behavior change."""
-        return None
-
-    @contextlib.asynccontextmanager
-    async def event_context(
-        self, view: Any, lock_wait: Optional[float] = None
-    ) -> AsyncIterator[None]:
-        """Serialize event/results with SSE page replacement.
-
-        With ``lock_wait`` the render lock is waited for at most that long, and
-        ``asyncio.TimeoutError`` is raised before the turn runs (the bounded
-        wait of a NOTIFY turn, #3885). At the end of a turn that completed,
-        while it still holds the lock, the view's channel joins the NOTIFY
-        groups of channels ``listen()`` added and follows a changed
-        ``push_scope`` (#3885), as the WebSocket transport does after its
-        turns (#2962, #3004)."""
-        from .websocket import _acquire_render_lock
-
-        lock = self._session._render_lock
-        if lock_wait is None:
-            await lock.acquire()
-        else:
-            await _acquire_render_lock(lock, lock_wait)
-        try:
-            yield
-            if getattr(self._session, "view_instance", None) is view:
-                await self.channel_member.sync(view)
-        finally:
-            lock.release()
-
-    async def explicit_event_request(self, view: Any) -> Any:
-        """Use the current owner-checked POST; never fall back to mount auth.
-
-        A project without ``AuthenticationMiddleware`` gives the POST no user.
-        The mount read its user from the session then, so the event does too.
-        """
-        request = getattr(self._session, "_event_request", None)
-        self._session._event_request = None
-        if request is not None:
-            await sync_to_async(_derive_missing_principal)(request)
-        return request
-
-    # ------------------------------------------------------------------ #
-    # Mount hooks (ADR-022 Iter 3 Phase 3.2, #1915; wired in Phase 3.3a, #1917)
-    # SSE implementations: no-op / raw / refuse. SSE has no consumer to
-    # back-reference, no sticky/live_redirect surface, and
-    # no persistent socket to close — so these preserve SSE behaviour exactly.
-    # ------------------------------------------------------------------ #
-
-    def on_view_instantiated(self, view: Any) -> None:
-        """Stamp the slot a view mounted beside the page view lives in (#3252).
-
-        SSE has no WS consumer to back-reference; the SSE-transport identity
-        stamp (``_sse_session_id`` / ``_sse_session`` / query string) already
-        lands in :meth:`on_view_mounted`. The page view has no slot."""
-        slot_target = getattr(self._session, "target_id", None)
-        if isinstance(slot_target, str) and slot_target:
-            view._djust_slot_target = slot_target
-
-    async def send_view_refusal(self, reason: str, to: Optional[str] = None) -> bool:
-        """Report a refused view beside the page view to its own container (#3252).
-
-        See :meth:`WSConsumerTransport.send_view_refusal`."""
-        session = self._session
-        if not (isinstance(getattr(session, "target_id", None), str) and session.target_id):
-            return False
-        await session.send_refusal(reason, to)
-        return True
-
-    def next_mount_version(self, html: Optional[str], rust_version: int = 1) -> int:
-        """SSE stamps the raw Rust ``render_with_diff()`` version on its mount frame.
-
-        ADR-022 Iter 3 Phase 3.3a (#1917, Finding C). SSE has no consumer-owned
-        counter (the #1788 unification never reached SSE — see
-        :meth:`next_client_version`), so the mount frame keeps the raw Rust
-        ``render_with_diff()`` version. Phase 3.3a wires ``dispatch_mount`` to
-        route the mount version through this hook; SSE returns the ``rust_version``
-        the runtime computed inline (the value it stamped before the wiring), so
-        SSE clients stay calibrated to the Rust counter exactly as before. ``html``
-        is unused (mirrors :meth:`next_client_version`, which returns its
-        ``rust_version`` unchanged for the same reason).
-        """
-        return rust_version
-
-    async def on_mount_render_ready(self, view: Any, html: Optional[str]) -> Optional[str]:
-        """Join the groups mount() asked for; ``html`` is returned unchanged.
-
-        mount() (or a session restore) has run and the view is admitted: its
-        channel joins the NOTIFY groups of channels ``listen()`` added and the
-        scoped-push groups of its ``push_scope`` (#3885), as the WebSocket
-        transport does here (#2962, #3004). SSE has no sticky /
-        ``live_redirect`` surface (#1915), so there is nothing else to do."""
-        await self.channel_member.sync(view)
-        return html
-
-    async def finalize_mount_auth(self, view: Any, verdict: Any) -> None:
-        """No-op for SSE (#1915, Finding E).
-
-        SSE has no persistent socket to drop on a blocking mount-auth verdict —
-        the verdict frame (error / navigate) the runtime already sent IS the
-        SSE-side finalization. Nothing further to do."""
-        return None
-
-    @property
-    def mounting_in_batch(self) -> bool:
-        """SSE never mounts in a shared-socket batch (#1915, #291). Always ``False``."""
-        return False
-
-
-# ------------------------------------------------------------------ #
-# ViewRuntime
-# ------------------------------------------------------------------ #
-
-
-# --------------------------------------------------------------------------- #
-# ADR-032 — component-scoped rendering (#2917)
-# --------------------------------------------------------------------------- #
-
-#: ``LiveComponent._bind`` stores a view's bound component under this
-#: prefix + the attribute name (``_component_nav``); that is the key the
-#: change-detection snapshot sees when only the component's State changed.
-_COMPONENT_SLOT_PREFIX = "_component_"
-
-_TEMPLATE_TOKEN_RE = re.compile(r"{{.*?}}|{%.*?%}|{#.*?#}", re.S)
-_UNRESOLVED_TEMPLATE_RE = re.compile(r"{%\s*(include|extends)\b")
-
-
-async def _release_failed_view(view: Any) -> None:
-    """Release a view whose mount failed or was refused after ``mount()`` ran.
-
-    ``mount()`` may already have registered children, waiters, uploads or live
-    handles, and a failing ``connected()`` was entered; the view is gone, so
-    its ``disconnected()`` hook runs and they go with it. Never raises.
-    """
-    from ._child_lifecycle import arelease_root_view, fire_view_disconnected
-
-    try:
-        try:
-            await fire_view_disconnected(view)
-        finally:
-            await arelease_root_view(view, navigation=False, reason="mount_failed")
-    except Exception as exc:  # noqa: BLE001 — cleanup after a failure already reported
-        from ._exposure_diagnostics import log_failure_for
-
-        log_failure_for(logger, (view,), exc, "releasing a failed mount raised", level="debug")
-
-
-def _scoped_component_for(view: Any, changed_keys: Optional[Any]) -> Optional[Any]:
-    """ADR-032 D1(a)(c): the ONE assign the handler changed is a bound
-    component's slot, and that component declares a template.
-
-    Returns the :class:`~djust.components.base.BoundComponent`, or ``None``
-    when the event changed nothing, several things, a plain assign, an
-    instance component (D7 — no per-view slot), or a component without a
-    template (``{{ nav }}`` is then its dict repr, not markup).
-    """
-    if not changed_keys or len(changed_keys) != 1:
-        return None
-    key = next(iter(changed_keys))
-    if not isinstance(key, str) or not key.startswith(_COMPONENT_SLOT_PREFIX):
-        return None
-    name = key[len(_COMPONENT_SLOT_PREFIX) :]
-    registry = getattr(view, "_components", None)
-    component = registry.get(name) if isinstance(registry, dict) else None
-    if component is None:
-        return None
-    from .components.base import BoundComponent
-
-    if not isinstance(component, BoundComponent) or component.component_id != name:
-        return None
-    if getattr(component._descriptor, "_descriptor_storage_key", None) != key:
-        return None
-    if not (component.template or component.template_name):
-        return None
-    return component
-
-
-def _template_is_component_opaque(source: str, name: str) -> bool:
-    """ADR-032 D2 on a template SOURCE: every reference to ``name`` is the bare
-    ``{{ name }}`` — never ``name.active``, ``name|length``, ``{% for x in
-    name %}``, ``{% with name.state as s %}`` — and no ``{% include %}`` /
-    ``{% extends %}`` is left that could read it elsewhere. Any other read of
-    the component's state would have to re-render too, so such a template
-    never takes the scoped path. Conservative by construction: the name
-    inside a string literal or a comment tag also says "not opaque".
-    """
-    word = re.compile(rf"(?<![\w.]){re.escape(name)}(?!\w)")
-    for match in _TEMPLATE_TOKEN_RE.finditer(source):
-        token = match.group(0)
-        if not word.search(token):
-            continue
-        if token.startswith("{{") and token[2:-2].strip() == name:
-            continue
-        return False
-    return _UNRESOLVED_TEMPLATE_RE.search(source) is None
-
-
-def _context_changed_besides(view: Any, context: Dict[str, Any], name: str) -> Optional[str]:
-    """ADR-032 D1, verified rather than predicted (review of #2920 🔴1).
-
-    The template is not the only reader of a component's state: a view
-    ``@property``, a ``get_context_data`` override or a dep-less ``@computed``
-    can derive a value from ``self.nav.active`` that the template reads under
-    another name. Such a value lands in the render CONTEXT, so the context is
-    compared, key by key, against what the last render synced — the same
-    three-layer rule ``_sync_state_to_rust`` applies (identity, value for
-    immutables, structural fingerprint for containers; #2664) — and any key
-    other than the component's own that changed, appeared or vanished names
-    the reason the scoped path is not exact. Returns that key, or ``None``
-    when only the component changed.
-    """
-    from .change_detection import deep_digest, fingerprints_by_content
-    from .mixins.rust_bridge import _FRAMEWORK_KEYS, _IMMUTABLE_TYPES_FOR_SYNC
-
-    prev_refs = getattr(view, "_prev_context_refs", None)
-    prev_immutables = getattr(view, "_prev_context_immutables", None)
-    prev_fps = getattr(view, "_prev_context_fingerprints", None)
-    if prev_refs is None or prev_immutables is None or prev_fps is None:
-        return "<no previous render>"
-    # The same keys the sync leaves untracked or never diffs: context-
-    # processor values, the request handle (re-assigned per event) and the
-    # framework keys (``csrf_token``, the settings-constant date formats …).
-    from .mixins.context import _request_scoped_keys
-
-    skip = _request_scoped_keys(view)
-    skip.update(_FRAMEWORK_KEYS)
-    skip.add(name)
-    for key, value in context.items():
-        if key in skip:
-            continue
-        if isinstance(value, (dict, list, tuple)) or fingerprints_by_content(value):
-            # The sync keeps a digest per key (#3998); compare like with like.
-            fp, truncated = deep_digest(value)
-            if truncated or key not in prev_fps or prev_fps[key] != fp:
-                return str(key)
-        elif isinstance(value, _IMMUTABLE_TYPES_FOR_SYNC):
-            if key not in prev_immutables or prev_immutables[key] != value:
-                return str(key)
-        elif prev_refs.get(key) != id(value):
-            return str(key)
-    for key in prev_refs:
-        if key not in context and key not in skip:
-            return str(key)
-    return None
-
-
-def _view_is_component_opaque(view: Any, name: str) -> bool:
-    """D2, decided once per (view class, template source, component) and
-    cached on the class. Also false when a memoised ``@computed`` on the
-    class lists the component among its dependencies — its value would
-    change with the component's state and the template may read it."""
-    cls = type(view)
-    cache = cls.__dict__.get("_djust_component_opaque")
-    if cache is None:
-        cache = {}
-        setattr(cls, "_djust_component_opaque", cache)
-    # A file template (``template_name``) is resolved through the loader —
-    # and the Rust inheritance resolver when it extends — on every
-    # ``get_template()``; outside DEBUG the files do not change under a
-    # running process, so the verdict is keyed by name and the source is
-    # read once per class. In DEBUG (hot reload) the source is re-read and
-    # hashed every time, so an edit that adds ``{{ nav.active }}`` is seen.
-    from django.conf import settings as _dj_settings
-
-    template_name = getattr(view, "template_name", None)
-    inline = getattr(view, "template", None)
-    key: Tuple[str, str]
-    source: Any = None
-    if isinstance(template_name, str) and not isinstance(inline, str) and not _dj_settings.DEBUG:
-        key = (f"name:{template_name}", name)
-        verdict = cache.get(key)
-        if verdict is not None:
-            return bool(verdict)
-    try:
-        source = view.get_template()
-    except Exception:  # noqa: BLE001 — no template, no scoped path
-        return False
-    if not isinstance(source, str):
-        return False
-    if source is not None and not (
-        isinstance(template_name, str) and not isinstance(inline, str) and not _dj_settings.DEBUG
-    ):
-        key = (
-            hashlib.sha1(
-                source.encode("utf-8", "surrogatepass"), usedforsecurity=False
-            ).hexdigest(),
-            name,
-        )
-    verdict = cache.get(key)
-    if verdict is None:
-        verdict = _template_is_component_opaque(source, name)
-        if verdict:
-            for attr in attribute_names(cls):  # dir() races class writes (#3151)
-                prop = getattr(cls, attr, None)
-                deps = getattr(prop, "_computed_deps", None)
-                if deps and name in deps:
-                    verdict = False
-                    break
-        if len(cache) > 256:
-            cache.clear()
-        cache[key] = verdict
-    return verdict
-
-
-def _reconstruct_explicit_page_shell(view: Any, request: Any) -> None:
-    """Rebuild an explicit root's page-shell children on a live mount (E3-6).
-
-    Only views whose page shell comes from ``template_name`` inheritance have
-    children outside ``dj-root``. The full render registers them (restoring
-    their declared server state through the child adapter); the caller's
-    root render then reuses them rather than remounting.
-    """
-    if not getattr(view, "template_name", None) or getattr(view, "template", None):
-        return
-    from ._child_rendering import render_view_full_template
-
-    if not _page_shell_may_register_children(view):
-        # Nothing in the page can mount a child view, so the full render
-        # would register nothing; its HTML is never sent (#4295). Asked before
-        # ``get_template()``, which a skipped render need not pay for (#4299).
-        return
-    # Refreshes ``_full_template`` should the view have changed its template
-    # since its Rust view was built; with ``DEBUG`` off it is a kept copy.
-    view.get_template()
-    if getattr(view, "_full_template", None) is None:
-        return
-    render_view_full_template(view, request)
-    view._cached_context = None
-
-
-#: Tag libraries whose tags never mount a child view: Django's own, djust's
-#: ``live_tags`` (whose only child-mounting tag, ``live_render``, is found by
-#: name), and djust's component, flash and theme libraries (#4298), whose tags
-#: render only the templates ``_LIBRARY_RENDERED_TEMPLATES`` names. Any other
-#: ``{% load %}`` of a library with tags may hold a tag that does, so it keeps
-#: the full page-shell render (#4295) unless the project lists it in
-#: ``DJUST_CONFIG['childless_tag_libraries']``.
-_CHILDLESS_TAG_LIBRARIES = frozenset(
-    {
-        "static",
-        "i18n",
-        "l10n",
-        "tz",
-        "cache",
-        "humanize",
-        "live_tags",
-        "djust_components",
-        "djust_flash",
-        "theme_tags",
-    }
-)
-#: The templates a library on ``_CHILDLESS_TAG_LIBRARIES`` renders from its tags.
-#: A project can override any of them (an app template dir earlier in the search
-#: order), so a page that loads the library scans them as it scans an include.
-#: ``*`` stands for a theme name: ``theme_tags`` picks the active theme's copy
-#: first. ``python/djust/tests/test_mount_template_work_4298_4299.py`` keeps this in step
-#: with the libraries' source.
-_LIBRARY_RENDERED_TEMPLATES: Dict[str, Tuple[str, ...]] = {
-    "djust_components": ("djust_components/toast.html",),
-    "theme_tags": (
-        "djust_theming/theme_head.html",
-        "djust_theming/theme_switcher.html",
-        "djust_theming/themes/*/theme_switcher.html",
-        "djust_theming/components/theme_panel.html",
-        "djust_theming/themes/*/components/theme_panel.html",
-        "djust_theming/components/theme_mode_button.html",
-        "djust_theming/themes/*/components/theme_mode_button.html",
-        "djust_theming/components/preset_selector_dropdown.html",
-        "djust_theming/themes/*/components/preset_selector_dropdown.html",
-        "djust_theming/components/preset_selector_grid.html",
-        "djust_theming/themes/*/components/preset_selector_grid.html",
-        "djust_theming/components/preset_selector_list.html",
-        "djust_theming/themes/*/components/preset_selector_list.html",
-    ),
-}
-#: The module each djust name on ``_CHILDLESS_TAG_LIBRARIES`` must resolve to: an
-#: app's own library of the same name (a later app wins in Django's map) or an
-#: ``OPTIONS['libraries']`` entry is not vouched for by the name alone (#4298).
-_DJUST_LIBRARY_MODULES: Dict[str, str] = {
-    "live_tags": "djust.templatetags.live_tags",
-    "djust_components": "djust.components.templatetags.djust_components",
-    "djust_flash": "djust.templatetags.djust_flash",
-    "theme_tags": "djust.theming.templatetags.theme_tags",
-}
-#: Tags of a child-free library that render more than the scan can read: the
-#: component catalogue's previews render any component template, through
-#: other libraries and whole views. A file that uses one keeps the render.
-_LIBRARY_UNSCANNED_TAGS: Dict[str, Tuple[str, ...]] = {
-    "theme_tags": ("component_preview", "component_thumbnail"),
-}
-_LOAD_TAG_RE = re.compile(r"\{%\s*load\s+(.*?)\s*%\}", re.DOTALL)
-#: ``{% extends X %}`` / ``{% include X %}``: the operand, quoted or not.
-_TEMPLATE_REF_RE = re.compile(
-    r"\{%\s*(?:extends|include)\s+(\"[^\"]*\"|'[^']*'|[^\s%]+)", re.DOTALL
-)
-#: More templates than this in one page means the scan gives up (renders).
-_SHELL_SCAN_MAX_TEMPLATES = 64
-
-
-def _project_childless_libraries() -> Tuple[str, ...]:
-    """``DJUST_CONFIG['childless_tag_libraries']``: names a project vouches for (#4298)."""
-    from .config import config as djust_config
-
-    names = djust_config.get("childless_tag_libraries") or ()
-    if isinstance(names, str):
-        names = (names,)
-    return tuple(sorted(str(name) for name in names))
-
-
-def _page_shell_may_register_children(view: Any) -> bool:
-    """Whether a full render of ``view``'s page could mount a child view (#4295).
-
-    Reads the raw text of every template the page is built from: the
-    ``template_name`` file, each ``{% extends %}`` parent and each
-    ``{% include %}`` partial, followed recursively, plus the templates a loaded
-    djust library renders (``_LIBRARY_RENDERED_TEMPLATES``). ``False`` only when
-    no file names ``live_render``, every ``extends`` / ``include`` operand is a
-    quoted template name that resolves, and every ``{% load %}`` is child-free
-    (``_library_is_childless``). A tag no template has to load (an engine's
-    ``builtins``, a djust tag handler registered outside djust) could mount a
-    child unseen, so either keeps the full render. Anything else the scan
-    cannot read answers ``True``: the full render runs, as before.
-    """
-    from ._render_caches import render_caches_enabled
-    from .mixins.jit import _remember_shell_children, _shell_children_cache
-    from .utils import get_template_dirs
-
-    from .mixins.template import TemplateMixin
-
-    name = getattr(view, "template_name", None)
-    if type(name) is not str or not name:
-        return True
-    if getattr(
-        type(view), "get_template", None
-    ) is not TemplateMixin.get_template or "get_template" in getattr(view, "__dict__", {}):
-        return True  # the page may not be built from these files
-    try:
-        if _unloaded_tags_may_mount_children():
-            return True
-        vouched = _project_childless_libraries()
-        key = (name, tuple(get_template_dirs()), vouched) if render_caches_enabled() else None
-        if key is not None:
-            cached = _shell_children_cache.get(key)
-            if cached is not None:
-                return cached
-        answer = _templates_may_register_children(name, vouched)
-    except Exception:  # noqa: BLE001 — undecidable: keep the full render
-        logger.debug("Page-shell child scan could not read the templates")
-        return True
-    if key is not None:
-        _remember_shell_children(key, answer)
-    return answer
-
-
-def _unloaded_tags_may_mount_children() -> bool:
-    """Whether a tag reachable without ``{% load %}`` may come from outside djust."""
-    from django.conf import settings
-
-    from .template_tags import get_registered_handlers
-
-    for config in getattr(settings, "TEMPLATES", ()) or ():
-        if (config.get("OPTIONS") or {}).get("builtins"):
-            return True
-    for handler in get_registered_handlers().values():
-        module = getattr(handler if isinstance(handler, type) else type(handler), "__module__", "")
-        if not str(module).startswith("djust."):
-            return True
-    return False
-
-
-def _templates_may_register_children(name: str, vouched: Tuple[str, ...] = ()) -> bool:
-    """``_page_shell_may_register_children`` for the page whose root file is ``name``."""
-    pending = [name]
-    seen: set = set()
-    libraries_seen: set = set()
-    while pending:
-        current = pending.pop()
-        if current in seen:
-            continue
-        seen.add(current)
-        if len(seen) > _SHELL_SCAN_MAX_TEMPLATES:
-            return True
-        source = _template_file_source(current)
-        if source is None:
-            return True
-        loaded = _source_childless_loads(source, vouched)
-        if loaded is None:
-            return True
-        for library in loaded - libraries_seen:
-            libraries_seen.add(library)
-            pending.extend(_library_rendered_templates(library))
-        for match in _TEMPLATE_REF_RE.finditer(source):
-            operand = match.group(1)
-            if len(operand) < 3 or operand[0] not in "\"'" or operand[-1] != operand[0]:
-                return True  # a variable template name: unknowable here
-            # A Django 6 named partial (``"page.html#card"``) lives in its file.
-            pending.append(operand[1:-1].partition("#")[0])
-    return False
-
-
-def _library_rendered_templates(library: str) -> List[str]:
-    """The templates ``library``'s tags may render, as the scan should read them.
-
-    A plain name is read like an include (it must resolve). A ``*`` pattern is a
-    theme's own copy, read wherever a template directory has one.
-    """
-    import glob
-    import os
-
-    from .utils import get_template_dirs
-
-    names: List[str] = []
-    for entry in _LIBRARY_RENDERED_TEMPLATES.get(library, ()):
-        if "*" not in entry:
-            names.append(entry)
-            continue
-        for template_dir in get_template_dirs():
-            for path in sorted(glob.glob(os.path.join(glob.escape(template_dir), entry))):
-                names.append(os.path.relpath(path, template_dir).replace(os.sep, "/"))
-    return names
-
-
-def _template_file_source(name: str) -> Optional[str]:
-    """The raw text of template ``name``, as the template engine would find it."""
-    import os
-
-    from .utils import get_template_dirs
-
-    for template_dir in get_template_dirs():
-        path = os.path.join(template_dir, name)
-        if os.path.isfile(path):
-            with open(path, encoding="utf-8") as handle:
-                return handle.read()
-    from django.template import TemplateDoesNotExist, engines
-
-    for backend in engines.all():
-        engine = getattr(backend, "engine", None)
-        if engine is None:
-            continue
-        try:
-            template, _origin = engine.find_template(name)
-        except TemplateDoesNotExist:
-            continue
-        source = getattr(template, "source", None)
-        if isinstance(source, str):
-            return source
-    return None
-
-
-def _source_childless_loads(content: Any, vouched: Tuple[str, ...] = ()) -> Optional[set]:
-    """The libraries one template file loads, or ``None`` when it could mount a child.
-
-    ``None`` when the text names ``live_render`` or loads a library that
-    ``_library_is_childless`` cannot clear.
-    """
-    if not isinstance(content, str) or "live_render" in content:
-        return None
-    loaded: set = set()
-    for match in _LOAD_TAG_RE.finditer(content):
-        words = match.group(1).split()
-        # ``{% load name1 name2 %}`` or ``{% load tag1 tag2 from library %}``
-        # (Django's own test: three words or more, ``from`` the penultimate).
-        if len(words) >= 3 and words[-2] == "from":
-            libraries, items = words[-1:], tuple(words[:-2])
-        else:
-            libraries, items = words, None
-        for library in libraries:
-            if not _library_is_childless(library, items, vouched):
-                return None
-            for tag in _LIBRARY_UNSCANNED_TAGS.get(library, ()):
-                if (items is None or tag in items) and re.search(
-                    r"\{%-?\s*" + tag + r"\b", content
-                ):
-                    return None
-            loaded.add(library)
-    return loaded
-
-
-def _source_may_register_children(content: Any, vouched: Tuple[str, ...] = ()) -> bool:
-    """Whether one template file's own text could mount a child view."""
-    return _source_childless_loads(content, vouched) is None
-
-
-def _library_is_childless(
-    library: str, items: Optional[Tuple[str, ...]], vouched: Tuple[str, ...] = ()
-) -> bool:
-    """Whether loading ``library`` (or only ``items`` of it) can mount no child view.
-
-    True for ``_CHILDLESS_TAG_LIBRARIES``, for a library the project vouches for
-    (the ``childless_tag_libraries`` setting, or ``register.djust_childless = True``
-    in the library itself), and for one whose loaded part registers no tag: a filter cannot mount a
-    child view (#4298). A library that cannot be found keeps the full render.
-    """
-    if library in vouched or (
-        library in _CHILDLESS_TAG_LIBRARIES and library not in _DJUST_LIBRARY_MODULES
-    ):
-        return True
-    try:
-        from .template_libraries import _find_library
-
-        found = _find_library(library)
-        if getattr(found, "djust_childless", False) is True:
-            return True
-        module = _DJUST_LIBRARY_MODULES.get(library)
-        if module is not None:
-            from importlib import import_module
-
-            if found is getattr(import_module(module), "register", None):
-                return True
-        tags = getattr(found, "tags", None)
-    except Exception:  # noqa: BLE001 — an unknown library: assume it may
-        return False
-    if not isinstance(tags, dict):
-        return False
-    if items is None:
-        return not tags
-    return not any(item in tags for item in items)
-
-
-def _explicit_descendant(root: Any, view_id: Any) -> Any:
-    """Resolve a nested explicit child by ``view_id`` (ADR-038 E3-4).
-
-    Direct children keep their existing lookup. Below them, an explicit root
-    routes to a descendant only through the server-owned registry chain, and
-    only when exactly one owned explicit descendant carries that id; an
-    ambiguous or unknown id is not routed.
-    """
-    if type(view_id) is not str:
-        return None
-    matches = []
-    pending = [root]
-    seen: set = set()
-    while pending and len(seen) < 257:
-        parent = pending.pop()
-        if id(parent) in seen:
-            continue
-        seen.add(id(parent))
-        registry = getattr(parent, "_child_views", None)
-        if type(registry) is not dict:
-            continue
-        for slot, child in tuple(registry.items()):
-            if (
-                getattr(child, "_parent_view", None) is not parent
-                or getattr(child, "_view_id", None) != slot
-                or getattr(child, "_djust_child_disposed", False)
-            ):
-                continue
-            if parent is not root and slot == view_id:
-                matches.append(child)
-            pending.append(child)
-    return matches[0] if len(matches) == 1 else None
-
-
-def _owned_descendants(root: Any) -> List[Any]:
-    """Every embedded view the root owns now, through the registry chain (#4179).
-
-    Walks the server-owned registry as :func:`_explicit_descendant` does (a
-    child counts only while its parent's registry holds it under its own
-    ``view_id`` and it is not disposed), for both exposure policies, bounded
-    at 257 views.
-    """
-    found: List[Any] = []
-    pending = [root]
-    seen: set = set()
-    while pending and len(seen) < 257:
-        parent = pending.pop()
-        if id(parent) in seen:
-            continue
-        seen.add(id(parent))
-        registry = getattr(parent, "_child_views", None)
-        if type(registry) is not dict:
-            continue
-        for slot, child in tuple(registry.items()):
-            if (
-                getattr(child, "_parent_view", None) is not parent
-                or getattr(child, "_view_id", None) != slot
-                or getattr(child, "_djust_child_disposed", False)
-                or id(child) in seen
-            ):
-                continue
-            found.append(child)
-            pending.append(child)
-    return found
-
-
-def _still_owned(root: Any, child: Any) -> bool:
-    """Whether ``child`` is still registered under ``root``, at every level (#4179)."""
-    current = child
-    for _ in range(16):
-        if current is root:
-            return True
-        if current is None or getattr(current, "_djust_child_disposed", False):
-            return False
-        parent = getattr(current, "_parent_view", None)
-        registry = getattr(parent, "_child_views", None)
-        if (
-            type(registry) is not dict
-            or registry.get(getattr(current, "_view_id", None)) is not current
-        ):
-            return False
-        current = parent
-    return False
-
-
-def _public_decorator_metadata(view_instance: Any) -> List[Tuple[str, Dict[str, Any]]]:
-    """``(name, _djust_decorators)`` for every public decorated method.
-
-    The mount frame's ``handler_config`` is read from here. A class attribute that is a descriptor other than a function,
-    ``staticmethod`` or ``classmethod`` is not read: that would run a
-    ``@property`` or bind a class-level component on the event loop. The
-    framework's own ``changed_fields`` / ``is_dirty`` properties fingerprint
-    the whole view state, so two scans per mount cost four full state walks,
-    and an app property that raised (an ORM read on the loop) made the
-    caller's ``except`` drop the whole config.
-    """
-    from ._class_snapshot import class_fact
-
-    # The scan of the class is kept per class (#4400); only a name the
-    # instance's own dictionary shadows is read from the instance again.
-    readable = class_fact(
-        type(view_instance), "public_decorator_metadata", _class_decorator_metadata
-    )
-    own = getattr(view_instance, "__dict__", None)
-    if not isinstance(own, dict) or not any(name in own for name, _ in readable):
-        return [(name, decorators) for name, decorators in readable if decorators]
-    found: List[Tuple[str, Dict[str, Any]]] = []
-    for attr_name, decorators in readable:
-        if attr_name in own:
-            decorators = getattr(getattr(view_instance, attr_name, None), "_djust_decorators", None)
-        if decorators:
-            found.append((attr_name, decorators))
-    return found
-
-
-def _class_decorator_metadata(cls: type) -> Tuple[Tuple[str, Any], ...]:
-    """``(name, _djust_decorators or None)`` for every public name of ``cls``
-    that :func:`_public_decorator_metadata` may read (not a descriptor other
-    than a function, ``staticmethod`` or ``classmethod``).
-
-    A function's ``_djust_decorators`` is the same dict on the function and
-    on the bound method, so the class answers for every instance that does
-    not shadow the name.
-    """
-    from ._parameter_metadata import _ABSENT, _METHOD_TYPES, _mro_lookup
-
-    readable: List[Tuple[str, Any]] = []
-    # dir() races a first-use class cache on a free-threaded build, and the
-    # callers' ``except`` would silently drop the config (#3151).
-    for attr_name in attribute_names(cls):
-        if attr_name.startswith("_"):
-            continue
-        declared = _mro_lookup(cls, attr_name)
-        if (
-            declared is not _ABSENT
-            and type(declared) not in _METHOD_TYPES
-            and _mro_lookup(type(declared), "__get__") is not _ABSENT
-        ):
-            continue
-        decorators = getattr(getattr(cls, attr_name, None), "_djust_decorators", None)
-        readable.append((attr_name, decorators or None))
-    return tuple(readable)
-
-
-#: How often a deferred SSE push re-checks that the client is draining (#3809).
-#: A pause between checks only while the client is backlogged; nothing asserts on it.
-_BACKLOG_POLL_S = 0.05
-
-
-def _derive_missing_principal(request: Any) -> None:
-    """Give an explicit mount the principal its events will have.
-
-    A socket request has a ``user`` only when the ASGI stack put one in the
-    scope. Behind a session-only stack (``DjustMiddlewareStack``) it has none,
-    and an explicit mount binds its state to the request's user, so it could
-    not mount at all. Every explicit event already reads its user from the
-    session (``_exposure_auth.fresh_socket_request``), so the mount reads it
-    the same way: mount and event then name the same principal, which the
-    event check requires.
-
-    Called after the pre-mount auth sequence and the ``on_mount`` hooks have
-    passed with the request as the stack built it, so which views that stack
-    admits is unchanged: a ``login_required`` or ``permission_required`` view
-    is still refused there. Later gates keep judging it that way
-    (``auth.core.request_as_the_stack_built_it``); the view's own code, the
-    state binding, presence, rate limits and tenant resolution see the user.
-    A ``user`` the stack supplied is never replaced. Without ``django.contrib.auth`` there is nothing to read
-    and the binding's own refusal stands.
-    """
-    if getattr(request, "user", None) is not None:
-        return
-    from django.apps import apps
-
-    if not apps.is_installed("django.contrib.auth"):
-        return
-    if getattr(request, "session", None) is None:
-        return
-    from django.contrib.auth import get_user
-
-    from .auth.core import USER_READ_FROM_SESSION
-
-    request.user = get_user(request)
-    # The access check keeps judging this request as the stack built it
-    # (``auth.core.request_as_the_stack_built_it``), wherever it is reused.
-    setattr(request, USER_READ_FROM_SESSION, True)
-
-
-def _take_form_reset(view: Any, frame: Dict[str, Any]) -> None:
-    """Put a pending form reset on a ``noop`` frame and clear it (#4129).
-
-    ``reset_submitted_form()`` (``_should_reset_form``) asks the browser to
-    reset the submitted form after THIS turn. A rendering turn sends it on its
-    render frame; a turn that renders nothing sends it here, so the reset is
-    not lost and does not wait for a later, unrelated render.
-    """
-    if view is not None and getattr(view, "_should_reset_form", False):
-        view._should_reset_form = False
-        frame["reset_form"] = True
-
-
-class ViewRuntime(RuntimeTurnPort):
+class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
     """Wire-blind runtime for a single mounted LiveView session.
 
     Responsible for view instantiation, auth check, mount, render, and
@@ -3605,7 +348,7 @@ class ViewRuntime(RuntimeTurnPort):
         future frame types (uploads, presence) the runtime doesn't yet
         own.
         """
-        from ._exposure_diagnostics import diagnostics_allowed
+        from djust._internal.exposure.diagnostics import diagnostics_allowed
 
         try:
             msg_type = data.get("type")
@@ -3780,7 +523,7 @@ class ViewRuntime(RuntimeTurnPort):
                 self._instantiate_error_frame = None
             return
 
-        from ._exposure_diagnostics import restrict_diagnostics
+        from djust._internal.exposure.diagnostics import restrict_diagnostics
 
         restrict_diagnostics(view_instance)
         running = current_turn()
@@ -3826,7 +569,7 @@ class ViewRuntime(RuntimeTurnPort):
         view_instance._websocket_session_id = self.session_id
         # The tab the page says it is (#4106): selects one of this session's
         # own saved states. None, or a malformed one, selects nothing.
-        from ._automatic_state import tab_id as _tab_id
+        from djust._internal.state.automatic_state import tab_id as _tab_id
 
         view_instance._djust_tab = _tab_id(data.get("tab"))
         view_instance._websocket_path = page_url
@@ -3836,6 +579,7 @@ class ViewRuntime(RuntimeTurnPort):
         view_instance._websocket_query_string = ""
 
         # Optional client timezone (validate IANA string).
+        view_instance.__dict__["_island_fills"] = data.get("islands")
         view_instance.client_timezone = None
         if client_timezone:
             try:
@@ -3860,7 +604,7 @@ class ViewRuntime(RuntimeTurnPort):
         # instead of failing the state binding on every reconnect. Runs
         # before the pre-mount auth sequence so auth sees the re-derived
         # (anonymous) user, not the connect-time one.
-        from ._exposure_auth import establish_mount_session
+        from djust._internal.exposure.auth import establish_mount_session
 
         presented = getattr(getattr(request, "session", None), "session_key", None)
         # A WebSocket runtime synthesizes its request (it has a scope); an
@@ -3997,7 +741,7 @@ class ViewRuntime(RuntimeTurnPort):
             snapshot_private = getattr(view_instance, "_snapshot_user_private_attrs", None)
             if callable(snapshot_private):
                 snapshot_private()
-            from ._exposure_sessions import load_server_state
+            from djust._internal.exposure.sessions import load_server_state
 
             if callable(getattr(view_instance, "resolve_tenant", None)):
                 request.tenant = getattr(view_instance, "_tenant", None)
@@ -4007,10 +751,10 @@ class ViewRuntime(RuntimeTurnPort):
             page_serial = data.get("state_serial") if not slot_target else None
             if type(page_serial) is not int or page_serial <= 0:
                 page_serial = None
-            from ._save_policy import holder_claims
+            from djust._internal.state.save_policy import holder_claims
 
             if page_serial is not None and holder_claims(view_instance):
-                from ._state_flush_request import request_flush
+                from djust._internal.state.state_flush_request import request_flush
 
                 await request_flush(view_instance, request, page_serial)
             if (
@@ -4021,14 +765,14 @@ class ViewRuntime(RuntimeTurnPort):
             ):
                 # The page's first connection: its holder record may ride on
                 # its first save instead of a write now (#4401).
-                from ._automatic_state import FIRST_PAGE_MOUNT
+                from djust._internal.state.automatic_state import FIRST_PAGE_MOUNT
 
                 view_instance.__dict__[FIRST_PAGE_MOUNT] = True
             restored = await sync_to_async(_load_and_name_flush_group)(
                 load_server_state, view_instance, request
             )
             if page_serial is not None:
-                from ._automatic_state import turn_serial
+                from djust._internal.state.automatic_state import turn_serial
 
                 restored_serial = turn_serial(view_instance)
                 if (
@@ -4049,7 +793,7 @@ class ViewRuntime(RuntimeTurnPort):
                     _lifecycle_step(view_instance, view_instance._should_restore_snapshot)
                 )(request)
             ):
-                from ._exposure_snapshots import snapshot_codec
+                from djust._internal.exposure.snapshots import snapshot_codec
 
                 codec = await sync_to_async(snapshot_codec)(view_instance, request)
                 client_values = codec.restore(incoming.get("state_json")) if codec else None
@@ -4109,7 +853,7 @@ class ViewRuntime(RuntimeTurnPort):
         # mount-stash net goes RED).
         view_instance._djust_mount_request = request
         view_instance._djust_mount_kwargs = mount_kwargs
-        from ._exposure_sessions import request_binding
+        from djust._internal.exposure.sessions import request_binding
 
         if callable(getattr(view_instance, "resolve_tenant", None)):
             request.tenant = getattr(view_instance, "_tenant", None)
@@ -4132,7 +876,7 @@ class ViewRuntime(RuntimeTurnPort):
             # #4107: what a handler set (restored above) goes back over the
             # defaults handle_params() just assigned; a declared
             # persist="server" field keeps the URL's value (#3624).
-            from ._exposure_sessions import reapply_saved_state
+            from djust._internal.exposure.sessions import reapply_saved_state
 
             reapply_saved_state(view_instance)
         except Exception as exc:
@@ -4222,7 +966,7 @@ class ViewRuntime(RuntimeTurnPort):
         # state the hook sets is in the first frame. A failure fails the mount
         # like one from mount(); the view still gets its disconnected().
         try:
-            from ._child_lifecycle import begin_live_connection
+            from djust._internal.transport.child_lifecycle import begin_live_connection
 
             connected_hook = begin_live_connection(view_instance)
             if connected_hook is not None:
@@ -4254,7 +998,7 @@ class ViewRuntime(RuntimeTurnPort):
             # native renderers (NativeRenderer) ``html`` is empty and the wire
             # payload is the patch list, shipped on the mount frame below so the
             # native client can bootstrap its widget tree on connect.
-            from ._child_rendering import render_view_with_diff
+            from djust._internal.render.child_rendering import render_view_with_diff
 
             # ADR-038 E3-6: the page shell stays in the browser across
             # a (re)connect, but this is a new root instance. Render the
@@ -4296,7 +1040,7 @@ class ViewRuntime(RuntimeTurnPort):
         # it holds loads different stylesheets or scripts. See ``_page_shell``.
         page_shell_fingerprint: Optional[str] = None
         if getattr(self.transport, "capture_page_shell", False):
-            from ._page_shell import page_shell
+            from djust._internal.render.page_shell import page_shell
 
             page_shell_fingerprint = await sync_to_async(page_shell)(view_instance)
 
@@ -4363,7 +1107,7 @@ class ViewRuntime(RuntimeTurnPort):
         if html is not None:
             unchanged = False
             if data.get("render_digest") and not slot_target:
-                from ._render_digest import unchanged_mount
+                from djust._internal.render.render_digest import unchanged_mount
 
                 unchanged = await sync_to_async(unchanged_mount)(
                     view_instance,
@@ -4406,7 +1150,7 @@ class ViewRuntime(RuntimeTurnPort):
         # Clear stale browser state when capture is disabled or unavailable.
         mount_msg["state_snapshot_signed"] = None
         if getattr(settings, "DJUST_STATE_SNAPSHOT_ENABLED", True):
-            from ._exposure_snapshots import snapshot_codec
+            from djust._internal.exposure.snapshots import snapshot_codec
 
             try:
                 codec = await sync_to_async(snapshot_codec)(view_instance, request)
@@ -4426,7 +1170,7 @@ class ViewRuntime(RuntimeTurnPort):
         if slot_target:
             mount_msg.pop("state_snapshot_signed", None)
         else:
-            from ._automatic_state import turn_serial
+            from djust._internal.state.automatic_state import turn_serial
 
             serial = turn_serial(view_instance)
             if serial is not None:
@@ -4454,7 +1198,7 @@ class ViewRuntime(RuntimeTurnPort):
         track_static = data.get("track_static")
         if track_static:
             try:
-                from ._track_static import stale_static_urls
+                from djust._internal.render.track_static import stale_static_urls
 
                 stale_static = stale_static_urls(track_static)
                 if stale_static:
@@ -4463,7 +1207,7 @@ class ViewRuntime(RuntimeTurnPort):
                 logger.warning("dj-track-static check failed; no stale assets reported")
 
         # handler_config (#2656) — @debounce / @throttle metadata for the
-        # client-side rate-limit gate in src/05-handler-rate-limit.js. On the
+        # client-side rate-limit gate in src/05-handler-rate-limit.ts. On the
         # mount frame deliberately: it is
         # CSP-strict (no inline <script>) and survives the #1610 mount morph,
         # unlike the `window.handlerMetadata` script tag, which the client
@@ -4474,7 +1218,7 @@ class ViewRuntime(RuntimeTurnPort):
 
         # ADR-036: public input contracts retain their dispatch owner rather
         # than being merged into the global handler-name rate-limit map.
-        from ._parameter_metadata import parameter_contract_manifest
+        from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 
         parameter_contracts = parameter_contract_manifest(view_instance)
         self._parameter_contracts_active = parameter_contracts is not None
@@ -4504,7 +1248,10 @@ class ViewRuntime(RuntimeTurnPort):
         await self.transport.send(mount_msg)
         if view_instance.__dict__.pop("_djust_not_restored", False):
             # #4164 item 1: the restore is behind what the page showed.
-            from ._state_flush_request import NOT_RESTORED_CODE, NOT_RESTORED_MESSAGE
+            from djust._internal.state.state_flush_request import (
+                NOT_RESTORED_CODE,
+                NOT_RESTORED_MESSAGE,
+            )
 
             logger.info("djust: a reconnect restored an older state than its page showed")
             await self.transport.send_error(
@@ -4529,7 +1276,7 @@ class ViewRuntime(RuntimeTurnPort):
                 logger.error("Sticky child refresh after navigation failed")
                 continue
             # Its own frame, no effects: mount drains only push events (below).
-            from ._render_frame import render_frame
+            from djust._internal.render.render_frame import render_frame
 
             await self.transport.send(render_frame(source="mount", view_id=slot, html=html))
         # From here a server-originated turn (push / tick, #3809) may address
@@ -4643,7 +1390,7 @@ class ViewRuntime(RuntimeTurnPort):
             if self.view_instance is None:
                 return
             try:
-                from ._exposure_auth import aauthorize_event
+                from djust._internal.exposure.auth import aauthorize_event
 
                 authorized_request = await aauthorize_event(
                     self.view_instance, explicit_request, self._explicit_mount_binding
@@ -4674,7 +1421,7 @@ class ViewRuntime(RuntimeTurnPort):
         Always invoked inside ``transport.event_context`` (see
         :meth:`_dispatch_event_inner`) so the render serialization + observability
         scope is established for the whole handler+render turn."""
-        from ._exposure_diagnostics import restrict_diagnostics
+        from djust._internal.exposure.diagnostics import restrict_diagnostics
 
         event_name = data.get("event")
         params: Dict[str, Any] = dict(data.get("params") or {})
@@ -4788,7 +1535,7 @@ class ViewRuntime(RuntimeTurnPort):
 
         # Parameter validation
         coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
+        validation = await avalidate_handler_params(
             handler, params, event_name, coerce=coerce, positional_args=positional_args
         )
         if not validation["valid"]:
@@ -4802,6 +1549,7 @@ class ViewRuntime(RuntimeTurnPort):
                     "expected_params": validation["expected"],
                     "provided_params": validation["provided"],
                     "missing_params": validation.get("missing", []),
+                    "field_errors": validation.get("field_errors", {}),
                     "type_errors": validation["type_errors"],
                 },
             )
@@ -4823,7 +1571,7 @@ class ViewRuntime(RuntimeTurnPort):
         # push_event()/push_commands() without touching real state is detected as
         # a true no-op (mirrors WS handle_event websocket.py:3551-3556).
         _fw_attrs: frozenset[str] = getattr(view, "_framework_attrs", frozenset())
-        from . import _snapshot_reuse
+        from djust._internal.state import snapshot_reuse as _snapshot_reuse
 
         pre_assigns: Optional[Dict[str, Any]]
         pre_identity: Optional[Dict[str, int]]
@@ -4985,7 +1733,7 @@ class ViewRuntime(RuntimeTurnPort):
                 if pre_identity == post_identity and not has_explicit_children:
                     skip_render = True
 
-        from ._async_batch import AsyncBatch
+        from djust._internal.transport.async_batch import AsyncBatch
 
         async_batch = AsyncBatch(view)
         has_async = bool(async_batch.token)
@@ -5077,844 +1825,6 @@ class ViewRuntime(RuntimeTurnPort):
             sanitize_for_log(event_name),
             (time.perf_counter() - start_time) * 1000,
         )
-
-    # ------------------------------------------------------------------ #
-    # dj_activity deferred-event drain (ADR-022 Iter 2 Phase 2.3a, #1903)
-    #
-    # The transport-agnostic flush + lock-free re-dispatcher that the runtime
-    # uses to drain queued events when a panel flips visible. The ActivityMixin
-    # flush method (mixins/activity.py:212) is consumer-blind: it takes any
-    # object exposing ``_dispatch_single_event(target_view, event_name, params)``
-    # and awaits it once per queued event. WS passes the consumer; the runtime
-    # passes ITSELF (option (a) — no change to the view-method semantics). The
-    # re-dispatcher runs INSIDE ``event_context`` (the flush is invoked from
-    # ``_dispatch_event_render``, which is wrapped in ``transport.event_context``),
-    # which on WS already holds the borrowed consumer ``_render_lock`` — so, like
-    # the WS ``_dispatch_single_event`` (websocket.py:1467), this method MUST NOT
-    # re-acquire any lock and MUST NOT re-enter ``event_context`` (that would
-    # deadlock on the non-reentrant ``asyncio.Lock``). On SSE ``event_context`` is
-    # a no-op, so there is no lock either way. Each queued event is re-VALIDATED
-    # through the full auth stack here (a denied queued event never dispatches).
-    # ------------------------------------------------------------------ #
-
-    @_runtime_diagnostic_scope
-    async def _flush_deferred_activity_events(self) -> None:
-        """Drain the view's deferred-activity queues via the runtime re-dispatcher.
-
-        Thin wrapper: hands the runtime itself to the ActivityMixin flush as the
-        consumer-like dispatcher. No-op when the view has no ActivityMixin or no
-        queued events. Best-effort — a drain bug must never break the event turn
-        (mirrors the WS flush call-site guard, websocket.py:4290-4294)."""
-        view = self.view_instance
-        if view is None or not hasattr(view, "_flush_deferred_activity_events"):
-            return
-        from ._exposure_diagnostics import diagnostics_allowed, restrict_diagnostics
-
-        try:
-            # Owned embedded children too (#4179): snapshot first, so a child a
-            # released handler disposes reaches the ownership check instead.
-            children = _owned_descendants(view)
-            await view._flush_deferred_activity_events(self)
-            for child in children:
-                if getattr(child, "_deferred_activity_events", None) and hasattr(
-                    child, "_flush_deferred_activity_events"
-                ):
-                    await child._flush_deferred_activity_events(self)
-        except Exception:  # noqa: BLE001 — never fail the event for a drain bug
-            restrict_diagnostics(view)
-            restrict_diagnostics(self.view_instance)
-            if diagnostics_allowed():
-                logger.exception("dj_activity: runtime deferred-event flush raised")
-            else:
-                logger.error("Protected deferred-event flush failed")
-
-    async def _dispatch_single_event(
-        self,
-        target_view: Any,
-        event_name: str,
-        params: Dict[str, Any],
-        event_ref: Optional[int] = None,
-    ) -> None:
-        """Replay one deferred ``dj_activity`` event as an ``event``/``deferred`` turn.
-
-        ADR-044: the replay runs a handler, so it runs the turn chain. See
-        :meth:`_dispatch_single_event_body` for the dispatch itself.
-        """
-        if target_view is None:
-            return
-        turn = Turn(
-            "event",
-            self.turn_transport,
-            source="deferred",
-            view=target_view,
-            event=event_name if isinstance(event_name, str) else None,
-            params=MappingProxyType(params) if isinstance(params, dict) else None,
-            scope=self.scope,
-            session_id=self._turn_session_id(),
-            port=self,
-            ref=event_ref,
-        )
-        turn._locked = True  # the flush runs inside the event's event_context
-        # #4322: the replay runs inside the CURRENT event's turn, whose ref its
-        # error frames must not carry; its own ref was settled when it was
-        # queued (the noop acknowledgement), so its errors carry none.
-        with event_error_ref(None):
-            await run_turn(
-                turn,
-                lambda _turn: self._dispatch_single_event_body(
-                    target_view, event_name, params, event_ref
-                ),
-            )
-
-    @_runtime_diagnostic_scope
-    async def _dispatch_single_event_body(
-        self,
-        target_view: Any,
-        event_name: str,
-        params: Dict[str, Any],
-        event_ref: Optional[int] = None,
-    ) -> None:
-        """Dispatch one released activity event, on every transport, without taking a lock.
-
-        Re-runs validate → handler → render for ONE deferred ``(event_name, params)``
-        pair WITHOUT acquiring a lock and WITHOUT re-entering ``event_context`` —
-        the caller (``_flush_deferred_activity_events`` → the ActivityMixin flush)
-        already runs inside ``event_context`` (which on WS holds the borrowed
-        ``_render_lock``). On a socket, a server turn's drain comes here through
-        the consumer, which authorizes each event first. Invariants:
-
-        * The activity gate is NOT re-run — events reach this path only because
-          the flush already decided they should dispatch (re-gating would re-queue
-          them forever). ``params`` arrives with ``_activity`` stripped by the
-          flush.
-        * Still runs the FULL security pipeline (unsafe name, missing handler,
-          decorator allowlist, per-handler rate limit, permission check), so a
-          denied queued event is dropped exactly as a live one would be.
-        * Exceptions are logged + swallowed so one bad queued event cannot break
-          the rest of the drain (the flush also catches, defense-in-depth).
-        """
-        if target_view is not self.view_instance:
-            # #4179: an event queued on an embedded child's activity.
-            await self._dispatch_released_child_event(target_view, event_name, params, event_ref)
-            return
-        from .websocket import _compute_changed_keys, _resolve_skip_render, _snapshot_assigns
-
-        from ._exposure_diagnostics import diagnostics_allowed, restrict_diagnostics
-
-        restrict_diagnostics(target_view)
-
-        # --- security / validation (shared with the live path) -------------
-        handler = await _validate_event_security(
-            self.transport,
-            event_name,
-            target_view,
-            self._rate_limiter,
-            root_view=self.view_instance,
-        )
-        if handler is None:
-            return
-
-        positional_args = (params or {}).pop("_args", []) if isinstance(params, dict) else []
-        coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
-            handler,
-            params or {},
-            event_name,
-            coerce=coerce,
-            positional_args=positional_args,
-        )
-        if not validation["valid"]:
-            logger.warning(
-                "Runtime deferred-activity event %r failed param validation: %s",
-                sanitize_for_log(event_name or ""),
-                sanitize_for_log(validation["error"]),
-            )
-            return
-        coerced_params = validation.get("coerced_params", params)
-        call_args, call_kwargs = validated_call_arguments(validation)
-
-        # --- handler invocation -------------------------------------------
-        handler = cached(target_view, handler, call_args, call_kwargs)
-        pre_assigns = _snapshot_assigns(self.view_instance)
-        _handler_start = time.perf_counter()
-        try:
-            await _call_handler(handler, call_kwargs or None, positional_args=call_args)
-            restrict_diagnostics(target_view)
-        except Exception:  # noqa: BLE001 — never break the flush
-            restrict_diagnostics(target_view)
-            _abandon_failed_turn(target_view, _handler_start)
-            from ._exposure_diagnostics import server_exception_detail_enabled
-
-            # The server log may name the failure under the #4180 opt-in.
-            if diagnostics_allowed() or server_exception_detail_enabled():
-                logger.exception(
-                    "Runtime deferred-activity event %r on %s raised during dispatch",
-                    sanitize_for_log(event_name or ""),
-                    type(target_view).__name__,
-                )
-            else:
-                logger.error("Protected deferred event failed")
-            return
-
-        # Waiter notification (ADR-002) — same posture as the live path.
-        self._notify_waiters_safely(
-            target_view,
-            event_name,
-            coerced_params or {},
-            log_message="Waiter notification for deferred %r failed: %s",
-            log_args=(event_name or "",),
-        )
-
-        # --- render + emit one frame (mirrors the live skip/render split) --
-        # Bind the mounted view to a non-None local for the direct-attribute
-        # writes below (caller guarantees a mounted view on this re-dispatch path;
-        # the guard narrows Optional[Any] and is behavior-equivalent).
-        view = self.view_instance
-        if view is None:  # pragma: no cover — caller guarantees a mounted view
-            return
-        # Deferred events have the same commit-before-ack contract as live
-        # events, including handlers that explicitly request no render (#3253).
-        snapshot_fields: Dict[str, Any] = {}
-        if not await self.commit_explicit_turn(view, source="event", children=False):
-            return
-        snapshot_fields = await self._explicit_event_snapshot(view)
-
-        # _resolve_skip_render owns the skip decision (#2834/#2847) — the same
-        # resolution as dispatch_event / server_push / db_notify / tick. The
-        # helper consumes ``_skip_render`` whenever set (a stale True never
-        # leaks) and lets ``_force_full_html`` win.
-        skip_render = _resolve_skip_render(view)
-        force_html = getattr(view, "_force_full_html", False)
-        if not skip_render and not force_html:
-            post_assigns = _snapshot_assigns(view)
-            if pre_assigns == post_assigns and not rows_written(view):
-                skip_render = True
-            else:
-                view._changed_keys = _compute_changed_keys(pre_assigns, post_assigns)
-
-        from ._async_batch import AsyncBatch
-
-        async_batch = AsyncBatch(view)
-        has_async = bool(async_batch.token)
-
-        if skip_render:
-            if not await self._persist_explicit_children_after_event(view):
-                return
-            # (_skip_render was already consumed by _resolve_skip_render —
-            # it is the single owner of that reset, #2834/#2847.)
-            noop_msg: Dict[str, Any] = {
-                "source": "event",
-                "event_name": event_name,
-            }
-            if event_ref is not None:
-                noop_msg["ref"] = event_ref
-            if has_async:
-                noop_msg["async_pending"] = True
-            _take_form_reset(view, noop_msg)
-            noop_msg.update(async_batch.fields())
-            noop_msg.update(snapshot_fields)
-            await self._send_render(noop_msg)
-            self._dispatch_async_work(event_name, async_batch)
-            return
-
-        await self._render_and_send(
-            event_name=event_name,
-            has_async=has_async,
-            async_batch=async_batch,
-            force_html=force_html,
-            event_ref=event_ref,
-            scoped_component=_scoped_component_for(view, getattr(view, "_changed_keys", None)),
-            snapshot_fields=snapshot_fields,
-        )
-        self._dispatch_async_work(event_name, async_batch)
-
-    def _notify_waiters_safely(
-        self,
-        view: Any,
-        event_name: str,
-        params: Dict[str, Any],
-        *,
-        log_message: str,
-        log_args: Tuple[Any, ...],
-    ) -> None:
-        """Notify once, preserving owner restrictions and legacy warning text."""
-        from ._exposure_diagnostics import (
-            diagnostic_scope,
-            diagnostics_allowed,
-            restrict_diagnostics,
-            watch_diagnostic_owner,
-        )
-
-        with diagnostic_scope():
-            watch_diagnostic_owner(self, "view_instance")
-            restrict_diagnostics(view)
-            if not hasattr(view, "_notify_waiters"):
-                return
-            try:
-                view._notify_waiters(event_name, params)
-            except Exception as exc:  # noqa: BLE001 — waiter bugs must not break events
-                restrict_diagnostics(view)
-                restrict_diagnostics(self.view_instance)
-                if diagnostics_allowed():
-                    logger.warning(
-                        log_message,
-                        *(sanitize_for_log(str(arg)) for arg in log_args),
-                        exc,
-                    )
-                else:
-                    logger.warning("Protected waiter notification failed")
-
-    # ------------------------------------------------------------------ #
-    # Embedded-child routing (ADR-022 Iter 2 Phase 2.1)
-    #
-    # Two transport-agnostic child-routing subsystems, ported from the WS
-    # ``_handle_event_inner`` (websocket.py) verbatim for the security-critical
-    # bits. WS keeps its own copy until Phase 2.3; these are the runtime ADDs.
-    # ------------------------------------------------------------------ #
-
-    async def _dispatch_sticky_child_event(
-        self,
-        data: Dict[str, Any],
-        event_name: str,
-        params: Dict[str, Any],
-        positional_args: List[Any],
-        event_ref: Optional[int],
-    ) -> bool:
-        """Route a ``view_id``-targeted event to a sticky/embedded child view.
-
-        Mirrors the WS ``_handle_event_inner`` sticky-child block
-        (websocket.py:3176-3198 + the embedded framing at ~4010-4019):
-
-        * resolve the child via ``view_instance._get_all_child_views()``,
-        * validate the handler against the CHILD (``target_view``), call it,
-        * notify the child's waiters (ADR-002), render the child's template via
-          the single-sourced :func:`~djust.websocket.render_embedded_child_html`,
-        * emit a scoped ``embedded_update {view_id, html, event_name}`` frame.
-
-        Security: the client-supplied ``view_id`` is NEVER echoed into the
-        user-facing error string — only logged sanitized via
-        ``sanitize_for_log(view_id)`` in the structured ``extra`` (verbatim from
-        the WS path, websocket.py:3191-3197).
-
-        Returns ``True`` if the event was routed to a child (caller returns),
-        ``False`` to fall through to the single-view path (the SSE no-op case:
-        no ``view_id``, or no child registry, or the id is the top-level view).
-        """
-        view = self.view_instance
-        if view is None:  # pragma: no cover — caller guarantees a mounted view
-            return False
-        view_id = params.pop("view_id", None)
-        if not view_id or view_id == getattr(view, "_view_id", None):
-            # No child routing requested (or the id IS the top-level view):
-            # fall through to the single-view path.
-            return False
-
-        all_children = view._get_all_child_views() if hasattr(view, "_get_all_child_views") else {}
-        target_view = all_children.get(view_id)
-        if target_view is None:
-            target_view = _explicit_descendant(view, view_id)
-        if target_view is None:
-            # Security: don't echo a client-supplied view_id into the
-            # user-facing error string. The id is already logged via the
-            # structured event for callers that need to trace it.
-            await self.transport.send_error(
-                "Embedded view not found",
-                extra={"view_id": sanitize_for_log(view_id)},
-            )
-            return True
-
-        # #4179: an event for a hidden (not eager) activity inside the child is
-        # queued on the child, as a root event is on the root, and released by
-        # the drains with the child's own checks. The marker never reaches
-        # handler validation.
-        activity = params.pop("_activity", None)
-        if (
-            activity
-            and hasattr(target_view, "is_activity_visible")
-            and not target_view.is_activity_visible(activity)
-            and not target_view._is_activity_eager(activity)
-        ):
-            target_view._queue_deferred_activity_event(activity, event_name, params, event_ref)
-            noop: Dict[str, Any] = {"source": "event", "event_name": event_name}
-            if event_ref is not None:
-                noop["ref"] = event_ref
-            await self._send_render(noop, self.view_instance, target_view)
-            return True
-
-        await self._run_child_event(
-            target_view, view_id, event_name, params, positional_args, event_ref
-        )
-        return True
-
-    async def _dispatch_released_child_event(
-        self,
-        target_view: Any,
-        event_name: str,
-        params: Dict[str, Any],
-        event_ref: Optional[int],
-    ) -> None:
-        """Run a released activity event queued on an embedded child (#4179).
-
-        The child path of a live child event: explicit checks, handler, object
-        permission, the child's own render and ``embedded_update``. A child no
-        longer on the page is dropped without an error frame.
-        """
-        root = self.view_instance
-        if root is None or not _still_owned(root, target_view):
-            logger.debug(
-                "Released activity event for an embedded view no longer on the page dropped"
-            )
-            return
-        params = dict(params or {})
-        positional_args = params.pop("_args", [])
-        await self._run_child_event(
-            target_view, target_view._view_id, event_name, params, positional_args, event_ref
-        )
-
-    async def _run_child_event(
-        self,
-        target_view: Any,
-        view_id: str,
-        event_name: str,
-        params: Dict[str, Any],
-        positional_args: List[Any],
-        event_ref: Optional[int],
-    ) -> None:
-        """Authorize, run, render and answer one event on an embedded child."""
-        view = self.view_instance
-        from ._exposure import ExposureError
-
-        event_request = getattr(view, "_djust_event_request", None)
-
-        def resolve_explicit_child() -> ChildStateSession | None:
-            from ._exposure_children import child_event_adapter
-            from ._exposure_sessions import request_binding
-            from .auth.core import check_view_auth
-
-            if (
-                event_request is None
-                or request_binding(event_request) != self._explicit_mount_binding
-            ):
-                raise ExposureError("Missing current child event authorization")
-            adapter = child_event_adapter(target_view, view, event_request, require_delivered=True)
-            target_view.request = event_request
-            if check_view_auth(target_view, event_request, event=True) is not None:
-                raise ExposureError("Child event authorization denied")
-            return adapter
-
-        try:
-            await sync_to_async(resolve_explicit_child)()
-        except Exception:  # noqa: BLE001 — fail closed without provider values
-            await self.transport.send_error(
-                "Child event authorization failed. Please reload the page.",
-                code="permission_denied",
-            )
-            return
-
-        # Validate the handler against the CHILD (not the parent) — mirrors WS
-        # using ``target_view`` for handler lookup (websocket.py:3498).
-        handler = await _validate_event_security(
-            self.transport,
-            event_name,
-            target_view,
-            self._rate_limiter,
-            root_view=self.view_instance,
-        )
-        if handler is None:
-            return
-
-        coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
-            handler, params, event_name, coerce=coerce, positional_args=positional_args
-        )
-        if not validation["valid"]:
-            logger.error(
-                "Runtime: parameter validation failed (embedded child): %s",
-                sanitize_for_log(validation["error"]),
-            )
-            await self.transport.send_error(
-                validation["error"],
-                validation_details={
-                    "expected_params": validation["expected"],
-                    "provided_params": validation["provided"],
-                    "missing_params": validation.get("missing", []),
-                    "type_errors": validation["type_errors"],
-                },
-            )
-            return
-
-        coerced_params = validation.get("coerced_params", params)
-        call_args, call_kwargs = validated_call_arguments(validation)
-        handler = cached(target_view, handler, call_args, call_kwargs)
-
-        _handler_start = time.perf_counter()
-        try:
-            await _call_handler(handler, call_kwargs or None, positional_args=call_args)
-        except Exception:  # noqa: BLE001 — no handler values in client errors
-            _abandon_failed_turn(target_view, _handler_start)
-            await self.transport.send_error("Child event failed.", code="event_error")
-            return
-
-        # Waiter notification (ADR-002 Phase 1b) — resolve waiters on the CHILD
-        # view. Best-effort: a waiter bug must never break the event.
-        self._notify_waiters_safely(
-            target_view,
-            event_name,
-            coerced_params or {},
-            log_message="Waiter notification for embedded child %r failed: %s",
-            log_args=(event_name,),
-        )
-
-        # A child's declared state is saved with the page (below).
-        try:
-            from .auth.core import enforce_object_permission
-
-            await sync_to_async(resolve_explicit_child)()
-            await sync_to_async(enforce_object_permission)(target_view, event_request)
-            # The shared post-render batch saves the owner and reconciles
-            # nested slots together; no separate pre-render child flush.
-        except Exception:  # noqa: BLE001 — no success frame on failure
-            await self.transport.send_error(
-                "Child state unavailable. Please reload the page.", code="state_error"
-            )
-            return
-
-        # Render just the child's subtree (single-sourced render core) and emit
-        # the scoped full-HTML ``embedded_update`` frame. Mirrors the WS
-        # ``_render_embedded_child`` + ``_emit_full_html_update("embedded_child")``
-        # + the ``embedded_update`` send (websocket.py:3905-3920 / 4010-4018).
-        from .websocket import _emit_full_html_update, render_embedded_child_html
-
-        try:
-            html = await sync_to_async(render_embedded_child_html)(target_view)
-        except Exception:
-            await self.transport.send_error("Child rendering unavailable.", code="render_error")
-            return
-        if not await self._persist_explicit_children_after_event(view):
-            return
-        _emit_full_html_update(target_view, "embedded_child", event_name, html, 0)
-
-        msg: Dict[str, Any] = {
-            "view_id": view_id,
-            "html": html,
-            "event_name": event_name,
-        }
-        if event_ref is not None:
-            msg["ref"] = event_ref
-        from ._async_batch import AsyncBatch
-
-        child_batch = AsyncBatch(target_view)
-        msg.update(child_batch.fields())
-        # Root effects first, then the child's (its side effects carry their
-        # own audio scope), in the one frame.
-        await self._send_render_frame(msg, self.view_instance, target_view)
-        await self._flush_all_pending("event", self.view_instance, target_view)
-        # Dispatch any background work the child handler scheduled (WS parity).
-        from ._child_async import dispatch_child_work
-
-        assert child_batch is not None
-        dispatch_child_work(self, target_view, event_name, child_batch)
-        # Work the handler queued on another explicit child (a sibling or
-        # descendant) runs under that child's owner too, not at its next
-        # event (ADR-038 E3-3, decided 2026-09-22).
-        self._dispatch_explicit_child_queues(event_name)
-        # A child handler that showed its own hidden activity releases that
-        # activity's queue in the same round trip, as a root handler does (#4179).
-        await self._flush_deferred_activity_events()
-
-    async def _dispatch_component_event(
-        self,
-        event_name: str,
-        params: Dict[str, Any],
-        positional_args: List[Any],
-        event_ref: Optional[int],
-    ) -> bool:
-        """Route a ``component_id``-targeted event to a child LiveComponent.
-
-        Mirrors the WS ``_handle_event_inner`` component block
-        (websocket.py:3336/3354-3479 + the ``component_event`` framing at
-        ~4024-4032). Per #1467 canon, ``component_id`` routing does NOT reassign
-        ``target_view`` — the handler runs on the COMPONENT but waiters and the
-        emitted frame are scoped to the PARENT view (LiveComponents have no
-        separate VDOM/waiter buffer in Phase 1).
-
-        Key invariants carried verbatim from WS:
-
-        * the handler is validated against the COMPONENT, not the parent;
-        * ``_notify_waiters`` is called on the PARENT view with ``component_id``
-          injected into the kwargs so predicates can disambiguate which
-          component fired (websocket.py:3468-3469);
-        * the parent re-renders to full HTML (``component_event`` frame) because
-          component VDOM is separate from the parent's.
-
-        Returns ``True`` if a ``component_id`` was present (handled here),
-        ``False`` to fall through (the SSE no-op case + every plain event).
-        """
-        view = self.view_instance
-        if view is None:  # pragma: no cover — caller guarantees a mounted view
-            return False
-        from .websocket_utils import _safe_error, component_id_refusal
-
-        refused = component_id_refusal(params)
-        if refused is not None:
-            # Before the lookup: an unhashable id raised from it (#4134).
-            logger.warning("Runtime: %s", sanitize_for_log(refused))
-            await self.transport.send_error(_safe_error(refused, "Event rejected"))
-            return True
-        component_id = params.get("component_id")
-        if not component_id:
-            return False
-
-        # The lookup every transport shares (#4046, ``_component_state``): an
-        # explicit view's interactive component only by its tagged wire id;
-        # an ADR-031 descriptor nothing has materialised yet falls through to
-        # the view-level alias that `__set_name__` wired (it resolves the
-        # instance from `component_id` itself), as the HTTP fallback does.
-        from ._component_state import PASS_THROUGH, STALE, resolve_component_target
-
-        component = resolve_component_target(view, component_id)
-        if component is PASS_THROUGH:
-            return False
-        if component is None or component is STALE:
-            # A stale id (its row removed) is refused here like an unknown one:
-            # this connection's page was re-rendered when the row went.
-            # Verbatim WS shape (websocket.py:3358-3362).
-            error_msg = f"Component not found: {component_id}"
-            logger.error("Runtime: %s", sanitize_for_log(error_msg))
-            await self.transport.send_error(error_msg)
-            return True
-
-        # Validate the handler against the COMPONENT (websocket.py:3380-3382).
-        handler = await _validate_event_security(
-            self.transport, event_name, component, self._rate_limiter, root_view=view
-        )
-        if handler is None:
-            return True
-
-        # Strip component_id from the params passed to the handler (the handler
-        # signature never expects it). Mirrors websocket.py:3388-3389.
-        event_data = dict(params)
-        event_data.pop("component_id", None)
-
-        coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
-            handler, event_data, event_name, coerce=coerce, positional_args=positional_args
-        )
-        if not validation["valid"]:
-            logger.error(
-                "Runtime: parameter validation failed (component): %s",
-                sanitize_for_log(validation["error"]),
-            )
-            await self.transport.send_error(
-                validation["error"],
-                validation_details={
-                    "expected_params": validation["expected"],
-                    "provided_params": validation["provided"],
-                    "missing_params": validation.get("missing", []),
-                    "type_errors": validation["type_errors"],
-                },
-            )
-            return True
-
-        coerced_event_data = validation.get("coerced_params", event_data)
-        call_args, call_kwargs = validated_call_arguments(validation)
-
-        # ADR-032: a bound component's event may patch only its own subtree
-        # when the handler changed nothing else — decided from the snapshot,
-        # not from the template alone (decision driver 2).
-        from .components.base import BoundComponent
-        from .websocket import _compute_changed_keys, _snapshot_assigns
-
-        from ._component_subscriptions import ComponentDeclaration
-        from .components._interactive import EventRefused
-
-        pre_assigns = (
-            _snapshot_assigns(view)
-            if isinstance(component, (BoundComponent, ComponentDeclaration))
-            else None
-        )
-        _handler_start = time.perf_counter()
-        try:
-            await _call_handler(handler, call_kwargs or None, positional_args=call_args)
-        except EventRefused as refusal:
-            # The component refused the event's input before changing
-            # anything (#4046): a refused event, as on the HTTP fallback.
-            # The refusal's text goes to the server log only (the project's
-            # logging rule), never to the client: every view answers the
-            # generic message, with no DEBUG traceback (it carries the text).
-            from ._exposure_diagnostics import log_failure_for
-
-            log_failure_for(
-                logger,
-                (view,),
-                refusal,
-                "Runtime: event %s refused by %s: %s",
-                sanitize_for_log(event_name),
-                type(component).__name__,
-                sanitize_for_log(str(refusal)),
-                level="warning",
-            )
-            await self.transport.send_error("Event rejected", _exc_info=(None, None, None))
-            return True
-        except Exception as exc:
-            response = handle_exception(
-                exc,
-                error_type="event",
-                event_name=event_name,
-                view_class=view.__class__.__name__,
-                logger=logger,
-                log_message=(
-                    f"Error in {view.__class__.__name__}."
-                    f"{sanitize_for_log(event_name)}() (component event)"
-                ),
-            )
-            _abandon_failed_turn(view, _handler_start)
-            await self.transport.send(response)
-            return True
-
-        # Propagate the component event to the PARENT view's waiters with the
-        # component_id injected (ADR-002 Phase 1b/1c, websocket.py:3456-3479).
-        # Before the save, as the view route notifies before it commits: a
-        # failed or deferred save must not hide the event from its waiters.
-        notify_kwargs = dict(coerced_event_data or {})
-        # The component's own id: for an explicit view's interactive component
-        # the wire id carries a per-session tag (#4046), the id does not.
-        notify_kwargs.setdefault("component_id", component.component_id)
-        self._notify_waiters_safely(
-            view,
-            event_name,
-            notify_kwargs,
-            log_message="Waiter notification for component event %r on %s failed: %s",
-            log_args=(event_name, component_id),
-        )
-
-        # Component events return before the ordinary view event commit below,
-        # so commit here. An explicit view commits (E3) on EVERY component
-        # event: a declaration's output handler, or a component's
-        # ``send_parent``, can write the view's declared fields (#3211).
-        #
-        # After the commit, every component frame carries the refreshed signed
-        # client snapshot, as the view route's frames do: the commit moved the
-        # ``persist="server"`` fields to this turn, and a reconnect with the
-        # client's older token would restore them next to ``persist="client"``
-        # fields from an earlier turn (#3231).
-        snapshot_fields: Dict[str, Any] = {}
-        if view is self.view_instance:
-            if not await self.commit_explicit_turn(view, source="event"):
-                return True
-            snapshot_fields = await self._explicit_event_snapshot(view)
-
-        from ._async_batch import AsyncBatch
-
-        async_batch = AsyncBatch(view)
-
-        # A handler that set ``self._view._skip_render`` asked for no render
-        # this turn. ``_resolve_skip_render`` is the single owner of that flag
-        # on every route (#2834): it consumes it, and ``_force_full_html`` still
-        # wins. Without it here the flag rendered anyway and then leaked into
-        # the next view event, which answered ``noop`` (#2924).
-        from .websocket import _resolve_skip_render
-
-        if _resolve_skip_render(view):
-            await self._send_component_noop(event_name, event_ref, async_batch, snapshot_fields)
-            return True
-
-        # ADR-032 D5: the scoped path first. Same helper as the runtime event
-        # path; the frame is the ``patch`` frame that path emits.
-        changed = None
-        if pre_assigns is not None and not getattr(view, "_force_full_html", False):
-            changed = _compute_changed_keys(pre_assigns, _snapshot_assigns(view))
-            # A click whose handler changed nothing (close on a closed sheet,
-            # a second "accept", a push-only handler) is a ``noop``, as the
-            # view route answers — not a page render shipped as a 30 KB
-            # ``html_update`` (#2922). ``_flush_all_pending`` below drains any
-            # push events before the noop goes out, as on the view route.
-            if not changed and not rows_written(view):
-                await self._send_component_noop(event_name, event_ref, async_batch, snapshot_fields)
-                return True
-
-        if changed and _scoped_component_for(view, changed) is component:
-            _scoped_start = time.perf_counter()
-            scoped = await self._render_scoped_component(view, component)
-            if scoped is not None:
-                await self._send_scoped_patch_frame(
-                    view,
-                    scoped,
-                    (time.perf_counter() - _scoped_start) * 1000,
-                    event_name=event_name,
-                    event_ref=event_ref,
-                    async_batch=async_batch,
-                    snapshot_fields=snapshot_fields,
-                )
-                await self._flush_all_pending("event")
-                self._dispatch_async_work(event_name, async_batch)
-                return True
-
-        # Component VDOM is separate from the parent's, so re-render the parent
-        # to full HTML and emit a ``component_event`` frame (websocket.py:4024-4032).
-        from .websocket import _emit_full_html_update
-
-        try:
-            html, _patches, version = await sync_to_async(view.render_with_diff)()
-        finally:
-            _drop_processor_replay(view)
-        # The forced full HTML this render honoured is consumed here, as
-        # ``_render_and_send`` consumes it on the view route; left set, every
-        # later component_id event would bypass the noop and scoped branches
-        # until a view-route turn reset it (#2923 review).
-        if getattr(view, "_force_full_html", False):
-            view._force_full_html = False
-        if html and hasattr(view, "_strip_comments_and_whitespace"):
-            html = view._strip_comments_and_whitespace(html)
-        if html and hasattr(view, "_extract_liveview_content"):
-            html = view._extract_liveview_content(html)
-        _emit_full_html_update(view, "component_event", event_name, html, version)
-
-        wire_version = self.transport.next_client_version(html, version)
-        msg: Dict[str, Any] = {
-            "html": html,
-            "version": wire_version,
-            "event_name": event_name,
-            "source": "event",
-        }
-        if event_ref is not None:
-            msg["ref"] = event_ref
-        msg.update(async_batch.fields())
-        msg.update(snapshot_fields)
-        await self._send_render_frame(msg)
-        # Effects that could not ride a frame (a refused contract manifest).
-        await self._flush_all_pending("event")
-
-        # Dispatch any background work the component handler scheduled (WS parity).
-        self._dispatch_async_work(event_name, async_batch)
-        return True
-
-    async def _send_component_noop(
-        self,
-        event_name: str,
-        event_ref: Optional[int],
-        async_batch: "AsyncBatch",
-        snapshot_fields: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        """End a ``component_id`` turn that renders nothing: drain the queued
-        side effects, answer ``noop`` (advertising the captured background
-        batch) and start that batch — the view route's skip shape (#2922,
-        #2924). An explicit view's noop carries the refreshed client snapshot,
-        and its queued side effects follow it, as on the view route (#3231)."""
-        noop_msg: Dict[str, Any] = {
-            "source": "event",
-            "event_name": event_name,
-        }
-        if event_ref is not None:
-            noop_msg["ref"] = event_ref
-        _take_form_reset(self.view_instance, noop_msg)
-        noop_msg.update(async_batch.fields())
-        if snapshot_fields:
-            # Stored at receipt, before the effects apply (see the view route).
-            noop_msg.update(snapshot_fields)
-        await self._send_render(noop_msg)
-        self._dispatch_async_work(event_name, async_batch)
-        await self._flush_deferred_activity_events()
 
     # ------------------------------------------------------------------ #
     # URL-change dispatch (shared between WS and SSE in this PR)
@@ -6420,7 +2330,7 @@ class ViewRuntime(RuntimeTurnPort):
             if inspect.isawaitable(result):
                 await result
         except Exception as exc:  # noqa: BLE001 — cleanup after an error already reported
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(
                 logger, (view_instance,), exc, "on_mount_failed hook raised", traceback=True
@@ -6494,7 +2404,7 @@ class ViewRuntime(RuntimeTurnPort):
         ``_public_decorator_metadata`` scan the caller already ran (#4299);
         without it the view is scanned here. Ships on the mount frame as
         ``handler_config`` and is consumed by ``setHandlerConfig`` in
-        ``static/djust/src/05-handler-rate-limit.js`` (#2656).
+        ``static/djust/src/05-handler-rate-limit.ts`` (#2656).
         """
         try:
             if metadata is None:
@@ -6555,9 +2465,9 @@ class ViewRuntime(RuntimeTurnPort):
         """
         from django.conf import settings
 
-        from ._exposure import ExposureError
-        from ._exposure_sessions import request_binding
-        from ._exposure_snapshots import snapshot_codec
+        from djust._internal.exposure.core import ExposureError
+        from djust._internal.exposure.sessions import request_binding
+        from djust._internal.exposure.snapshots import snapshot_codec
 
         if getattr(view, "_djust_slot_target", None):
             return {}  # a view beside the page view mints none (#3252)
@@ -6565,7 +2475,7 @@ class ViewRuntime(RuntimeTurnPort):
             "view": view._djust_mount_view_path,
             "state_snapshot_signed": None,
         }
-        from ._automatic_state import turn_serial
+        from djust._internal.state.automatic_state import turn_serial
 
         serial = turn_serial(view)
         if serial is not None:
@@ -6633,8 +2543,8 @@ class ViewRuntime(RuntimeTurnPort):
         it; callers pop it when the turn ends. Raises on any failure — callers
         deny with :meth:`deny_explicit_turn` and never stringify the exception.
         """
-        from ._exposure import ExposureError
-        from ._exposure_auth import aauthorize_event, fresh_socket_request
+        from djust._internal.exposure.core import ExposureError
+        from djust._internal.exposure.auth import aauthorize_event, fresh_socket_request
         from .auth.core import enforce_object_permission, has_async_check_permissions
 
         if not has_async_check_permissions(view):
@@ -6663,8 +2573,8 @@ class ViewRuntime(RuntimeTurnPort):
         (#4152) runs it inside the same hop as the push hooks, before them.
         Raises on any failure, like the async form.
         """
-        from ._exposure import ExposureError
-        from ._exposure_auth import authorize_event, fresh_socket_request
+        from djust._internal.exposure.core import ExposureError
+        from djust._internal.exposure.auth import authorize_event, fresh_socket_request
         from .auth.core import enforce_object_permission
 
         binding = self._explicit_mount_binding
@@ -6686,7 +2596,10 @@ class ViewRuntime(RuntimeTurnPort):
         closed (#3250 review L1): nulling it alone left its background work,
         waiters and live handles to a disconnect that no longer saw it.
         """
-        from ._child_lifecycle import arelease_root_view, fire_view_disconnected
+        from djust._internal.transport.child_lifecycle import (
+            arelease_root_view,
+            fire_view_disconnected,
+        )
 
         view = self.view_instance
         self.view_instance = None
@@ -6707,8 +2620,8 @@ class ViewRuntime(RuntimeTurnPort):
         One Django-thread hop (see :func:`_run_explicit_save`). A binding that
         no longer matches the mount is a refusal, raised before any write.
         """
-        from ._exposure import ExposureError
-        from ._exposure_sessions import request_binding, save_server_state
+        from djust._internal.exposure.core import ExposureError
+        from djust._internal.exposure.sessions import request_binding, save_server_state
 
         if request_binding(request) != self._explicit_mount_binding:
             raise ExposureError("Explicit persistence requires current authorization")
@@ -6718,9 +2631,9 @@ class ViewRuntime(RuntimeTurnPort):
 
     def _save_explicit_children(self, view: Any, request: Any) -> None:
         """Sync body of the child-tree save; same shape as the root's."""
-        from ._exposure import ExposureError
-        from ._exposure_child_persistence import save_child_states
-        from ._exposure_sessions import request_binding
+        from djust._internal.exposure.core import ExposureError
+        from djust._internal.exposure.child_persistence import save_child_states
+        from djust._internal.exposure.sessions import request_binding
 
         if request_binding(request) != self._explicit_mount_binding:
             raise ExposureError("Child persistence requires current authorization")
@@ -6770,11 +2683,11 @@ class ViewRuntime(RuntimeTurnPort):
         lands while the save waits for its thread stores nothing; the turn
         then returns False without a frame or an error.
         """
-        from ._exposure import ExposureError, SessionRevoked
-        from ._exposure_sessions import StateLimitExceeded
+        from djust._internal.exposure.core import ExposureError, SessionRevoked
+        from djust._internal.exposure.sessions import StateLimitExceeded
         from .state_store import StateStoreError
 
-        from ._save_policy import DEFERRED, deferrable, save_mode
+        from djust._internal.state.save_policy import DEFERRED, deferrable, save_mode
         from .state_store import StateSuperseded
 
         # The one place a socket turn's save is decided (``_save_policy``):
@@ -6860,7 +2773,7 @@ class ViewRuntime(RuntimeTurnPort):
             )
             return False
         except Exception as exc:  # noqa: BLE001 — storage errors can carry server-only values
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             view._force_full_html = True
             log_failure_for(
@@ -6910,9 +2823,9 @@ class ViewRuntime(RuntimeTurnPort):
         thread step and again on the loop before the change is marked owed, so
         work torn down meanwhile leaves nothing for a flush to store (#4211).
         """
-        from ._automatic_state import turn_changed_state
-        from ._exposure import ExposureError
-        from ._exposure_sessions import request_binding
+        from djust._internal.state.automatic_state import turn_changed_state
+        from djust._internal.exposure.core import ExposureError
+        from djust._internal.exposure.sessions import request_binding
 
         if view.__dict__.get("_djust_auto_superseded"):
             # Another connection or request holds this tab now: nothing this
@@ -6956,9 +2869,9 @@ class ViewRuntime(RuntimeTurnPort):
 
         The state the page is shown is then one turn serial past the store's
         (#4164 item 1), and the connection joins its tab's flush group, so a
-        reconnect elsewhere can ask it to save (:mod:`djust._state_flush_request`).
+        reconnect elsewhere can ask it to save (:mod:`djust._internal.state.state_flush_request`).
         """
-        from ._automatic_state import note_unsaved_change
+        from djust._internal.state.automatic_state import note_unsaved_change
 
         note_unsaved_change(view)
         if self._state_dirty_view is not view:
@@ -6975,7 +2888,7 @@ class ViewRuntime(RuntimeTurnPort):
                 self._flush_group_task = task
 
     async def _join_flush_group(self, view: Any, join: Callable[[str], Any]) -> None:
-        from ._state_flush_request import flush_group
+        from djust._internal.state.state_flush_request import flush_group
 
         try:
             # Named at the mount, in its own hop (``_load_and_name_flush_group``);
@@ -7009,7 +2922,7 @@ class ViewRuntime(RuntimeTurnPort):
         """One ``call_later`` per connection, armed by the first unsaved change
         and never pushed back by later ones, so the state is saved no later
         than the interval after it. The jitter only shortens the delay."""
-        from ._save_policy import interval_for
+        from djust._internal.state.save_policy import interval_for
 
         if self._state_timer is not None:
             self._state_timer.cancel()
@@ -7099,7 +3012,7 @@ class ViewRuntime(RuntimeTurnPort):
         them interactively: the 10 s cap for the locks and the save, no
         retry). Never raises; True when nothing is owed afterwards.
         """
-        from ._exposure_sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
+        from djust._internal.exposure.sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
 
         view = self._state_dirty_view
         if view is None:
@@ -7133,14 +3046,14 @@ class ViewRuntime(RuntimeTurnPort):
                 )
             return False
         except Exception as exc:  # noqa: BLE001 — never raises; values stay out of the log
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(logger, (view,), exc, "View state flush failed: %s", exc)
             self._state_flush_failed(view, interactive)
             return False
 
     async def _flush_locked(self, view: Any, reason: str, *, deadline: Optional[float]) -> bool:
-        from ._exposure_sessions import StateLimitExceeded
+        from djust._internal.exposure.sessions import StateLimitExceeded
         from .state_store import StateSuperseded
 
         self._cancel_state_timer()
@@ -7167,7 +3080,7 @@ class ViewRuntime(RuntimeTurnPort):
             # Anything else (the session store or database failing to answer)
             # is not a refusal: the change stays owed and is tried again, and
             # the close's flush still writes it once storage is back.
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(
                 logger,
@@ -7211,7 +3124,7 @@ class ViewRuntime(RuntimeTurnPort):
             self._state_flush_failed(view, interactive)
             return False
         except Exception as exc:  # noqa: BLE001 — storage errors can carry values
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(
                 logger, (view,), exc, "View state flush failed: %s", exc, level="warning"
@@ -7256,7 +3169,7 @@ class ViewRuntime(RuntimeTurnPort):
             )
             return False
         except Exception as exc:  # noqa: BLE001 — storage errors can carry values
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             view._force_full_html = True
             log_failure_for(
@@ -7306,7 +3219,7 @@ class ViewRuntime(RuntimeTurnPort):
     def _state_flush_failed(self, view: Any, interactive: bool, *, counted: bool = True) -> None:
         """Keep the change owed; retry with backoff while the connection is up.
         ``counted``: a storage failure (a refusal over the size limit is not)."""
-        from ._save_policy import MAX_INTERVAL_S, interval_for
+        from djust._internal.state.save_policy import MAX_INTERVAL_S, interval_for
 
         if not counted:
             if interactive and self._state_dirty_view is view:
@@ -7360,7 +3273,7 @@ class ViewRuntime(RuntimeTurnPort):
         value, is withdrawn. Also when there is no stored state to go back to,
         or reading or restoring it fails.
         """
-        from ._exposure_sessions import load_server_state
+        from djust._internal.exposure.sessions import load_server_state
 
         view._force_full_html = True
         request = getattr(view, "_djust_event_request", None)
@@ -7378,7 +3291,7 @@ class ViewRuntime(RuntimeTurnPort):
                     _discard_turn_effects(view)
                     await apply_restored_state(view, restored, request)
             except Exception as exc:  # noqa: BLE001 — storage/hook errors can carry values
-                from ._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 log_failure_for(logger, (view,), exc, "Restoring saved state failed: %s", exc)
                 restored = None
@@ -7436,7 +3349,7 @@ class ViewRuntime(RuntimeTurnPort):
 
     def _explicit_save_deadline(self) -> Optional[float]:
         """The catch-up's save is not interactive: it gets the 10 s cap."""
-        from ._exposure_sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
+        from djust._internal.exposure.sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
 
         return MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S if self._in_explicit_catch_up else None
 
@@ -7475,7 +3388,7 @@ class ViewRuntime(RuntimeTurnPort):
         recovering, and promising an update that will not come is worse than
         asking for a reload (review I-a).
         """
-        from ._exposure_sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
+        from djust._internal.exposure.sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
 
         view._force_full_html = True
         self._explicit_deferrals += 1
@@ -7536,7 +3449,7 @@ class ViewRuntime(RuntimeTurnPort):
         pending = self._explicit_save_pending
 
         async def catch_up() -> None:
-            from ._exposure_sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
+            from djust._internal.exposure.sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
 
             _detach_from_finished_request()
             if pending is not None and not pending.done():
@@ -7570,7 +3483,7 @@ class ViewRuntime(RuntimeTurnPort):
                         # result forever. The catch-up frame announces it
                         # (async_pending + async_batch) and it starts after the
                         # frame, as it would have after the turn's own.
-                        from ._async_batch import AsyncBatch
+                        from djust._internal.transport.async_batch import AsyncBatch
 
                         batch = AsyncBatch(view)
                         await self._render_async_result(
@@ -7618,7 +3531,7 @@ class ViewRuntime(RuntimeTurnPort):
 
         ``released``: as for :meth:`commit_explicit_turn` (#4211).
         """
-        from ._exposure import ExposureError
+        from djust._internal.exposure.core import ExposureError
 
         if (
             request is None
@@ -7738,8 +3651,8 @@ class ViewRuntime(RuntimeTurnPort):
             html, patches, version = scoped
         else:
             try:
-                from ._child_rendering import render_view_with_diff
-                from ._deferred_html import deferring_html
+                from djust._internal.render.child_rendering import render_view_with_diff
+                from djust._internal.render.deferred_html import deferring_html
 
                 if getattr(self.transport, "defers_recovery_html", False):
                     # Patches only: the page is serialized if a recovery asks.
@@ -7748,7 +3661,7 @@ class ViewRuntime(RuntimeTurnPort):
                 else:
                     html, patches, version = await sync_to_async(render_view_with_diff)(view)
             except Exception as exc:
-                from ._exposure_diagnostics import restrict_diagnostics
+                from djust._internal.exposure.diagnostics import restrict_diagnostics
 
                 restrict_diagnostics(view)
                 response = handle_exception(
@@ -7762,7 +3675,7 @@ class ViewRuntime(RuntimeTurnPort):
                 return
             finally:
                 _drop_processor_replay(view)
-        from ._exposure_diagnostics import restrict_diagnostics
+        from djust._internal.exposure.diagnostics import restrict_diagnostics
 
         restrict_diagnostics(view)
         _render_ms = (time.perf_counter() - _render_start) * 1000
@@ -7770,12 +3683,16 @@ class ViewRuntime(RuntimeTurnPort):
         if not await self._persist_explicit_children_after_event(view):
             return
 
-        def _send_event_frame(frame: Dict[str, Any]) -> Dict[str, Any]:
+        def _send_event_frame(
+            frame: Dict[str, Any],
+            *,
+            fallback_reason: Optional[str] = None,
+            patch_bytes: Optional[int] = None,
+        ) -> Dict[str, Any]:
             """Stamp the render duration + invoke the DEBUG ``on_event_frame`` fold
             (#1908) in-place, then return the frame for ``transport.send``. The
-            internal ``_timing_render_ms`` marker is ALWAYS popped before the frame
-            leaves this helper (the WS hook consumes it; SSE / partial test transports
-            have a no-op or no hook), so it can never leak onto the wire."""
+            internal ``_timing_*`` markers are ALWAYS popped before the frame
+            leaves this helper, so they can never leak onto the wire."""
             if snapshot_fields is not None:
                 frame.update(snapshot_fields)
             if async_batch is not None:
@@ -7787,6 +3704,8 @@ class ViewRuntime(RuntimeTurnPort):
                 event_ref=event_ref,
                 render_ms=_render_ms,
                 scope="component" if scoped is not None else None,
+                fallback_reason=fallback_reason,
+                patch_bytes=patch_bytes,
             )
 
         should_reset_form = getattr(view, "_should_reset_form", False)
@@ -7802,7 +3721,7 @@ class ViewRuntime(RuntimeTurnPort):
         if force_html is True:
             patches = None
         if patches is None:
-            from ._deferred_html import materialize
+            from djust._internal.render.deferred_html import materialize
 
             # A frame without patches carries the page: serialize it if the
             # render left it for a recovery (``_deferred_html``).
@@ -7827,7 +3746,7 @@ class ViewRuntime(RuntimeTurnPort):
             PATCH_THRESHOLD = 100
             _compressed_patch_count: Optional[int] = None
             if scoped is None and patch_list and len(patch_list) > PATCH_THRESHOLD:
-                from ._deferred_html import materialize
+                from djust._internal.render.deferred_html import materialize
 
                 # The size test (and the fallback) need the page itself.
                 html = materialize(view, html, version)
@@ -7858,7 +3777,12 @@ class ViewRuntime(RuntimeTurnPort):
                     msg["async_pending"] = True
                 if event_ref is not None:
                     msg["ref"] = event_ref
-                await self._send_render_frame(_send_event_frame(msg))
+                _pbytes = (
+                    0
+                    if not patch_list
+                    else (len(patches.encode("utf-8")) if isinstance(patches, str) else None)
+                )
+                await self._send_render_frame(_send_event_frame(msg, patch_bytes=_pbytes))
             else:
                 # Compression fallback — send full HTML.
                 html_stripped = view._strip_comments_and_whitespace(html)
@@ -7892,7 +3816,9 @@ class ViewRuntime(RuntimeTurnPort):
                     msg["async_pending"] = True
                 if event_ref is not None:
                     msg["ref"] = event_ref
-                await self._send_render_frame(_send_event_frame(msg))
+                await self._send_render_frame(
+                    _send_event_frame(msg, fallback_reason="patch_compression", patch_bytes=0)
+                )
         else:
             # No VDOM diff available — send HTML directly.
             if html and hasattr(view, "_strip_comments_and_whitespace"):
@@ -7909,7 +3835,7 @@ class ViewRuntime(RuntimeTurnPort):
             # keys DJE-053 on ``reason == "no_patches" and version > 1``. A
             # ``static_render`` view keeps no baseline by design (#3626): its full
             # frame is ``static_render``, not a diff failure, and warns nothing.
-            from ._static_render import is_static_render
+            from djust._internal.render.static_render import is_static_render
 
             _reason = (
                 "force_full_html"
@@ -7972,7 +3898,9 @@ class ViewRuntime(RuntimeTurnPort):
                 msg["async_pending"] = True
             if event_ref is not None:
                 msg["ref"] = event_ref
-            await self._send_render_frame(_send_event_frame(msg))
+            await self._send_render_frame(
+                _send_event_frame(msg, fallback_reason=_reason, patch_bytes=0)
+            )
 
         # The frame carried every queued effect; this sends what could not
         # ride it (a refused contract manifest).
@@ -7987,7 +3915,7 @@ class ViewRuntime(RuntimeTurnPort):
         Mount-path identity is separate from an embedded frame's child view_id.
         No owner objects or mutable manifests are cached between renders.
         """
-        from ._parameter_metadata import parameter_contract_manifest
+        from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 
         try:
             manifest = parameter_contract_manifest(self.view_instance)
@@ -8014,15 +3942,20 @@ class ViewRuntime(RuntimeTurnPort):
         event_ref: Optional[int],
         render_ms: float,
         scope: Optional[str] = None,
+        fallback_reason: Optional[str] = None,
+        patch_bytes: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Stamp the render duration (+ ADR-032 ``scope``) and invoke the DEBUG
-        ``on_event_frame`` fold (#1908) in place, then return the frame for
-        ``transport.send``. The internal markers are ALWAYS popped before the
-        frame leaves (the WS hook consumes them; SSE / partial test transports
-        have a no-op or no hook), so they can never leak onto the wire."""
+        """Stamp the render duration (+ ADR-032 ``scope`` and #4521 debug timing
+        metadata) and invoke the DEBUG ``on_event_frame`` fold (#1908) in place,
+        then return the frame for ``transport.send``. Every internal ``_timing_*``
+        marker is ALWAYS popped before the frame leaves, so none can leak onto the wire."""
         frame["_timing_render_ms"] = render_ms
         if scope is not None:
             frame["_timing_scope"] = scope
+        if fallback_reason is not None:
+            frame["_timing_fallback_reason"] = fallback_reason
+        if patch_bytes is not None:
+            frame["_timing_patch_bytes"] = patch_bytes
         _hook = getattr(self.transport, "on_event_frame", None)
         if _hook is not None:
             _hook(
@@ -8033,6 +3966,8 @@ class ViewRuntime(RuntimeTurnPort):
             )
         frame.pop("_timing_render_ms", None)
         frame.pop("_timing_scope", None)
+        frame.pop("_timing_fallback_reason", None)
+        frame.pop("_timing_patch_bytes", None)
         return frame
 
     @staticmethod
@@ -8045,7 +3980,7 @@ class ViewRuntime(RuntimeTurnPort):
         """Keep this event turn's post snapshot as the next one's pre snapshot
         (``_snapshot_reuse``), or forget any: no snapshot was taken, or the turn
         started background work that will change the view."""
-        from . import _snapshot_reuse
+        from djust._internal.state import snapshot_reuse as _snapshot_reuse
 
         if post_assigns is None or objects is None or has_async:
             _snapshot_reuse.drop(view)
@@ -8118,7 +4053,7 @@ class ViewRuntime(RuntimeTurnPort):
             # ``sync_to_async`` before making it larger.
             result = patch(name, html)
         except Exception as exc:  # noqa: BLE001 — D6: fall back to the full render
-            from ._exposure_diagnostics import log_failure
+            from djust._internal.exposure.diagnostics import log_failure
 
             # get_context_data and the component's template are application code.
             log_failure(
@@ -8200,7 +4135,7 @@ class ViewRuntime(RuntimeTurnPort):
     # #3658 (TC9): one ``render`` frame per turn result. The queued effects
     # (push events, flash, page metadata, layout, navigation) of the view(s)
     # ride in its ``effects`` list, drained once in the canonical order
-    # (``djust._render_frame``). After the frame the ``defer()`` callbacks
+    # (``djust._internal.render.render_frame``). After the frame the ``defer()`` callbacks
     # run; whatever they queued goes out in one effects-only frame
     # (``source: "deferred"``).
     # ------------------------------------------------------------------ #
@@ -8215,7 +4150,11 @@ class ViewRuntime(RuntimeTurnPort):
         dropped). ``views`` are drained root first (default: the root view).
         ``finish`` runs the ``defer()`` callbacks and sends their effects.
         """
-        from ._render_frame import adrain_effects, raise_collected, render_frame
+        from djust._internal.render.render_frame import (
+            adrain_effects,
+            raise_collected,
+            render_frame,
+        )
 
         fields = {k: v for k, v in frame.items() if k != "type"}
         fields.pop("effects", None)
@@ -8242,7 +4181,11 @@ class ViewRuntime(RuntimeTurnPort):
         (``flush_push_events()`` sends only ``push_event``). Returns whether
         a frame was sent.
         """
-        from ._render_frame import adrain_effects, raise_collected, render_frame
+        from djust._internal.render.render_frame import (
+            adrain_effects,
+            raise_collected,
+            render_frame,
+        )
 
         errors: List[BaseException] = []
         effects = await adrain_effects(*self._effect_views(views), kinds=kinds, errors=errors)
@@ -8253,7 +4196,7 @@ class ViewRuntime(RuntimeTurnPort):
 
     async def _send_navigate(self, to: str) -> None:
         """A refused mount: one ``render`` frame whose one effect navigates to ``to``."""
-        from ._render_frame import render_frame
+        from djust._internal.render.render_frame import render_frame
 
         await self.transport.send(
             render_frame(source="mount", effects=[{"kind": "navigate", "to": to}])
@@ -8291,7 +4234,7 @@ class ViewRuntime(RuntimeTurnPort):
                 if inspect.iscoroutine(result):
                     await result
             except Exception as exc:
-                from ._exposure_diagnostics import log_failure
+                from djust._internal.exposure.diagnostics import log_failure
 
                 log_failure(
                     logger,
@@ -8302,930 +4245,3 @@ class ViewRuntime(RuntimeTurnPort):
                     level="warning",
                     traceback=True,
                 )
-
-    # ------------------------------------------------------------------ #
-    # Background work (start_async / @background) — runtime parity (#1887).
-    #
-    # The legacy SSE event path dispatched ``start_async`` callbacks via
-    # ``_sse_run_async_work`` after the event render/noop. The runtime's
-    # ``dispatch_event`` set the ``async_pending`` wire flag but had no
-    # dispatcher, so converging SSE onto it without this would silently
-    # break ``start_async`` / ``@background`` for SSE consumers (a #1646
-    # gap inside the convergence target). These mirror the legacy SSE
-    # helpers (``sse.py:_sse_run_async_work`` / ``_sse_execute_async_task``)
-    # and the WS ``_dispatch_async_work`` / ``_run_async_work`` shape, but
-    # push through ``self.transport.send`` so they are wire-blind.
-    #
-    # Reached via ``dispatch_event`` for BOTH transports now: SSE since Iter 1,
-    # and WS since #1907 THE FLIP ("event" joined ``RUNTIME_OWNED_VERBS``).
-    # A WS event's ``start_async`` / ``@background`` work therefore dispatches
-    # through THIS runtime helper (which pushes via ``self.transport.send`` →
-    # ``consumer.send_json``, wire-blind) rather than the consumer's own
-    # ``_dispatch_async_work``. The consumer helper is still reached by the
-    # WS-only non-event paths (ticks / server_push / db_notify / the bespoke
-    # deferred-activity re-dispatcher). The two are behaviorally equivalent for
-    # the event turn (both flush start_async + @background callbacks off-thread).
-    # ------------------------------------------------------------------ #
-
-    def _dispatch_explicit_child_queues(self, event_name: Optional[str]) -> None:
-        """Run explicit child work queued at mount or by a parent turn (E3-3).
-
-        A routed child event drains its own child's queue. Work a child queued
-        in ``mount()`` (during the parent's render) or that a parent handler
-        queued on a child is otherwise stranded until that child's next routed
-        event. Each owner gets its own batch and the owned, re-authorized
-        completion path of :func:`djust._child_async.dispatch_child_work`; no
-        parent acknowledgement advertises or completes it.
-        """
-        root = self.view_instance
-        if (
-            root is None
-            or self._explicit_mount_binding is None
-            or getattr(root, "_djust_child_disposed", False)
-        ):
-            return
-        # Imported past the early return: this runs after every turn,
-        # on the event loop (#3095).
-        from ._async_batch import AsyncBatch
-        from ._child_async import dispatch_child_work
-
-        pending = [root]
-        seen: set = set()
-        owners = []
-        while pending and len(seen) < 257:
-            parent = pending.pop()
-            if id(parent) in seen:
-                continue
-            seen.add(id(parent))
-            registry = getattr(parent, "_child_views", None)
-            if type(registry) is not dict:
-                continue
-            for slot, child in tuple(registry.items()):
-                if (
-                    getattr(child, "_parent_view", None) is not parent
-                    or getattr(child, "_view_id", None) != slot
-                    or getattr(child, "_djust_child_disposed", False)
-                ):
-                    continue
-                owners.append(child)
-                pending.append(child)
-        for child in owners:
-            if not getattr(child, "_async_tasks", None):
-                continue
-            batch = AsyncBatch(child)
-            if batch.token:
-                dispatch_child_work(self, child, event_name, batch)
-
-    def _dispatch_async_work(
-        self, event_name: Optional[str], batch: Optional["AsyncBatch"] = None
-    ) -> None:
-        """Schedule any ``start_async`` callbacks queued during the handler.
-
-        Drains the named-task dict (``_async_tasks``), matching
-        ``LiveViewConsumer._dispatch_async_work``. Fire-and-forget: each task
-        runs in its own ``ensure_future`` so the event POST returns promptly
-        and results stream in via the transport when ready.
-
-        Event callers pass the batch already advertised by their acknowledgement.
-        Unmigrated lifecycle callers retain their existing queue-drain behavior.
-        """
-        view = self.view_instance
-        if batch is not None:
-            if view is not batch.owner:
-                batch.discard(self.transport)
-                return
-
-            async def run_captured(name: str, callback: Any, args: Any, kwargs: Any) -> None:
-                if self.view_instance is not batch.owner:
-                    return
-                await self._execute_async_task(name, callback, args, kwargs, event_name)
-
-            batch.dispatch(self.transport, run_captured)
-            self._dispatch_explicit_child_queues(event_name)
-            return
-        if not view:
-            return
-        self._dispatch_explicit_child_queues(event_name)
-
-        from .mixins.async_work import spawn_async_task
-
-        tasks = getattr(view, "_async_tasks", None)
-        if tasks:
-            for task_name, (callback, args, kwargs) in list(tasks.items()):
-                spawn_async_task(
-                    view,
-                    task_name,
-                    callback,
-                    self._execute_async_task(task_name, callback, args, kwargs, event_name),
-                )
-            view._async_tasks = {}
-
-    async def _execute_async_task(
-        self,
-        task_name: str,
-        callback: Callable[..., Any],
-        args: Any,
-        kwargs: Any,
-        event_name: Optional[str],
-    ) -> None:
-        """Run one background task as an ``async``/``start`` turn (ADR-044).
-
-        The turn chain runs before the callback starts (context a middleware
-        sets reaches the callback); its result is handled in a nested
-        ``async``/``result`` turn. See :meth:`_execute_async_task_body`.
-        """
-        # The task outlives the turn that queued it; on SSE that turn's request
-        # executors die with the POST (#3097, #3200 review B-b). Before the
-        # chain, so middleware runs with the task's own executors.
-        _detach_from_finished_request()
-        view = self.view_instance
-        if not view:
-            return
-        await run_turn(
-            Turn(
-                "async",
-                self.turn_transport,
-                source="start",
-                view=view,
-                event=task_name if isinstance(task_name, str) else None,
-                scope=self.scope,
-                session_id=self._turn_session_id(),
-                port=self,
-            ),
-            lambda _turn: self._execute_async_task_body(
-                task_name, callback, args, kwargs, event_name
-            ),
-        )
-
-    async def _run_async_start_turn(
-        self, view: Any, task_name: Any, start: Callable[[], Awaitable[None]]
-    ) -> None:
-        """Run background work (a child's task) as an ``async``/``start`` turn."""
-        await run_turn(
-            Turn(
-                "async",
-                self.turn_transport,
-                source="start",
-                view=view,
-                event=task_name if isinstance(task_name, str) else None,
-                scope=self.scope,
-                session_id=self._turn_session_id(),
-                port=self,
-            ),
-            lambda _turn: start(),
-        )
-
-    async def _run_async_result_turn(
-        self,
-        view: Any,
-        task_name: Any,
-        complete: Callable[[], Awaitable[None]],
-        source: str = "result",
-    ) -> None:
-        """Handle a background result as an ``async``/``result`` turn (ADR-044).
-
-        Called with the transport's render lock held (inside ``event_context``).
-        """
-        turn = Turn(
-            "async",
-            self.turn_transport,
-            source=source,
-            view=view,
-            event=task_name if isinstance(task_name, str) else None,
-            scope=self.scope,
-            session_id=self._turn_session_id(),
-            port=self,
-        )
-        turn._locked = True
-        await run_turn(turn, lambda _turn: complete())
-
-    async def _execute_async_task_body(
-        self,
-        task_name: str,
-        callback: Callable[..., Any],
-        args: Any,
-        kwargs: Any,
-        event_name: Optional[str],
-    ) -> None:
-        """Run one background task and stream the re-rendered result.
-
-        Hands the mounted view's task to :meth:`_execute_explicit_async_task`,
-        which starts the callback only under fresh authority, routes any
-        callback failure through ``handle_async_result`` so the client is never
-        left stuck in a loading state, commits declared state and emits the
-        result frame (ADR-038 E3, D-k/D-l).
-        """
-        # ``_detach_from_finished_request`` already ran (in the turn wrapper).
-        view = self.view_instance
-        if not view:
-            return
-        await self._execute_explicit_async_task(view, task_name, callback, args, kwargs, event_name)
-
-    async def _settle_cancelled_async(self, view: Any, event_name: Optional[str]) -> None:
-        """End the loading state a cancelled task's event announced.
-
-        The runtime twin of ``LiveViewConsumer._settle_cancelled_async``
-        (#2963): the event's reply carried ``async_pending``, so the client
-        keeps the event's loading state until a ``source="async"`` frame
-        naming the event arrives. A cancelled task skips its result handler,
-        so render the view's current state as that frame instead (#2969).
-        Work no event owns (``event_name`` None) announced nothing.
-        """
-        if event_name is None:
-            return
-        try:
-            async with self.transport.event_context(view):
-                if self.view_instance is not view:
-                    return
-                # Never skipped (#4123): this frame is what ends the loading state.
-                await self._render_async_result(event_name)
-        except Exception:  # noqa: BLE001 — a settle frame must never raise out of a task
-            logger.warning("Explicit cancelled background settle failed")
-
-    async def _execute_explicit_async_task(
-        self,
-        view: Any,
-        task_name: str,
-        callback: Callable[..., Any],
-        args: Any,
-        kwargs: Any,
-        event_name: Optional[str],
-    ) -> None:
-        """Run the root's background task under fresh authority.
-
-        Here (ADR-038 E3, D-k/D-l) the callback starts only after a fresh
-        authorization, the result is handled only after another one, declared
-        server state is committed before the result frame, and a revoked or
-        failed turn is dropped with a static error. Nothing here logs or sends
-        exception values; application result handlers still get their own
-        exception object.
-        """
-        from ._surviving_work import is_surviving
-        from .mixins.async_work import consume_async_cancel, run_async_callback
-
-        # cancel_async() / cancel_async_all() before the task started (#2969).
-        # No settle frame on this path: an event turn's batch ends the client's
-        # loading state with its ``async_complete`` token, and unbatched
-        # (server-originated) work carries ``event_name=None``, so no loading
-        # state was announced.
-        if consume_async_cancel(view, task_name):
-            return
-        # The root twin of ``_child_async._check_owner`` (#4211): a teardown
-        # (disconnect, owner replacement, disposal) advances the work
-        # generation. Work cancelled by it keeps nothing: no session write,
-        # no view state, no frame.
-        generation = getattr(view, "_async_work_generation", 0)
-
-        def released() -> bool:
-            return (
-                self.view_instance is not view
-                or bool(getattr(view, "_djust_child_disposed", False))
-                or getattr(view, "_async_work_generation", 0) != generation
-            )
-
-        async with self._explicit_event_lock, self.transport.event_context(view):
-            try:
-                await self.authorize_explicit_turn(view)
-            except Exception:  # noqa: BLE001 — no auth provider values on the wire/log
-                if is_surviving(callback):
-                    # Decision 4 (#4182): a disposed view cannot be re-authorized.
-                    logger.warning(
-                        "survive_disconnect task %s did not start: its view could not be "
-                        "re-authorized",
-                        sanitize_for_log(task_name),
-                    )
-                if self.view_instance is view:
-                    await self.deny_explicit_turn()
-                return
-            finally:
-                view.__dict__.pop("_djust_event_request", None)
-        # The request the callback runs with: what it writes to its session is
-        # committed with the result, under the result's own authorization (#4162).
-        callback_request = view.request
-
-        result = error = None
-        try:
-            result = await run_async_callback(callback, args, kwargs, owner=view)
-        except Exception as exc:  # noqa: BLE001 — only the owning application sees it
-            from ._exposure_diagnostics import log_failure_for
-
-            error = exc
-            log_failure_for(
-                logger,
-                (view,),
-                exc,
-                "Runtime: error in start_async callback '%s' on %s",
-                task_name,
-                type(view).__name__,
-                level="warning",
-                traceback=True,
-            )
-
-        if released():
-            logger.debug("Explicit background result discarded after teardown or owner replacement")
-            return
-        # Cancelled while running: skip the result handler and render (#2969).
-        if consume_async_cancel(view, task_name):
-            return
-
-        async with self._explicit_event_lock, self.transport.event_context(view):
-
-            async def complete() -> None:
-                try:
-                    try:
-                        await self.authorize_explicit_turn(view)
-                    except Exception:  # noqa: BLE001
-                        if self.view_instance is view:
-                            await self.deny_explicit_turn()
-                        return
-                    if released():
-                        # Torn down while the result was authorized: nothing
-                        # is carried, handled, saved or sent (#4211).
-                        return
-                    from ._session_merge import carry_session_writes
-
-                    carry_session_writes(
-                        getattr(callback_request, "session", None),
-                        getattr(view.request, "session", None),
-                    )
-
-                    async def keep_session_writes() -> None:
-                        # A failure renders and saves nothing of the view, but
-                        # what the work wrote to the session before it is kept,
-                        # with or without ``handle_async_result``: the work's
-                        # other effects stand too, and the fallback, which runs
-                        # the work inside its request, keeps them (#4162).
-                        try:
-                            await sync_to_async(_save_session_writes_unless)(view, released)
-                        except Exception as exc:  # noqa: BLE001 — storage errors carry values
-                            from ._exposure_diagnostics import log_failure_for
-
-                            log_failure_for(
-                                logger,
-                                (view,),
-                                exc,
-                                "Runtime: session writes of task '%s' not stored: %s",
-                                task_name,
-                                exc,
-                                level="warning",
-                                traceback=True,
-                            )
-
-                    handler = getattr(view, "handle_async_result", None)
-                    if callable(handler):
-                        try:
-                            await call_async_result(
-                                view, handler, task_name, result=result, error=error
-                            )
-                        except Exception as exc:  # noqa: BLE001
-                            from ._exposure_diagnostics import log_failure_for
-
-                            log_failure_for(
-                                logger,
-                                (view,),
-                                exc,
-                                "Runtime: error in handle_async_result for task '%s'",
-                                task_name,
-                                level="warning",
-                                traceback=True,
-                            )
-                            await keep_session_writes()
-                            return
-                    elif error is not None:
-                        # Legacy parity: an unhandled failure renders nothing.
-                        await keep_session_writes()
-                        return
-                    if released():
-                        return
-                    from ._automatic_state import turn_serial
-
-                    serial_before = turn_serial(view)
-                    if not await self.commit_explicit_turn(
-                        view, source="async", async_result=True, released=released
-                    ):
-                        return
-                    snapshot_fields = await self._explicit_event_snapshot(view)
-                    # A result that changed nothing renders and sends nothing
-                    # (#4123); the batch's ``async_complete`` ends the
-                    # client's loading state (#4309).
-                    await self._render_async_result(
-                        event_name,
-                        snapshot_fields=snapshot_fields,
-                        skip_unchanged=snapshot_delivers_nothing(snapshot_fields, serial_before),
-                    )
-                finally:
-                    view.__dict__.pop("_djust_event_request", None)
-
-            await self._run_async_result_turn(view, task_name, complete)
-
-    async def _render_async_result(
-        self,
-        event_name: Optional[str],
-        snapshot_fields: Optional[Dict[str, Any]] = None,
-        *,
-        force_html: bool = False,
-        source: str = "async",
-        broadcast: bool = False,
-        skip_unchanged: bool = False,
-    ) -> None:
-        """Re-sync + re-render after background work and emit the result frame.
-
-        ``skip_unchanged`` (async results, #4123): when the sync reports that
-        nothing changed since the last render, render nothing and send no
-        frame; the turn's pending work is still flushed. The caller passes it
-        only when the frame's snapshot fields tell the page nothing new
-        (``snapshot_delivers_nothing``). A forced render always renders.
-
-        Shared by the success + error paths of ``_execute_async_task``. Stamps
-        the transport's client-checked wire version (#1858) and drains the
-        turn-end queues so push_events / deferred / etc. scheduled inside the
-        background callback reach the client.
-
-        The result frame carries ``source="async"`` (ADR-022 Iter 2 Phase 2.3a)
-        so it matches the WS ``_run_async_work`` frames (websocket.py:1166/1186/
-        1223/1238), which all tag ``source="async"``. Without this, the runtime's
-        async-result frames were the lone untagged twin of the WS ones — a #1646
-        parallel-path drift INSIDE the convergence target. The client uses
-        ``source`` to distinguish an out-of-band background-completion update from
-        the in-turn ``source="event"`` response, so the tag must agree across
-        transports. Goes LIVE for SSE + ``url_change`` async work (both use the
-        runtime async dispatcher today); WS picks it up post-flip (Phase 2.3b).
-        """
-        view = self.view_instance
-        if not view:
-            return
-        # The turn committed its declared state before it got here.
-        if skip_unchanged and not force_html:
-            if not await sync_to_async(sync_reports_render_needed)(view):
-                await self._flush_all_pending(source)
-                return
-        elif hasattr(view, "_sync_state_to_rust") and not _shared_render.wants(view):
-            await sync_to_async(view._sync_state_to_rust)()
-        if _shared_render.wants(view):
-            html, patches, version = await sync_to_async(_shared_render.render_shared)(view)
-        else:
-            html, patches, version = await sync_to_async(view.render_with_diff)()
-        wire_version = self.transport.next_client_version(html, version)
-        from .mixins.rust_bridge import full_html_requested
-
-        if force_html or full_html_requested(view):
-            # An explicit catch-up turn (#3200) or a full-page request: a
-            # patch against the browser's DOM is not safe / not wanted.
-            patches = None
-        # Consume any render request once, as the WebSocket twins do
-        # (_background_render.py, websocket.py): set_changed_keys()'s
-        # RENDER_REQUESTED keeps the diff, but must not leak to later ticks
-        # or events (#4286).
-        if getattr(view, "_force_full_html", False):
-            view._force_full_html = False
-
-        if patches is not None:
-            patch_list = fast_json_loads(patches) if isinstance(patches, str) else patches
-            msg: Dict[str, Any] = {
-                "patches": patch_list,
-                "version": wire_version,
-                "event_name": event_name,
-                "source": source,
-            }
-        else:
-            if hasattr(view, "_strip_comments_and_whitespace"):
-                html = view._strip_comments_and_whitespace(html)
-            if hasattr(view, "_extract_liveview_content"):
-                html = view._extract_liveview_content(html)
-            msg = {
-                "html": html,
-                "version": wire_version,
-                "event_name": event_name,
-                "source": source,
-            }
-        if broadcast:
-            # A server push (#3809) is tagged as the WebSocket's push turn tags
-            # its frames, so the client treats both transports alike.
-            msg["broadcast"] = True
-        if snapshot_fields:
-            # An explicit root's refreshed signed snapshot (ADR-038 E3).
-            msg.update(snapshot_fields)
-        await self._send_render_frame(msg)
-        await self._flush_all_pending(source)
-
-    # ------------------------------------------------------------------ #
-    # Server-originated turns over SSE (#3809).
-    #
-    # The turn itself is the WebSocket's: ``_server_turn.run_server_turn``. What
-    # is here is what differs. A socket's consumer owns its lock, its queue of
-    # deferred pushes and its worker-pool hop; an SSE session borrows its render
-    # lock through ``transport.event_context`` (the #560 version-interleave
-    # guard; a runtime-local lock would not serialize against the event spine).
-    # ``push_to_view`` groups, push scopes and ``db_notify`` arrive through the
-    # channel layer: each SSE view's ``SSEChannelMember`` (``_sse_channels``)
-    # joins the same groups as the WebSocket consumer and hands each message to
-    # :meth:`server_push` / :meth:`db_notify` below (#3885).
-    #
-    # Back-pressure. A WebSocket tick or push awaits ``send`` under the render
-    # lock, so a client that does not read slows them. An SSE frame is a
-    # ``put_nowait`` on the session queue, so nothing slows a producer. While
-    # the queue holds ``_MAX_QUEUED_SERVER_FRAMES`` frames or more (the client
-    # is not draining), a tick is skipped and a push is deferred (queued,
-    # coalescing, bounded: the newest wins), exactly as when a turn is in
-    # progress. Frames answering an event are never held back.
-    # ------------------------------------------------------------------ #
-
-    async def server_push(self, view: Any, event: Dict[str, Any]) -> bool:
-        """Run ``event`` (``{"handler": ..., "payload": ...}``) on ``view`` as a
-        ``push``/``server_push`` turn, deferring it while the session is busy.
-
-        The SSE twin of ``LiveViewConsumer._server_push_to_view``: a push that
-        finds a turn in progress, a client that is not draining, or earlier
-        pushes still queued, is queued and replayed in arrival order once the
-        render lock frees; identical queued pushes coalesce and the queue is
-        bounded, as on the socket (#3001). A failing handler or render is
-        logged and swallowed, as on the socket. A push for a view whose mount
-        was admitted but whose mount frame is not out yet (mount() is running)
-        is queued and replayed once the frame is sent, as the socket delivers
-        it after the mount; if that mount then fails or is refused, the queued
-        push is discarded with the view (``stop_server_work``) (#3885).
-        Returns whether the push was run or queued; ``False`` when ``view`` is
-        not the mounted view (replaced, closed, or not admitted).
-        """
-        if view is None or self.view_instance is not view:
-            return False
-        _shared_render.arrived(event)
-        if self._mount_sent_for is not view:
-            if self._admitted_mount_view is not view:
-                return False
-            logger.debug("[djust] server_push on %s deferred — mounting", type(view).__name__)
-            self._defer_server_push(view, event, start_drain=False)
-            return True
-        task = self._push_drain_task
-        draining = task is not None and not task.done()
-        # ``draining`` also covers earlier pushes still queued (the queue is only
-        # non-empty while a drain runs), so a push never overtakes them.
-        if draining or self._server_turn_busy(view) or self._client_backlogged():
-            logger.debug("[djust] server_push on %s deferred — session busy", type(view).__name__)
-            self._defer_server_push(view, event)
-            return True
-        await self._run_server_push(view, lambda: [event])
-        return True
-
-    def _server_turn_busy(self, view: Any) -> bool:
-        """Whether a turn holds the lock(s) a server-originated turn would take."""
-        if self._explicit_event_lock.locked():
-            return True
-        busy = getattr(self.transport, "render_busy", None)
-        return bool(busy and busy(view))
-
-    def _client_backlogged(self) -> bool:
-        """Whether the client has stopped draining server-driven frames."""
-        backlogged = getattr(self.transport, "client_backlogged", None)
-        return bool(backlogged and backlogged())
-
-    def _defer_server_push(
-        self, view: Any, event: Dict[str, Any], *, start_drain: bool = True
-    ) -> None:
-        """Queue a push that found the session busy and make sure a drain runs.
-
-        ``LiveViewConsumer._defer_server_push``'s rules: an identical push
-        already waiting is superseded (it keeps the position of its latest
-        arrival), the queue is bounded and drops the OLDEST past the bound, and
-        each entry remembers the view it was addressed to, so a push queued
-        before a navigation or a close is dropped rather than applied to
-        another view.
-        """
-        queue = self._deferred_pushes
-        if queue is None:
-            from .websocket import _MAX_DEFERRED_PUSHES
-
-            queue = self._deferred_pushes = collections.deque(maxlen=_MAX_DEFERRED_PUSHES)
-        for queued in list(queue):
-            if queued[0] is view and queued[1] == event:
-                queue.remove(queued)
-                _shared_render.superseded(event)
-        if len(queue) == queue.maxlen:
-            logger.debug("[djust] deferred server_push queue full — dropping the oldest")
-        queue.append((view, event))
-        if start_drain:
-            self._start_push_drain()
-
-    def _start_push_drain(self) -> None:
-        """Make sure a drain of the deferred pushes is running."""
-        task = self._push_drain_task
-        if task is None or task.done():
-            self._push_drain_task = asyncio.ensure_future(self._drain_deferred_pushes())
-
-    async def _drain_deferred_pushes(self) -> None:
-        """Replay the deferred pushes, in order, as turns on the lock they waited for."""
-        queue = self._deferred_pushes
-        while queue:
-            view = self.view_instance
-            if view is None:
-                queue.clear()
-                return
-            if self._client_backlogged():
-                # The client is not reading: hold the pushes (they coalesce and
-                # are bounded) until it does, or until the view goes away.
-                await asyncio.sleep(_BACKLOG_POLL_S)
-                continue
-
-            def take(view: Any = view, queue: Any = queue) -> List[Dict[str, Any]]:
-                # After the lock: pushes that queued while this waited join the
-                # same turn, so a backlog costs one render (#3001). Entries for
-                # a view that has since been replaced are dropped.
-                events: List[Dict[str, Any]] = []
-                while queue:
-                    queued_view, event = queue.popleft()
-                    if queued_view is view:
-                        events.append(event)
-                return events
-
-            await self._run_server_push(view, take)
-
-    async def db_notify(self, view: Any, message: Dict[str, Any]) -> bool:
-        """Run ``view.handle_info(message)`` for a PostgreSQL NOTIFY as a
-        ``push``/``db_notify`` turn, and render. The SSE twin of
-        ``LiveViewConsumer._db_notify_to_view`` (#3885).
-
-        Best-effort, as on the WebSocket (#813): it waits for the turn locks at
-        most ``websocket._SERVER_TURN_LOCK_WAIT_S`` (the bound the socket's
-        push, tick and NOTIFY turns use), then is dropped, not queued. A NOTIFY
-        is also dropped while the client is not reading. Returns whether the
-        turn ran.
-        """
-        from . import websocket as _ws
-
-        if view is None or self.view_instance is not view or self._mount_sent_for is not view:
-            return False
-        if self._client_backlogged():
-            logger.debug("[djust] db_notify on %s skipped — client backlogged", type(view).__name__)
-            return False
-        ran = await self._run_server_push(
-            view,
-            lambda: [message],
-            source="db_notify",
-            lock_wait=_ws._SERVER_TURN_LOCK_WAIT_S,
-        )
-        if not ran:
-            logger.debug("[djust] db_notify on %s skipped — render lock held", type(view).__name__)
-        return ran
-
-    @contextlib.asynccontextmanager
-    async def _server_turn_locks(
-        self, view: Any, lock_wait: Optional[float]
-    ) -> AsyncIterator[None]:
-        """The explicit-exposure turn lock, then the
-        transport's render lock (``event_context``). With ``lock_wait``, each is
-        waited for at most that long; one still held then raises
-        :class:`_TurnLockBusy` before the body runs."""
-        from .websocket import _acquire_render_lock
-
-        explicit = self._explicit_event_lock
-        if lock_wait is None:
-            await explicit.acquire()
-        else:
-            try:
-                await _acquire_render_lock(explicit, lock_wait)
-            except asyncio.TimeoutError:
-                raise _TurnLockBusy() from None
-        try:
-            if lock_wait is None:
-                context = self.transport.event_context(view)
-            else:
-                # A bounded wait is SSE-only (``SSESessionTransport.event_context``):
-                # the WebSocket's NOTIFY turn runs in its consumer.
-                bounded: Any = self.transport
-                context = bounded.event_context(view, lock_wait=lock_wait)
-            async with contextlib.AsyncExitStack() as stack:
-                try:
-                    await stack.enter_async_context(context)
-                except asyncio.TimeoutError:
-                    # The render lock was still held after ``lock_wait``: the
-                    # turn did not start. A timeout from the turn's own body
-                    # (below) is not this, and propagates unchanged.
-                    raise _TurnLockBusy() from None
-                yield
-        finally:
-            explicit.release()
-
-    async def _run_server_push(
-        self,
-        view: Any,
-        take: Callable[[], List[Dict[str, Any]]],
-        source: str = "server_push",
-        lock_wait: Optional[float] = None,
-    ) -> bool:
-        """Take the render lock, then run what ``take()`` returns as one push turn.
-
-        Never raises: a failure is logged and the caller (a view's task, or the
-        drain with a batch already popped) carries on, as the socket's push turn
-        does. Work the handlers queued with ``start_async`` runs once the lock is
-        free (#2955), even when the render failed. Returns ``False`` only when
-        ``lock_wait`` ran out before the locks were free (nothing ran).
-        """
-        from ._server_turn import NotifyWork, PushWork
-
-        work: Optional[ServerWork] = None
-        try:
-            async with self._server_turn_locks(view, lock_wait):
-                events = take()
-                if events and self.view_instance is view:
-                    if source == "db_notify":
-                        work = NotifyWork(events[0])
-                    else:
-                        work = PushWork(events)
-                    turn = Turn(
-                        "push",
-                        self.turn_transport,
-                        source=source,
-                        view=view,
-                        scope=self.scope,
-                        session_id=self._turn_session_id(),
-                        port=self,
-                    )
-                    turn._locked = True
-
-                    async def body(_turn: Turn) -> None:
-                        # NOTIFY messages are the application's: nothing is
-                        # added to those.
-                        _shared_render.expect(view, [dict(event) for event in events])
-                        try:
-                            await self._locked_server_turn(view, work)
-                        finally:
-                            _shared_render.settle(view)
-
-                    await run_turn(turn, body)
-        except _TurnLockBusy:
-            return False
-        except Exception as exc:  # noqa: BLE001 — logged, never into the caller
-            from ._exposure_diagnostics import log_failure_for
-
-            log_failure_for(
-                logger,
-                (view,),
-                exc,
-                "Error in server_push: %s",
-                type(exc).__name__,
-                level="warning",
-                traceback=True,
-            )
-        if work is not None and work.ran and self.view_instance is view:
-            self._dispatch_async_work(None)
-        return True
-
-    async def _locked_server_turn(self, view: Any, work: "ServerWork") -> bool:
-        """Run a server-originated turn under the locks the caller holds, with
-        the view's tenant bound: :func:`djust._server_turn.run_server_turn`,
-        as on the socket. Whether a frame was sent."""
-        from ._server_turn import run_server_turn
-
-        try:
-            with _tenant_context(getattr(view, "_tenant", None)):
-                return await run_server_turn(self, view, work)
-        finally:
-            view.__dict__.pop("_djust_event_request", None)
-
-    # What ``run_server_turn`` asks of a runtime (``_server_turn.ServerTurnPort``).
-
-    async def _start_server_turn(self, view: Any, work: "ServerWork") -> bool:
-        try:
-            await self.authorize_explicit_turn(view)
-        except Exception:  # noqa: BLE001 — no auth provider values on the wire/log
-            if self.view_instance is view:
-                await self.deny_explicit_turn()
-            return False
-        await work.run(self, view)
-        return True
-
-    async def _sync_server_turn_groups(self, view: Any) -> None:
-        """Nothing: ``SSESessionTransport.event_context`` does it as each turn ends."""
-
-    async def _send_server_turn(self, view: Any, work: "ServerWork") -> bool:
-        if not await self.commit_explicit_turn(view, source="async"):
-            return False
-        snapshot_fields = await self._explicit_event_snapshot(view)
-        frame = {"event_name": None, **work.frame}
-        await self._render_async_result(snapshot_fields=snapshot_fields, **frame)
-        return True
-
-    async def _release_activity_events(self, view: Any) -> None:
-        await self._flush_deferred_activity_events()
-
-    async def _run_tick(self, interval: float) -> None:
-        """The SSE twin of ``LiveViewConsumer._run_tick``: one :meth:`_tick_once`
-        every ``interval`` seconds until the view goes away or the task is cancelled."""
-        own_view = self.view_instance
-        while True:
-            await asyncio.sleep(interval)
-            view = self.view_instance
-            if view is None or (own_view is not None and view is not own_view):
-                # Closed, navigated away, or another view mounted (it has its own task).
-                return
-            try:
-                await self._tick_once(view)
-            except Exception as exc:  # noqa: BLE001 — a failing tick must not end the loop
-                from ._exposure_diagnostics import log_failure_for
-
-                log_failure_for(
-                    logger,
-                    (view,),
-                    exc,
-                    "Error in tick handler: %s",
-                    type(exc).__name__,
-                    level="warning",
-                    traceback=True,
-                )
-
-    async def _tick_once(self, view: Any) -> bool:
-        """One tick: ``handle_tick``, render when state changed, send. Returns
-        whether a frame was sent. The SSE twin of ``LiveViewConsumer._tick_once``.
-
-        Every early return is a skip, not a stop. A tick yields to a turn in
-        progress and to a client that is not draining (it is skipped, not
-        queued: the next interval picks up any change, #560), waits for the
-        mount frame, and runs the turn chain, so
-        ``DJUST_CONFIG["sync_turn_wrapper"]`` and ``LIVEVIEW_MIDDLEWARE`` apply.
-        """
-        if self.view_instance is not view or self._mount_sent_for is not view:
-            return False  # gone, or still mounting: the client has nothing to patch yet
-        if self._server_turn_busy(view) or self._client_backlogged():
-            logger.debug("[djust] Tick on %s skipped — session busy", type(view).__name__)
-            return False
-        from ._server_turn import TickWork
-
-        sent = False
-        work = TickWork()
-        explicit_lock = self._explicit_event_lock
-        try:
-            async with explicit_lock, self.transport.event_context(view):
-                if self.view_instance is not view:
-                    return False
-                turn = Turn(
-                    "push",
-                    self.turn_transport,
-                    source="tick",
-                    view=view,
-                    scope=self.scope,
-                    session_id=self._turn_session_id(),
-                    port=self,
-                )
-                turn._locked = True
-
-                async def body(_turn: Turn) -> None:
-                    nonlocal sent
-                    sent = await self._locked_server_turn(view, work)
-
-                await run_turn(turn, body)
-        finally:
-            # start_async work handle_tick queued runs once the lock is free
-            # (#2955), even when the render failed.
-            if work.ran and self.view_instance is view:
-                self._dispatch_async_work(None)
-        return sent
-
-    def stop_server_work(self, view: Any = None) -> None:
-        """Stop the tick and drop the queued pushes of ``view`` (every one when
-        ``None``), and release the transport's channel-layer membership (#3885). Safe from any thread: ``SSESession.shutdown`` also runs on a
-        worker thread (``_StreamGuard.abandon``), where ``Task.cancel`` on the
-        loop's task is not allowed, so off the loop the work is handed to it.
-
-        A drain already waiting on the lock finds an empty queue (or another
-        view) and ends by itself; nothing it holds outlives the lock.
-        """
-
-        def stop() -> None:
-            if view is None or self._state_dirty_view is view:
-                # Its flush timer goes too; the caller flushed what it had to.
-                self._forget_state_flush()
-            task = self._tick_task
-            if task is not None:
-                ticking_for = getattr(task, "_djust_tick_view", None)
-                if view is None or ticking_for is None or ticking_for is view:
-                    self._tick_task = None
-                    if not task.done():
-                        # A task of a CLOSED loop (multi-loop teardown) cannot be
-                        # woken: ``cancel`` raises, and nothing is left to cancel.
-                        with contextlib.suppress(RuntimeError):
-                            task.cancel()
-            queue = self._deferred_pushes
-            if queue:
-                if view is None:
-                    queue.clear()
-                else:
-                    for queued in [q for q in queue if q[0] is view]:
-                        queue.remove(queued)
-
-        # The view's channel-layer membership goes with it (#3885). Thread-safe
-        # on its own (it hands the work to its loop), so it runs here, not in
-        # ``stop`` which may be deferred to a loop that is not running.
-        release = getattr(self.transport, "release_channel_member", None)
-        if release is not None:
-            release()
-
-        owner = self._tick_task or self._push_drain_task
-        loop = owner.get_loop() if owner is not None else None
-        try:
-            here: Optional[asyncio.AbstractEventLoop] = asyncio.get_running_loop()
-        except RuntimeError:
-            here = None
-        if loop is None or loop is here or loop.is_closed() or not loop.is_running():
-            stop()
-        else:
-            loop.call_soon_threadsafe(stop)

@@ -27,7 +27,8 @@ import pytest
 from django import forms
 from django.conf import global_settings
 from django.test import RequestFactory, override_settings
-from djust import LiveView, _form_data_bounds
+from djust import LiveView
+from djust._internal.transport import form_data_bounds as _form_data_bounds
 from djust.config import config as djust_config
 from djust.forms import FormMixin
 from djust.testing import with_live_session
@@ -399,7 +400,7 @@ class TestAdminFormView:
 
 class TestParamsForm:
     def test_a_url_change_with_more_parameters_than_the_limit_is_invalid(self):
-        from djust._params_form import bind_params
+        from djust._internal.transport.params_form import bind_params
 
         view = SimpleNamespace()
         with limits(fields=5):
@@ -409,7 +410,7 @@ class TestParamsForm:
         assert "k0" not in form.data  # the form was bound to nothing
 
     def test_within_the_limit_binds_as_before(self):
-        from djust._params_form import bind_params
+        from djust._internal.transport.params_form import bind_params
 
         view = SimpleNamespace()
         with limits(fields=5):
@@ -417,7 +418,7 @@ class TestParamsForm:
         assert values == {"name": "x"} and view.params_errors == {}
 
     def test_a_non_mapping_is_still_bound_as_absent(self):
-        from djust._params_form import bind_params
+        from djust._internal.transport.params_form import bind_params
 
         view = SimpleNamespace()
         form, values = bind_params(view, Contact, "nonsense")
@@ -539,7 +540,7 @@ class TestNestingIsNotAWayAround:
 
     @pytest.mark.parametrize("depth", [9, 50])
     def test_params_form(self, depth):
-        from djust._params_form import bind_params
+        from djust._internal.transport.params_form import bind_params
 
         view = SimpleNamespace()
         with limits(size=1000):
@@ -658,7 +659,7 @@ class TestDeclaredFieldsOnTheOtherPaths:
         assert "more fields" in view.wizard_step_errors["one"]["__all__"][0]
 
     def test_params_form_declared_fields_are_not_counted(self):
-        from djust._params_form import bind_params
+        from djust._internal.transport.params_form import bind_params
 
         view = SimpleNamespace()
         with limits(fields=10):

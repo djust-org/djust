@@ -22,7 +22,7 @@ import pytest
 
 from djust import audio
 from djust.audio import AudioMixin, Sound, SoundBank
-from djust._exposure_providers import new_render_context
+from djust._internal.exposure.providers import new_render_context
 
 N_THREADS = 16
 

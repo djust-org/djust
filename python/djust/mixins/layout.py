@@ -81,7 +81,7 @@ def render_pending_layout(view: Any, layout_path: str) -> str:
     """
     from django.template.loader import render_to_string
 
-    from .._include_guard import include_guard_scope
+    from djust._internal.render.include_guard import include_guard_scope
     from ..sync_turn import run_sync_step
 
     context = (

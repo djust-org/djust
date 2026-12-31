@@ -3,7 +3,7 @@
 ``{% live_render ... lazy=True %}`` renders a ``<dj-lazy-slot>`` placeholder and
 stashes an async thunk that builds a fill envelope — an inert
 ``<template id="djl-fill-X">`` plus an activator. The envelope needs no
-transport (`50-lazy-fill.js` fills from the template, and its DOMContentLoaded
+transport (`50-lazy-fill.ts` fills from the template, and its DOMContentLoaded
 auto-scan covers the activator running before the bundle defines ``lazyFill``),
 but only the streaming path ran the thunks. On the plain page render — the
 fallback for a browser with neither WebSocket nor ``EventSource`` — the slot

@@ -2,7 +2,7 @@
  * #2017 item 1 — stream ops targeting a [dj-virtual] container must go
  * through the virtual list's item pool, not straight into the DOM.
  *
- * `handleStreamMessage` (17-streaming.js) resolves `op.target` and mutates the
+ * `handleStreamMessage` (17-streaming.ts) resolves `op.target` and mutates the
  * element directly: `el.appendChild(frag)`, `el.insertBefore(...)`,
  * `el.remove()`, and a prune that trims element children.
  *
@@ -15,7 +15,7 @@
  *
  * The documented pairing in `docs/website/guides/large-lists.md` — stream the
  * data, virtualize the rendering — silently does not work without bespoke app
- * JS, which is what item 1 of #2017 asks to fix. 29-virtual-list.js already
+ * JS, which is what item 1 of #2017 asks to fix. 29-virtual-list.ts already
  * exposes the seam: setting `container.__djVirtualItems` replaces the pool.
  */
 

@@ -249,7 +249,7 @@ def test_the_overlay_keeps_djangos_answer(world, name, flag):
 def test_gate_off_without_all_as_a_root_method_users_all_renders_empty(world, monkeypatch):
     """Gate-off (#4270): with ``all`` not a QuerySet root method, the sidecar does not hold the
     QuerySet and ``users.all`` reads the serialized row list, which has no ``all``."""
-    from djust._render_caches import clear_render_caches
+    from djust._internal.render.render_caches import clear_render_caches
     from djust.mixins import jit
     from djust.optimization.codegen import ALL_CHAIN_METHODS
     from djust.session_utils import clear_jit_cache
@@ -413,7 +413,7 @@ FK_ALONE = "{% for p in perms %}{{ p.content_type }};{% endfor %}"
 
 @pytest.fixture
 def fresh_jit():
-    from djust._render_caches import clear_render_caches
+    from djust._internal.render.render_caches import clear_render_caches
     from djust.session_utils import clear_jit_cache
 
     clear_jit_cache()

@@ -20,7 +20,7 @@ from django.test import Client, override_settings
 from django.urls import include, path
 
 from djust import LiveView
-from djust._exposure_diagnostics import log_failure_for, server_exception_detail_enabled
+from djust._internal.exposure.diagnostics import log_failure_for, server_exception_detail_enabled
 from djust.decorators import event_handler
 from djust.sse import sse_urlpatterns
 from djust.testing import open_live_page
@@ -177,7 +177,7 @@ def test_http_page_view_opt_in(url, caplog, received):
 
 @pytest.mark.parametrize("url", PAGE_VIEWS)
 def test_http_page_view_without_the_opt_in(url, caplog, received):
-    from djust._exposure import ExposureError
+    from djust._internal.exposure.core import ExposureError
 
     caplog.set_level(logging.DEBUG)
     response = Client(raise_request_exception=False).get(url)
@@ -201,7 +201,7 @@ def test_log_failure_opt_in(caplog):
 
 
 def test_send_request_exception_keeps_the_exceptions_context(received):
-    from djust._exposure_diagnostics import send_request_exception
+    from djust._internal.exposure.diagnostics import send_request_exception
 
     cause = KeyError("cause")
     exc = ValueError(SECRET)

@@ -27,13 +27,13 @@ class DefaultedOwner:
 
 
 def manifest(root):
-    from djust._parameter_metadata import parameter_contract_manifest
+    from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 
     return parameter_contract_manifest(root)
 
 
 def owners_of(data):
-    from djust._parameter_metadata import expand_parameter_manifest
+    from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 
     return expand_parameter_manifest(data)
 
@@ -84,7 +84,7 @@ def test_shadowing_and_instance_handlers_match_python_resolution():
     owner = Owner()
     owner.__dict__["another"] = event_handler(parameter_policy="strict")(lambda value: None)
     # Unsupported strict declarations fail, rather than falling back to legacy.
-    from djust._parameter_contract import ContractError
+    from djust._internal.transport.parameter_contract import ContractError
 
     with pytest.raises(ContractError):
         manifest(owner)
@@ -193,7 +193,7 @@ def test_bound_instance_shadowing_including_none_matches_dispatch():
     "registry,key", [("_components", None), ("_child_views", None), ("_child_views", "root")]
 )
 def test_ambiguous_owner_identity_is_not_advertised(registry, key):
-    from djust._parameter_contract import ContractError
+    from djust._internal.transport.parameter_contract import ContractError
 
     root = StrictOwner()
     root._view_id = "root"
@@ -203,7 +203,7 @@ def test_ambiguous_owner_identity_is_not_advertised(registry, key):
 
 
 def test_discovery_does_not_evaluate_a_shadowed_instance_dictionary():
-    from djust._parameter_contract import ContractError
+    from djust._internal.transport.parameter_contract import ContractError
 
     calls = []
 

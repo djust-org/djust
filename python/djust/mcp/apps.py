@@ -60,8 +60,8 @@ from typing import (
 
 from asgiref.sync import sync_to_async
 
-from .._exposure_diagnostics import log_failure
-from .._protocol import PROTOCOL_VERSION
+from djust._internal.exposure.diagnostics import log_failure
+from djust._internal.transport.protocol import PROTOCOL_VERSION
 from . import _app_actions
 from ._app_assets import data_uris, inline_css_images, read_static, static_prefix
 from ._app_actions import Action, Request, arguments_model, tool_parameters

@@ -173,7 +173,7 @@ def test_broken_hook_does_not_skip_descendants_or_log_values(caplog):
 
 
 def test_reentrant_cleanup_and_later_cleanup_run_hooks_once():
-    from djust._child_lifecycle import dispose_child_subtree
+    from djust._internal.transport.child_lifecycle import dispose_child_subtree
 
     parent, child, grandchild = tree()
     calls = []
@@ -216,7 +216,7 @@ def test_foreign_registry_alias_does_not_dispose_other_owners_child():
 
 
 def test_cyclic_owned_graph_is_detached_and_cleaned_once():
-    from djust._child_lifecycle import dispose_child_subtree
+    from djust._internal.transport.child_lifecycle import dispose_child_subtree
 
     first, second = LifecycleView(), LifecycleView()
     first._register_child("second", second)

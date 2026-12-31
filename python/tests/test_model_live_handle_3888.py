@@ -619,9 +619,10 @@ class TestTheFloorOfTheHandleItself:
     def test_a_missing_floor_never_leaves_the_raw_model_as_the_handle(self, monkeypatch) -> None:
         """When the floor cannot wrap the model (it hands the object back unchanged), the conversion
         keeps the denylist dict. It never carries the raw model as its own handle."""
-        from djust import _rust, serialization
+        from djust import _rust
 
-        monkeypatch.setattr(serialization, "_protect_sidecar_value", lambda value: value)
+        for module in ("djust._internal.state.sidecar", "djust.serialization"):
+            monkeypatch.setattr(f"{module}._protect_sidecar_value", lambda value: value)
         user = User(username="x", password="pbkdf2$secret", is_superuser=True)
         # Asked of the conversion itself, not of a render: with the floor function replaced by the
         # identity the WHOLE floor is gone (the walk uses it too), which is not what this pins.

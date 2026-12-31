@@ -331,7 +331,7 @@ async def test_post_event_state_save_failure_is_value_free_for_explicit_views(
     write raises after mount. The view commits through
     ``commit_explicit_turn`` (#3211), so its failing write is the explicit
     save, and the turn is not acknowledged."""
-    from djust import _exposure_sessions
+    from djust._internal.exposure import sessions as _exposure_sessions
 
     policy = "explicit"
     writes = []
@@ -391,7 +391,7 @@ async def test_scoped_component_render_failure_honours_a_restricted_turn(
     """
     from types import SimpleNamespace
 
-    from djust._exposure_diagnostics import diagnostic_scope, restrict_diagnostics
+    from djust._internal.exposure.diagnostics import diagnostic_scope, restrict_diagnostics
 
     from .test_component_scoped_render_2917 import OpaquePage, _mounted
 

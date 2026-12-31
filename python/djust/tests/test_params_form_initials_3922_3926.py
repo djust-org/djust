@@ -17,7 +17,12 @@ import pytest
 from django import forms
 
 from djust import LiveView
-from djust._params_form import _url_supplied, bind_params, fallback_values, initial_values
+from djust._internal.transport.params_form import (
+    _url_supplied,
+    bind_params,
+    fallback_values,
+    initial_values,
+)
 from djust.testing import LiveViewTestClient
 
 pytestmark = pytest.mark.django_db

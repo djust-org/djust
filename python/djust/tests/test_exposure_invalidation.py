@@ -245,7 +245,7 @@ async def test_noop_turn_stays_a_noop():
 async def test_provider_tracked_keys_are_inside_the_change_detector():
     """Every ``ProviderContract.tracked`` key on an explicit view is watched,
     so a provider's rendered keys cannot go stale behind its own state."""
-    from djust._exposure import provider_contracts_for
+    from djust._internal.exposure.core import provider_contracts_for
     from djust.websocket import _snapshot_assigns
 
     runtime, _ = await mount(ExplicitWizard)

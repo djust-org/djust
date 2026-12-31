@@ -32,7 +32,7 @@ from djust.tests._frames import frame_matches, legacy_type
 def _session_read_every_event(monkeypatch):
     """Revocation reaches the very next event here: the socket's session is
     read on every event (``session_recheck_interval`` 0, #4399)."""
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
 
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]

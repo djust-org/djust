@@ -202,7 +202,7 @@ def render_template_with_dirs(
     Render a template with support for {% include %} tags.
 
     ``dj_model_bindings``, when given, receives the ``dj-model`` fields this
-    render emitted from template text (``djust._dj_model_bindings.suspend_recording``).
+    render emitted from template text (``djust._internal.render.dj_model_bindings.suspend_recording``).
 
     Extends render_template to support template inheritance and includes
     by providing template directories for the Rust renderer to search.
@@ -494,6 +494,24 @@ def plain_digest(
     """
     ...
 
+def structural_digest(
+    value: Any,
+    budget: int,
+    rows: bool = False,
+    identity_fn: Optional[Callable[[Any], Any]] = None,
+) -> Optional[Tuple[bytes, int, bool, Optional[bytes]]]:
+    """Full native 16-byte structural digest of any container (#4528).
+
+    Walks ``dict`` / ``list`` / ``tuple`` / ``set`` / ``frozenset`` /
+    subclasses / ``STATE_MARKER`` objects and all standard value leaves
+    (``Decimal``, ``date``, ``datetime``, ``time``, ``timedelta``, ``UUID``,
+    scalar subclasses, cycles, opaque objects via *identity_fn*) directly in
+    Rust without allocating Python tuple trees. Returns
+    ``(digest, nodes_used, is_plain, row_digests)`` or ``None`` when *budget*
+    is exceeded or *value* is a non-container scalar root.
+    """
+    ...
+
 def render_shape_walk(
     html: str, unescape: Callable[[str], str]
 ) -> Optional[Tuple[str, List[List[int]], bool]]:
@@ -501,13 +519,17 @@ def render_shape_walk(
 
     ``(shape, opaque_paths, client_owned)``, or ``None`` for unbalanced tags.
     *unescape* decodes character references (``html.unescape``). Use
-    ``djust._render_digest.render_shape``, which memoizes and falls back to
+    ``djust._internal.render.render_digest.render_shape``, which memoizes and falls back to
     the Python walk.
     """
     ...
 
 def digest_rows_changed(a: bytes, b: bytes) -> Optional[List[int]]:
     """Indices whose 16-byte row digests differ, or ``None`` on a length mismatch."""
+    ...
+
+def digest_rows_diff(a: bytes, b: bytes) -> Optional[Tuple[str, int, int, List[int]]]:
+    """Classify two 16-byte-per-row digest buffers as ``replace``, ``insert``, or ``remove`` (#4528)."""
     ...
 
 def _set_plain_digest_sabotage(mode: int) -> None:
@@ -927,7 +949,7 @@ def register_tag_handler(tag_name: str, handler: Any) -> None:
     after resolution: a positional operand and a keyword one are both just
     text by then (``{% tag v %}`` with ``v = "k=v"`` looks like the keyword
     ``k``). djust's own components use it to name positional operands after
-    the Python tag's parameters (``djust._positional_args``). A handler
+    the Python tag's parameters (``djust._internal.render.positional_args``). A handler
     without the method gets its tokens unchanged.
 
     The return value is ESCAPED unless it is already HTML (#2379), mirroring
@@ -1285,6 +1307,10 @@ class RustLiveView:
     def update_state_items(self, key: str, indices: List[int], values: List[Any]) -> bool:
         """Replace items of the list under ``key`` in place; False (nothing changed) if it cannot."""
         ...
+
+    def apply_list_deltas(self, key: str, ops: List[Tuple[Any, ...]]) -> bool:
+        """Apply ordered ``replace``/``insert``/``remove`` row deltas to list ``key`` (#4528)."""
+        ...
     def set_loop_item_store_enabled(self, enabled: bool) -> None:
         """Switch the index-keyed per-item loop store (#4325); on by default."""
         ...
@@ -1615,9 +1641,11 @@ __all__ = [
     "template_compiled_at_generation",
     "render_markdown",
     "diff_html",
-    # Change detection (#4325)
+    # Change detection (#4325, #4528)
     "plain_digest",
+    "structural_digest",
     "digest_rows_changed",
+    "digest_rows_diff",
     "render_shape_walk",
     "type_version_tag",
     "MAX_VDOM_DEPTH",

@@ -28,7 +28,7 @@ import traceback
 import pytest
 from django.test import override_settings
 
-from djust._exposure import ExposureError
+from djust._internal.exposure.core import ExposureError
 from djust.websocket import LiveViewConsumer
 
 # An attacker-influenced exception message that, unescaped, would break out of

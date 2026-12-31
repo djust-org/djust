@@ -58,7 +58,9 @@ async def test_cached_recovery_keeps_detached_render_snapshot(monkeypatch):
     def forbidden(_view):
         raise AssertionError("Cached recovery must not inspect a newer owner")
 
-    monkeypatch.setattr("djust._parameter_metadata.parameter_contract_manifest", forbidden)
+    monkeypatch.setattr(
+        "djust._internal.transport.parameter_metadata.parameter_contract_manifest", forbidden
+    )
     await consumer.handle_request_html({})
     recovered = consumer.send_json.call_args.args[0]
     assert recovered["html"] == "<span>original</span>"
@@ -167,7 +169,8 @@ async def test_fresh_failure_uses_matching_cached_snapshot(failure, monkeypatch,
         consumer.view_instance.render_with_diff.side_effect = error
     else:
         monkeypatch.setattr(
-            "djust._parameter_metadata.parameter_contract_manifest", Mock(side_effect=error)
+            "djust._internal.transport.parameter_metadata.parameter_contract_manifest",
+            Mock(side_effect=error),
         )
     await consumer.handle_request_html({})
     recovered = consumer.send_json.call_args.args[0]
@@ -182,7 +185,7 @@ async def test_invalid_uncaptured_contract_is_redacted(monkeypatch, caplog):
     consumer, runtime, transport = setup()
     transport.next_client_version("<span>uncaptured</span>", 1)
     monkeypatch.setattr(
-        "djust._parameter_metadata.parameter_contract_manifest",
+        "djust._internal.transport.parameter_metadata.parameter_contract_manifest",
         Mock(side_effect=RuntimeError("SECRET_CONTRACT_FAILURE")),
     )
     await consumer.handle_request_html({})
@@ -278,7 +281,9 @@ async def test_cached_explicit_clear_does_not_rediscover_contracts(monkeypatch):
     consumer.view_instance.choose = None  # shadowed: the owner has no handler, so no contracts
     await rendered(consumer, runtime, transport)
     discovery = Mock(side_effect=AssertionError("must not rediscover cached metadata"))
-    monkeypatch.setattr("djust._parameter_metadata.parameter_contract_manifest", discovery)
+    monkeypatch.setattr(
+        "djust._internal.transport.parameter_metadata.parameter_contract_manifest", discovery
+    )
     await consumer.handle_request_html({})
     discovery.assert_not_called()
     recovered = consumer.send_json.call_args.args[0]

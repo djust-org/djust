@@ -334,7 +334,7 @@ async def test_vanished_session_does_not_carry_the_child():
 
 
 async def _stored(key, route):
-    from djust._exposure_children import child_state_key
+    from djust._internal.exposure.children import child_state_key
 
     stored = await sync_to_async(SessionStore(key).load)()
     return stored.get(child_state_key(route, ("stored",)), {}).get("state", {}).get("values")

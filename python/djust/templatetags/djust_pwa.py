@@ -266,7 +266,7 @@ def djust_offline_indicator(
     """
     Render an offline status indicator element.
 
-    The client (``52-offline-state.js``) keeps ``djust-online`` /
+    The client (``52-offline-state.ts``) keeps ``djust-online`` /
     ``djust-offline`` on ``<body>`` from the browser's network state, and on
     every change swaps the indicator's text to ``online_text`` /
     ``offline_text`` and its class to ``online_class`` / ``offline_class``.
