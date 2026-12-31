@@ -8,7 +8,7 @@ replaces the [dj-view] subtree) does not re-run it — proving the #1738
 DjustHooks registry survives navigation and mounted() fires on the
 patch-inserted widget on the destination page.
 
-The hook follows the verified 19-hooks.js contract:
+The hook follows the verified 19-hooks.ts contract:
   window.DjustHooks.HookName = { mounted(), destroyed() }
   this.el  -> the DOM element the hook is attached to
 {% endcomment %}

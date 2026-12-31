@@ -1,5 +1,5 @@
 /**
- * Tests for dj-style (54-dj-style.js): free-form style values applied
+ * Tests for dj-style (54-dj-style.ts): free-form style values applied
  * through the CSSOM, in strict-CSP mode (#3979).
  *
  * With DJUST_CONFIG["csp_strict"] the server writes

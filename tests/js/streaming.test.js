@@ -1,5 +1,5 @@
 /**
- * Tests for streaming — real-time partial DOM updates (src/17-streaming.js)
+ * Tests for streaming — real-time partial DOM updates (src/17-streaming.ts)
  */
 
 import { describe, it, expect, vi } from 'vitest';

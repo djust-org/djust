@@ -1,6 +1,6 @@
 /**
  * The combobox follows the WAI-ARIA combobox keyboard pattern
- * (src/53-component-behaviors.js).
+ * (src/53-component-behaviors.ts).
  *
  * Before: the arrow keys did not move through the options, Enter submitted the
  * form with the old value, a typed exact label set the value in the browser

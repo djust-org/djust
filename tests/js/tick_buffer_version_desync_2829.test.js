@@ -3,10 +3,10 @@
  * are in flight must not desync the VDOM version (#2829).
  *
  * The client buffers a server-initiated frame while events are pending
- * (`03-websocket.js`) and `break`s before `handleServerResponse`, so the
+ * (`03-websocket.ts`) and `break`s before `handleServerResponse`, so the
  * frame's `version` is never applied to `clientVdomVersion`. The NEXT event
  * response therefore fails the strict `clientVdomVersion !== data.version - 1`
- * check (`02-response-handler.js`), which logs "VDOM version mismatch!
+ * check (`02-response-handler.ts`), which logs "VDOM version mismatch!
  * Expected vN, got vN+2" and sends `{type:'request_html'}` — the full-HTML
  * recovery storm. #1677 fixed this for the `push_to_view` self-broadcast path
  * only; the tick and async paths were never covered.
@@ -19,6 +19,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { JSDOM } from 'jsdom';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const fs = await import('fs');
 const clientCode = fs.readFileSync('./python/djust/static/djust/client.js', 'utf-8');
@@ -257,16 +258,16 @@ describe('client-owned frame flags are stripped on every inbound transport (#282
         // count is meaningless. Naming the files also makes an omission report
         // WHICH transport lost the strip, and makes a legitimate fourth
         // transport an explicit edit here rather than a confusing count bump.
-        const transports = ['03-websocket.js', '03b-sse.js', '11-event-handler.js'];
+        const transports = ['03-websocket.ts', '03b-sse.ts', '11-event-handler.ts'];
         for (const file of transports) {
-            const src = fs.readFileSync(`./python/djust/static/djust/src/${file}`, 'utf-8');
+            const src = readClientSource(`./python/djust/static/djust/src/${file}`);
             const calls = (src.match(/stripClientOwnedFrameFlags\(data\);/g) || []).length;
             expect(calls, `${file} must call stripClientOwnedFrameFlags(data) exactly once`).toBe(1);
         }
 
         // ...and the helper has exactly one definition, so the calls cannot
         // resolve to per-transport copies that drift apart (#1646).
-        const defSrc = fs.readFileSync('./python/djust/static/djust/src/02-response-handler.js', 'utf-8');
+        const defSrc = readClientSource('./python/djust/static/djust/src/02-response-handler.ts');
         const defs = (defSrc.match(/function stripClientOwnedFrameFlags\(/g) || []).length;
         expect(defs, 'one definition in the centralized response handler').toBe(1);
     });

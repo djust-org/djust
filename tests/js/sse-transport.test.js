@@ -1,5 +1,5 @@
 /**
- * Tests for SSE (Server-Sent Events) transport — 03b-sse.js
+ * Tests for SSE (Server-Sent Events) transport — 03b-sse.ts
  *
  * Verifies LiveViewSSE class: connect/disconnect lifecycle, event sending
  * via HTTP POST, message handling, session ID generation, and connection
@@ -488,7 +488,7 @@ describe('LiveViewSSE', () => {
 
         it('_executePatch can sendMessage url_change without TypeError', () => {
             // Bug 2 reproducer: under SSE, liveViewWS.sendMessage was undefined,
-            // causing 18-navigation.js _executePatch to TypeError on dj-patch
+            // causing 18-navigation.ts _executePatch to TypeError on dj-patch
             // clicks. With sendMessage defined, that call site works.
             const { window } = createEnv();
             const sse = new window.djust.LiveViewSSE();

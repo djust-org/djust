@@ -8,7 +8,7 @@ consumer-owned ``_last_sent_version`` via ``_next_version()``
 ``_recovery_version = _last_sent_version`` at arm time, and
 ``handle_request_html`` sends an ``html_recovery`` frame stamped with that
 ``_recovery_version``. The client sets ``clientVdomVersion = data.version``
-directly on ``html_recovery`` (``static/djust/src/03-websocket.js:727``).
+directly on ``html_recovery`` (``static/djust/src/03-websocket.ts:727``).
 
 The bug: several RENDER-SEND paths (the async-result error arms, the
 deferred-activity render, the hotreload frame, the time-travel jumps, and the

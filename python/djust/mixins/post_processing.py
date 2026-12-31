@@ -12,6 +12,7 @@ from typing import Any, Dict, List, cast
 from .._client_chunks import (
     chunks_for_first_render,
     client_bundle_urls,
+    has_colocated_hooks,
     preload_links,
 )
 
@@ -305,7 +306,7 @@ class PostProcessingMixin:
         # The HTTP event fallback and djust.call need the CSRF token even when
         # the project renames the cookie (CSRF_COOKIE_NAME) or keeps it out of
         # JavaScript's reach (CSRF_COOKIE_HTTPONLY, CSRF_USE_SESSIONS). The
-        # client reads these via window.djust.csrfToken() (00-namespace.js).
+        # client reads these via window.djust.csrfToken() (00-namespace.ts).
         csrf_meta = ""
         request = getattr(self, "request", None)
         if request is not None:
@@ -370,6 +371,7 @@ class PostProcessingMixin:
                 declares_uploads=bool(upload_manager and upload_manager.get_upload_state()),
                 debug=bool(settings.DEBUG),
                 strict_styles=_strict_styles(),
+                colocated_hooks=has_colocated_hooks(html),
             )
             head_inject += preload_links((chunk_urls[name] for name in preload), nonce_attr)
         if debug_css_link and head_close >= 0:

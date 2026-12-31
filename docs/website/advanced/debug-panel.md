@@ -172,15 +172,31 @@ Inspect WebSocket messages in real time:
 
 ## Live Debug Updates
 
-When `DEBUG=True`, every WebSocket event response includes a `_debug` payload with:
+When `DEBUG=True`, every event response across WebSocket, SSE, and HTTP fallback includes a `_debug` payload with:
 
 - Updated **variables** (view state after the event)
 - **Handlers** metadata
 - **Patches** applied
 - **Performance** metrics (render time, diff time)
+- **Turn timing** breakdown (`turn_timing`) for the live flamebar
 - **Event name** that triggered the response
 
 This keeps all debug tabs live after each interaction, not just from initial page load data.
+
+## Turn Timings Flamebar
+
+The **Timings** tab (and inline bars in the **Events** tab) streams per-turn phase timings under `DEBUG=True` across WebSocket, SSE, and HTTP fallback without requiring OpenTelemetry or `DJUST_CONFIG["tracing"] = True`. When both `DEBUG=False` and `DJUST_CONFIG["tracing"] = False`, turn-timing capture is skipped completely with zero runtime overhead.
+
+Each turn row renders a stacked wall-clock phase flamebar (`handler`, `render`, `diff`, `send`), a nested database sub-track (`db_queries` and `db_ms`, which run inside `handler` and `render`), wire payload size (`patch_bytes` or full-HTML fallback bytes), and `retained_kb` (Rust VDOM + serialized public state).
+
+Slow-turn highlights automatically flag common regressions with actionable fix hints:
+
+- **N+1 query spike**: 3+ repeated `SELECT` shapes or 15+ queries in a single turn
+- **Large state serialization**: serialized public state `>= 32 KB` or retained view memory `>= 256 KB`
+- **Full-HTML fallback**: non-initial full-HTML replies with the exact reason (`no_patches`, `patch_compression`, `force_full_html`, `digest_miss`, `opaque_patch`, `size`, `static_render`)
+- **Slow turn**: total turn duration `>= 100 ms`, naming the dominant phase
+
+Filter turns by transport (`WebSocket`, `SSE`, `HTTP fallback`), toggle **Flagged only**, or expand any row to inspect the full phase and memory breakdown table.
 
 ## Common Workflows
 

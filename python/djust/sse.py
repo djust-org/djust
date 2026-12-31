@@ -53,6 +53,7 @@ import inspect
 import json
 import logging
 import threading
+import time
 import uuid
 from typing import Any, AsyncIterator, Dict, Optional, cast
 
@@ -994,6 +995,17 @@ class SSESession:
         from .observability.tracing import phase
 
         with phase("send"):
+            if (
+                isinstance(msg, dict)
+                and "_debug" in msg
+                and isinstance(msg["_debug"], dict)
+                and "turn_timing" in msg["_debug"]
+            ):
+                from .observability.tracing import stamp_send_timing
+
+                t_send0 = time.perf_counter()
+                json.dumps(msg, cls=DjangoJSONEncoder)
+                stamp_send_timing(msg, (time.perf_counter() - t_send0) * 1000.0)
             self._put(msg)
 
     def _put(self, msg: Optional[Dict[str, Any]]) -> None:

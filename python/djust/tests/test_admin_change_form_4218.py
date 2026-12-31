@@ -7,7 +7,7 @@ Save then reported "Changes saved" while saving the stored values unchanged.
 These tests do not hand-write the payloads. They read the rendered page (the
 field's ``dj-input`` / ``dj-change`` binding, the form's ``dj-submit`` and its
 buttons) and build each event the way the client builds it
-(``09-event-binding.js``: ``_handleDjInput`` / ``_handleDjChange`` /
+(``09-event-binding.ts``: ``_handleDjInput`` / ``_handleDjChange`` /
 ``_handleDjSubmit``), then send it over the WebSocket, SSE
 or the HTTP fallback POST. The earlier admin tests sent ``update_field``, an
 event the page never sends, which is how the refusal went unseen.
@@ -248,7 +248,7 @@ class _Page(HTMLParser):
 
 
 def _parse_handler(binding: str) -> Tuple[str, list]:
-    """``parseEventHandler`` (08-event-parsing.js) for the shapes the admin emits."""
+    """``parseEventHandler`` (08-event-parsing.ts) for the shapes the admin emits."""
     binding = binding.strip()
     if "(" not in binding:
         return binding, []

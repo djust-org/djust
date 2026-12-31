@@ -277,7 +277,12 @@ pub enum Value {
     /// from user data that carries a plain text `__model__` beside `__str__` and `pk` stays a
     /// dict. JSON writes the plain string (client wire unchanged); a binary encoding tags it under
     /// `MODEL_NAME_TAG`.
-    ModelName(String),
+    ///
+    /// The second part is the label of the CONCRETE model (`shop.Order`), which is what Django's
+    /// `==` compares: a proxy equals its concrete model, and two apps' `Order` differ (#4502). It
+    /// is not encoded, so it is `None` after a round trip, and [`Value::is_same_model`] goes by
+    /// the name then. A thin pointer, so that it does not make every `Value` larger.
+    ModelName(String, Option<std::sync::Arc<String>>),
     List(Vec<Value>),
     /// A Python tuple. Separate from `List` only so it can render with
     /// parentheses, which `str()` distinguishes (#2203).
@@ -1739,12 +1744,12 @@ impl Serialize for Value {
             Value::Bool(b) => serializer.serialize_bool(*b),
             Value::Integer(i) => serializer.serialize_i64(*i),
             Value::Float(f) => serializer.serialize_f64(*f),
-            Value::ModelName(st) if !serializer.is_human_readable() => {
+            Value::ModelName(st, _) if !serializer.is_human_readable() => {
                 let mut m = serializer.serialize_map(Some(1))?;
                 m.serialize_entry(MODEL_NAME_TAG, st)?;
                 m.end()
             }
-            Value::String(st) | Value::SafeString(st) | Value::ModelName(st) => serializer.serialize_str(st),
+            Value::String(st) | Value::SafeString(st) | Value::ModelName(st, _) => serializer.serialize_str(st),
             // A tuple keeps its identity in binary formats only (#2276) — see
             // `TUPLE_TAG` for why JSON deliberately stays an array.
             Value::NamedTuple { meta, items } if !serializer.is_human_readable() => {
@@ -2038,7 +2043,7 @@ impl<'de> Deserialize<'de> for Value {
                     // The model-name marker (#3947): a string payload, like the Decimal tag.
                     // Binary formats only: that is the only place the writer puts it.
                     if let (true, Some(Value::String(d))) = (self.binary, obj.get(MODEL_NAME_TAG)) {
-                        return Ok(Value::ModelName(d.clone()));
+                        return Ok(Value::ModelName(d.clone(), None));
                     }
                     // A map with called method keys (#4267): `[[names], [[key, value], ...]]`.
                     if let (true, Some(Value::List(payload))) =
@@ -3351,7 +3356,7 @@ impl Value {
             // written on the digits anyway rather than through a parse that
             // gives `inf` for a 400-digit value.
             Value::BigInt(d) => d.bytes().any(|b| b.is_ascii_digit() && b != b'0'),
-            Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => !s.is_empty(),
+            Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => !s.is_empty(),
             // Python's own `bool(o)`, asked at the conversion and carried
             // (#2458). #2448 read `!e.display.is_empty()` here — always true
             // for this family — which kept `bool(timedelta(0))` at `True`
@@ -3600,7 +3605,7 @@ impl Value {
             // The text is never marked safe by being printed from here: it is escaped like any
             // other text unless the renderer is told otherwise.
             Value::Object(o) => match o.get("__str__") {
-                Some(Value::String(s) | Value::SafeString(s) | Value::ModelName(s)) => {
+                Some(Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _)) => {
                     Some(s.as_str())
                 }
                 _ => None,
@@ -3629,9 +3634,58 @@ impl Value {
             return None;
         };
         match (o.get("__model__"), o.get("pk")) {
-            (Some(Value::ModelName(_)), Some(_)) => Some(text),
+            (Some(Value::ModelName(_, _)), Some(_)) => Some(text),
             _ => None,
         }
+    }
+
+    /// The model and the primary key this value stands for: a serialized model map
+    /// ([`Value::model_str`]) or a carried model (#3888). `None` for anything else, and for a row
+    /// that is not saved yet, which equals nothing but itself.
+    fn model_identity(&self) -> Option<(Value, Value)> {
+        let (name, pk) = match self {
+            Value::Object(map) => {
+                self.model_str()?;
+                (map.get("__model__")?.clone(), map.get("pk")?.clone())
+            }
+            Value::Encoded(e) if e.eq_class == Some(EqClass::Live) => {
+                let handle = e.live.as_ref()?;
+                Python::attach(|py| {
+                    py.import("djust.serialization")
+                        .and_then(|module| module.getattr("_model_proxy_identity"))
+                        .and_then(|identity| identity.call1((handle.bind(py),)))
+                        .and_then(|identity| identity.extract::<(Value, Value)>())
+                        .ok()
+                })?
+            }
+            _ => return None,
+        };
+        (!matches!(pk, Value::None | Value::Missing)).then_some((name, pk))
+    }
+
+    /// Whether two values, at least one of them a serialized model map, are the same row, as
+    /// Django's `Model.__eq__` answers: the same concrete model and the same primary key (#4502).
+    /// `None` when either is not a saved model, or when both are carried models, which compare
+    /// through Python.
+    ///
+    /// The map holds only the fields the template reads, and a carried model none, so the fields
+    /// say nothing about which row it is.
+    pub fn is_same_model(&self, other: &Value, pk_eq: fn(&Value, &Value) -> bool) -> Option<bool> {
+        if !matches!(self, Value::Object(_)) && !matches!(other, Value::Object(_)) {
+            return None;
+        }
+        // Cheap refusals first: only a pair of possible models goes on.
+        let possible = |v: &Value| matches!(v, Value::Encoded(_)) || v.model_str().is_some();
+        if !possible(self) || !possible(other) {
+            return None;
+        }
+        let ((a, a_pk), (b, b_pk)) = (self.model_identity()?, other.model_identity()?);
+        let same_model = match (&a, &b) {
+            (Value::ModelName(_, Some(a)), Value::ModelName(_, Some(b))) => a == b,
+            (Value::ModelName(a, _), Value::ModelName(b, _)) => a == b,
+            _ => false,
+        };
+        Some(same_model && pk_eq(&a_pk, &b_pk))
     }
 
     /// Python `str()`.
@@ -3711,7 +3765,7 @@ impl Value {
     /// top-level one.
     pub fn py_repr(&self) -> String {
         match self {
-            Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => py_repr_string(s),
+            Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => py_repr_string(s),
             // `repr(Decimal('19.99'))` is `Decimal('19.99')`, so a Decimal
             // nested in a list or dict renders the constructor form while a
             // top-level one renders bare digits — the same str/repr split that
@@ -3791,7 +3845,7 @@ impl fmt::Display for Value {
             // `numberformat.format` short-circuits an `int` before it reaches
             // either rule, and its non-grouping path is `str(number)` (#2260).
             Value::BigInt(d) => write!(f, "{d}"),
-            Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => write!(f, "{s}"),
+            Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => write!(f, "{s}"),
             // The display spelling is `str(o)`; only `json_script` reads the
             // other one.
             //
@@ -4528,7 +4582,12 @@ impl<'py> FromPyObject<'_, 'py> for Value {
             // lossily instead — see `py_string_lossy`.
             let s = py_string_lossy(&s)?;
             if is_model_name(&ob.to_owned()) {
-                return Ok(Value::ModelName(s));
+                let label = ob
+                    .getattr("label")
+                    .and_then(|label| label.extract::<String>())
+                    .ok()
+                    .filter(|label| !label.is_empty());
+                return Ok(Value::ModelName(s, label.map(std::sync::Arc::new)));
             }
             let safe = python_string_is_safe(&ob.to_owned());
             Ok(if safe {
@@ -6243,8 +6302,10 @@ impl<'py> IntoPyObject<'py> for Value {
                 .call_method1("mark_safe", (s,)),
             // Back to a `ModelName`, so a map that crosses to Python and back (a bridged
             // handler's binding, `regroup`) is still read as a model (#3947).
-            Value::ModelName(s) => match model_name_class(py) {
-                Some(class) => class.bind(py).call1((s,)),
+            Value::ModelName(s, label) => match model_name_class(py) {
+                Some(class) => class
+                    .bind(py)
+                    .call1((s, label.as_ref().map_or("", |label| label.as_str()))),
                 None => Ok(s.into_pyobject(py)?.to_owned().into_any()),
             },
             // Temporal values retain their Python type for arithmetic and
@@ -7163,7 +7224,7 @@ mod tests {
         };
         let text = Value::String("bob".to_string());
         let safe = Value::SafeString("<b>bob</b>".to_string());
-        let class = Value::ModelName("Account".to_string());
+        let class = Value::ModelName("Account".to_string(), None);
         let pk = Value::Integer(1);
         let full = build(&[
             ("pk", pk.clone()),

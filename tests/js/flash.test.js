@@ -1,5 +1,5 @@
 /**
- * Tests for flash messages — 23-flash.js
+ * Tests for flash messages — 23-flash.ts
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

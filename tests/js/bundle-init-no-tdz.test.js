@@ -5,7 +5,7 @@
  *   `Uncaught ReferenceError: Cannot access 'G' before initialization`
  *   on EVERY page load and EVERY WS patch. `G` is the minified
  *   `_activeHooks`, declared `let _activeHooks;` at
- *   `python/djust/static/djust/src/19-hooks.js:54`. Module 19 is
+ *   `python/djust/static/djust/src/19-hooks.ts:54`. Module 19 is
  *   concatenated AFTER the bootstrap call at bundle line ~7842;
  *   `let` is in TDZ until the declaration line is REACHED. When
  *   `document.readyState !== 'loading'` (the normal case when scripts

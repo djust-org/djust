@@ -21,7 +21,7 @@
  * <script> in the morphed subtree via document.createElement('script') +
  * copy attributes + textContent + replaceWith — the only DOM operation that
  * makes the browser execute an already-in-tree inert script. It is called once
- * after BOTH mount branches in 03-websocket.js. Idempotent: a one-time data
+ * after BOTH mount branches in 03-websocket.ts. Idempotent: a one-time data
  * marker prevents re-running a script on reconnect / re-mount.
  *
  * Reproduction fidelity (CLAUDE.md #1650/#1638/#1724): the DOM is built via

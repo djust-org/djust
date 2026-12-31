@@ -2,7 +2,7 @@
  * Regression tests for issue #1255: Web Components allowlist + the
  * `window.djustAllowedTags` opt-in extension hook.
  *
- * Background: `createNodeFromVNode` (12-vdom-patch.js) had a hardcoded
+ * Background: `createNodeFromVNode` (12-vdom-patch.ts) had a hardcoded
  * `ALLOWED_HTML_TAGS` whitelist of standard HTML tags. Anything else
  * (custom elements like `<sl-button>`, `<my-component>`, `<model-viewer>`)
  * silently became a `<span>` because the factory pattern only knew the

@@ -31,7 +31,7 @@ Each issue should lead to either: a better error message, a `djust_checks` syste
 **How developer encounters it**: Following the `push_event` pattern for client-side-only state (e.g., opening a panel, toggling UI). Button click triggers loading indicator that never resolves.
 
 **Resolution**:
-- **Framework fix**: `03-websocket.js` now calls `globalLoadingManager.stopLoading()` in the `push_event` case of the WebSocket message handler
+- **Framework fix**: `03-websocket.ts` now calls `globalLoadingManager.stopLoading()` in the `push_event` case of the WebSocket message handler
 - **System check**: Not feasible as a static check (runtime behavior)
 - **Future**: Consider making `_skip_render` automatically imply "this will be a push_event-only response" and document the pattern
 
@@ -113,7 +113,7 @@ def set_theme(self, mode: str = "light"):
 ```
 
 **Resolution**:
-- **Framework fix**: `extractTypedParams()` in `08-event-parsing.js` now strips the `dj_` prefix after kebab→snake conversion
+- **Framework fix**: `extractTypedParams()` in `08-event-parsing.ts` now strips the `dj_` prefix after kebab→snake conversion
 - **Convention**: `data-dj-*` is the correct namespace for event params. Both `data-dj-preset` and `data-preset` now produce `preset`
 - **Docs**: This DX issue documents the breaking change
 

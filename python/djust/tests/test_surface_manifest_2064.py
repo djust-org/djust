@@ -16,13 +16,13 @@ decorative (#1859) — the point of this file is the PARITY CANARIES, not the
 manifest plumbing:
 
 - ``TestJSCommandTriParity`` — extracts the client chain-method names from
-  ``static/djust/src/26-js-commands.js``, and asserts client == Python
+  ``static/djust/src/26-js-commands.ts``, and asserts client == Python
   ``djust.js.JS`` == manifest ``js_commands``.
 - ``TestDirectiveBindingParity`` — extracts every ``dj-*`` attribute name the
   CLIENT binds via one of the covered call shapes (selector arguments,
   ``get/has/set/removeAttribute``, ``startsWith`` prefix checks, attribute-name
   constants, and strict-equality ``name === 'dj-X'`` reads — across every
-  ``static/djust/src/*.js`` module) and asserts each one is documented in
+  ``static/djust/src/*.ts`` module) and asserts each one is documented in
   ``DIRECTIVES`` (or is in the explicit, justified ``_STRUCTURAL_EXCLUSIONS``
   list).
 - ``TestEqualityShapeCoverage`` — pins that the ``name === 'dj-X'`` /
@@ -57,20 +57,20 @@ from djust.schema import DIRECTIVES, get_surface_manifest
 # ---------------------------------------------------------------------------
 
 _SRC_DIR = Path(__file__).resolve().parents[1] / "static" / "djust" / "src"
-_JS_COMMANDS_FILE = _SRC_DIR / "26-js-commands.js"
+_JS_COMMANDS_FILE = _SRC_DIR / "26-js-commands.ts"
 
 
 def _all_client_src_text() -> str:
-    files = sorted(_SRC_DIR.glob("*.js"))
+    files = sorted(_SRC_DIR.glob("*.[jt]s"))
     assert len(files) >= 30, (
-        f"only found {len(files)} client JS modules under {_SRC_DIR} — the "
+        f"only found {len(files)} client modules under {_SRC_DIR} — the "
         "source layout moved; extraction below would silently scan nothing."
     )
     return "\n".join(f.read_text() for f in files)
 
 
 # ===========================================================================
-# (a) JS-command tri-parity: client 26-js-commands.js <-> Python djust.js.JS
+# (a) JS-command tri-parity: client 26-js-commands.ts <-> Python djust.js.JS
 #     <-> manifest["js_commands"]
 # ===========================================================================
 
@@ -90,7 +90,7 @@ def _camel_to_snake(name: str) -> str:
 
 def _extract_client_js_command_names() -> Set[str]:
     """Extract the public keys of the ``const factory = {...}`` object
-    literal in 26-js-commands.js (the ``window.djust.js`` chain factory).
+    literal in 26-js-commands.ts (the ``window.djust.js`` chain factory).
 
     Anchored to the structural shape (an object literal named exactly
     ``factory``) rather than a loose attribute-name grep, per #2064's
@@ -186,8 +186,8 @@ _CALL_ARG_QUOTE_RE = re.compile(
 
 # Bare selector-literal `'[dj-xxx]'` / `` `[dj-xxx="${x}"]` `` — catches
 # selectors built as an array of literals and joined/used indirectly (e.g.
-# 10-loading-states.js's `[dj-loading]`, `[dj-loading\.disable]`, ... list)
-# and selectors returned from a helper function (e.g. 19-hooks.js's
+# 10-loading-states.ts's `[dj-loading]`, `[dj-loading\.disable]`, ... list)
+# and selectors returned from a helper function (e.g. 19-hooks.ts's
 # `_targetSelector` returning `` `[dj-hook-target="${esc}"]` ``).
 _BARE_SELECTOR_LITERAL_QUOTE_RE = re.compile(
     r"""['"](\[dj-[a-zA-Z0-9_.\\-]+?(?:=[^\]'"]*)?\])['"]"""
@@ -207,9 +207,9 @@ _HELPER_ARG_RE = re.compile(r"""\w+\(\s*\w+,\s*['"]dj-([a-zA-Z0-9_.-]+)['"]""")
 
 # `attr.name === 'dj-xxx'` / `m.attributeName === 'dj-xxx'` — the strict-equality
 # read shape. This is the SOLE observation trigger for MutationObserver-driven
-# modules (35-dj-dialog.js / 37-dj-mutation.js / 38-dj-sticky-scroll.js /
-# 41-dj-transition.js / 42-dj-remove.js check `m.attributeName === 'dj-X'`) and
-# the primary attribute-iteration loop in 20-model-binding.js / 08-event-parsing.js
+# modules (35-dj-dialog.ts / 37-dj-mutation.ts / 38-dj-sticky-scroll.ts /
+# 41-dj-transition.ts / 42-dj-remove.ts check `m.attributeName === 'dj-X'`) and
+# the primary attribute-iteration loop in 20-model-binding.ts / 08-event-parsing.ts
 # (`name === 'dj-model'` / `attr.name === 'dj-id'`). Without this pattern the
 # canary is blind to any directive discovered ONLY via equality — a confirmed
 # false-negative (a reviewer's injected `else if (name === 'dj-probeonly')`
@@ -221,8 +221,8 @@ _EQ_ATTR_RE = re.compile(r"""(?:name|attributeName)\s*===\s*['"]dj-([a-zA-Z0-9_.
 # Anchored to a `const/let/var` DECLARATION of an identifier that itself
 # starts with `_` (e.g. `_FLIP_ATTR`, `_GROUP_ENTER_ATTR`) to avoid matching
 # unrelated identifiers like `CONTAINER_ID` / `BUBBLE_ID` (CSS id/class
-# constants, not dj-* attribute names — verified by reading 23-flash.js /
-# 28-tutorial-bubble.js).
+# constants, not dj-* attribute names — verified by reading 23-flash.ts /
+# 28-tutorial-bubble.ts).
 _CONST_ATTR_RE = re.compile(
     r"""(?:const|let|var)\s+_[A-Za-z][A-Za-z0-9_]*\s*=\s*['"]dj-([a-zA-Z0-9_.-]+)['"]"""
 )
@@ -315,7 +315,7 @@ _STRUCTURAL_EXCLUSIONS: Dict[str, str] = {
         "BEST_PRACTICES['templates']['required_attributes'] — see dj-root."
     ),
     "dj-liveview-root": (
-        "Auto-stamped by client JS itself (14-init.js, "
+        "Auto-stamped by client JS itself (14-init.ts, "
         "`container.setAttribute('dj-liveview-root', '')`) on every "
         "[dj-view] container; never authored by users in a template."
     ),
@@ -331,14 +331,14 @@ _STRUCTURAL_EXCLUSIONS: Dict[str, str] = {
     ),
 }
 
-# Prefix-constant false positive: 13-lazy-hydration.js uses the STRING
+# Prefix-constant false positive: 13-lazy-hydration.ts uses the STRING
 # 'dj-target-' as a prefix for a RANDOM SYNTHETIC ELEMENT ID
 # (`'dj-target-' + Math.random().toString(36).slice(2, 10)`), not as an
 # HTML attribute-name family. Verified by reading the source at that line.
 _PREFIX_FAMILY_EXCLUSIONS: Dict[str, str] = {
     "dj-target-": (
         "False positive: used as a prefix for a random synthetic element id "
-        "in 13-lazy-hydration.js, not an attribute-name family."
+        "in 13-lazy-hydration.ts, not an attribute-name family."
     ),
 }
 
@@ -493,7 +493,7 @@ class TestEqualityShapeCoverage:
     def test_equality_extractor_finds_real_shapes(self) -> None:
         """The equality regex actually matches the real `=== 'dj-X'` shapes in
         the shipped source (e.g. `m.attributeName === 'dj-sticky-scroll'` in
-        38-dj-sticky-scroll.js, `name === 'dj-model'` in 20-model-binding.js)."""
+        38-dj-sticky-scroll.ts, `name === 'dj-model'` in 20-model-binding.ts)."""
         eq_names = _extract_equality_bound_names()
         for expected in ("dj-sticky-scroll", "dj-mutation", "dj-model", "dj-dialog"):
             assert expected in eq_names, (

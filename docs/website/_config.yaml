@@ -535,6 +535,11 @@ navigation:
         file: guides/tutorial-streaming-ai.md
         order: 50
         level: intermediate
+      - title: "Tutorial: Show a LiveView inside an AI chat"
+        slug: tutorial-ai-chat
+        file: guides/tutorial-ai-chat.md
+        order: 50.5
+        level: beginner
       - title: "Tutorial: Push live UI updates from a webhook (Stripe, GitHub, etc.)"
         slug: tutorial-webhook-push
         file: guides/tutorial-webhook-push.md

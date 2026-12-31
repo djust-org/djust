@@ -24,9 +24,6 @@ async def test_cache():
         print("📄 Loading cache test page: http://localhost:8002/tests/cache/")
         await page.goto("http://localhost:8002/tests/cache/", wait_until="domcontentloaded")
 
-        # Enable debug mode
-        await page.evaluate("window.djustDebug = true")
-
         # Wait for the automated tests to finish. Each step waits for the
         # previous search to settle, so a slow server stretches the run
         # rather than reordering it.
@@ -36,37 +33,21 @@ async def test_cache():
                 break
             await asyncio.sleep(0.5)
 
-        # Extract results from console logs
-        cache_hits = len([log for log in console_logs if "Cache hit" in log])
-        cache_misses = len(
-            [log for log in console_logs if "Cache miss" in log or "calling server" in log]
-        )
+        # laptop, nothing, laptop, mouse, nothing: five searches, each shown by
+        # the page in turn, and ``search`` ran for the three different ones.
+        steps = [log for log in console_logs if "[CacheTest]" in log]
+        server_calls = (await page.inner_text("#server-calls-display")).strip()
+        shown = len([log for log in steps if "shown=true" in log])
 
         print("\n📊 Cache Test Results:")
-        print(f"  Cache hits:   {cache_hits}")
-        print(f"  Cache misses: {cache_misses}")
-
-        # Print relevant cache logs
-        print("\n🔍 Cache Debug Logs:")
-        cache_logs = [
-            log
-            for log in console_logs
-            if "cache" in log.lower()
-            and ("hit" in log.lower() or "miss" in log.lower() or "cached" in log.lower())
-        ]
-        for log in cache_logs:
+        for log in steps:
             print(f"  {log}")
 
-        # Expected: 3 misses (laptop, empty, mouse) and 2 hits (laptop repeat, mouse repeat)
-        expected_hits = 2
-        expected_misses = 3
-
-        success = cache_hits >= expected_hits and cache_misses >= expected_misses
-
+        success = shown == 5 and server_calls == "3"
         print(
-            f"\n{'✅ PASS' if success else '❌ FAIL'}: Expected {expected_hits} cache hits and {expected_misses} misses"
+            f"\n{'✅ PASS' if success else '❌ FAIL'}: "
+            f"{shown} of 5 searches shown, {server_calls} server calls (expected 3)"
         )
-        print(f"           Got {cache_hits} cache hits and {cache_misses} misses")
 
         if not success:
             print("\n🔍 Full console output (last 50 lines):")

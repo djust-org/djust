@@ -1,5 +1,5 @@
 /**
- * Tests for CursorOverlay built-in hook (src/16-cursor-overlay.js)
+ * Tests for CursorOverlay built-in hook (src/16-cursor-overlay.ts)
  */
 
 import { describe, it, expect, vi } from 'vitest';
