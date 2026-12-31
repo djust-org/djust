@@ -94,7 +94,7 @@ MUST_NOT_SKIP = [
     "crates/djust_vdom/src/lib.rs",
     "crates/djust_templates/tests/test_x.rs",
     "python/djust/live_view.py",
-    "python/djust/static/djust/src/12-vdom-patch.js",
+    "python/djust/static/djust/src/12-vdom-patch.ts",
     ".test_durations",
     ".test_collected_floor",
     "Makefile",

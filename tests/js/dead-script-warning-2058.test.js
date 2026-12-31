@@ -4,15 +4,15 @@
  * is NOT executed by the browser ("reload works, navigation doesn't").
  *
  * #1848 itself shipped a *fix* for the two WS-mount paths
- * (`_runInsertedScripts()` in 03-websocket.js — see
+ * (`_runInsertedScripts()` in 03-websocket.ts — see
  * mount-morph-script-exec-1848.test.js). This issue is different: it's a
  * *detector*, not a fix, for every OTHER insertion path the #1848 fix didn't
- * (couldn't, scope-wise) touch — `InsertSubtree` patches (12-vdom-patch.js),
- * `mount_batch` (03-websocket.js), `html_recovery` (03-websocket.js),
- * `handleEmbeddedUpdate` (03-websocket.js), the SSE mount path (03b-sse.js),
- * streaming ops (17-streaming.js), the instant-shell swap
- * (33-sw-registration.js), layout swaps (40-dj-layout.js), and lazy-render
- * fills (50-lazy-fill.js).
+ * (couldn't, scope-wise) touch — `InsertSubtree` patches (12-vdom-patch.ts),
+ * `mount_batch` (03-websocket.ts), `html_recovery` (03-websocket.ts),
+ * `handleEmbeddedUpdate` (03-websocket.ts), the SSE mount path (03b-sse.ts),
+ * streaming ops (17-streaming.ts), the instant-shell swap
+ * (33-sw-registration.ts), layout swaps (40-dj-layout.ts), and lazy-render
+ * fills (50-lazy-fill.ts).
  *
  * The shared helper is `window.djust._warnDeadScripts(root)`: DEBUG-mode-only,
  * scans `root` for `<script>` elements that (a) are "classic" (no type, or a
@@ -22,14 +22,14 @@
  *
  * Reproduction fidelity (CLAUDE.md #1650/#1638/#1724): case (a) below drives
  * the REAL `InsertSubtree` patch dispatcher (`window.djust._applyInsertSubtree`,
- * the same function 12-vdom-patch.js's `applySinglePatch` calls for a
+ * the same function 12-vdom-patch.ts's `applySinglePatch` calls for a
  * server-emitted `{type: 'InsertSubtree', html: '...'}` patch) rather than a
  * standalone call to the helper — this exercises the actual call site added
  * by #2058, not just the helper in isolation.
  *
  * Gate-off (#1468): manually verified by commenting out the
  * `_warnDeadScripts(fragment)` call in `applyInsertSubtree()`
- * (12-vdom-patch.js), rebuilding via `bash scripts/build-client.sh`, and
+ * (12-vdom-patch.ts), rebuilding via `bash scripts/build-client.sh`, and
  * re-running this file — case (a) went RED (0 console.error calls instead of
  * 1), confirming the test is behavior-meaningful and not tautological. The
  * call site was restored afterward and the bundle rebuilt again before this

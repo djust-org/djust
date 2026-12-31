@@ -29,7 +29,7 @@ const BODY = '<div dj-view="test.V" dj-root>'
 
 /**
  * A page whose live transport is SSE. `failover`: the page starts on a
- * WebSocket that exhausts its reconnects, so 14-init.js switches to SSE.
+ * WebSocket that exhausts its reconnects, so 14-init.ts switches to SSE.
  */
 async function page({ failover = false, holds = null } = {}) {
     const virtualConsole = new VirtualConsole();

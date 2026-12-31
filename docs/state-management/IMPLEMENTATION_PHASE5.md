@@ -31,7 +31,7 @@ Phase 5 completes the state management vision by implementing the remaining deco
 - ✅ `@throttle(interval)` - Limit handler execution frequency
 - ✅ `@cache(ttl, key_params)` - Python decorator defined (needs JS client)
 
-**JavaScript Client** (`python/djust/static/djust/src/` — `04-cache.js`, `06-draft-manager.js`, `09-event-binding.js`; the former `decorators.js` copy was removed in #2659)
+**JavaScript Client** (`python/djust/static/djust/src/` — `04-cache.ts`, `06-draft-manager.ts`, `09-event-binding.ts`; the former `decorators.js` copy was removed in #2659)
 - ✅ `debounceEvent()` - Debouncing logic
 - ✅ `throttleEvent()` - Throttling logic
 

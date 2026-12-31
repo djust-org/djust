@@ -214,7 +214,7 @@ def test_per_option_variant_wins_over_variant_map():
 
 def test_trigger_has_no_inline_handlers_and_names_its_listbox():
     """Opening, closing and Enter/Space toggling are the client bundle's
-    delegated ``.rich-select`` behaviour (src/53-component-behaviors.js,
+    delegated ``.rich-select`` behaviour (src/53-component-behaviors.ts,
     tests/js/component_behaviors.test.js). The inline ``onclick``/``onkeydown``
     the trigger used to carry are refused by a CSP without 'unsafe-inline'."""
     picker = RichSelect(name="s", options=[{"value": "a", "label": "A"}], value="", event="pick")

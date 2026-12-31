@@ -1019,7 +1019,7 @@ def debounce(wait: float = 0.3, max_wait: Optional[float] = None) -> Callable[[F
     last payload. ``max_wait`` bounds the total delay measured from the first
     event of the burst, so a user who never pauses still gets a send.
 
-    Implemented client-side in ``static/djust/src/05-handler-rate-limit.js``
+    Implemented client-side in ``static/djust/src/05-handler-rate-limit.ts``
     (#2656); the configuration reaches the browser on the mount frame as
     ``handler_config``.
 
@@ -1077,7 +1077,7 @@ def throttle(
     trailing send carrying the LAST payload. ``leading=False`` suppresses the
     immediate send; ``trailing=False`` drops everything after it.
 
-    Implemented client-side in ``static/djust/src/05-handler-rate-limit.js``
+    Implemented client-side in ``static/djust/src/05-handler-rate-limit.ts``
     (#2656); the configuration reaches the browser on the mount frame as
     ``handler_config``. When a handler carries both ``@debounce`` and
     ``@throttle``, ``@debounce`` wins.

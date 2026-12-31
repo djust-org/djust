@@ -25,8 +25,8 @@ with `eval` or `new Function`. V8 sees anonymous executions and cannot attribute
 them to the configured source files. Some source fragments also share an opening
 block or class across file boundaries, so they are not independent programs.
 
-The preparation step reconstructs each bundle from its ordered source fragments
-and verifies that it exactly matches the committed bundle. A stale bundle fails
+The preparation step reconstructs each bundle from its ordered source fragments,
+with their types removed, and verifies that it exactly matches the committed bundle. A stale bundle fails
 with instructions to run `make build-js`. It then instruments the executable
 bundle with Istanbul and records a concatenation source map. Coverage reads of
 `client.js` and `debug-panel.js` use these instrumented scripts; production files
@@ -42,13 +42,13 @@ Tests that execute an independently parseable source module should use:
 
 ```javascript
 import { readScript } from './coverage-support/instrument.js';
-const source = readScript('./python/djust/static/djust/src/07-form-data.js');
+const source = readScript('./python/djust/static/djust/src/07-form-data.ts');
 ```
 
 `readScript` returns original text during normal tests and instrumented code during
 coverage. Its identity source map ensures that module and bundle execution merge
-into the same source locations without duplicating the denominator. Keep ordinary
-`readFileSync` for assertions about source text. Text inspection and raw extracted
+into the same source locations without duplicating the denominator. Use
+`readClientSource` from `scripts/client-source.mjs` for assertions about source text. Text inspection and raw extracted
 snippets do not earn execution coverage. Minified-bundle tests continue to execute
 the actual minified artifacts unchanged; they do not contribute source coverage.
 

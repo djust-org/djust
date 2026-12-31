@@ -11,7 +11,7 @@ width, a user's colour, an item height) goes through ONE helper,
   JavaScript off;
 * with the switch on it is ``data-dj-style`` plus ``data-dj-style-<property>="<value>"``, the page
   head carries ``<meta name="djust-styles" content="attrs">`` and the client module
-  ``54-dj-style.js`` applies the values through the CSSOM (``tests/js/dj_style.test.js``).
+  ``54-dj-style.ts`` applies the values through the CSSOM (``tests/js/dj_style.test.js``).
 
 Percent fills are a ``dj-progress-w-N`` class in both modes (and, by default, also their old
 inline width).
@@ -282,7 +282,7 @@ class TestTheHelper:
 
 class TestTheClientAndServerAgree:
     def test_the_client_applies_exactly_the_server_properties(self):
-        js = (_COMPONENTS.parent / "static" / "djust" / "src" / "54-dj-style.js").read_text()
+        js = (_COMPONENTS.parent / "static" / "djust" / "src" / "54-dj-style.ts").read_text()
         listed = re.search(r"const _DJ_STYLE_PROPS = \((.*?)\)\.split", js, re.S).group(1)
         props = set("".join(re.findall(r"'([^']*)'", listed)).split())
         assert props == set(STYLE_PROPERTY_NAMES) == set(STYLE_PROPERTIES)
@@ -1026,7 +1026,7 @@ class TestDjustSkeleton:
         assert _skeleton("{% djust_skeleton %}").count('data-dj-css="skeleton"') == 1
 
     def test_the_rules_the_client_adds_are_the_ones_the_block_has(self):
-        js = (_COMPONENTS.parent / "static" / "djust" / "src" / "54-dj-style.js").read_text()
+        js = (_COMPONENTS.parent / "static" / "djust" / "src" / "54-dj-style.ts").read_text()
         for rule in (
             "@keyframes djust-skeleton-shimmer",
             ":where(.djust-skeleton-circle){border-radius:50%}",

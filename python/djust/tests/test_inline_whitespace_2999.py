@@ -184,7 +184,7 @@ PARITY_CORPUS = [
 # between two blocks would still compare equal. Instead, parse with a real
 # HTML tokenizer (stdlib `html.parser`) that keeps every whitespace node, as
 # the browser does, and count children with the client's rule
-# (`isSignificantChild` in 12-vdom-patch.js). The JS twin of this check, over a
+# (`isSignificantChild` in 12-vdom-patch.ts). The JS twin of this check, over a
 # seeded random corpus parsed by jsdom, is
 # tests/js/inline_whitespace_parity_2999.test.js ("normalizer corpus").
 

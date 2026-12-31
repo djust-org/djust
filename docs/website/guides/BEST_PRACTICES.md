@@ -10,7 +10,7 @@ description: "The conventions that keep a djust project maintainable."
 # djust Best Practices
 
 > `@debounce` and `@throttle` ARE implemented (#2656) — the client gate is
-> `static/djust/src/05-handler-rate-limit.js`, configured from the mount
+> `static/djust/src/05-handler-rate-limit.ts`, configured from the mount
 > frame's `handler_config`.
 
 

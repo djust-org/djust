@@ -99,7 +99,11 @@ djust/
 - **Lint**: `cargo clippy` — address all warnings
 - **Error handling**: Use `Result` types; no `unwrap()` in library code
 
-### JavaScript
+### Client TypeScript
+- `static/djust/src/` is TypeScript under `strict` (`npm run typecheck`, in CI). The modules are plain
+  scripts that share one scope: no `import`/`export`. The build only removes types, so use erasable
+  syntax (no `enum`, no parameter properties) and declare class fields with `declare`. Rules and
+  examples: `CONTRIBUTING.md`, "Client TypeScript".
 - Client JS size budget. Every figure below is generated into
   `python/djust/static/djust/client-sizes.json` by `scripts/build-client.sh`
   and enforced by `scripts/check-doc-snippets.py` against the artifact each
@@ -115,7 +119,7 @@ djust/
   A marker must be on the SAME LINE as the number it governs — the check is
   per-line, and a marker one line away governs nothing. That is how the first
   version of this block shipped a decorative marker.
-When adding a feature, measure its gzipped delta — aim under 2 KB gzipped per new module. Top 3 modules (`12-vdom-patch.js`, `09-event-binding.js`, `03-websocket.js`) are 42% of the budget; reducing them requires structural care. No new dependencies without discussion.
+When adding a feature, measure its gzipped delta — aim under 2 KB gzipped per new module. Top 3 modules (`12-vdom-patch.ts`, `09-event-binding.ts`, `03-websocket.ts`) are 42% of the budget; reducing them requires structural care. No new dependencies without discussion.
 - **No `console.log`** without `if (globalThis.djustDebug)` guard — unguarded logging is auto-rejected
 - New JS feature files in `static/djust/src/` must have corresponding test files in `tests/js/`
 

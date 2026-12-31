@@ -1537,7 +1537,7 @@ class Transport(Protocol):
         :meth:`next_client_version`, which arms recovery (``_next_version_armed``)
         because it stamps render-SEND frames (patch / html_update). The mount
         frame is client-checked too (the client sets ``clientVdomVersion =
-        data.version`` on mount, ``static/djust/src/03-websocket.js:382``), so the
+        data.version`` on mount, ``static/djust/src/03-websocket.ts:382``), so the
         version MUST come from the SAME monotonic per-connection source as
         ``event`` — just WITHOUT the recovery arm.
 
@@ -4503,7 +4503,7 @@ class ViewRuntime(RuntimeTurnPort):
                 logger.warning("dj-track-static check failed; no stale assets reported")
 
         # handler_config (#2656) — @debounce / @throttle metadata for the
-        # client-side rate-limit gate in src/05-handler-rate-limit.js. On the
+        # client-side rate-limit gate in src/05-handler-rate-limit.ts. On the
         # mount frame deliberately: it is
         # CSP-strict (no inline <script>) and survives the #1610 mount morph,
         # unlike the `window.handlerMetadata` script tag, which the client
@@ -6534,7 +6534,7 @@ class ViewRuntime(RuntimeTurnPort):
         ``_public_decorator_metadata`` scan the caller already ran (#4299);
         without it the view is scanned here. Ships on the mount frame as
         ``handler_config`` and is consumed by ``setHandlerConfig`` in
-        ``static/djust/src/05-handler-rate-limit.js`` (#2656).
+        ``static/djust/src/05-handler-rate-limit.ts`` (#2656).
         """
         try:
             if metadata is None:

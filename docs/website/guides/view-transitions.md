@@ -118,7 +118,7 @@ const newWidth = document.querySelector('.measured').offsetWidth;
 
 Returns `true` on full success, `false` if any patch failed (caller may
 trigger a full re-render fallback). Same return value the framework
-already branches on in `02-response-handler.js`.
+already branches on in `02-response-handler.ts`.
 
 ## Testing View Transitions in JSDOM
 
@@ -151,4 +151,4 @@ will pass under stub but fail in production.
 - ADR-013 (`docs/adr/013-view-transitions-api-integration.md`) — design
   decision for the async signature; covers the alternatives that were
   considered.
-- `applyPatches` reference: `python/djust/static/djust/src/12-vdom-patch.js`.
+- `applyPatches` reference: `python/djust/static/djust/src/12-vdom-patch.ts`.

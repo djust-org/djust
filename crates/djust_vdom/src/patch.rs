@@ -8,7 +8,7 @@ use crate::{ChildContext, Namespace, Patch, VNode};
 /// Apply a list of patches to a virtual DOM tree (for testing purposes).
 ///
 /// This is the reference model of how a patch batch is applied; the client
-/// (`_applyPatchBatch` in `12-vdom-patch.js`) implements the same model, so
+/// (`_applyPatchBatch` in `12-vdom-patch.ts`) implements the same model, so
 /// the round-trip tests that check `apply_patches(old, diff(old, new)) == new`
 /// validate what the browser does (#2999). Per parent:
 ///

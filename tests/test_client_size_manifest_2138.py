@@ -104,7 +104,7 @@ def test_the_manifest_matches_the_files_on_disk():
 def test_the_module_count_matches_the_source_tree():
     m = _manifest()
     src = ROOT / "python/djust/static/djust/src"
-    actual = len([p for p in src.glob("[0-9]*.js")])
+    actual = len([p for p in src.glob("[0-9]*.[jt]s")])
     assert actual == m["unminified"]["modules"], (
         f"manifest says {m['unminified']['modules']} modules, tree has {actual}"
     )
@@ -270,7 +270,7 @@ def _run_write_size_manifest(tmp_path: Path, *, gz: bool, modules: int):
         )
     ]
     runner = tmp_path / "run.sh"
-    runner.write_text(f'STATIC_DIR="{static}"\nSRC_DIR="{static}/src"\n{fn}\nwrite_size_manifest\n')
+    runner.write_text(f'STATIC_DIR="{static}"\nJS_DIR="{static}/src"\n{fn}\nwrite_size_manifest\n')
     proc = subprocess.run(["bash", str(runner)], capture_output=True, text=True)
     return proc, (static / "client-sizes.json").read_text()
 

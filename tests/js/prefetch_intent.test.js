@@ -1,5 +1,5 @@
 /**
- * Tests for intent-based prefetch (dj-prefetch) in src/22-prefetch.js.
+ * Tests for intent-based prefetch (dj-prefetch) in src/22-prefetch.ts.
  *
  * These cover the hover-debounce + mouseleave-abort + dedupe + touchstart
  * immediate-fire + opt-out semantics documented in the module header.
