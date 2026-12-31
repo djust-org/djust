@@ -57,15 +57,9 @@ function _installCloseListenerOnce(el: HTMLElement) {
             _reopenIfStillOpen(el as HTMLDialogElement);
             return;
         }
-        // #1706: read the published alias, NOT the bare `handleEvent` symbol.
-        // `handleEvent` is declared in 11-event-handler.ts, inside the
-        // double-load-guard `else {}` block (block-scoped); this module runs
-        // at bundle top level, OUTSIDE that block, so the bare reference is
-        // out of scope even unminified (the `typeof` guard silently returns
-        // "undefined" and the close-event never fires) and throws
-        // ReferenceError under terser-minified bundles. Reading
-        // `globalThis.djust.handleEvent` is minification-independent. Same
-        // class as #1676 / #1688. Pass the dialog element as the trigger for
+        // Read the published alias, not the bare `handleEvent` (#1706): in the
+        // split build this module is its own file and does not share the
+        // core's scope. Pass the dialog element as the trigger for
         // loading-state and activity-gate machinery.
         const _handleEvent = globalThis.djust && globalThis.djust.handleEvent;
         if (typeof _handleEvent === 'function') {

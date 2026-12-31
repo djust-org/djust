@@ -41,7 +41,7 @@ describe('stripTypes', () => {
 describe('the client modules', () => {
     it.each(['', '/debug'])('src%s: only block delimiters are left in .js', (dir) => {
         const js = readdirSync(SRC + dir).filter((f) => f.endsWith('.js'));
-        for (const name of js) expect(name).toMatch(/guard-(open|close)\.js$/);
+        for (const name of js) expect(name).toMatch(/-guard(-open|-close)?\.js$/);
         expect(clientModules(SRC + dir).length).toBeGreaterThan(20);
     });
 

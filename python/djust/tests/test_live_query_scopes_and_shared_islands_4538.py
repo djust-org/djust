@@ -186,6 +186,10 @@ def test_url_arguments_keep_islands_apart(content_types):  # noqa: F811
     a, b, _ = content_types
     for ct, name in ((a, "secret_a"), (b, "secret_b")):
         Permission.objects.create(content_type=ct, codename=name, name=name)
+    # Writes are announced in batches that carry the time of their last write. On a slow
+    # machine these rows and the first viewer's login shared one, and the island they had
+    # already loaded looked older than its table, so it was loaded once more.
+    assert _live_queries._dispatcher.flush()
     first, _user = _html_for("u1", f"/kwargs/{a.id}/")
     second, _user = _html_for("u2", f"/kwargs/{b.id}/")
     assert "secret_a" in first
