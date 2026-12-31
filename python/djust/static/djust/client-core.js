@@ -18,7 +18,7 @@ window.djust = window.djust || {};
 //   3. Compile-time default '/djust/api/'.
 //
 // Companion helper: djust.apiUrl(path) joins prefix + path with slash
-// normalization. Used by 48-server-functions.js (djust.call) and will
+// normalization. Used by 48-server-functions.ts (djust.call) and will
 // be the canonical API URL builder for future client modules.
 (function initApiPrefix() {
     // 1. Explicit override wins — developer set it manually before the
@@ -55,7 +55,7 @@ window.djust = window.djust || {};
 // call like apiUrl('https://evil.com/') would return
 // '/djust/api/https://evil.com/' — the concatenation is naive by design.
 // All current callers pass relative paths built from encodeURIComponent()
-// segments (see 48-server-functions.js), so an attacker-controlled
+// segments (see 48-server-functions.ts), so an attacker-controlled
 // absolute URL cannot reach this helper. If a future caller derives
 // `path` from user input, it MUST validate or encode it first.
 window.djust.apiUrl = function apiUrl(path) {
@@ -71,7 +71,7 @@ window.djust.apiUrl = function apiUrl(path) {
 // ============================================================================
 // Resolves window.djust.ssePrefix once at bootstrap. Priority matches
 // apiPrefix: explicit global > <meta name="djust-sse-prefix"> > '/djust/'.
-// Used by 03b-sse.js for EventSource + event POST URL construction.
+// Used by 03b-sse.ts for EventSource + event POST URL construction.
 (function initSsePrefix() {
     if (typeof window.djust.ssePrefix !== 'undefined' && window.djust.ssePrefix !== null) {
         return;
@@ -103,7 +103,7 @@ window.djust.sseUrl = function sseUrl(path) {
 // Resolves window.djust.wsPath once at bootstrap. Priority: explicit global >
 // <meta name="djust-ws-path"> (emitted by {% djust_client_config %} from the
 // script prefix, so it honors FORCE_SCRIPT_NAME / SCRIPT_NAME) > '/ws/live/'.
-// Used by 03-websocket.js connect() to build the socket URL.
+// Used by 03-websocket.ts connect() to build the socket URL.
 (function initWsPath() {
     if (typeof window.djust.wsPath !== 'undefined' && window.djust.wsPath !== null) {
         return;
@@ -147,7 +147,7 @@ window.djust.wsUrl = function wsUrl() {
 // The shape of the frames this bundle reads and writes. It must equal
 // PROTOCOL_VERSION in python/djust/_protocol.py (a test compares the two). The
 // client sends it with every mount verb and fallback POST, and reloads the page
-// when the server names another (02c-frame-dispatch.js `protocolMismatch`).
+// when the server names another (02c-frame-dispatch.ts `protocolMismatch`).
 window.djust.PROTOCOL = 2;
 
 // ============================================================================
@@ -429,8 +429,8 @@ function reinitLiveViewForTurboNav() {
  * the transport) could suppress the dropped-patch detection for a frame.
  *
  * Every transport that hands a server frame to `handleServerResponse` calls
- * this first: the WebSocket (`03-websocket.js`), SSE (`03b-sse.js`) and the
- * HTTP fallback (`11-event-handler.js`). One helper rather than an inline
+ * this first: the WebSocket (`03-websocket.ts`), SSE (`03b-sse.ts`) and the
+ * HTTP fallback (`11-event-handler.ts`). One helper rather than an inline
  * `delete` per transport, so a future transport cannot quietly omit it. The
  * deferred REPLAY calls `handleServerResponse` directly and so keeps our own
  * marker.
@@ -502,7 +502,7 @@ async function handleEmbeddedResponse(data, transport) {
     const event = acknowledgeEventRequest(transport, data);
     if (event?.eventName && !data.async_pending) globalLoadingManager.stopLoading(event.eventName, event.trigger);
     // The frames held back meanwhile are flushed after this frame's effects
-    // (finishRenderFrame, 02c-frame-dispatch.js).
+    // (finishRenderFrame, 02c-frame-dispatch.ts).
     return true;
 }
 
@@ -558,7 +558,7 @@ function formToReset(triggerElement, root) {
 
 window.djust.formToReset = formToReset;
 
-/** dj-lock: release every locked element (see `_lockElement`, 09-event-binding.js). */
+/** dj-lock: release every locked element (see `_lockElement`, 09-event-binding.ts). */
 function _unlockLockedElements() {
     document.querySelectorAll('[data-djust-locked]').forEach(el => {
         el.removeAttribute('data-djust-locked');
@@ -616,7 +616,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
                 if (globalThis.djustDebug) console.log('[LiveView] Initialized VDOM version:', clientVdomVersion);
             } else if (data._deferred && data._versionConsumed) {
                 // A deferred frame whose version was ALREADY consumed at
-                // receipt (see _tickBuffer, 03-websocket.js): the gap between it
+                // receipt (see _tickBuffer, 03-websocket.ts): the gap between it
                 // and the cursor is our own deferral, not a dropped patch, so
                 // applying it must not trigger a recovery (#2829). Forward only —
                 // a flush runs after later frames may have advanced the cursor.
@@ -687,12 +687,12 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
             _isBroadcastUpdate = !!data.broadcast;
             // Sticky LiveViews (Phase B): this path handles ROOT patches
             // only. Sticky-targeted patches arrive via the ``sticky_update``
-            // frame and are routed through 45-child-view.js's
+            // frame and are routed through 45-child-view.ts's
             // ``handleStickyUpdate`` with a scoped ``rootEl``. No ambiguity
             // here — calling applyPatches(data.patches) with the default
             // null rootEl is correct for the root view.
             // `_applyIf` is set by the page-POST fallback for a patch answer
-            // (11-event-handler.js): a function, so never from the wire.
+            // (11-event-handler.ts): a function, so never from the wire.
             // #4001: the patches report what they changed, so the rescans
             // after them cover the change, not the page.
             const changes = {};
@@ -706,7 +706,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
             // from .textContent after initial render — must sync explicitly.
             // Routed through the shared sweep so the dj-update="ignore"
             // per-field opt-out (#1991) is honored here too (parallel-path
-            // #1646 — the helper lives once, in 12-vdom-patch.js).
+            // #1646 — the helper lives once, in 12-vdom-patch.ts).
             if (data.broadcast) {
                 syncBroadcastTextareas(getLiveViewRoot());
             }
@@ -789,7 +789,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
             reinitAfterDOMUpdate();
         }
         // (No DOM part: an acknowledgement. Its effects are the caller's,
-        // applyRenderFrame in 02c-frame-dispatch.js, after this returns.)
+        // applyRenderFrame in 02c-frame-dispatch.ts, after this returns.)
 
         // A deferred save's catch-up (or a later committed turn) has reached
         // this owner's DOM. Do not clear saving status for rejected, malformed
@@ -1180,7 +1180,7 @@ async function applyRenderDom(transport, data, event) {
 async function finishRenderFrame(transport, data) {
     // A refused or redirecting page mount navigates away: page actions held
     // for that mount must not then go out over HTTP (#4434).
-    if (Array.isArray(data.effects) && data.effects.some(e => e && e.kind === 'navigate')) {
+    if (Array.isArray(data.effects) && data.effects.some((e) => e && e.kind === 'navigate')) {
         transport?._finishPageMount?.(false);
     }
     window.djust._localBindings?.answered(data, _pendingAsyncBatches.has(data.async_batch));
@@ -1415,7 +1415,7 @@ function findPageViewContainer() {
  * breaks once the child subtree drifts, triggering html_recovery.
  *
  * This pass matches each server-side wrapper to the LIVE wrapper by its
- * STABLE `data-djust-embedded` value (the same selector 45-child-view.js
+ * STABLE `data-djust-embedded` value (the same selector 45-child-view.ts
  * uses) — independent of sibling position — and copies the server `dj-id`
  * onto it. Safe and idempotent: it only sets `dj-id` when the server side
  * has one and only when the live value differs.
@@ -1562,7 +1562,7 @@ function _runInsertedScripts(container, retainedBefore) {
  *    DOM presence does not establish whether the browser executed them.
  *  - `type="djust/hook"` colocated-hook payload scripts — extracted (never
  *    meant to run as a script) by `extractColocatedHooks()` in
- *    32-colocated-hooks.js.
+ *    32-colocated-hooks.ts.
  *  - Any other non-classic `type` (`application/json`, `importmap`,
  *    `speculationrules`, `module`, etc.) — data/config scripts, or a script
  *    kind djust does not claim to handle at all, out of scope here.
@@ -1662,7 +1662,7 @@ function storeSignedSnapshot(data, primaryViewPath) {
 // #3988: the token a reconnecting page view sends back with its mount frame.
 //
 // `storeSignedSnapshot` keeps the newest signed token for the page view, and
-// until now only navigation echoed it (18-navigation.js), so a
+// until now only navigation echoed it (18-navigation.ts), so a
 // `state(persist="client")` field reset on an ordinary reconnect: the server
 // restores only from a token the mount frame carries. The token is opaque and
 // echoed verbatim; the server validates its signature, age and binding, and
@@ -1730,6 +1730,43 @@ function _morphPrerenderedMount(container, html, formRecoverySnapshot, restoreDr
 }
 
 class LiveViewWebSocket {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     constructor() {
         this.ws = null;
         this.sessionId = null;
@@ -1745,7 +1782,7 @@ class LiveViewWebSocket {
         this.lastTriggerElement = null;  // Phase 5: Track trigger element for scoped loading
         // Optional callback invoked when all reconnect attempts are exhausted.
         // If set, it is called instead of _showConnectionErrorOverlay(), allowing
-        // 14-init.js to switch to the SSE fallback transport.
+        // 14-init.ts to switch to the SSE fallback transport.
         this.onTransportFailed = null;
 
         // WebSocket statistics tracking (Phase 2.1: WebSocket Inspector)
@@ -1953,7 +1990,7 @@ class LiveViewWebSocket {
             //
             // #2721: this POST is out-of-band and races the client's own
             // reconnect+remount. Traced, and it is bounded: the teardown
-            // response is never applied to the DOM (11-event-handler.js
+            // response is never applied to the DOM (11-event-handler.ts
             // `if (teardown) return`), and the POST path restores from and
             // saves back to the SESSION (mixins/request.py `post`). So if the
             // remount's restore wins the race, the POST's session write is
@@ -2188,7 +2225,7 @@ class LiveViewWebSocket {
         if (!inSlot) {
             if (globalThis.djustDebug) console.log('[LiveView] Received: %s %o', String(data.type), data);
             // Shell-change fallback, mount metadata, signed snapshot and the
-            // views mounted beside the page view (02c-frame-dispatch.js).
+            // views mounted beside the page view (02c-frame-dispatch.ts).
             if (await routeInboundFrame(this, data)) return;
         }
 
@@ -2198,7 +2235,7 @@ class LiveViewWebSocket {
                 // The server refuses a frame over this size; 0 = no limit.
                 this.maxMessageSize = typeof data.max_message_size === 'number'
                     ? data.max_message_size : 0;
-                // What the server accepts of binary upload frames (15-uploads.js).
+                // What the server accepts of binary upload frames (15-uploads.ts).
                 this.uploadLimits = { rate: data.upload_rate, burst: data.upload_burst };
                 if (globalThis.djustDebug) console.log('[LiveView] Session ID:', this.sessionId);
                 this.autoMount();
@@ -2255,7 +2292,7 @@ class LiveViewWebSocket {
 
                 // A live_redirect to another view class mounts that class here;
                 // the page container's dj-view must follow it, as the SSE branch
-                // does (03b-sse.js), or a reconnect (autoMount reads dj-view)
+                // does (03b-sse.ts), or a reconnect (autoMount reads dj-view)
                 // mounts the old view at the new URL.
                 if (typeof data.view === 'string' && data.view === this.primaryViewPath) {
                     const pageContainer = findPageViewContainer();
@@ -2264,7 +2301,7 @@ class LiveViewWebSocket {
                     }
                     // ...and so must its own dj-poll: the content swap below
                     // leaves the root's attributes as they were.
-                    applyRootPoll(pageContainer || document.querySelector('[dj-root]:not(html):not(head)'),
+                    applyRootPoll((pageContainer || document.querySelector('[dj-root]:not(html):not(head)')),
                         data.root_poll);
                 }
 
@@ -2659,7 +2696,7 @@ class LiveViewWebSocket {
             case 'upload_resumed':
                 // Resumable upload — server replied to upload_resume
                 // with the last accepted offset. Dispatched to the
-                // pending resume promise inside 15-uploads.js. (#821)
+                // pending resume promise inside 15-uploads.ts. (#821)
                 if (window.djust.uploads && window.djust.uploads.handleResumed) {
                     window.djust.uploads.handleResumed(data);
                 }
@@ -2677,7 +2714,7 @@ class LiveViewWebSocket {
 
             case 'child_update':
                 // Sticky LiveViews Phase A: VDOM patch frame targeted at
-                // a specific child view via view_id. Routed to 45-child-view.js.
+                // a specific child view via view_id. Routed to 45-child-view.ts.
                 if (window.djust.childView && window.djust.childView.handleChildUpdate) {
                     await window.djust.childView.handleChildUpdate(data);
                 }
@@ -2757,7 +2794,7 @@ class LiveViewWebSocket {
                 }
                 break;
             default:
-                // The frames both transports apply alike (02c-frame-dispatch.js).
+                // The frames both transports apply alike (02c-frame-dispatch.ts).
                 await dispatchCommonFrame(this, data);
         }
     }
@@ -2840,7 +2877,7 @@ class LiveViewWebSocket {
     /**
      * Send a ``live_redirect_mount`` — the client-initiated view REPLACEMENT
      * that ``live_redirect`` and a back/forward ``popstate`` perform over the
-     * same socket (18-navigation.js, both senders route through here).
+     * same socket (18-navigation.ts, both senders route through here).
      *
      * #2705: this is the navigation boundary #2721 could not see. That fix
      * keys the full config reset in ``case 'mount'`` on
@@ -3218,7 +3255,7 @@ window.djust._runInsertedScripts = _runInsertedScripts;
 window.djust._warnDeadScripts = _warnDeadScripts;
 
 // Global WebSocket instance.
-// `let` (NOT const) — 14-init.js reassigns this when switching transports
+// `let` (NOT const) — 14-init.ts reassigns this when switching transports
 // (HTTP/WS/SSE) and on TurboNav reconnect. Auto-fix to const broke the
 // transport-switch path; tests relied on this rebinding (#1351). ESLint
 // can't see the cross-file reassignment from per-file analysis.
@@ -3297,16 +3334,41 @@ window.addEventListener('pageshow', (event) => {
 // Views mounted beside the page view (dj-lazy containers, #3252) are independent
 // views of the session, as on the WebSocket: each mounts with a `mount` frame
 // that names its container (`target_id`), the server addresses every frame of it
-// the same way, and the shared slot code in 13b-view-slots.js applies them.
+// the same way, and the shared slot code in 13b-view-slots.ts applies them.
 // ============================================================================
 
 class LiveViewSSE {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     constructor() {
         this.sessionId = null;
         this.eventSource = null;
         this.sseBaseUrl = null;
         this.enabled = true;
-        // Lets the lazy-hydration manager (13-lazy-hydration.js) tell this
+        // Lets the lazy-hydration manager (13-lazy-hydration.ts) tell this
         // transport from the WebSocket one without referencing either class.
         this.transportName = 'sse';
         this.viewMounted = false;
@@ -3456,7 +3518,7 @@ class LiveViewSSE {
             }
             // #4434: a stream failure before the page mount sends held actions
             // over HTTP once. A fresh-id retry below starts a new hold, which
-            // the held actions then wait for instead (11-event-handler.js).
+            // the held actions then wait for instead (11-event-handler.ts).
             this._finishPageMount(true);
             // #3164: the server refuses (409) a session id that is live under
             // another owner, e.g. after a login or logout in another tab
@@ -3558,7 +3620,7 @@ class LiveViewSSE {
     /**
      * Handle a server-pushed message.
      * The message format is identical to the WebSocket protocol so that
-     * 02-response-handler.js and all other message-handling modules work
+     * 02-response-handler.ts and all other message-handling modules work
      * without modification.
      */
     async _handleMessageImpl(data, inSlot = false) {
@@ -3567,7 +3629,7 @@ class LiveViewSSE {
         if (!inSlot) {
             if (globalThis.djustDebug) console.log('[SSE] Received:', data.type, data);
             // Shell-change fallback, mount metadata, signed snapshot and the
-            // views mounted beside the page view (02c-frame-dispatch.js).
+            // views mounted beside the page view (02c-frame-dispatch.ts).
             if (await routeInboundFrame(this, data)) return;
         }
 
@@ -3607,7 +3669,7 @@ class LiveViewSSE {
                 installMountEventConfig(data);
                 // A reconnect's mount replaces the page's markup: keep what the
                 // user had typed for form recovery and dj-auto-recover, as the
-                // WebSocket mount does (03-websocket.js, #4178).
+                // WebSocket mount does (03-websocket.ts, #4178).
                 const formRecoverySnapshot = window.djust._isReconnect
                     && typeof window.djust._captureFormRecovery === 'function'
                     ? window.djust._captureFormRecovery() : null;
@@ -3706,7 +3768,7 @@ class LiveViewSSE {
                 break;
 
             default:
-                // The frames both transports apply alike (02c-frame-dispatch.js).
+                // The frames both transports apply alike (02c-frame-dispatch.ts).
                 if (!(await dispatchCommonFrame(this, data)) && globalThis.djustDebug) {
                     console.log('[SSE] Unknown message type:', data.type);
                 }
@@ -3744,7 +3806,7 @@ class LiveViewSSE {
      * Send an event to the server via HTTP POST.
      *
      * Returns true if the event was dispatched, false if not (mirrors
-     * LiveViewWebSocket.sendEvent so 11-event-handler.js works unchanged).
+     * LiveViewWebSocket.sendEvent so 11-event-handler.ts works unchanged).
      *
      * Since #1237, this delegates to ``sendMessage`` so every existing
      * ``liveViewWS.sendEvent(...)`` call site flows through the same
@@ -3849,8 +3911,8 @@ class LiveViewSSE {
      * Send a wire-shape message to the server via HTTP POST.
      *
      * #1237 parity with ``LiveViewWebSocket.sendMessage``. Every call site
-     * in 18-navigation.js / 02-response-handler.js / 13-lazy-hydration.js
-     * / 15-uploads.js that does ``liveViewWS.sendMessage({type, ...})``
+     * in 18-navigation.ts / 02-response-handler.ts / 13-lazy-hydration.ts
+     * / 15-uploads.ts that does ``liveViewWS.sendMessage({type, ...})``
      * works transparently when the SSE transport is active.
      *
      * Returns true on accepted dispatch, false if the transport is
@@ -3930,7 +3992,7 @@ class LiveViewSSE {
             has_prerendered: false,
             client_timezone: tz,
         };
-        // #3988: as the WebSocket mount does (reconnectStateSnapshot, 03-websocket.js).
+        // #3988: as the WebSocket mount does (reconnectStateSnapshot, 03-websocket.ts).
         const snapshot = reconnectStateSnapshot(viewPath);
         if (snapshot) frame.state_snapshot = snapshot;
         const serial = reconnectStateSerial(viewPath);
@@ -3969,10 +4031,10 @@ class LiveViewSSE {
     }
 }
 
-// The page-mount hold, shared with the WebSocket (03-websocket.js, #4434).
+// The page-mount hold, shared with the WebSocket (03-websocket.ts, #4434).
 Object.assign(LiveViewSSE.prototype, _pageMountHold);
 
-// Expose to window for 14-init.js transport negotiation
+// Expose to window for 14-init.ts transport negotiation
 window.djust.LiveViewSSE = LiveViewSSE;
 
 // === HTTP Fallback LiveView Client ===
@@ -3984,9 +4046,9 @@ window.djust.LiveViewSSE = LiveViewSSE;
 // eslint-disable-next-line prefer-const
 let clientVdomVersion = null;
 
-// Views mounted beside the page view (#3252; the logic is in 13b-view-slots.js).
+// Views mounted beside the page view (#3252; the logic is in 13b-view-slots.ts).
 // The slot whose frame is being applied: {id, root, viewPath}, else null.
-// `let` (NOT const) — reassigned by withSlot() in 13b-view-slots.js (#1351).
+// `let` (NOT const) — reassigned by withSlot() in 13b-view-slots.ts (#1351).
 // eslint-disable-next-line prefer-const
 let _activeSlot = null;
 // target_id -> the client's VDOM version for that slot's container.
@@ -4072,7 +4134,7 @@ function registerEventRequest(transport, eventName, triggerElement) {
     // {status, reply, error}. Rides on the promise, so every transport's
     // sendEvent hands it out unchanged.
     promise.outcome = new Promise(settle => _pendingEventOutcomes.set(ref, settle));
-    // For the optimistic local writes this event answers (55-local-bindings.js).
+    // For the optimistic local writes this event answers (55-local-bindings.ts).
     promise.ref = ref;
     return { ref, promise };
 }
@@ -4241,7 +4303,7 @@ window.djust.setCacheConfig = setCacheConfig;
  * the same key. This is intentional - it allows caching across repeated requests.
  *
  * Cache keys are NOT namespaced per view. The page view's own mount clears the
- * cache (`installMountEventConfig`, 05-handler-rate-limit.js), so entries do not
+ * cache (`installMountEventConfig`, 05-handler-rate-limit.ts), so entries do not
  * survive a navigation — but within one page they are shared: sticky children,
  * components, and lazily-hydrated sibling views all mount onto the same socket
  * and keep their entries (#2721). Two views on one page whose handlers share a
@@ -4377,14 +4439,14 @@ window.djust._pushTickBuffer = function(data, transport) {
 //
 // #2656. Until this module existed, `@debounce` and `@throttle` stamped
 // metadata that nothing read: `debounceTimers` / `throttleState` were
-// declared in 04-cache.js and only ever CLEARED on disconnect
-// (03-websocket.js), and `window.handlerMetadata` — written by
+// declared in 04-cache.ts and only ever CLEARED on disconnect
+// (03-websocket.ts), and `window.handlerMetadata` — written by
 // `mixins/template.py` — had zero readers. A decorated handler fired on
 // every event exactly as an undecorated one did.
 //
 // Transport. The config arrives on the MOUNT FRAME as `handler_config`,
 // the same route `@cache` already uses for `cache_config`
-// (runtime.py `_extract_cache_config` -> 03-websocket.js `setCacheConfig`).
+// (runtime.py `_extract_cache_config` -> 03-websocket.ts `setCacheConfig`).
 // That route is CSP-strict by construction (#1175/#2183): no inline
 // <script>, so nothing depends on a script tag surviving the #1610 mount
 // morph, and it works identically over WebSocket and SSE.
@@ -4393,13 +4455,13 @@ window.djust._pushTickBuffer = function(data, transport) {
 // therefore a real reader, not a second unread emission.
 //
 // Placement. This module gates DISPATCH (`handleEvent` in
-// 11-event-handler.js), which is a different layer from the existing
+// 11-event-handler.ts), which is a different layer from the existing
 // `dj-debounce` / `dj-throttle` HTML attributes handled by
-// `_applyRateLimitAttrs` in 09-event-binding.js — those wrap the DOM
+// `_applyRateLimitAttrs` in 09-event-binding.ts — those wrap the DOM
 // LISTENER on one element. Both may apply to the same interaction and
 // compose: the element-level wrapper decides when a handler call happens,
 // this one decides when that call reaches the server. The names `debounce`
-// and `throttle` are already taken at bundle scope by 09-event-binding.js,
+// and `throttle` are already taken at bundle scope by 09-event-binding.ts,
 // hence the `_handler*Gate` names here.
 
 // event name -> {debounce: {wait, max_wait}, throttle: {interval, leading, trailing}}
@@ -4410,7 +4472,7 @@ const pendingElementRateLimits = new Set();
 let teardownEventTransport = null;
 
 function cancelPendingRateLimits() {
-    pendingElementRateLimits.forEach(wrapper => wrapper.cancel());
+    pendingElementRateLimits.forEach((wrapper) => wrapper.cancel());
     cancelModelUpdates();
     const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
     debounceTimers.forEach(state => clearTimeout(state.timerId));
@@ -4430,7 +4492,7 @@ function flushPendingRateLimits() {
         // it (same event, same source) instead of issuing racing HTTP
         // requests for both.
         flushHandlerRateLimit();
-        Array.from(pendingElementRateLimits).forEach(wrapper => wrapper.flush());
+        Array.from(pendingElementRateLimits).forEach((wrapper) => wrapper.flush());
         flushModelUpdates();
         teardownEventTransport.collecting = false;
         teardownEventTransport.pending.forEach(([eventName, params]) => {
@@ -4457,7 +4519,7 @@ window.addEventListener('pagehide', flushPendingRateLimits);
 //
 // #2721: call this ONLY for the page view's own mount frame. `case 'mount'`
 // is the reply to EVERY mount request on the socket — per-element lazy
-// hydration (13-lazy-hydration.js `mountElement`), `hydrateAll()`, and the
+// hydration (13-lazy-hydration.ts `mountElement`), `hydrateAll()`, and the
 // `mount_batch` fallback (#1031) all mount ADDITIONAL views onto the same
 // page over the SAME socket. Resetting on one of those wiped the primary
 // view's @debounce/@throttle/@cache config and its optimistic rules, silently
@@ -4721,7 +4783,7 @@ window.djust.applyHandlerRateLimit = applyHandlerRateLimit;
 /**
  * Immediately send every pending debounced / throttled event.
  *
- * Called from `_flushPendingEdits` in 09-event-binding.js (dj-click and
+ * Called from `_flushPendingEdits` in 09-event-binding.ts (dj-click and
  * dj-submit, #1278): a user who edits a debounced field and immediately
  * clicks or submits must not lose the last change. That helper first
  * flushes the ELEMENT-level `dj-debounce`
@@ -4736,7 +4798,7 @@ function flushHandlerRateLimit(debounceOnly = false) {
     // Validate BEFORE destroying anything (#2700 review). The clears below are
     // irreversible: bailing out after them would drop every pending event
     // instead of flushing it. Unreachable in the shipped bundle —
-    // 11-event-handler.js assigns `handleEvent` at load — so this is shape,
+    // 11-event-handler.ts assigns `handleEvent` at load — so this is shape,
     // not a live bug.
     if (!window.djust.handleEvent) return;
 
@@ -4796,13 +4858,13 @@ function _isSecretControl(field) {
 function _readControls(fields) {
     const data = {};
     const checkboxCount = new Map();
-    fields = fields.filter(field => !_isSecretControl(field));
-    fields.forEach(field => {
+    fields = fields.filter((field) => !_isSecretControl(field));
+    fields.forEach((field) => {
         if (field.type === 'checkbox' && field.name) {
             checkboxCount.set(field.name, (checkboxCount.get(field.name) || 0) + 1);
         }
     });
-    fields.forEach(field => {
+    fields.forEach((field) => {
         const name = field.name;
         if (!name || UNSAFE_KEYS.includes(name)) return;
         if (field.type === 'checkbox') {
@@ -4853,7 +4915,7 @@ function _collectFormData(container) {
     const data = _readControls(Array.from(container.querySelectorAll('input, textarea, select')));
 
     const editables = container.querySelectorAll('[contenteditable="true"]');
-    editables.forEach(editable => {
+    editables.forEach((editable) => {
         const name = editable.getAttribute('name') || editable.id;
         // Prevent prototype pollution attacks
         if (name && !UNSAFE_KEYS.includes(name)) {
@@ -4867,14 +4929,14 @@ function _collectFormData(container) {
 
 function _restoreFormData(container, data) {
     if (!data) return;
-    const has = name => Object.prototype.hasOwnProperty.call(data, name) && !UNSAFE_KEYS.includes(name);
+    const has = (name) => Object.prototype.hasOwnProperty.call(data, name) && !UNSAFE_KEYS.includes(name);
 
     // Every control of a group, not only the first one with the name.
-    container.querySelectorAll('input, textarea, select').forEach(field => {
+    container.querySelectorAll('input, textarea, select').forEach((field) => {
         if (field.name && has(field.name)) _writeControl(field, data[field.name]);
     });
 
-    container.querySelectorAll('[contenteditable="true"]').forEach(editable => {
+    container.querySelectorAll('[contenteditable="true"]').forEach((editable) => {
         const name = editable.getAttribute('name') || editable.id;
         // eslint-disable-next-line security/detect-object-injection
         if (name && has(name)) editable.innerHTML = data[name];
@@ -5146,7 +5208,7 @@ function collectDjValues(element) {
                     catch { /* keep as string */ }
                     break;
                 case 'list':
-                    value = value ? value.split(',').map(v => v.trim()).filter(v => v) : [];
+                    value = value ? value.split(',').map((v) => v.trim()).filter((v) => v) : [];
                     break;
                 default:
                     break;
@@ -5178,15 +5240,15 @@ function _installParameterContracts(transport, manifest, viewPath, resetPrimary 
     // Keep invalid metadata distinguishable from a tree with no handlers.
     transport._parameterContracts.set(viewPath, false);
     if (typeof viewPath !== 'string' || !viewPath) reject();
-    const n = Number.isInteger, ok = id => id === null || (typeof id === 'string' && id.length > 0);
+    const n = Number.isInteger, ok = (id) => id === null || (typeof id === 'string' && id.length > 0);
     if (manifest.version !== 2 || typeof manifest.digest !== 'string' || !Array.isArray(manifest.contracts) ||
         !Array.isArray(manifest.handlers) || !Array.isArray(manifest.owners) || manifest.contracts.length > 1024 ||
         manifest.handlers.length > 1024 || manifest.owners.length > 10000 ||
         JSON.stringify([manifest.contracts, manifest.handlers]).length > 65536) reject();
-    const contracts = manifest.contracts.map(contract => {
+    const contracts = manifest.contracts.map((contract) => {
         if (!contract || typeof contract.coerce_types !== 'boolean' || !Array.isArray(contract.parameters) || contract.parameters.length > 1024) reject();
         const seen = new Set();
-        const parameters = contract.parameters.map(parameter => {
+        const parameters = contract.parameters.map((parameter) => {
             if (!parameter || typeof parameter.name !== 'string' || seen.has(parameter.name) || typeof parameter.type !== 'string' ||
                 !['positional_only', 'positional_or_keyword', 'keyword_only', 'var_positional', 'var_keyword'].includes(parameter.kind) ||
                 typeof parameter.required !== 'boolean' || typeof parameter.reduced_checking !== 'boolean') reject();
@@ -5197,7 +5259,7 @@ function _installParameterContracts(transport, manifest, viewPath, resetPrimary 
         return Object.freeze({coerce_types: contract.coerce_types, parameters: Object.freeze(parameters)});
     });
     let count = 0;
-    const tables = manifest.handlers.map(table => {
+    const tables = manifest.handlers.map((table) => {
         if (!table || typeof table !== 'object' || Array.isArray(table)) reject();
         const handlers = new Map();
         for (const [name, index] of Object.entries(table)) {
@@ -5340,7 +5402,7 @@ function _collectStrictEventParams(element, generated = {}, positional = [], acc
     let nodes = 0;
     let textSize = 0;
     const active = new Set();
-    const plainObject = value => {
+    const plainObject = (value) => {
         const proto = Object.getPrototypeOf(value);
         return proto === null || Object.getPrototypeOf(proto) === null;
     };
@@ -5696,7 +5758,7 @@ function _scopedListenerIsStale(element, attrName) {
  * it until the next bind.
  */
 function _sweepOrphanedScopedListeners() {
-    for (const element of _scopedListenerElements) {
+    for (const element of (_scopedListenerElements)) {
         const listeners = element._djustScopedListeners;
         if (!listeners || listeners.length === 0) {
             _scopedListenerElements.delete(element);
@@ -6774,7 +6836,7 @@ async function _handleDjPaste(element, e) {
  *
  * @param {Element} node - Node to start from (walks up via parentElement)
  * @param {string} directive - Bare directive name, e.g. 'dj-keydown'
- * @returns {{element: Element, attrName: string}|null}
+ * @returns {{element: Element, attrName: string}[]}
  */
 function _keyboardBindings(node, directive) {
     const prefix = directive + '.';
@@ -7124,7 +7186,7 @@ function _bindNativeDropdownObservers(root, changes) {
     const selector = '[data-dj-native-dropdown]';
     const elements = Array.from(_scanSet(selector, changes, root));
     if (!changes && root.matches && root.matches(selector)) elements.unshift(root);
-    elements.forEach(element => {
+    elements.forEach((element) => {
         let record = _nativeDropdownObservers.get(element);
         const handler = element.getAttribute('data-dj-observe-toggle');
         const lifetime = element.getAttribute('data-dj-observe-lifetime');
@@ -7145,7 +7207,7 @@ function _bindNativeDropdownObservers(root, changes) {
         if (!record) {
             record = {identity, handler, lifetime, sequence, sending: false, dirty: false};
             const owned = record;
-            record.listener = event => {
+            record.listener = (event) => {
                 if (event.target !== element || !['open', 'closed'].includes(event.newState)) return;
                 owned.open = event.newState === 'open';
                 owned.dirty = true;
@@ -7201,7 +7263,7 @@ function bindLiveViewEvents(scope, changes) {
     // querySelectorAll sees only its descendants.
     const pollElements = Array.from(_scanSet(pollSelector, changes, root));
     if (!changes && typeof root.matches === 'function' && root.matches(pollSelector)) pollElements.unshift(root);
-    pollElements.forEach(element => {
+    pollElements.forEach((element) => {
         const pollHandler = element.getAttribute('dj-poll');
         if (!pollHandler) return;
 
@@ -7286,7 +7348,7 @@ function bindLiveViewEvents(scope, changes) {
     _scanScopedElements(changes);
 
     // --- Feature 2: dj-click-away ---
-    _scanSet('[dj-click-away]', changes).forEach(element => {
+    _scanSet('[dj-click-away]', changes).forEach((element) => {
         const handlerName = element.getAttribute('dj-click-away');
         if (_isHandlerBound(element, 'click-away')) {
             // #2845 — a surviving element keeps both its listener and its
@@ -7321,7 +7383,7 @@ function bindLiveViewEvents(scope, changes) {
     });
 
     // --- Feature 3: dj-shortcut ---
-    _scanSet('[dj-shortcut]', changes).forEach(element => {
+    _scanSet('[dj-shortcut]', changes).forEach((element) => {
         const attrValue = element.getAttribute('dj-shortcut');
         const allowInInput = element.hasAttribute('dj-shortcut-in-input');
 
@@ -7340,7 +7402,7 @@ function bindLiveViewEvents(scope, changes) {
 
         // Parse comma-separated bindings
         // Each binding: [modifier+...]key:handler[:prevent]
-        const bindings = attrValue.split(',').map(b => b.trim()).filter(b => b).map(binding => {
+        const bindings = attrValue.split(',').map((b) => b.trim()).filter((b) => b).map((binding) => {
             const parts = binding.split(':');
             const keyCombo = parts[0].trim(); // e.g. 'ctrl+k' or 'escape'
             const handler = parts[1] ? parts[1].trim() : '';
@@ -7419,7 +7481,7 @@ function bindLiveViewEvents(scope, changes) {
     // element actually entered/left, so moving from a parent into its child
     // fires neither the parent's leave nor its enter — the entire reason
     // these directives use these event types rather than mouseover/mouseout.
-    _scanSet('[dj-mouseenter], [dj-mouseleave]', changes).forEach(element => {
+    _scanSet('[dj-mouseenter], [dj-mouseleave]', changes).forEach((element) => {
         for (let mi = 0; mi < 2; mi++) {
             const attrName = mi === 0 ? 'dj-mouseenter' : 'dj-mouseleave';
             const attrValue = element.getAttribute(attrName);
@@ -7477,7 +7539,7 @@ function bindLiveViewEvents(scope, changes) {
     // initial mount. Uses WeakSet to track already-fired elements so each
     // DOM node only triggers once (replaced nodes are new objects and will fire again).
     if (window.djust._mountReady) {
-        _scanSet('[dj-mounted]', changes).forEach(el => {
+        _scanSet('[dj-mounted]', changes).forEach((el) => {
             if (_mountedElements.has(el)) return;
             _mountedElements.add(el);
 
@@ -7546,7 +7608,7 @@ function _warnInertShortcutKeyNames(attrValue, warned) {
  * directive.
  *
  * `dj-model` parses its own attribute NAME for `.lazy` / `.debounce-N`
- * (`20-model-binding.js` `_parseModelAttr`). Every other directive —
+ * (`20-model-binding.ts` `_parseModelAttr`). Every other directive —
  * `dj-input`, `dj-change`, `dj-click`, … — controls throttling via the
  * SEPARATE standalone `dj-debounce="N"` attribute and does NOT parse any
  * in-name modifier. Because a dot is a legal attribute-name character,
@@ -7831,7 +7893,7 @@ function throttle(func, limit) {
 // [dj-view] is the parent") — which is exactly the premise #2632 showed
 // to be false (a sticky/embedded root can precede the page container),
 // so selection is by QUALIFIER via the shared helper instead. Sticky
-// targets are reached via the scoped applier in 45-child-view.js, NOT
+// targets are reached via the scoped applier in 45-child-view.ts, NOT
 // via getLiveViewRoot().
 function getLiveViewRoot() {
     // While a frame for a view mounted beside the page view is applied, that
@@ -7921,7 +7983,7 @@ function reinitAfterDOMUpdate(scope, changes) {
     }
 
     // {% djust_offline_indicator %} text / status class for any indicator
-    // this update inserted (#3051, 52-offline-state.js), or whose content or
+    // this update inserted (#3051, 52-offline-state.ts), or whose content or
     // attributes it rewrote.
     if (window.djust._syncOfflineIndicators) {
         if (scoped) {
@@ -7964,7 +8026,7 @@ function reinitAfterDOMUpdate(scope, changes) {
 
     // dj-scroll-into-view: auto-scroll elements into view after DOM updates
     const scrollRoot = scope || document;
-    _scanSet('[dj-scroll-into-view]', scoped, scrollRoot).forEach(el => {
+    _scanSet('[dj-scroll-into-view]', scoped, scrollRoot).forEach((el) => {
         if (_scrolledElements.has(el)) return;
         _scrolledElements.add(el);
 
@@ -8318,7 +8380,7 @@ const globalLoadingManager = {
         ].join(',');
 
         const loadingElements = _scanSet(selectors, changes);
-        loadingElements.forEach(element => {
+        loadingElements.forEach((element) => {
             // Skip elements already registered — preserves originalState captured
             // before loading started (client-side loading modifies DOM styles,
             // and re-registering would capture the loading state as "original")
@@ -8330,7 +8392,7 @@ const globalLoadingManager = {
             let eventName = element.getAttribute('dj-loading') || element.getAttribute('dj-loading.for');
             if (!eventName) {
                 const eventAttr = Array.from(element.attributes).find(
-                    attr => attr.name.startsWith('dj-') && !attr.name.startsWith('dj-loading')
+                    (attr) => attr.name.startsWith('dj-') && !attr.name.startsWith('dj-loading')
                 );
                 eventName = eventAttr ? eventAttr.value : null;
             }
@@ -8341,7 +8403,7 @@ const globalLoadingManager = {
         this.registeredElements.forEach((config, element) => {
             if (this.pendingScopes.get(config.eventName)?.has(this.scopeFor(element))) {
                 this.applyLoadingState(element, config);
-            } else if (config.modifiers.some(modifier => modifier.type === 'show')) {
+            } else if (config.modifiers.some((modifier) => modifier.type === 'show')) {
                 // The server's HTML knows nothing of the inline style that
                 // hides an idle indicator, so an update can take it away.
                 this.hideIdle(element, config);
@@ -8447,7 +8509,7 @@ const globalLoadingManager = {
     },
 
     applyLoadingState(element, config) {
-        config.modifiers.forEach(modifier => {
+        config.modifiers.forEach((modifier) => {
             if (modifier.type === 'disable') {
                 element.disabled = true;
             } else if (modifier.type === 'show') {
@@ -8467,7 +8529,7 @@ const globalLoadingManager = {
     },
 
     removeLoadingState(element, config) {
-        config.modifiers.forEach(modifier => {
+        config.modifiers.forEach((modifier) => {
             if (modifier.type === 'disable') {
                 element.disabled = config.originalState.disabled || false;
             } else if (modifier.type === 'show') {
@@ -8511,7 +8573,7 @@ let _httpEventChain = null;
 // token in two halves, "<digest>.<shape>". The digest is a keyed digest of
 // that render: the page GET carries one (a <meta>, outside dj-root), every
 // fallback answer carries the next, and each fallback POST echoes the latest.
-// The shape is a checksum of that render's tree (domShape, 12-vdom-patch.js):
+// The shape is a checksum of that render's tree (domShape, 12-vdom-patch.ts):
 // every element with its attributes, every text. A patch answer is addressed
 // by path, so it may only be applied to a DOM that is the tree the server
 // diffed against: the client sends the shape of its own DOM with the digest
@@ -8669,7 +8731,7 @@ async function _httpFallbackResync() {
 for (const event of ['djust:before-navigate', 'turbo:before-visit', 'pagehide']) {
     window.addEventListener(event, () => {
         _httpPageGeneration += 1;
-        for (const controller of _pendingHttpControllers) controller.abort();
+        for (const controller of (_pendingHttpControllers)) controller.abort();
         _pendingHttpControllers.clear();
     });
 }
@@ -8808,8 +8870,8 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
                 (Object.hasOwn(_WIRE_HINT_TYPES, hint) && _WIRE_HINT_TYPES[hint].split(' ').includes(type)));
         });
         // A value supplied both positionally and by name is an error, not a choice.
-        if (parameters.filter(p => p.kind.startsWith('positional')).slice(0, positional.length)
-            .some(p => Object.hasOwn(values, p.name))) throw new Error();
+        if (parameters.filter((p) => p.kind.startsWith('positional')).slice(0, positional.length)
+            .some((p) => Object.hasOwn(values, p.name))) throw new Error();
         if (contextElement) addEventContext(values, contextElement);
         return values;
     } catch {
@@ -8822,7 +8884,7 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
     }
 }
 
-/** The optimistic local writes claimed for `params` (55-local-bindings.js) are event `ref`'s to answer. */
+/** The optimistic local writes claimed for `params` (55-local-bindings.ts) are event `ref`'s to answer. */
 function _trackGuesses(params, ref) {
     if (!window.djust._localBindings?.track(params, ref)) return;
     // The send failed at once: its request is settled already.
@@ -8889,7 +8951,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
             // mount, and an action sent over HTTP now would race it (#4434).
             while (pageMount) {
                 deliver = await Promise.race([pageMount, expired]);
-                if (!deliver || deliver === HOLD_EXPIRED) break;
+                if (!deliver || (deliver) === HOLD_EXPIRED) break;
                 pageMount = liveViewWS?.waitForPageMount?.();
                 if (pageMount && timer === null) {
                     timer = setTimeout(() => expire(HOLD_EXPIRED), Math.max(0, deadline - Date.now()));
@@ -9175,7 +9237,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
                 return;
             }
         }
-        // Input, configured-name cookie, then server meta tag (00-namespace.js).
+        // Input, configured-name cookie, then server meta tag (00-namespace.ts).
         const csrfToken = window.djust.csrfToken();
         // Read here, after the wait above: the previous answer set it.
         const sentDigest = teardown ? null : _renderTokenToSend();
@@ -9291,7 +9353,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
     } finally {
         if (httpController) _pendingHttpControllers.delete(httpController);
         if (httpRequest) cancelEventRequests(_localEventTransport, httpRequest.ref, httpOutcome);
-        if (releaseHttpEvent) releaseHttpEvent();
+        if (releaseHttpEvent) (releaseHttpEvent)();
     }
 }
 window.djust.handleEvent = handleEvent;
@@ -9465,7 +9527,7 @@ function markBodyStamped() {
 // Every element that currently owns a poll interval. A removal path tears
 // down by CONTAINMENT against this set rather than by `[dj-poll]` query, so a
 // poll whose element lost its attribute is still found. Kept in this module
-// (not 09-event-binding.js, which binds polls) because every removal path
+// (not 09-event-binding.ts, which binds polls) because every removal path
 // lives here, and some tests evaluate this file on its own.
 const _pollElements = new Set();
 
@@ -9535,7 +9597,7 @@ function applyRootPoll(container, rootPoll) {
 
 /** Stop the polls whose element left the document or dropped `dj-poll`. */
 function _sweepOrphanedPolls() {
-    for (const element of Array.from(_pollElements)) {
+    for (const element of (Array.from(_pollElements))) {
         if (!element.isConnected || !element.getAttribute('dj-poll')) _teardownPoll(element);
     }
 }
@@ -9788,7 +9850,7 @@ function restoreFocusState(state, rootEl = null) {
  */
 function childHost(node) {
     return node && node.nodeType === 1 && node.tagName === 'TEMPLATE' && node.content
-        ? node.content : node;
+        ? (node.content) : node;
 }
 
 /** `host`'s element child with dj-id `id`; `:scope` is not used on a fragment. */
@@ -10414,7 +10476,7 @@ function createNodeFromVNode(vnode, context = false) {
  * When true, preserveFormValues skips saving/restoring the focused
  * element so remote content (from other users) takes effect.
  *
- * `let` (NOT const) — 02-response-handler.js reassigns on broadcast
+ * `let` (NOT const) — 02-response-handler.ts reassigns on broadcast
  * frames; ESLint's per-file analysis can't see the cross-module
  * reassignment (#1351).
  */
@@ -10435,7 +10497,7 @@ let _isBroadcastUpdate = false;
  * Both broadcast-sweep call sites route through here so the opt-out lives in
  * exactly one place (parallel-path-drift cure, #1646):
  *   - this module's ``preserveFormValues`` innerHTML-replacement path
- *   - ``02-response-handler.js``'s ``applyPatches`` broadcast path
+ *   - ``02-response-handler.ts``'s ``applyPatches`` broadcast path
  *
  * @param {Element|null} root - The LiveView root (or container) to sweep.
  */
@@ -10503,7 +10565,7 @@ function preserveFormValues(container, updateFn) {
     updateFn();
 
     // Sync all textarea .value from textContent (innerHTML doesn't set .value)
-    container.querySelectorAll('textarea').forEach(el => {
+    container.querySelectorAll('textarea').forEach((el) => {
         el.value = el.textContent || '';
     });
 
@@ -10821,7 +10883,7 @@ function _morphElementInner(existing, desired) {
             if (_isIgnored && _isIgnored(existing, name)) continue;
             // An open native dialog (#4286): `showModal()` put `open` there and
             // the server never renders it, so a full-page morph would close the
-            // dialog. 35-dj-dialog.js owns `open` while the server says
+            // dialog. 35-dj-dialog.ts owns `open` while the server says
             // dj-dialog="open"; otherwise (dj-dialog="close", or none) the
             // morph removes `open` as before.
             if (name === 'open' && existing.tagName === 'DIALOG' &&
@@ -11009,7 +11071,7 @@ function _stampDjIds(serverHtml, container) {
         const len = Math.min(domChildren.length, serverChildren.length);
         for (let i = 0; i < len; i++) {
             // eslint-disable-next-line security/detect-object-injection
-            stampRecursive(domChildren[i], serverChildren[i]);
+            stampRecursive((domChildren[i]), serverChildren[i]);
         }
     }
 
@@ -11019,7 +11081,7 @@ function _stampDjIds(serverHtml, container) {
     const len = Math.min(domChildren.length, serverChildren.length);
     for (let i = 0; i < len; i++) {
         // eslint-disable-next-line security/detect-object-injection
-        stampRecursive(domChildren[i], serverChildren[i]);
+        stampRecursive((domChildren[i]), serverChildren[i]);
     }
 }
 
@@ -11121,6 +11183,12 @@ function _shapeShift(len) {
 
 /** A running hash of the shape text: bytes streamed in, kept pieces combined in. */
 class _ShapeHash {
+
+
+
+
+
+
     constructor() {
         this.crc = 0xFFFFFFFF; // the CRC register (pre-conditioned)
         this.a = 1;
@@ -11198,7 +11266,7 @@ function _shapeWatch() {
 
 /** Append the pieces of `node`'s significant children to `hash`. */
 function _shapeChildren(hash, node, keep) {
-    for (const child of getSignificantChildren(node)) {
+    for (const child of (getSignificantChildren(node))) {
         if (child.nodeType === Node.COMMENT_NODE) {
             hash.put('!');
         } else if (child.nodeType === Node.TEXT_NODE) {
@@ -12360,7 +12428,7 @@ function applySinglePatch(patch, rootEl = null) {
         //
         // Unconditional rather than djustDebug-gated because the helper only
         // answers when it positively identifies a detached holder: there is no
-        // speculative branch to add noise. Runtime lookup — 29-virtual-list.js
+        // speculative branch to add noise. Runtime lookup — 29-virtual-list.ts
         // loads after this module.
         // Throttled: the lookup walks state.items, which is large by
         // definition on a virtual list, and the miss path can fire once per
@@ -12696,7 +12764,7 @@ function applySinglePatch(patch, rootEl = null) {
                 // change and no re-render is needed; an off-window row is
                 // re-read from the pool when it scrolls back. In
                 // variable-height mode a height change is already picked up by
-                // the ResizeObserver (29-virtual-list.js:214, `state.offsets =
+                // the ResizeObserver (29-virtual-list.ts:214, `state.offsets =
                 // null`; :409 is the NO-ResizeObserver fallback, not the RO). I could not construct a case where marking dirty
                 // here changed any observable outcome — two attempts, both
                 // gate-off-verified at 0 failures — so rather than ship an
@@ -13134,7 +13202,7 @@ if (typeof globalThis !== 'undefined') {
 // them, and a buffered server push is replayed under the context of its own
 // frame), so no other frame observes the swap.
 
-// The state lives in 04-cache.js, beside `clientVdomVersion`, so every module
+// The state lives in 04-cache.ts, beside `clientVdomVersion`, so every module
 // that reads it (getLiveViewRoot, applyPatches) is initialized after it:
 // `_activeSlot`, `_slotVersions`, `_mountedSlots`.
 
@@ -13477,7 +13545,7 @@ window.djust.viewSlots = {
 //   service-worker       a service worker controls the page, or the app calls
 //                        djust.registerServiceWorker() (includes state-snapshot)
 //   component-behaviors  a djust.components widget (.rich-select, .combobox,
-//                        .kanban, ...: see 53-component-behaviors.js)
+//                        .kanban, ...: see 53-component-behaviors.ts)
 //   keyboard-nav         [role="dialog"], [role="tablist"], .dj-modal,
 //                        .dj-accordion, .dj-dropdown, .dj-dropdown-menu
 //   error-overlay        window.DEBUG_MODE (Django DEBUG); never in production
@@ -13513,10 +13581,10 @@ window.djust.viewSlots = {
 //   server-functions     djust.call()
 //   dj-layout            a server layout frame (LayoutMixin.set_layout)
 //
-// The SSE transport (03b-sse.js) stays in core: see
+// The SSE transport (03b-sse.ts) stays in core: see
 // docs/website/guides/client-bundle.md, "What stays in core".
 //
-// djustInit() (14-init.js) scans the document, loads the chunks it needs and
+// djustInit() (14-init.ts) scans the document, loads the chunks it needs and
 // only then binds and connects, so a page that uses a chunk behaves exactly as
 // it did with the single bundle. A page that uses none loads none.
 //
@@ -13537,7 +13605,7 @@ const _DJUST_CHUNK_SELECTORS = {
     'virtual-list': '[dj-virtual]',
     'cursor-overlay': '[dj-hook="CursorOverlay"]',
     'tutorial': '#dj-tutorial-bubble',
-    // The widgets 53-component-behaviors.js serves (its header lists them).
+    // The widgets 53-component-behaviors.ts serves (its header lists them).
     'component-behaviors': '.rich-select,.combobox,.dj-theme-toggle,.popover-wrapper,' +
         '.dj-popconfirm-wrapper,.collapsible,.ctx-wrapper,.code-block-copy,.dropzone,' +
         '.kanban,.rte,.multi-select,.split-pane',
@@ -13576,11 +13644,11 @@ function _djustSwControlled() {
 // scan (init, TurboNav swap, patch), whatever the scanned subtree.
 const _DJUST_CHUNK_PAGE_TRIGGERS = {
     'service-worker': _djustSwControlled,
-    // The hover layer of 22-prefetch.js posts to the controlling worker.
+    // The hover layer of 22-prefetch.ts posts to the controlling worker.
     'prefetch': _djustSwControlled,
     // The persistent overlay only renders under DEBUG (set by the server).
     'error-overlay': function () { return window.DEBUG_MODE === true; },
-    // 54-dj-style.js reads the server-rendered head once.
+    // 54-dj-style.ts reads the server-rendered head once.
     'dj-style': function () {
         return !!(document.head &&
             document.head.querySelector('meta[name="djust-styles"][content="attrs"]'));
@@ -14101,7 +14169,7 @@ document.addEventListener('htmx:load', function (event) {
 // The last element focused outside any dialog, tracked from the start (#4320).
 // keyboard-nav returns focus there when a modal closes; when that chunk loads
 // after a patch rendered the first modal, showModal() has already moved focus
-// into the dialog, so the opener is known only from here. 51-keyboard-nav.js
+// into the dialog, so the opener is known only from here. 51-keyboard-nav.ts
 // seeds its own tracker with it.
 let _djustOutsideFocus = null;
 document.addEventListener('focusin', function (e) {
@@ -14224,7 +14292,7 @@ window.djust._chunkReady = function (name) {
 // (liveViewWS) is read live. Only the core bundle exposes it: the build calls
 // this from the core bundle's last line.
 //
-// That line is outside the double-load guard's block (00-namespace.js) while
+// That line is outside the double-load guard's block (00-namespace.ts) while
 // this function is inside it, so the build must reach it through window.djust.
 // Called by name, it works unminified, but terser inlines the function at the
 // call, outside the block, where none of these bindings exist: every read of
@@ -14484,9 +14552,9 @@ if (document.readyState === 'loading') {
     // `window.djust.*` API. djustInit() calls three of them through existence
     // guards:
     //
-    //     if (window.djust.extractColocatedHooks) ...   -> 32-colocated-hooks.js
-    //     if (window.djust.initVirtualLists) ...        -> 29-virtual-list.js
-    //     if (window.djust.initInfiniteScroll) ...      -> 30-infinite-scroll.js
+    //     if (window.djust.extractColocatedHooks) ...   -> 32-colocated-hooks.ts
+    //     if (window.djust.initVirtualLists) ...        -> 29-virtual-list.ts
+    //     if (window.djust.initInfiniteScroll) ...      -> 30-infinite-scroll.ts
     //
     // Those guards make the skip SILENT: dj-virtual never virtualizes,
     // infinite-scroll observers never attach, colocated hooks never register —
@@ -14804,7 +14872,7 @@ if (document.readyState === 'loading') {
         }
 
         // State-snapshot capture (v0.6.0) — fire the public event
-        // so 46-state-snapshot.js can post the current view's
+        // so 46-state-snapshot.ts can post the current view's
         // public state to the SW cache BEFORE this URL leaves.
         try {
             window.dispatchEvent(new CustomEvent('djust:before-navigate', {
@@ -14820,7 +14888,7 @@ if (document.readyState === 'loading') {
             url: newUrl.pathname,
         };
         // Attach pending state-snapshot (populated by popstate
-        // handler in 46-state-snapshot.js when the user hits back).
+        // handler in 46-state-snapshot.ts when the user hits back).
         if (window.djust && window.djust._pendingStateSnapshot) {
             outgoing.state_snapshot = window.djust._pendingStateSnapshot;
             window.djust._pendingStateSnapshot = null;
@@ -15814,7 +15882,7 @@ function mountHooks(root, options) {
 
 /**
  * Notify active hooks that a DOM update is about to happen.
- * Called BEFORE the first DOM change of an update (12-vdom-patch.js), for the
+ * Called BEFORE the first DOM change of an update (12-vdom-patch.ts), for the
  * hooks whose element is inside the updated root.
  */
 function beforeUpdateHooks(root) {
@@ -16258,7 +16326,7 @@ function bindModelElements(root, changes) {
     if (changes && changes.scoped) {
         // #4001: after a patch batch, only what it inserted or re-attributed
         // can hold a new or changed binding.
-        changes.inserted.forEach(el => {
+        changes.inserted.forEach((el) => {
             _bindModelCandidate(el);
             _bindModelIn(el);
         });
@@ -16292,14 +16360,14 @@ function _bindModelCandidate(el) {
 /** The dj-model elements under `root` (descendants; not `root` itself). */
 function _bindModelIn(root) {
     _MODEL_EXACT.forEach(selector => {
-        root.querySelectorAll(selector).forEach(el => {
+        root.querySelectorAll(selector).forEach((el) => {
             if (!_modelUnchanged(el)) _bindModel(el);
         });
     });
 
     // dj-model.debounce-N on a control (or contenteditable element)
     _MODEL_NUMBERED_CANDIDATES.forEach(selector => {
-        root.querySelectorAll(selector).forEach(el => {
+        root.querySelectorAll(selector).forEach((el) => {
             if (_modelUnchanged(el)) return;
             const names = el.getAttributeNames();
             for (let i = 0; i < names.length; i++) {
@@ -16447,7 +16515,7 @@ window.djust.bindModelElements = bindModelElements;
     // Called through a wrapper, NOT stored as a detached `CSS.escape` reference:
     // jsdom >= 30 generates `CSS` from WebIDL and brand-checks the receiver, so a
     // detached call throws "'escape' called on an object that is not a valid
-    // instance of CSS". Matches `03-websocket.js` and `45-child-view.js`, which
+    // instance of CSS". Matches `03-websocket.ts` and `45-child-view.ts`, which
     // both already call it as a method — this module was the odd one out.
     const cssEscape = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
         ? function (s) { return CSS.escape(s); }
@@ -16542,7 +16610,7 @@ window.djust.bindModelElements = bindModelElements;
 // small polite status in the corner instead of an error; a successful render
 // of the same view/target clears it, and so does any other error for it.
 //
-// Split out of 36-error-overlay.js (#4320): this part is core, in every mode,
+// Split out of 36-error-overlay.ts (#4320): this part is core, in every mode,
 // while the DEBUG error overlay is the `error-overlay` client chunk, loaded
 // only when `window.DEBUG_MODE` is true.
 
@@ -16685,14 +16753,14 @@ window.djust.bindModelElements = bindModelElements;
         _apply();
     }
 
-    // reinitAfterDOMUpdate (09-event-binding.js) calls this after every DOM
+    // reinitAfterDOMUpdate (09-event-binding.ts) calls this after every DOM
     // update, so an indicator that a patch or a navigation inserts shows the
     // current state rather than the server-rendered default.
     window.djust._syncOfflineIndicators = _syncIndicators;
 
     window.addEventListener('online', function () { _set(true); });
     window.addEventListener('offline', function () { _set(false); });
-    // A layout switch replaces <body> (40-dj-layout.js); re-stamp the new one.
+    // A layout switch replaces <body> (40-dj-layout.ts); re-stamp the new one.
     document.addEventListener('djust:layout-changed', _apply);
 
     if (document.body) {

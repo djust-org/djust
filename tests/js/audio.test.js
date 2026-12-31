@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 const code = fs.readFileSync('./python/djust/static/djust/audio.js', 'utf8');
-const loader = fs.readFileSync('./python/djust/static/djust/src/51-audio-loader.js', 'utf8');
+const loader = readClientSource('./python/djust/static/djust/src/51-audio-loader.ts');
 const scope = 'a'.repeat(32);
 const cfg = (id = scope) => ({ version: 1, scope: id, origins: [], banks: { snake: { maxVoices: 2, sounds: { eat: {url:'/eat.wav', volume:0.5} } } } });
 function env(config = cfg()) {

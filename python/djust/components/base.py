@@ -511,7 +511,7 @@ class Component(TemplateMutatorGuard, ABC):
         ``:bool``, a ``float`` ``:float``, a ``str`` untyped, anything else
         ``:json``, and any other object (a UUID, a date, a Decimal) its
         ``str()`` untyped; ``None`` is omitted. The client's typed-param parser
-        (``08-event-parsing.js``) hands the handler a real ``int``/``bool``,
+        (``08-event-parsing.ts``) hands the handler a real ``int``/``bool``,
         so the ``int(value)`` line disappears from handlers. Underscores in a
         key become hyphens (``item_id`` → ``dj-value-item-id``; the client
         maps them back). When the instance was given an identity ``name``

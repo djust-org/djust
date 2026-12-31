@@ -4,7 +4,7 @@ Maintenance Management Views
 Track and manage property maintenance requests.
 
 NOTE: @debounce below is wired end-to-end as of #2656 (client gate:
-static/djust/src/05-handler-rate-limit.js) — the search input's keystroke
+static/djust/src/05-handler-rate-limit.ts) — the search input's keystroke
 burst now reaches the server as one event. @client_state and @optimistic are
 still INERT (#2680, #2699): they stamp metadata nothing in the shipped client
 reads, so those handlers behave exactly as they would undecorated.

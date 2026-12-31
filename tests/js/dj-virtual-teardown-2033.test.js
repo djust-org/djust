@@ -94,7 +94,7 @@ function setupPane(dom, { clientHeight = 400 } = {}) {
     return container;
 }
 
-// Mirror reinitAfterDOMUpdate's dj-virtual block (09-event-binding.js): scan +
+// Mirror reinitAfterDOMUpdate's dj-virtual block (09-event-binding.ts): scan +
 // then refresh every still-[dj-virtual] container.
 function reinit(dom, container) {
     dom.window.djust.initVirtualLists(dom.window.document);

@@ -5,7 +5,7 @@
  * The per-hop tests (state_snapshot_signed.test.js, sw_advanced.test.js)
  * each check one step. This file joins the real client bundle to the real
  * service worker through the actual postMessage bridge
- * (33-sw-registration.js captureState/forgetState) and asserts on the bytes
+ * (33-sw-registration.ts captureState/forgetState) and asserts on the bytes
  * that land in CacheStorage — the persisted, on-disk destination.
  *
  * Sentinels are placed in every frame field OUTSIDE the signed token. The

@@ -4,9 +4,9 @@
  * The server now emits an OPAQUE signed blob (`state_snapshot_signed`, a
  * Django TimestampSigner string). The client MUST:
  *   1. store that blob verbatim on `window.djust._clientState[view]`
- *      (03-websocket.js mount handler), and
+ *      (03-websocket.ts mount handler), and
  *   2. echo it back BYTE-FOR-BYTE on the next before-navigate capture
- *      (46-state-snapshot.js `_serialize`) — never JSON.stringify it.
+ *      (46-state-snapshot.ts `_serialize`) — never JSON.stringify it.
  *
  * Re-serializing would strip the signature and the server would (correctly)
  * reject the snapshot, so "verbatim echo" is a security property, not just an

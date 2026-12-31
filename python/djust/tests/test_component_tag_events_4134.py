@@ -542,7 +542,7 @@ def test_an_off_event_leaves_its_control_out(engine, tag, argument, default, lit
 def test_an_off_modal_drops_the_native_dialog_close_event_too():
     html = _django("{% modal open=True native=True close_event=None %}x{% endmodal %}")
     assert "dj-dialog-close-event" not in html and "dj-click" not in html
-    # The client then refuses Escape and the backdrop click (35-dj-dialog.js).
+    # The client then refuses Escape and the backdrop click (35-dj-dialog.ts).
     assert "dj-dialog-no-close" in html
     assert "dj-dialog-no-close" not in _django("{% modal open=True native=True %}x{% endmodal %}")
     assert "dj-dialog-close-event" in _django("{% modal open=True native=True %}x{% endmodal %}")
