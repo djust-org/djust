@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import gen_live
+from . import starters as S
 from . import templates as T
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ def djust_requirement(extras: str = "") -> str:
     return "djust[%s]>=%s" % (extras, version) if extras else "djust>=%s" % version
 
 
-def next_steps(app_name: str, setup_ran: bool) -> List[str]:
+def next_steps(app_name: str, setup_ran: bool, template: Optional[str] = None) -> List[str]:
     """Commands a user runs after ``djust new`` to start the dev server."""
     windows = os.name == "nt"
     python = r".venv\Scripts\python" if windows else ".venv/bin/python"
@@ -48,7 +49,10 @@ def next_steps(app_name: str, setup_ran: bool) -> List[str]:
             "%s manage.py migrate" % python,
         ]
     if windows:
-        steps.append("%s -m uvicorn %s.asgi:application --reload" % (python, app_name))
+        if template == "minimal-wsgi":
+            steps.append("%s manage.py runserver" % python)
+        else:
+            steps.append("%s -m uvicorn %s.asgi:application --reload" % (python, app_name))
     else:
         steps.append("make dev")
     return steps
@@ -64,6 +68,7 @@ def generate_project(
     from_schema: Optional[str] = None,
     auto_setup: bool = True,
     bare: bool = False,
+    template: Optional[str] = None,
 ) -> Path:
     """
     Generate a complete djust project.
@@ -78,12 +83,14 @@ def generate_project(
         from_schema: Path to a JSON schema file describing models.
         auto_setup: Run venv creation, install, and migrate after generation.
         bare: Generate a placeholder page instead of the themed demo.
+        template: Optional curated 2.0 starter kit (``minimal-wsgi``, ``saas``,
+            ``ai-chat``, ``crud-generic``).
 
     Returns:
         Path to the generated project directory.
 
     Raises:
-        ValueError: If app_name is invalid or directory already exists.
+        ValueError: If app_name is invalid, directory already exists, or template options conflict.
         ScaffoldSetupError: If environment setup or migrations fail.
     """
     # Validate app_name
@@ -93,6 +100,16 @@ def generate_project(
             % app_name
         )
 
+    if template is not None:
+        if template not in S.STARTER_TEMPLATES:
+            raise ValueError(
+                "Unknown template %r. Choose from: %s." % (template, ", ".join(S.STARTER_TEMPLATES))
+            )
+        if bare or from_schema or with_auth or with_db or with_presence or with_streaming:
+            raise ValueError(
+                "--template cannot be combined with --bare, --from-schema, or --with-* flags."
+            )
+
     # Determine target
     if target_dir is None:
         target_dir = os.getcwd()
@@ -100,6 +117,12 @@ def generate_project(
 
     if project_dir.exists():
         raise ValueError("Directory '%s' already exists." % project_dir)
+
+    if template is not None:
+        S.write_starter_project(project_dir, app_name, template, djust_requirement)
+        if auto_setup:
+            _run_auto_setup(project_dir)
+        return project_dir
 
     # If --from-schema, load and validate it. Also implies --with-db.
     schema = None
