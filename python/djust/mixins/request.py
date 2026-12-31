@@ -1248,7 +1248,7 @@ class RequestMixin:
         placeholder and stashes an async thunk that builds a self-contained
         fill envelope: an inert ``<template id="djl-fill-X">`` holding the
         child's HTML, plus an activator that performs the replacement. The
-        envelope needs no transport, because ``50-lazy-fill.js`` fills from the
+        envelope needs no transport, because ``50-lazy-fill.ts`` fills from the
         template — and its `DOMContentLoaded` auto-scan already covers the
         activator running before the bundle defines ``lazyFill``.
 
@@ -1758,7 +1758,7 @@ class RequestMixin:
         from ..turns import app_chain_configured
 
         chained = app_chain_configured()
-        if not chained and not tracing.enabled():
+        if not chained and not tracing.enabled() and not tracing.debug_panel_tracing():
             return self._post_turn_body(request, *args, **kwargs)
         from .._lazy_containers import MOUNT_EVENT
         from .._turn_ports import run_http_turn
@@ -2425,6 +2425,7 @@ class RequestMixin:
             # like {% if user.is_authenticated %} evaluate to false and the HTTP
             # fallback returns logged-out HTML. Fixes #705.
             # Unified via _processor_context context manager (#717).
+            was_forced_html = getattr(self, "_force_full_html", False) is True
             with self._processor_context(request):
                 from .._child_rendering import render_view_with_diff
 
@@ -2478,16 +2479,44 @@ class RequestMixin:
             # Inject debug info for the debug panel (HTTP-only mode)
             from ..config import debug_panel_enabled
 
-            def _inject_debug(resp_data: Dict[str, Any]) -> None:
+            def _inject_debug(
+                resp_data: Dict[str, Any],
+                *,
+                fallback_reason: Optional[str] = None,
+                patch_bytes: Optional[int] = None,
+            ) -> None:
                 if debug_panel_enabled():
                     try:
+                        from django.core.serializers.json import DjangoJSONEncoder
+
+                        from ..observability.tracing import (
+                            build_debug_turn_timing,
+                            stamp_send_timing,
+                        )
+
                         debug_info = self.get_debug_update()
                         debug_info["_eventName"] = event_name
                         debug_info["performance"] = {
                             "handler_ms": round(t_handler_ms, 2),
                             "render_ms": round(t_render_ms, 2),
                         }
+                        if "patches" in resp_data:
+                            debug_info["patches"] = resp_data["patches"]
+                        debug_info["turn_timing"] = build_debug_turn_timing(
+                            self,
+                            resp_data,
+                            event_name=event_name,
+                            transport="http",
+                            fallback_reason=fallback_reason,
+                            patch_bytes=patch_bytes,
+                            state_sizes=debug_info.get("state_sizes"),
+                            handler_ms_fallback=t_handler_ms,
+                            render_ms_fallback=t_render_ms,
+                        )
                         resp_data["_debug"] = debug_info
+                        t_send0 = time.perf_counter()
+                        json_module.dumps(resp_data, cls=DjangoJSONEncoder)
+                        stamp_send_timing(resp_data, (time.perf_counter() - t_send0) * 1000.0)
                     except Exception:
                         logger.debug("Failed to inject debug info", exc_info=True)
 
@@ -2515,7 +2544,11 @@ class RequestMixin:
                     if cache_request_id:
                         response_data["cache_request_id"] = cache_request_id
                     _inject_side_channels(response_data)
-                    _inject_debug(response_data)
+                    _inject_debug(
+                        response_data,
+                        fallback_reason=None,
+                        patch_bytes=0 if patch_count == 0 else len(patches_json.encode("utf-8")),
+                    )
                     return JsonResponse(response_data)
                 if (
                     baseline_matched
@@ -2532,7 +2565,7 @@ class RequestMixin:
                     if cache_request_id:
                         response_data["cache_request_id"] = cache_request_id
                     _inject_side_channels(response_data)
-                    _inject_debug(response_data)
+                    _inject_debug(response_data, fallback_reason=None)
                     return JsonResponse(response_data)
                 else:
                     # More patches than a whole page is worth: the whole page,
@@ -2551,12 +2584,30 @@ class RequestMixin:
                         # its size, so the client does not count it as a
                         # digest miss (#4229).
                         response_data["whole_page"] = "size"
+                        fb_reason = "size"
+                    elif baseline_matched:
+                        fb_reason = "opaque_patch"
+                    elif not answer_patches:
+                        fb_reason = "patches_disabled"
+                    else:
+                        fb_reason = "digest_miss"
                     if cache_request_id:
                         response_data["cache_request_id"] = cache_request_id
                     _inject_side_channels(response_data)
-                    _inject_debug(response_data)
+                    _inject_debug(response_data, fallback_reason=fb_reason, patch_bytes=0)
                     return JsonResponse(response_data)
             else:
+                from .._static_render import is_static_render
+
+                fb_reason = (
+                    "force_full_html"
+                    if was_forced_html
+                    else (
+                        "first_render"
+                        if version <= 1
+                        else ("static_render" if is_static_render(self) else "no_patches")
+                    )
+                )
                 response_data = {
                     "html": html,
                     "version": version,
@@ -2566,7 +2617,7 @@ class RequestMixin:
                 if cache_request_id:
                     response_data["cache_request_id"] = cache_request_id
                 _inject_side_channels(response_data)
-                _inject_debug(response_data)
+                _inject_debug(response_data, fallback_reason=fb_reason, patch_bytes=0)
                 return JsonResponse(response_data)
 
         except Exception as e:

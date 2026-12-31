@@ -1,6 +1,6 @@
 /**
  * #4007 — the core bundle loads optional client chunks only when the page
- * uses them (src/13c-chunk-loader.js, scripts/build-client.sh CHUNK_SPECS).
+ * uses them (src/13c-chunk-loader.ts, scripts/build-client.sh CHUNK_SPECS).
  *
  * These tests load the real built files through a JSDOM resource loader, so
  * the client script has a src, a nonce and (optionally) data-djust-chunks,
@@ -22,7 +22,11 @@ const STATIC = path.resolve('python/djust/static/djust');
 const CHUNKS = ['uploads', 'virtual-list', 'cursor-overlay', 'tutorial', 'service-worker',
     // #4320
     'component-behaviors', 'keyboard-nav', 'error-overlay', 'dj-style', 'flip', 'transitions',
-    'infinite-scroll', 'prefetch', 'track-static', 'dialog'];
+    'infinite-scroll', 'prefetch', 'track-static', 'dialog',
+    // #4519
+    'js-commands', 'local-bindings', 'lazy-hydration', 'drafts', 'widgets', 'streaming',
+    'child-view', 'dj-mutation', 'form-polish', 'activity', 'lazy-fill', 'colocated-hooks',
+    'audio', 'sticky-scroll', 'flash', 'server-functions', 'dj-layout'];
 const NONCE = 'n0nce-4007';
 
 // Serves python/djust/static/djust/** for /static/djust/** (and /hashed/**,
@@ -496,6 +500,137 @@ describe('core bundle: the slice-2 chunks (#4320)', () => {
         await until(() => window.djustInitialized && !!window.djust._prefetch, 'prefetch chunk');
         expect(typeof window.djust._prefetch.clear).toBe('function');
         expect(chunkRequests(loader).filter((p) => p.includes('prefetch')).length).toBe(1);
+        // #4519: state-snapshot lives in the service-worker chunk.
+        expect(typeof window.djust._stateSnapshot.lookupStateForUrl).toBe('function');
+    });
+});
+
+describe('core bundle: the slice-3 chunks (#4519)', () => {
+    const CASES = [
+        ['js-commands', '<button dj-click=\'[["show",{"to":"#m"}]]\'>open</button>',
+            (w) => !w.djust.js._djustStub && !!w.djust._execListener],
+        ['local-bindings', '<div data-dj-local=\'{"open":false}\'><p data-dj-local-bind=\'{"hidden":"open"}\'></p></div>',
+            (w) => !!w.djust._localBindings],
+        ['lazy-hydration', '<div dj-view="app.Widget" dj-lazy="click"></div>',
+            (w) => !!w.djust.lazyHydration],
+        ['drafts', '<form data-draft-enabled="true" data-draft-key="k"><input name="a" data-draft="true"></form>',
+            (w) => !!w.djust._drafts],
+        ['widgets', '<div dj-hook="DjustWidget" dj-hook-value-widget="notes"></div>',
+            (w) => !w.djust.widgets._djustStub && !!w.djust.hooks.DjustWidget],
+        ['streaming', '<div id="out" dj-stream="feed"></div>',
+            (w) => !w.djust.handleStreamMessage._djustStub && typeof w.djust.getActiveStreams === 'function'],
+        ['child-view', '<div dj-view="app.Child" data-djust-embedded="c1"></div>',
+            (w) => !w.djust.childView._djustStub && !w.djust.stickyPreserve._djustStub],
+        ['dj-mutation', '<div dj-mutation="on_change"></div>',
+            (w) => !!w.djust.djMutation],
+        ['form-polish', '<form dj-no-submit="enter"><input name="q"></form>',
+            (w) => !!w.djust.formPolish],
+        ['activity', '<div data-djust-activity="tab1"></div>',
+            (w) => !!w.djust._activity],
+        ['lazy-fill', '<dj-lazy-slot data-id="s1"></dj-lazy-slot>',
+            (w) => !w.djust.lazyFill._djustStub],
+        ['colocated-hooks', '<script type="djust/hook" data-hook="Hi">hook.mounted = function(){};</script>',
+            (w) => typeof w.djust.extractColocatedHooks === 'function' && !!w.djust.hooks.Hi],
+        ['sticky-scroll', '<div dj-sticky-scroll></div>',
+            (w) => !!w.djust.djStickyScroll],
+        ['flash', '<div id="dj-flash-container"></div>',
+            (w) => !w.djust.flash._djustStub],
+    ];
+
+    for (const [name, markup, ready] of CASES) {
+        it(`${markup.slice(0, 48)} loads the ${name} chunk before init`, async () => {
+            const { window, loader } = page(`<div dj-view="app.V">${markup}</div>`);
+            await until(() => window.djustInitialized, 'init');
+            expect(chunkRequests(loader)).toEqual([`/static/djust/chunks/${name}.js`]);
+            expect(ready(window)).toBe(true);
+        });
+    }
+
+    it('dj-audio loads the audio chunk and resolves audio.js/audio.css beside client-core, not under chunks/', async () => {
+        const { window, loader } = page('<div dj-view="app.V"><div dj-audio="{}"></div></div>');
+        await until(() => window.djustInitialized, 'init');
+        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/audio.js']);
+        await until(() => !!window.document.querySelector('link[rel="stylesheet"]'), 'audio css');
+        const link = window.document.querySelector('link[rel="stylesheet"]');
+        expect(new URL(link.href).pathname).toBe('/static/djust/audio.css');
+        const scripts = [...window.document.querySelectorAll('script')].map((s) => s.src);
+        expect(scripts.some((s) => s.endsWith('/static/djust/audio.js'))).toBe(true);
+        expect(scripts.some((s) => s.includes('/chunks/audio.js.'))).toBe(false);
+    });
+
+    it('djust.js.show().exec() loads js-commands on demand and runs the chain', async () => {
+        const { window, loader } = page('<div dj-view="app.V"><div id="modal" style="display:none">hi</div></div>');
+        await until(() => window.djustInitialized, 'init');
+        expect(chunkRequests(loader)).toEqual([]);
+        expect(window.djust.js._djustStub).toBe(true);
+        await window.djust.js.show('#modal').addClass('open', { to: '#modal' }).exec();
+        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/js-commands.js']);
+        expect(window.djust.js._djustStub).toBeUndefined();
+        const modal = window.document.getElementById('modal');
+        expect(modal.style.display).toBe('');
+        expect(modal.classList.contains('open')).toBe(true);
+    });
+
+    it('djust:exec push event loads js-commands and executes held ops', async () => {
+        const { window, loader } = page('<div dj-view="app.V"><div id="box"></div></div>');
+        await until(() => window.djustInitialized, 'init');
+        expect(chunkRequests(loader)).toEqual([]);
+        const ws = window.djust.liveViewInstance;
+        await ws.handleMessage({
+            type: 'render',
+            effects: [{ kind: 'push_event', event: 'djust:exec', payload: { ops: [['add_class', { names: 'ran', to: '#box' }]] } }],
+        });
+        await until(() => window.document.getElementById('box').classList.contains('ran'), 'djust:exec ran');
+        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/js-commands.js']);
+    });
+
+    it('handleStreamMessage queues frames while streaming loads and replays them in FIFO order', async () => {
+        const { window, loader } = page('<div dj-view="app.V"><div id="out"></div></div>', { hold: ['streaming'] });
+        await until(() => window.djustInitialized, 'init');
+        window.djust.handleStreamMessage({ type: 'stream', stream: 'chat', ops: [{ op: 'append', target: '#out', html: '<span>1</span>' }] });
+        window.djust.handleStreamMessage({ type: 'stream', stream: 'chat', ops: [{ op: 'append', target: '#out', html: '<span>2</span>' }] });
+        await until(() => chunkRequests(loader).length === 1, 'streaming request');
+        loader.release('streaming');
+        await until(() => window.document.getElementById('out').textContent === '12', 'replayed stream');
+        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/streaming.js']);
+    });
+
+    it('djust.call() loads server-functions on demand', async () => {
+        const { window, loader } = page('<div dj-view="app.V"></div>');
+        await until(() => window.djustInitialized, 'init');
+        expect(chunkRequests(loader)).toEqual([]);
+        await expect(window.djust.call('', '')).rejects.toThrow(/requires \(viewSlug, funcName\)/);
+        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/server-functions.js']);
+    });
+
+    it('djust.djLayout.applyLayout() loads dj-layout on demand', async () => {
+        const { window, loader } = page('<div dj-view="app.V"><span id="keep">ok</span></div>');
+        await until(() => window.djustInitialized, 'init');
+        expect(chunkRequests(loader)).toEqual([]);
+        await window.djust.djLayout.applyLayout({
+            path: 'alt.html',
+            html: '<html><body><main class="alt"><div dj-root></div></main></body></html>',
+        });
+        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/dj-layout.js']);
+        expect(window.document.querySelector('main.alt #keep').textContent).toBe('ok');
+    });
+
+    it('flash stub skips loading when no #dj-flash-container is present; activityVisible defaults true', async () => {
+        const { window, loader } = page('<div dj-view="app.V"></div>');
+        await until(() => window.djustInitialized, 'init');
+        expect(window.djust.activityVisible('anything')).toBe(true);
+        window.djust.flash.handleFlash({ action: 'put', level: 'info', message: 'hi' });
+        await new Promise((r) => setTimeout(r, 30));
+        expect(chunkRequests(loader)).toEqual([]);
+    });
+
+    it('DEBUG error-overlay chunk also includes HVR indicator', async () => {
+        const { window, loader } = page('<div dj-view="app.V"></div>', {
+            extraHead: '<script nonce="' + NONCE + '">window.DEBUG_MODE = true;</script>',
+        });
+        await until(() => window.djustInitialized, 'init');
+        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/error-overlay.js']);
+        expect(typeof window.djust.hvr.showIndicator).toBe('function');
     });
 });
 
@@ -537,7 +672,8 @@ describe('built chunks (#4007)', () => {
     }
     for (const k of Object.getOwnPropertyNames(globalThis)) browserGlobals[k] = 'readonly';
     // Browser APIs JSDOM does not implement.
-    for (const k of ['indexedDB', 'IDBKeyRange', 'caches', 'DataTransfer', 'matchMedia']) browserGlobals[k] = 'readonly';
+    for (const k of ['indexedDB', 'IDBKeyRange', 'caches', 'DataTransfer', 'matchMedia',
+        'IntersectionObserver', 'requestIdleCallback', 'requestAnimationFrame']) browserGlobals[k] = 'readonly';
 
     const core = fs.readFileSync(path.join(STATIC, 'client-core.js'), 'utf-8');
     const scopeBlock = core.slice(core.indexOf('window.djust._chunkScope = Object.freeze({'));
@@ -572,7 +708,20 @@ describe('built chunks (#4007)', () => {
             'window.djustErrorOverlay = {', 'globalThis.djust.djStyle = {', 'globalThis.djust.flip = {',
             'globalThis.djust.maybeDeferRemoval = maybeDeferRemoval', 'globalThis.djust.djTransitionGroup = {',
             'window.djust.initInfiniteScroll = initInfiniteScroll', 'window.djust._intentPrefetch = {',
-            'globalThis.djust.djTrackStatic = {', 'globalThis.djust.djDialog = {']) {
+            'globalThis.djust.djTrackStatic = {', 'globalThis.djust.djDialog = {',
+            // #4519
+            'globalThis.djust._stateSnapshot = {', 'djust.hvr = { showIndicator: showIndicator }',
+            'window.djust._execListener = { handleDjustExec: handleDjustExec }',
+            'window.djust.lazyHydration = lazyHydrationManager',
+            'class DraftManager {', 'window.djust.widgets = Object.freeze({ register })',
+            'window.djust.getActiveStreams = getActiveStreams',
+            'handleChildUpdate: handleChildUpdate', 'globalThis.djust.djMutation = {',
+            'globalThis.djust.formPolish = {', 'function activityVisible(name)',
+            'window.djust.lazyFill = function lazyFill(slotId)',
+            'globalThis.djust.extractColocatedHooks = extractAndRegister',
+            'function startAudioLoader()', 'globalThis.djust.djStickyScroll = {',
+            'const CONTAINER_ID = \'dj-flash-container\'',
+            'window.djust.call = call', 'globalThis.djust.djLayout = {']) {
             expect(full.includes(marker), marker).toBe(true);
             expect(core.includes(marker), marker).toBe(false);
         }

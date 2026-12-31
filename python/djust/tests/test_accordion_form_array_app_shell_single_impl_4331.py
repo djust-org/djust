@@ -202,7 +202,7 @@ def test_regression_native_item_had_no_aria_controls_id_or_region() -> None:
 
 
 def test_the_classes_the_client_and_css_read_are_drawn() -> None:
-    """``51-keyboard-nav.js`` reads ``.dj-accordion`` / ``.dj-accordion__trigger``; the gallery
+    """``51-keyboard-nav.ts`` reads ``.dj-accordion`` / ``.dj-accordion__trigger``; the gallery
     shim and ``components.css`` read ``.dj-accordion-item(--open)``, ``.dj-accordion__chevron``
     and ``.dj-accordion__content``."""
     html = _rust(ACCORDIONS["typical"], CONTEXTS["typical"])

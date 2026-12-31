@@ -7,13 +7,13 @@ import { readScript } from './coverage-support/instrument.js';
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-// Evaluate the REAL bundle modules (not a copy): 06-draft-manager.js defines
-// DraftManager/globalDraftManager, 07-form-data.js defines the form helpers.
+// Evaluate the REAL bundle modules (not a copy): 06-draft-manager.ts defines
+// DraftManager/globalDraftManager, 07-form-data.ts defines the form helpers.
 // Both are plain scripts inside the client IIFE, so evaluate them in a
 // function scope with the two bundle globals they use shimmed: djLog
-// (00-namespace.js:110) and UNSAFE_KEYS (00-namespace.js:128, same value).
-const DRAFT_SRC = readScript('./python/djust/static/djust/src/06-draft-manager.js');
-const FORM_SRC = readScript('./python/djust/static/djust/src/07-form-data.js');
+// (00-namespace.ts:110) and UNSAFE_KEYS (00-namespace.ts:128, same value).
+const DRAFT_SRC = readScript('./python/djust/static/djust/src/06-draft-manager.ts');
+const FORM_SRC = readScript('./python/djust/static/djust/src/07-form-data.ts');
 // eslint-disable-next-line no-new-func -- evaluates the real bundle modules (test-only)
 const { DraftManager, globalDraftManager, collectFormData, restoreFormData } = new Function(
     'djLog', 'UNSAFE_KEYS',

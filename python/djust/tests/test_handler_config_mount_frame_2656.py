@@ -1,10 +1,9 @@
 """#2656 — the server half of ``@debounce`` / ``@throttle``.
 
 The decorators used to stamp metadata nothing read. The client half now lives
-in ``static/djust/src/05-handler-rate-limit.js``; this file pins the SERVER
-contract it consumes — the ``handler_config`` key on the mount frame, shipped
-by the same route ``@cache`` already uses for ``cache_config``
-(``ViewRuntime._extract_cache_config`` -> mount frame -> ``setCacheConfig``).
+in ``static/djust/src/05-handler-rate-limit.ts``; this file pins the SERVER
+contract it consumes — the ``handler_config`` key on the mount frame
+(``ViewRuntime._extract_handler_config`` -> mount frame -> ``setHandlerConfig``).
 
 The N-collapses-to-1 assertion itself is necessarily client-side (the timer
 that drops the intermediate events runs in the browser), and lives in
@@ -107,7 +106,7 @@ class TestMountFrameCarriesHandlerConfig:
         cfg = frame.get("handler_config")
         assert cfg is not None, (
             "the mount frame carries no handler_config — the client rate-limit "
-            "gate (src/05-handler-rate-limit.js) never engages, which is the "
+            "gate (src/05-handler-rate-limit.ts) never engages, which is the "
             "inert state #2656 exists to end"
         )
         assert cfg["search"]["debounce"] == {"wait": 0.5, "max_wait": 2.0}
@@ -120,8 +119,8 @@ class TestMountFrameCarriesHandlerConfig:
     def test_only_rate_limit_decorators_ride_the_mount_frame(self) -> None:
         """Every mount pays for this dict, so it carries only what is read.
 
-        ``@cache`` has its own ``cache_config`` key, ``@rate_limit`` is
-        enforced server-side and means nothing to the client, and an
+        ``@cache`` and ``@rate_limit`` are
+        enforced server-side and mean nothing to the client, and an
         undecorated handler has nothing to say at all.
         """
         cfg = _run()["handler_config"]
@@ -131,13 +130,9 @@ class TestMountFrameCarriesHandlerConfig:
         for entry in cfg.values():
             assert set(entry) <= {"debounce", "throttle"}, entry
 
-    def test_cache_config_still_ships_separately(self) -> None:
-        """The new key must not have displaced the one it was modelled on."""
-        frame = _run()
-        assert frame.get("cache_config", {}).get("cached_only") == {
-            "ttl": 30,
-            "key_params": [],
-        }
+    def test_the_browser_is_not_told_to_cache(self) -> None:
+        """``@cache`` keeps its results on the server (#4501)."""
+        assert "cache_config" not in _run()
 
 
 class TestExtractHandlerConfig:
@@ -171,10 +166,10 @@ class TestExtractHandlerConfig:
         from djust.runtime import ViewRuntime
 
         module = (
-            Path(__file__).resolve().parents[1] / "static/djust/src/05-handler-rate-limit.js"
+            Path(__file__).resolve().parents[1] / "static/djust/src/05-handler-rate-limit.ts"
         ).read_text()
         for key in ViewRuntime._CLIENT_RATE_LIMIT_KEYS:
             assert f"cfg.{key}" in module, (
                 f"runtime ships '{key}' on the mount frame but "
-                f"05-handler-rate-limit.js never reads cfg.{key}"
+                f"05-handler-rate-limit.ts never reads cfg.{key}"
             )

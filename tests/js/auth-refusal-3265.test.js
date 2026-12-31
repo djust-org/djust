@@ -2,9 +2,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed local source names below
-const source = name => fs.readFileSync(`python/djust/static/djust/src/${name}`, 'utf8');
+const source = name => readClientSource(`python/djust/static/djust/src/${name}`);
 const doms = [];
 afterEach(() => { for (const dom of doms.splice(0)) dom.window.close(); });
 
@@ -39,15 +40,15 @@ function harness() {
         cancelEventRequests: vi.fn(), takeServerUpdates: vi.fn(), clearOptimisticPending: vi.fn(),
         stripClientOwnedFrameFlags: () => {}, _recordParameterContractFrame: () => {},
         storeSignedSnapshot: () => {},
-        // The request registry (04-cache.js): a refusal's navigate effect
+        // The request registry (04-cache.ts): a refusal's navigate effect
         // rides a render frame that answers no request here.
         acknowledgeEventRequest: () => null, hasPendingEventRequests: () => false, _tickBuffer: [],
-        // From 00-namespace.js: publishes the deprecated window global.
+        // From 00-namespace.ts: publishes the deprecated window global.
         defineDeprecatedGlobal: () => {},
     };
     // The transport and the frame handling it shares with SSE run in one
     // scope, as they do in the bundle.
-    for (const names of [['02b-safe-nav.js'], ['02c-frame-dispatch.js', '03-websocket.js']]) {
+    for (const names of [['02b-safe-nav.ts'], ['02c-frame-dispatch.ts', '03-websocket.ts']]) {
         // eslint-disable-next-line no-new-func
         new Function(...Object.keys(scope), names.map(source).join('\n'))(...Object.values(scope));
     }

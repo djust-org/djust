@@ -136,7 +136,7 @@ class PresignedS3Upload:
                 # spec = {"mode": "presigned", "url": ..., "key": ..., "fields": {...}}
                 self.upload_spec = spec
 
-    The corresponding JS (in ``static/djust/src/15-uploads.js``) receives
+    The corresponding JS (in ``static/djust/src/15-uploads.ts``) receives
     ``spec`` and does ``fetch(spec.url, {method: 'PUT', body: file})``,
     with progress reported via ``XMLHttpRequest.upload.onprogress`` (fetch
     streams don't expose upload progress yet).
@@ -214,7 +214,7 @@ class PresignedS3Upload:
         """Render ``key_template``, sign a PUT URL, and return a client spec.
 
         The returned dict is shaped for the ``mode: 'presigned'`` branch
-        in ``static/djust/src/15-uploads.js``::
+        in ``static/djust/src/15-uploads.ts``::
 
             {
                 "mode": "presigned",

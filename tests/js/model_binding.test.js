@@ -1,5 +1,5 @@
 /**
- * Tests for dj-model -- two-way data binding (src/20-model-binding.js)
+ * Tests for dj-model -- two-way data binding (src/20-model-binding.ts)
  */
 
 import { describe, it, expect, vi } from 'vitest';

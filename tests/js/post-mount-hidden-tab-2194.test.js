@@ -1,7 +1,7 @@
 /**
  * Post-mount work must run even when the tab is hidden (#2194).
  *
- * `03-websocket.js` used to schedule ALL post-mount work through a single
+ * `03-websocket.ts` used to schedule ALL post-mount work through a single
  * `requestAnimationFrame`:
  *
  *     if (typeof requestAnimationFrame === 'function') {
@@ -32,7 +32,7 @@ import fs from 'fs';
 import path from 'path';
 
 const WS = fs.readFileSync(
-    path.resolve('python/djust/static/djust/src/03-websocket.js'),
+    path.resolve('python/djust/static/djust/src/03-websocket.ts'),
     'utf-8'
 );
 

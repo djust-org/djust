@@ -171,44 +171,13 @@ export default [
     },
   },
 
-  // Concatenation fragments — these files are NOT standalone modules.
-  //
-  // For client.js:
-  //   00-namespace.js opens an `if/else { ... }` double-load guard block;
-  //   21-guard-close.js closes it. All other modules execute inside the
-  //   block.
-  //
-  // For debug-panel.js (src/debug/*.js):
-  //   The whole debug panel is a single class `DjustDebugPanel` declared
-  //   in 00-panel-core.js (after a feature-detect early-return). All
-  //   subsequent files contribute methods to that class body and the
-  //   class closes at the end of the concat. Each file individually is
-  //   a syntactic fragment.
-  //
-  // Skip lint on the fragments themselves — they're audited as part of
-  // the bundle (client.js / debug-panel.js).
+  // The client's source modules (src/) are TypeScript and are checked by `tsc`
+  // (npm run typecheck, #4526). ESLint audits them as built: client.js,
+  // chunks/*.js and debug-panel.js hold the same code with cross-module
+  // visibility, which is what no-unused-vars needs. The few `.js` files left in
+  // src/ open or close a block across files, so none parses on its own.
   {
-    ignores: [
-      "python/djust/static/djust/src/00-namespace.js",
-      "python/djust/static/djust/src/21-guard-close.js",
-      "python/djust/static/djust/src/debug/**/*.js",
-    ],
-  },
-
-  // src/*.js source modules are concatenated into client.js (#1351). A
-  // function or const declared in 01-dom-helpers-turbo.js is "used" only
-  // by 09-event-binding.js after concat, but ESLint parses each src
-  // file independently and can't see the cross-file reference. Disable
-  // `no-unused-vars` for source modules — the bundled client.js (which
-  // IS what the pre-commit hook checks) still enforces the rule with
-  // full cross-file visibility. Catch-error / arg patterns still
-  // benefit from the global rule because the bundle config is what
-  // catches them in concat'd output.
-  {
-    files: ["python/djust/static/djust/src/**/*.js"],
-    rules: {
-      "no-unused-vars": "off",
-    },
+    ignores: ["python/djust/static/djust/src/**"],
   },
 
   // Test files can have relaxed rules

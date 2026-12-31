@@ -2,7 +2,7 @@
 
 Verifies that ``dj_button`` accepts a ``confirm`` kwarg and emits the
 standard ``dj-confirm`` attribute consumed by djust's client.js
-(``python/djust/static/djust/src/09-event-binding.js:7``).
+(``python/djust/static/djust/src/09-event-binding.ts:7``).
 """
 
 from djust.components.templatetags.djust_components import dj_button
