@@ -16,7 +16,7 @@ from django.contrib.sessions.models import Session  # noqa: E402
 from djust import LiveView, state  # noqa: E402
 from djust._protocol import PROTOCOL_VERSION  # noqa: E402
 from djust.decorators import event_handler  # noqa: E402
-from djust.mcp import _app_sessions, apps  # noqa: E402
+from djust.mcp import _app_assets, _app_sessions, apps  # noqa: E402
 from djust.mcp._sdk import load_sdk  # noqa: E402
 from djust.mcp.apps import add_live_view  # noqa: E402
 from djust.push import apush_to_view  # noqa: E402
@@ -366,6 +366,77 @@ class TestUsers:
             current["user"] = users[1]
             reply = await _socket(client, connection=connection, frames=[_event("click", 1)])
         assert reply["closed"] == 1006 and not reply["frames"]
+
+
+class TestImages:
+    @pytest.fixture
+    def static(self, tmp_path, settings):
+        from django.contrib.staticfiles import finders
+
+        source, collected = tmp_path / "source", tmp_path / "collected"
+        (source / "shop").mkdir(parents=True)
+        collected.mkdir()
+        (source / "shop" / "logo.png").write_bytes(b"logo")
+        (source / "shop" / "notes.py").write_text("secret")
+        (source / "shop" / "app.css").write_text(
+            "a{background:url(logo.png)} b{background:url('/static/shop/logo.png?v=1#x')}"
+            ' i{background:url(https://cdn.example/x.png)} u{background:url("gone.png")}'
+        )
+        (collected / "logo.0a1b.png").write_bytes(b"hashed")
+        (tmp_path / "outside.png").write_bytes(b"outside")
+        settings.STATICFILES_DIRS = [str(source)]
+        settings.STATIC_ROOT = str(collected)
+        settings.STATIC_URL = "/static/"
+        finders.get_finder.cache_clear()
+        yield
+        finders.get_finder.cache_clear()
+
+    LOGO = "data:image/png;base64,bG9nbw=="
+
+    async def test_the_page_of_an_open_view_gets_its_static_files(self, static):
+        urls = ["/static/shop/logo.png?v=2", "/static/logo.0a1b.png", "/static/gone.png"]
+        async with _client(_server()) as client:
+            connection, _ = await _open(client)
+            found = await client.call_tool(
+                "show_socket", {"connection": connection, "assets": urls}
+            )
+            nobody = await client.call_tool("show_socket", {"connection": "x", "assets": urls})
+        assert json.loads(found.content[0].text)["assets"] == {
+            urls[0]: self.LOGO,
+            urls[1]: "data:image/png;base64,aGFzaGVk",
+            urls[2]: None,
+        }
+        assert json.loads(nobody.content[0].text)["assets"] == {}
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "/static/shop/notes.py",
+            "/static/../outside.png",
+            "/static/%2e%2e/outside.png",
+            "/static//etc/x.png",
+            "/static/shop/../../outside.png",
+            "/media/x.png",
+            "shop/logo.png",
+            "https://evil.example/static/shop/logo.png.py",
+            "",
+        ],
+    )
+    def test_nothing_else_is_given_out(self, static, url):
+        assert _app_assets.data_uri(url) is None
+
+    def test_large_files_and_replies_are_bounded(self, static, monkeypatch):
+        urls = ["/static/shop/logo.png", "/static/logo.0a1b.png"]
+        monkeypatch.setattr(_app_assets, "MAX_REPLY_BYTES", 40)
+        assert list(_app_assets.data_uris(urls)) == urls[:1]
+        monkeypatch.setattr(_app_assets, "MAX_FILE_BYTES", 5)
+        assert _app_assets.data_uri(urls[1]) is None
+
+    async def test_a_stylesheet_brings_its_images(self, static):
+        async with _client(_server(stylesheets=["shop/app.css"])) as client:
+            html = (await client.read_resource("ui://djust/show")).contents[0].text
+        assert html.count('url("%s")' % self.LOGO) == 2
+        assert "url(https://cdn.example/x.png)" in html and 'url("gone.png")' in html
 
 
 class TestLiveUpdates:

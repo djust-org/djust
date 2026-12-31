@@ -47,7 +47,7 @@ describe('mcp-app-bridge', () => {
 
     beforeEach(async () => {
         const dom = new JSDOM(
-            '<!DOCTYPE html><script id="djust-mcp-app" type="application/json">{"socketTool": "show_socket"}</script>',
+            '<!DOCTYPE html><script id="djust-mcp-app" type="application/json">{"socketTool": "show_socket", "staticUrl": "/static/", "origin": "https://shop.example"}</script>',
             { url: 'http://localhost/', runScripts: 'outside-only' }
         );
         window = dom.window;
@@ -186,6 +186,66 @@ describe('mcp-app-bridge', () => {
             expect(texts(events)).toEqual(['a', 'b', 'recovery']);
             expect(socket.readyState).toBe(window.WebSocket.OPEN);
             expect(last()).toMatchObject({ seen: [1, 1], wait: 2000 });
+        });
+    });
+
+    describe('images', () => {
+        const PNG = 'data:image/png;base64,AAAA';
+        const later = () => new Promise((resolve) => setTimeout(resolve, 5));
+        const assets = (call, found) => fromHost({
+            id: call.id, result: { content: [{ type: 'text', text: JSON.stringify({ assets: found }) }] },
+        }).then(later);
+        const frames = (events) => texts(events).map((text) => JSON.parse(text));
+
+        it('fetches the static files a frame shows, once, before the client gets it', async () => {
+            const html = '<!--dj-if--><img src="/static/a.png"><p style="color:red;background:url(\'/static/b.png\')">x</p>'
+                + '<img srcset="/static/a.png 1x, /static/b.png 2x">';
+            const { socket, events } = await open({ frames: [JSON.stringify({ type: 'mount', html }), '"after"'] });
+            expect(texts(events)).toEqual([]);
+            expect(last()).toEqual({ connection: 'c1', assets: ['/static/a.png', '/static/b.png'] });
+            await assets(toolCalls().at(-1), { '/static/a.png': PNG, '/static/b.png': PNG });
+            const [mount, after] = frames(events);
+            const page = new window.DOMParser().parseFromString(mount.html, 'text/html');
+            expect(page.images[0].getAttribute('src')).toBe(PNG);
+            expect(page.images[1].getAttribute('srcset')).toBe(`${PNG} 1x, ${PNG} 2x`);
+            expect(page.querySelector('p').getAttribute('style')).toBe(`color:red;background:url("${PNG}")`);
+            expect(page.querySelector('p').textContent).toBe('x');
+            expect(mount.html).toContain('<!--dj-if-->');
+            expect(after).toBe('after');
+
+            socket.send('click');
+            const patches = [
+                { type: 'SetAttr', path: [0], key: 'src', value: '/static/b.png' },
+                { type: 'SetAttr', path: [0], key: 'title', value: '/static/b.png' },
+                { type: 'InsertChild', node: { tag: 'div', attrs: {}, children: [{ tag: 'img', attrs: { src: '/static/a.png' }, children: [] }] } },
+            ];
+            const count = toolCalls().length;
+            await answer(toolCalls().at(-1), { frames: [JSON.stringify({ type: 'patch', patches })] });
+            const sent = frames(events).at(-1).patches;
+            expect(sent.map((p) => p.value)).toEqual([PNG, '/static/b.png', undefined]);
+            expect(sent[2].node.children[0].attrs.src).toBe(PNG);
+            expect(toolCalls()).toHaveLength(count);
+        });
+
+        it('names the site for what it cannot fetch, and leaves other URLs alone', async () => {
+            const html = '<img src="/media/p.jpg"><img src="https://cdn.example/x.png"><img src="/static/gone.png"><img src="//h/x">';
+            const { events } = await open({ frames: [JSON.stringify({ html })] });
+            await assets(toolCalls().at(-1), { '/static/gone.png': null });
+            expect(frames(events)[0].html.match(/src="[^"]*"/g)).toEqual([
+                'src="https://shop.example/media/p.jpg"', 'src="https://cdn.example/x.png"',
+                'src="https://shop.example/static/gone.png"', 'src="//h/x"',
+            ]);
+        });
+
+        it('asks again for what did not fit, and shows the page when that fails', async () => {
+            const html = '<img src="/static/a.png"><img src="/static/b.png">';
+            const { events } = await open({ frames: [JSON.stringify({ html })] });
+            await assets(toolCalls().at(-1), { '/static/a.png': PNG });
+            expect(last().assets).toEqual(['/static/b.png']);
+            vi.spyOn(window.console, 'error').mockImplementation(() => {});
+            await fromHost({ id: toolCalls().at(-1).id, error: { message: 'no' } });
+            await later();
+            expect(frames(events)[0].html).toContain(PNG);
         });
     });
 

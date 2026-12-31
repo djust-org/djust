@@ -1,0 +1,1 @@
+- **Images in MCP Apps.** A LiveView shown in an AI chat (`djust.mcp.apps`) now shows the static images its template and stylesheets name. The sandbox loads nothing by URL, so the page fetches them over the channel its events use, once each. Other images of the site, such as uploads, need their origin allowed with `csp`.

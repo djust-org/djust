@@ -72,7 +72,10 @@ PROJECT = {
     "mcpapp/urls.py": "urlpatterns = []",
     "mcpapp/static/mcpapp/app.css": """
         body { font: 14px system-ui; margin: 0; padding: 12px; }
-        #count { color: rgb(1, 2, 3); }
+        #count { color: rgb(1, 2, 3); background: url(logo.svg); }
+    """,
+    "mcpapp/static/mcpapp/logo.svg": """
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="12"/></svg>
     """,
     "mcpapp/views.py": '''
         import time
@@ -86,7 +89,8 @@ PROJECT = {
         class Board(LiveView):
             template = """
             <div dj-root>
-              <h1>{{ who }}</h1>
+              <h1>{{ who }}</h1><img id="logo" src="/static/mcpapp/logo.svg" alt="">
+              {% if items %}<img id="late" src="/static/mcpapp/logo.svg" alt="">{% endif %}
               <span id="count">{{ count }}</span> <button id="add" dj-click="add">+</button>
               <input id="q" dj-model="query"><span id="echo">{{ query }}</span>
               <form dj-submit="save"><input id="name" name="name"><button id="save">Save</button></form>
@@ -414,6 +418,10 @@ def main():
             shot("mcp-app")
 
             inner = page.frames[-1]
+            widths = "() => ['logo', 'late'].map(id => document.getElementById(id).naturalWidth)"
+            check("static images show", inner.evaluate(widths) == [24, 24], inner.evaluate(widths))
+            fetched = page.evaluate("() => seen.calls.filter(c => c.arguments.assets).length")
+            check("each file is fetched once", fetched == 1, fetched)
             look = inner.evaluate(
                 "() => [document.documentElement.dataset.theme,"
                 " getComputedStyle(document.documentElement).getPropertyValue('--color-text-primary'),"

@@ -113,6 +113,24 @@ The view's own checks run (`login_required`, `permission_required`,
 `ASGI_APPLICATION`, such as an IP allowlist, does not: the consumer is run
 directly.
 
+## Images and styles
+
+The sandbox lets the page load nothing by URL. djust brings what is needed:
+
+- **Stylesheets** you list in `stylesheets` are put in the page, with the images
+  they name. `<link>` tags in the template are not loaded.
+- **Static images** in the template (`src`, `srcset`, `poster` and `url()` in a
+  `style` attribute) are fetched over the same channel as events, once per
+  page, before the page shows them. `{% static %}` works, also with hashed file
+  names. A file may have up to 1 MB. Audio and video files work the same way.
+- **Other images of your site**, such as uploads under `/media/`, are loaded
+  from the site itself (`https://` and `host`). Allow it:
+  `csp={"resourceDomains": ["https://shop.example.com"]}`. djust does not fetch
+  them for the page, because it cannot know who may see them.
+
+Only images, audio and video from your static files are given out, and only to
+a page whose view is open.
+
 ## Live updates
 
 Updates that nobody clicked for (`tick_every`, `push_to_view`, presence, live
@@ -179,8 +197,8 @@ its CSS variables (`--color-text-primary` and others) are set there too.
 
 - **Uploads** and **navigation** (`dj-navigate`, `dj-patch`, `live_redirect`).
   Links to other sites open through the chat client.
-- **Relative URLs** in the template, such as images under `/static/`. Use
-  absolute URLs and allow their origin with `csp`.
+- **Web fonts.** The sandbox refuses them unless you allow their origin with
+  `csp`. The page falls back to the next font in your `font-family`.
 - **List arguments.** Each tool argument must be a single value.
 
 A view is mounted twice for each tool call by the model: once for the text and
