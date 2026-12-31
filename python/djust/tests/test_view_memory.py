@@ -140,23 +140,24 @@ async def test_a_counter_is_tens_of_kilobytes():
 
 
 async def test_the_tree_is_most_of_a_static_page():
-    """A 50 KB page of markup: the Rust tree is the largest owner by far, and
-    the state-driven owners are what a counter has."""
+    """A 50 KB page of static markup (#4527): immutable static chunks and static
+    VDOM subtrees are shared once per template, so per-socket ``rust.vdom`` and
+    ``rust.node_html_cache`` stay tiny while ``rust.last_html`` holds one page
+    copy for the text-region fast path and state-driven owners match a counter."""
     report = await measured(scenarios.static_page(50), ("inc", None))
     counter = await measured(scenarios.Counter, ("inc", None))
-    assert report["rust.vdom"] > 0.5 * report["total"]
+    assert report["rust.vdom"] < 10 * KB, report["rust.vdom"]
+    assert report["rust.node_html_cache"] < KB, report["rust.node_html_cache"]
     assert state_part(report) < state_part(counter) + KB
-    # Two more copies of the page text, each about one page long. The
-    # recovery HTML is not one: a patch turn leaves it unserialized until a
-    # client asks for it (``_deferred_html``).
-    for owner in ("rust.last_html", "rust.node_html_cache"):
-        assert 0.9 < report[owner] / report["page_bytes"] < 1.1, owner
+    assert 0.9 < report["rust.last_html"] / report["page_bytes"] < 1.1
     assert report["py.recovery_html"] == 0
 
 
 async def test_the_tree_and_the_state_copy_are_most_of_a_list_page():
     report = await measured(scenarios.row_list(1000), ("touch", None))
-    assert report["rust.vdom"] + report["rust.state"] > 0.6 * report["total"]
+    assert report["rust.vdom"] + report["rust.state"] > 0.5 * report["total"]
+    # Flat arena VDOM (#4527): < 48 bytes per logical node all-in.
+    assert report["rust.vdom"] / report["rust.vdom_nodes"] < 48
     # The Rust copy of the rows is about twice the Python rows (three times
     # before #4319 boxed the large, rare variants of a value and a dict key).
     assert 1.7 < report["rust.state"] / report["py.state"] < 2.3
@@ -269,13 +270,11 @@ async def test_a_baseline_taken_mid_turn_is_of_the_state_as_it_is_now():
 #: What one connected view of a ~100 KB page may hold, all owners, Python
 #: side as CPython 3.12 sizes it, in bytes (the guide's MB are 10**6 bytes).
 #: The guide and the 2.0 acceptance matrix state the same numbers.
-CEILING_MARKUP_100KB = 2_000_000
-#: A ~100 KB page that is a dense table of rows held in state: the Rust tree
-#: and the Rust copy of the rows are most of it (the guide's table). #4319
-#: took it from 4.19 MB to 2.69 MB (attributes in a sorted vector, a node's
-#: small strings boxed, a value and a dict key boxed down to 40 and 32 bytes,
-#: a text-node index of positions only). It still misses the 2 MB first proposed in #3998; this is
-#: the ceiling in force.
+CEILING_MARKUP_100KB = 500_000
+#: A ~100 KB page that is a dense table of rows held in state: #4319 took it
+#: from 4.19 MB to 2.59 MB, and #4527 (flat arena VDOM + static/dynamic split +
+#: flat text-node index) took it down to ~1.68 MB, bringing even the 100 KB
+#: table under the original 2.0 MB ceiling proposed in #3998.
 #:
 #: The total is asserted on the reference interpreter only. Elsewhere (CI runs
 #: 3.11-3.14) the rows' own dicts are sized by that interpreter, and the state
@@ -284,8 +283,8 @@ CEILING_MARKUP_100KB = 2_000_000
 #: interpreter: the Rust side (``retained_bytes()``, the same everywhere) and
 #: the Python side less the state (a few fixed-size framework objects,
 #: measured as CPython 3.12 sizes them).
-CEILING_TABLE_100KB = 3_000_000
-CEILING_TABLE_100KB_RUST = 2_450_000
+CEILING_TABLE_100KB = 2_000_000
+CEILING_TABLE_100KB_RUST = 1_500_000
 CEILING_TABLE_100KB_PY_FRAMEWORK = 250_000
 #: What change detection keeps, whatever the size of the state.
 CEILING_FINGERPRINTS = 4 * KB
@@ -469,6 +468,9 @@ async def test_a_second_socket_of_the_same_page_adds_no_template_text():
     assert reports[0]["total"] == reports[1]["total"]
     assert reports[0]["shared_template_source"] > 30_000
     assert reports[0]["template_source_holders"] == 2
+    assert reports[0]["shared_static_vdom"] > 0
+    assert reports[0]["static_vdom_holders"] >= 2
+    assert reports[0]["vdom"] < 4 * KB
 
 
 # --- the growth laws ------------------------------------------------------------------
@@ -493,7 +495,8 @@ async def test_a_static_page_costs_a_fixed_number_of_bytes_per_byte_of_page():
     # What does not grow with the page is what a counter costs.
     counter = await measured(scenarios.Counter, ("inc", None))
     assert abs(intercept - counter["total"]) < 8 * KB, (intercept, counter["total"])
-    assert 8 < slope < 25, slope
+    # Static/dynamic split + shared static VDOM (#4527): ~1.25 B/B (was 8.3).
+    assert 0.8 < slope < 3.0, slope
 
 
 async def test_a_list_costs_a_fixed_number_of_bytes_per_row():

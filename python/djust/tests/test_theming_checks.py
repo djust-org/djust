@@ -73,7 +73,7 @@ class TestCheckPresetContrast:
         """Opt into the exhaustive-sweep scope for these tests so a
         fixture-injected preset gets contrast-checked even when its
         name isn't the configured `DJUST_CONFIG.theme.preset`."""
-        settings.DJUST_THEMING = {"contrast_check_scope": "all"}
+        settings.DJUST_CONFIG = {"theme": {"contrast_check_scope": "all"}}
 
     def test_check_runs_without_error(self):
         """The system check executes against all built-in presets without crashing."""
@@ -296,9 +296,8 @@ class TestCheckPresetContrastScope:
         bad_inactive = self._make_bad_preset("inactive-bad")
         registry_dict = {"active-bad": bad_active, "inactive-bad": bad_inactive}
 
-        # No DJUST_THEMING setting → default scope ("active")
-        if hasattr(settings, "DJUST_THEMING"):
-            del settings.DJUST_THEMING
+        # Default scope ("active") when contrast_check_scope is omitted
+        settings.DJUST_CONFIG = {}
 
         with (
             patch("djust.theming.checks.get_registry") as mock_reg,
@@ -318,7 +317,7 @@ class TestCheckPresetContrastScope:
         assert len(warnings) == len(WARNABLE_PAIRS) * 2
 
     def test_opt_in_all_scope_checks_every_preset(self, settings):
-        """`DJUST_THEMING = {"contrast_check_scope": "all"}` restores
+        """`DJUST_CONFIG = {"theme": {"contrast_check_scope": "all"}}` restores
         the v0.7.2-and-earlier behavior of checking every registered
         preset. Opt-in for theme-pack authors who explicitly want
         exhaustive validation."""
@@ -326,7 +325,7 @@ class TestCheckPresetContrastScope:
         bad_b = self._make_bad_preset("pack-b")
         registry_dict = {"pack-a": bad_a, "pack-b": bad_b}
 
-        settings.DJUST_THEMING = {"contrast_check_scope": "all"}
+        settings.DJUST_CONFIG = {"theme": {"contrast_check_scope": "all"}}
 
         with (
             patch("djust.theming.checks.get_registry") as mock_reg,
@@ -350,8 +349,7 @@ class TestCheckPresetContrastScope:
         bad_other = self._make_bad_preset("registered-but-inactive")
         registry_dict = {"registered-but-inactive": bad_other}
 
-        if hasattr(settings, "DJUST_THEMING"):
-            del settings.DJUST_THEMING
+        settings.DJUST_CONFIG = {}
 
         with (
             patch("djust.theming.checks.get_registry") as mock_reg,
@@ -372,7 +370,7 @@ class TestCheckPresetContrastScope:
         bad_b = self._make_bad_preset("other")
         registry_dict = {"active": bad_a, "other": bad_b}
 
-        settings.DJUST_THEMING = {"contrast_check_scope": "garbage-value"}
+        settings.DJUST_CONFIG = {"theme": {"contrast_check_scope": "garbage-value"}}
 
         with (
             patch("djust.theming.checks.get_registry") as mock_reg,

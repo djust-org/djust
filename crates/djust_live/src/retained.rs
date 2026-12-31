@@ -5,9 +5,10 @@
 //! and `size_of`, see `djust_core::retained`). [`shared_source`] is why the
 //! template source text is not among the owners.
 
-use super::{RustLiveViewBackend, TextNodeEntry};
+use super::RustLiveViewBackend;
 use djust_core::Value;
-use djust_vdom::VNode;
+use djust_templates::static_split::CachedFragment;
+use djust_vdom::VdomArena;
 use once_cell::sync::Lazy;
 use pyo3::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -101,6 +102,16 @@ pub(super) fn report(view: &RustLiveViewBackend) -> HashMap<String, usize> {
         // The table's own reference is not a view.
         Arc::strong_count(&view.template_source).saturating_sub(1),
     );
+    out.insert(
+        "shared_static_vdom".to_string(),
+        view.static_vdom.as_ref().map_or(0, |t| t.retained_bytes()),
+    );
+    out.insert(
+        "static_vdom_holders".to_string(),
+        view.static_vdom
+            .as_ref()
+            .map_or(0, |t| Arc::strong_count(t).saturating_sub(1)),
+    );
     let state = table_bytes(view.state.capacity(), size_of::<(String, Value)>())
         + view
             .state
@@ -110,12 +121,18 @@ pub(super) fn report(view: &RustLiveViewBackend) -> HashMap<String, usize> {
     let tree = view
         .last_vdom
         .as_ref()
-        .map(VNode::retained_bytes)
+        .map(VdomArena::retained_bytes)
         .unwrap_or_default();
     let last_html = view.last_html.as_ref().map_or(0, String::capacity);
     // The per-child fragments of top-level wrappers (#4315) are the same
-    // cache, one level down.
-    let node_html_cache = strings(&view.node_html_cache)
+    // cache, one level down. Static fragments are `Arc<str>` into the
+    // template's `StaticTemplateSplit` (0 owned bytes per socket, #4527).
+    let node_html_cache = view.node_html_cache.capacity() * size_of::<CachedFragment>()
+        + view
+            .node_html_cache
+            .iter()
+            .map(CachedFragment::owned_bytes)
+            .sum::<usize>()
         + view.node_child_cache.capacity()
             * size_of::<Option<djust_templates::renderer::ChildFragments>>()
         + view
@@ -124,13 +141,10 @@ pub(super) fn report(view: &RustLiveViewBackend) -> HashMap<String, usize> {
             .flatten()
             .map(djust_templates::renderer::ChildFragments::retained_bytes)
             .sum::<usize>();
-    let text_node_index = view.text_node_index.as_ref().map_or(0, |index| {
-        index.capacity() * size_of::<TextNodeEntry>()
-            + index
-                .iter()
-                .map(|e| e.path.len() * size_of::<u32>())
-                .sum::<usize>()
-    });
+    let text_node_index = view
+        .text_node_index
+        .as_ref()
+        .map_or(0, crate::arena_ops::TextNodeIndex::retained_bytes);
     let fragment_text_map = view.fragment_text_map.as_ref().map_or(0, |map| {
         table_bytes(map.capacity(), size_of::<(usize, (Vec<usize>, String))>())
             + map

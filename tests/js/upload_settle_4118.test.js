@@ -76,7 +76,8 @@ async function startUpload() {
         (value) => ({ value }),
         (error) => ({ error: error.message }),
     );
-    await tick(25);
+    // Until the first chunk is out, however long this machine takes for it.
+    for (let i = 0; i < 1000 && chunksSent(socket) === 0; i++) await tick(1);
     const ref = socket.sent.find((f) => f.type === 'upload_register').ref;
     const serve = (frame) => socket.onmessage({ data: JSON.stringify(frame) });
     return { ...page, socket, ref, outcome, serve };

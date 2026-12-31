@@ -526,6 +526,14 @@ Add `django.contrib.auth.middleware.AuthenticationMiddleware` after `django.cont
 
 ---
 
+### C048: Unrecognized top-level `DJUST_*` setting
+
+**Severity**: Warning
+
+djust ignores unrecognized top-level `DJUST_*` settings, so a misspelling (like `DJUST_ALLOWED_ORIGNS`) or a `DJUST_CONFIG` key placed at the top level (`DJUST_LIVE_QUERIES = True`) leaves the default in place. A misplaced `DJUST_CONFIG` key also stops startup; any other name is only this warning, since it may be a setting of your own. Move `DJUST_CONFIG` keys inside `DJUST_CONFIG`, fix the spelling of top-level settings, or rename application-specific settings outside the `DJUST_` prefix (or add `"djust.C048"` to `SILENCED_SYSTEM_CHECKS`).
+
+---
+
 ### C301: Retired in 2.0
 
 Retired with the `service_worker` settings it validated, which never reached the service worker. Startup now refuses the key and names what to do instead. Nothing reports C301; remove it from `suppress_checks` or `SILENCED_SYSTEM_CHECKS`.

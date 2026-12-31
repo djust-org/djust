@@ -68,7 +68,7 @@ STRICT_HINT_TYPES = {
     "array": ("list",),
     "list": ("list",),
     "json": None,
-    "object": ("Any",),
+    "object": ("Any", "dict"),
 }
 
 
@@ -204,7 +204,7 @@ NON_EVENT_ATTRIBUTES = frozenset(
 )
 
 #: Only these support a JS command list (``[["push", {...}], ...]``).
-_JS_COMMAND_DIRECTIVES = frozenset({"dj-click"})
+_JS_COMMAND_DIRECTIVES = frozenset({"dj-click", "dj-submit"})
 #: dj-mutation sends ``attrs`` when dj-mutation-attr lists an attribute and
 #: ``added``/``removed`` otherwise (37-dj-mutation.ts).
 _MUTATION_ATTRIBUTES = ("mutation", "attrs")
@@ -838,6 +838,8 @@ def _data_key(attribute: str) -> Optional[tuple[str, Optional[str]]]:
         "data-component-id",
         "data-dj-local",  # _local_binding_checks.SCOPE
         "data-dj-local-bind",  # _local_binding_checks.BIND
+        "data-dj-optimistic-pending",  # 55-local-bindings.js
+        "data-dj-optimistic-field",  # 55-local-bindings.js
         "data-dj-tab-activation",
     ):
         return None

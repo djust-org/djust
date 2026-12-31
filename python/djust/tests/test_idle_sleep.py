@@ -138,11 +138,14 @@ def _patches(frame):
 
 async def test_an_idle_page_sleeps_and_goes_on_the_same():
     slept, awake = await _open("/table/"), await _open("/table/")
-    held = VIEWS[1]._rust_view.retained_bytes()["total"]
+    before = VIEWS[1]._rust_view.retained_bytes()
+    held_page = before["total"] - before["state"]
     for event in ("bump", "swap", "bump", "swap"):
         await _idle(slept)
         assert VIEWS[1]._rust_view.sleeping()
-        assert VIEWS[1]._rust_view.retained_bytes()["total"] < held / 2
+        after = VIEWS[1]._rust_view.retained_bytes()
+        assert after["vdom"] == 0 and after["last_html"] == 0
+        assert after["total"] - after["state"] < held_page / 5
         frame = await slept.send_event(event)
         assert _patches(frame) == _patches(await awake.send_event(event))
         assert frame["patches"]

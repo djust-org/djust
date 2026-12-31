@@ -10,7 +10,16 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 
 import djust
-from djust._config_keys import OPTIONAL_KEYS, SUBSYSTEM_KEYS, known_keys, unknown_key_problems
+from djust._config_keys import (
+    OPTIONAL_KEYS,
+    SUBSYSTEM_KEYS,
+    TOP_LEVEL_SETTINGS,
+    known_keys,
+    misplaced_config_key,
+    misplaced_top_level_problems,
+    unknown_key_problems,
+    unrecognized_top_level_settings,
+)
 from djust._removed_settings import (
     REMOVED_CONFIG_KEYS,
     REMOVED_CONFIG_VALUES,
@@ -301,3 +310,181 @@ def test_tenant_isolation_stays_closed_without_the_setting():
             assert _strict_mode_enabled() is True
     with override_settings(DJUST_CONFIG={"TENANT_STRICT_MODE": False}):
         assert _strict_mode_enabled() is False
+
+
+def _top_level_setting_reads():
+    """``{setting_name: where}`` for every top-level ``settings.DJUST_*`` read in python/djust."""
+    reads = {}
+    settings_names = {"settings", "django_settings", "_settings"}
+    for path in PACKAGE.rglob("*.py"):
+        rel = path.relative_to(PACKAGE).as_posix()
+        if "tests" in path.parts or rel in ("_config_keys.py", "_removed_settings.py"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        mod_consts = {}
+        for stmt in tree.body:
+            if (
+                isinstance(stmt, ast.Assign)
+                and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], ast.Name)
+                and isinstance(stmt.value, ast.Constant)
+                and isinstance(stmt.value.value, str)
+                and stmt.value.value.startswith("DJUST_")
+            ):
+                mod_consts[stmt.targets[0].id] = stmt.value.value
+            elif (
+                isinstance(stmt, ast.AnnAssign)
+                and isinstance(stmt.target, ast.Name)
+                and isinstance(stmt.value, ast.Constant)
+                and isinstance(stmt.value.value, str)
+                and stmt.value.value.startswith("DJUST_")
+            ):
+                mod_consts[stmt.target.id] = stmt.value.value
+        for node in ast.walk(tree):
+            name = None
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in ("getattr", "hasattr")
+                and len(node.args) >= 2
+                and isinstance(node.args[0], ast.Name)
+                and node.args[0].id in settings_names
+            ):
+                arg1 = node.args[1]
+                if isinstance(arg1, ast.Constant) and isinstance(arg1.value, str):
+                    name = arg1.value
+                elif isinstance(arg1, ast.Name) and arg1.id in mod_consts:
+                    name = mod_consts[arg1.id]
+            elif (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in settings_names
+            ):
+                name = node.attr
+            if name and name.startswith("DJUST_") and name != "DJUST_CONFIG":
+                reads.setdefault(name, "%s:%d" % (rel, node.lineno))
+    return reads
+
+
+def test_every_top_level_setting_the_code_reads_is_registered():
+    reads = _top_level_setting_reads()
+    assert len(reads) > 35, "control: the scan found the top-level DJUST_* reads"
+    unregistered = {name: where for name, where in reads.items() if name not in TOP_LEVEL_SETTINGS}
+    assert unregistered == {}
+
+
+def test_every_registered_top_level_setting_is_read():
+    reads = _top_level_setting_reads()
+    unread = sorted(TOP_LEVEL_SETTINGS - set(reads))
+    assert unread == []
+
+
+def test_top_level_settings_do_not_collide_with_djust_config_keys():
+    known_lower = {k.lower() for k in known_keys()}
+    collisions = [
+        name
+        for name in sorted(TOP_LEVEL_SETTINGS)
+        if name.removeprefix("DJUST_").lower() in known_lower
+    ]
+    assert collisions == []
+
+
+@pytest.mark.parametrize(
+    "key,expected",
+    [
+        ("state_store", "DJUST_STATE_STORE"),
+        ("DJUST_STATE_STORE", "DJUST_STATE_STORE"),
+        ("allowed_origins", "DJUST_ALLOWED_ORIGINS"),
+        ("ws_path", "DJUST_WS_PATH"),
+        ("automatic_state", "DJUST_AUTOMATIC_STATE"),
+    ],
+)
+def test_top_level_setting_inside_djust_config_is_reported_as_misplaced(key, expected):
+    assert misplaced_config_key(key) == expected
+    assert unknown_key_problems({key: "x"}) == []
+    [problem] = removed_settings_in_use(SimpleNamespace(DJUST_CONFIG={key: "x"}))
+    assert "DJUST_CONFIG[%r] is not read" % key in problem
+    assert "top-level setting %s" % expected in problem
+
+
+@pytest.mark.parametrize(
+    "name,config_key",
+    [
+        ("DJUST_LIVE_QUERIES", "live_queries"),
+        ("DJUST_TRACING", "tracing"),
+        ("DJUST_CSP_STRICT", "csp_strict"),
+        ("DJUST_TENANT_REQUIRED", "TENANT_REQUIRED"),
+        ("DJUST_MAX_MESSAGE_SIZE", "max_message_size"),
+    ],
+)
+def test_djust_config_key_at_top_level_is_refused_at_startup(name, config_key):
+    ns = SimpleNamespace(**{name: True})
+    [problem] = misplaced_top_level_problems(ns)
+    assert problem == "settings.%s is not a top-level setting; use DJUST_CONFIG[%r]." % (
+        name,
+        config_key,
+    )
+    assert removed_settings_in_use(ns) == [problem]
+
+
+@pytest.mark.parametrize(
+    "typo,expected",
+    [
+        ("DJUST_ALLOWED_ORIGNS", "settings.DJUST_ALLOWED_ORIGINS"),
+        ("DJUST_STATE_STOR", "settings.DJUST_STATE_STORE"),
+        ("DJUST_STATE_SAVE_INTERVL", "settings.DJUST_STATE_SAVE_INTERVAL"),
+        ("DJUST_AUTOMATIC_STAT", "settings.DJUST_AUTOMATIC_STATE"),
+    ],
+)
+def test_misspelled_top_level_setting_is_a_warning_that_names_the_nearest_one(typo, expected):
+    ns = SimpleNamespace(**{typo: 1})
+    assert removed_settings_in_use(ns) == []
+    [(name, _message, hint)] = unrecognized_top_level_settings(ns)
+    assert name == typo
+    assert "settings.%s is not a djust setting; did you mean %s?" % (typo, expected) in hint
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "DJUST_SITE_NAME",
+        "DJUST_THEMES_DIR",
+        "DJUST_WIDGETS_DIR",
+        "DJUST_DEMO_WIDGETS",
+        "DJUST_STATE_STORE_URL",
+        "DJUST_ALLOWED_HOSTS",
+    ],
+)
+def test_a_projects_own_setting_that_resembles_one_does_not_stop_startup(name):
+    ns = SimpleNamespace(**{name: "x"})
+    assert removed_settings_in_use(ns) == []
+    [(_name, _message, hint)] = unrecognized_top_level_settings(ns)
+    assert "a setting of your own" in hint
+
+
+def test_unrelated_custom_djust_prefixed_setting_is_not_a_startup_error_but_emits_c048():
+    from djust.checks.configuration import _check_unrecognized_top_level_settings
+
+    ns = SimpleNamespace(DJUST_ACME_CUSTOM_FLAG=True)
+    assert misplaced_top_level_problems(ns) == []
+    assert removed_settings_in_use(ns) == []
+    [(name, message, hint)] = unrecognized_top_level_settings(ns)
+    assert name == "DJUST_ACME_CUSTOM_FLAG"
+    assert "DJUST_ACME_CUSTOM_FLAG" in message
+    assert "djust.C048" in hint
+
+    errors = []
+    with override_settings(DJUST_ACME_CUSTOM_FLAG=True):
+        _check_unrecognized_top_level_settings(errors)
+    assert [e.id for e in errors] == ["djust.C048"]
+    assert "DJUST_ACME_CUSTOM_FLAG" in errors[0].msg
+
+
+def test_djust_theming_is_refused_at_startup_and_in_override_settings():
+    ns = SimpleNamespace(DJUST_THEMING={"contrast_check_scope": "all"})
+    [problem] = removed_settings_in_use(ns)
+    assert "settings.DJUST_THEMING was removed in djust 2.0" in problem
+    assert "DJUST_CONFIG['theme']" in problem
+    with pytest.raises(ImproperlyConfigured, match="DJUST_THEMING"):
+        with override_settings(DJUST_THEMING={"contrast_check_scope": "all"}):
+            pass  # pragma: no cover

@@ -1909,6 +1909,8 @@ function _shapeChildren(hash: any, node: Node, keep: boolean) {
         } else if (child.nodeType === Node.TEXT_NODE) {
             hash.put('"' + _shapeText(child.textContent) + '\0');
         } else {
+            const pending = (child as HTMLElement).getAttribute && (child as HTMLElement).getAttribute('data-dj-optimistic-pending');
+            if (pending === 'append' || pending === 'prepend') continue;
             hash.add(_shapePiece(child as HTMLElement, keep));
         }
     }

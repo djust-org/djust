@@ -1395,7 +1395,7 @@ fn ifchanged_key(value: &Value) -> String {
             Ok(f) => numeric_key(f),
             Err(_) => format!("d{text}"),
         },
-        Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => format!("s{s}"),
+        Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => format!("s{s}"),
         other => format!("o{other:?}"),
     }
 }
@@ -2383,7 +2383,7 @@ fn tag_arg(value: &Value, safe: bool) -> TagArg {
     if safe
         && matches!(
             value,
-            Value::String(_) | Value::SafeString(_) | Value::ModelName(_)
+            Value::String(_) | Value::SafeString(_) | Value::ModelName(_, _)
         )
     {
         TagArg::marked(text)
@@ -2578,7 +2578,7 @@ fn resolve_tag_operand_value(expr: &str, context: &Context) -> Option<Value> {
 /// that declares no policy is untouched.
 fn value_channel_arg_string(v: &Value) -> String {
     match v {
-        Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => {
+        Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => {
             serde_json::to_string(s).unwrap_or_else(|_| s.clone())
         }
         // JSON `true` / `false`, not Python's `True` / `False` (#2463).
@@ -3029,6 +3029,10 @@ impl ChildFragments {
         self.parent_len == parent.len() && self.parent_hash == fragment_hash(parent)
     }
 
+    pub(crate) fn fingerprinted_pub(self, parent: &str) -> Self {
+        self.fingerprinted(parent)
+    }
+
     /// Heap bytes this entry holds, for the retained-memory report (#3998).
     pub fn retained_bytes(&self) -> usize {
         self.fragments.capacity() * std::mem::size_of::<Option<String>>()
@@ -3425,6 +3429,54 @@ pub fn render_nodes_partial_with_children<L: TemplateLoader>(
     }
     rendered.children = drop_empty(rendered.children);
     Ok(rendered)
+}
+
+/// Render one top-level node for split-aware collecting render (#4527).
+pub(crate) fn render_one_collecting_node<L: TemplateLoader>(
+    node: &Node,
+    deps: Option<&crate::parser::WrapperChildDeps>,
+    context: &mut Context,
+    loader: Option<&L>,
+    children_out: &mut Option<ChildFragments>,
+) -> Result<String> {
+    match collecting_plan(node, deps) {
+        Some(plan) => render_wrapper_children::<L>(node, context, loader, &plan, children_out),
+        None => render_effectful_node_output::<L, String>(node, context, loader),
+    }
+}
+
+/// Render one dynamic top-level node for split-aware partial render (#4527).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_one_partial_node<L: TemplateLoader>(
+    node: &Node,
+    deps: Option<&crate::parser::WrapperChildDeps>,
+    changed_keys: &HashSet<String>,
+    previous: Option<&ChildFragments>,
+    latch_before: bool,
+    context: &mut Context,
+    loader: Option<&L>,
+) -> Result<(String, Option<ChildFragments>)> {
+    if is_child_cached_wrapper(node) {
+        let plan = ChildPlan {
+            deps,
+            changed_keys: Some(changed_keys),
+            cached: previous,
+            latch: latch_before,
+        };
+        let mut entry = None;
+        let out = render_wrapper_children::<L>(node, context, loader, &plan, &mut entry)?;
+        let entry = entry.map(|entry| entry.fingerprinted(&out));
+        Ok((out, entry))
+    } else {
+        Ok((
+            render_effectful_node_output::<L, String>(node, context, loader)?,
+            None,
+        ))
+    }
+}
+
+pub(crate) fn node_may_bind_names_pub(node: &Node) -> bool {
+    node_may_bind_names(node)
 }
 
 /// No-op loader for when no loader is provided
@@ -4401,7 +4453,7 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
             // closed. Empty for a non-normalised operand, where the loop
             // mapping is the (legitimate) channel.
             let (iterable_value, normalised, derived_grants) = match iterable_value {
-                Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => (
+                Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => (
                     Value::List(s.chars().map(|c| Value::String(c.to_string())).collect()),
                     true,
                     Vec::new(),
@@ -5229,7 +5281,7 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                     Vec::new()
                 } else if let Value::String(name)
                 | Value::SafeString(name)
-                | Value::ModelName(name) = &value
+                | Value::ModelName(name, _) = &value
                 {
                     if literal {
                         crate::inheritance::construct_relative_path_allow_recursion(
@@ -5268,9 +5320,9 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                     // Validate each candidate only when it is reached; a later
                     // invalid name cannot invalidate an earlier successful one.
                     let name = match candidate {
-                        Value::String(name) | Value::SafeString(name) | Value::ModelName(name) => {
-                            name
-                        }
+                        Value::String(name)
+                        | Value::SafeString(name)
+                        | Value::ModelName(name, _) => name,
                         other => {
                             let kind = filters::python_type_name(&other).to_owned();
                             if kind == "bytes" {
@@ -6166,7 +6218,7 @@ fn evaluate_condition_for_if(condition: &str, context: &Context) -> Result<bool>
 
 /// Where `operators` occur in a condition outside its quoted literals, in
 /// order. At one place the operator listed first wins.
-fn find_operators<'a>(condition: &str, operators: &[&'a str]) -> Vec<(usize, &'a str)> {
+pub(crate) fn find_operators<'a>(condition: &str, operators: &[&'a str]) -> Vec<(usize, &'a str)> {
     let mut found = Vec::new();
     let mut quote: Option<u8> = None;
     let bytes = condition.as_bytes();
@@ -6309,8 +6361,8 @@ fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
                 .items
                 .as_ref()
                 .is_some_and(|items| items.iter().any(|item| values_equal(&needle, item)))),
-            Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => {
-                if let Value::String(n) | Value::SafeString(n) | Value::ModelName(n) = &needle {
+            Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => {
+                if let Value::String(n) | Value::SafeString(n) | Value::ModelName(n, _) = &needle {
                     Ok(s.contains(n.as_str()))
                 } else {
                     return Ok(false);
@@ -6343,6 +6395,16 @@ fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
                 // A needle Python could not hash either (a list, a dict)
                 // yields `None` and misses, rather than matching
                 // something by its text.
+                //
+                // A QuerySet's row is a map here and a model in Python (#4502): the
+                // keys that are models are compared with it.
+                if needle.model_str().is_some() {
+                    let found = map.keys().any(|key| match key {
+                        djust_core::ObjectKey::Other(other) => values_equal(&needle, &other.value),
+                        _ => false,
+                    });
+                    return Ok(found == (membership == " in "));
+                }
                 let Some(key) = djust_core::ObjectKey::from_value(&needle) else {
                     // Python raises for an unhashable needle. Django's
                     // smart-if makes both in and not-in false on errors.
@@ -7106,6 +7168,11 @@ fn values_equal(a: &Value, b: &Value) -> bool {
         (Some(a), None) => return values_equal(&a, b),
         (None, Some(b)) => return values_equal(a, &b),
     }
+    // A QuerySet's row is a map of the fields the template reads. Against another row or a
+    // model of the context it is the same row or not, whatever each side carries (#4502).
+    if let Some(same) = a.is_same_model(b, values_equal) {
+        return same;
+    }
     match (a, b) {
         // BOTH variants, same as `values_identity` below (#2203 review). The
         // `None` literal resolves to `Value::None` and Python None converts to
@@ -7133,8 +7200,8 @@ fn values_equal(a: &Value, b: &Value) -> bool {
         (Value::Integer(a), Value::Float(b)) => int_eq_float(*a, *b),
         (Value::Float(a), Value::Integer(b)) => int_eq_float(*b, *a),
         (
-            Value::String(a) | Value::SafeString(a) | Value::ModelName(a),
-            Value::String(b) | Value::SafeString(b) | Value::ModelName(b),
+            Value::String(a) | Value::SafeString(a) | Value::ModelName(a, _),
+            Value::String(b) | Value::SafeString(b) | Value::ModelName(b, _),
         ) => a == b,
         // Two sequences of the SAME kind: same length, pairwise equal (#2335).
         // Without this arm two lists fell to `_ => false` and were never equal
@@ -7555,8 +7622,8 @@ fn try_compare(a: &Value, b: &Value) -> Option<i32> {
         (Value::Integer(a), Value::Float(b)) => order_floats(*a as f64, *b),
         (Value::Float(a), Value::Integer(b)) => order_floats(*a, *b as f64),
         (
-            Value::String(a) | Value::SafeString(a) | Value::ModelName(a),
-            Value::String(b) | Value::SafeString(b) | Value::ModelName(b),
+            Value::String(a) | Value::SafeString(a) | Value::ModelName(a, _),
+            Value::String(b) | Value::SafeString(b) | Value::ModelName(b, _),
         ) => Some(a.cmp(b) as i32),
         // Lexicographic, as Python orders two sequences of the same kind
         // (#2335): the first differing element decides, and if one is a prefix
@@ -7939,7 +8006,7 @@ impl ToF64 for Value {
             // accepts `_` between digits, so `{% widthratio "1_0" 2 100 %}` is
             // 500 in Django, and a bare `parse::<f64>()` refused it and
             // rendered nothing.
-            Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => {
+            Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => {
                 crate::filters::strip_python_underscores(s.trim())
                     .and_then(|cleaned| cleaned.parse::<f64>().ok())
             }
@@ -8940,7 +9007,7 @@ mod tests {
             (
                 djust_core::ObjectKey::Str(k.chars().collect()),
                 if k == "__model__" {
-                    Value::ModelName(v.chars().collect())
+                    Value::ModelName(v.chars().collect(), None)
                 } else {
                     Value::String(v.chars().collect())
                 },
@@ -9660,7 +9727,7 @@ mod tests {
                     (
                         djust_core::ObjectKey::Str(k.chars().collect()),
                         if k == "__model__" {
-                            Value::ModelName(v.chars().collect())
+                            Value::ModelName(v.chars().collect(), None)
                         } else {
                             Value::String(v.chars().collect())
                         },

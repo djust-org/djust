@@ -136,7 +136,7 @@ def my_view(request):
 | Feature | DjustTemplateBackend | LiveView |
 |---------|---------------------|----------|
 | **Rendering** | Rust (~7-11x faster) | Rust (~7-11x faster) |
-| **Client.js** | ❌ No (smaller pages) | ✅ Yes (~99 KB gz) |
+| **Client.js** | ❌ No (smaller pages) | ✅ Yes (~103 KB gz) |
 | **WebSocket** | ❌ No | ✅ Yes |
 | **Interactivity** | ❌ Static only | ✅ Real-time updates |
 | **Use Case** | Static content pages | Interactive features |
@@ -167,6 +167,7 @@ The feature is a compile-time boundary, not the reason backend output is clean. 
 - Filters: `{{ variable|filter }}` — every Django built-in filter (see the generated lists below)
 - Tags: `{% if %}`, `{% for %}`, `{% extends %}`, `{% block %}`, `{% include %}`, `{% url %}`, ... (see the generated lists below)
 - Comparison operators: `>`, `<`, `>=`, `<=` in `{% if %}` tags
+- Model comparison: `==`, `!=`, `in` and `not in` go by model and primary key, as in Django, also for a QuerySet's rows (e.g. `{% if row == request.user %}`, `{% if row.team in teams %}`). A row that is compared beside a field read also runs its `__str__`
 - Identity operators: `is`, `is not` in `{% if %}` tags (e.g. `{% if x is None %}`)
 - Comments: `{# comment #}`
 
