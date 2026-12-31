@@ -171,6 +171,18 @@ class LiveViewConfig:
         # render caches are dropped, to save memory (0 = never). The next render unpacks it and
         # renders the whole template once. See djust._idle_sleep.
         "sleep_idle_pages_after": 60,
+        # LiveTaskRun retention and automatic pruning (#4525). Finished rows are
+        # retained for ``live_task_retention_days`` (default 7; None disables
+        # age-based pruning); abandoned active rows for
+        # ``live_task_stale_active_days`` (default 30). Opportunistic pruning
+        # runs at most once every ``live_task_prune_interval`` seconds per
+        # process when ``live_task_auto_prune`` is True. ``live_task_max_per_scope``
+        # optionally caps retained finished tasks per scope.
+        "live_task_retention_days": 7,
+        "live_task_stale_active_days": 30,
+        "live_task_auto_prune": True,
+        "live_task_prune_interval": 3600,
+        "live_task_max_per_scope": None,
         # Maximum incoming WebSocket message size in bytes (0 = no limit)
         "max_message_size": 65536,  # 64KB
         # How much a client may put into one form's submitted data over the socket (#3834): the

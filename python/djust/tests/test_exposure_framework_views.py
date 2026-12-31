@@ -84,6 +84,8 @@ EXPLICIT = {
     "generic.py:LiveUpdateView",
     # Built per request by the function-based @live_view decorator (#4183).
     "live_view.py:DynamicLiveView",
+    "live_view.py:StickyLiveView",
+    "live_tasks.py:LiveTaskTrayView",
     # #4185: a documented base class; a subclass lists what its own template
     # reads in get_context_data() (test_a_terminal_subclass_* below).
     "components/ttyd/terminal.py:TtydTerminalView",
