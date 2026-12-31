@@ -48,7 +48,6 @@ if TYPE_CHECKING:
     # types (PEP 562 alone types every lazy name as ``Any`` and reds the
     # ADR-023 strict-island gate, #1960). Never executed at runtime.
     from .async_result import AsyncResult
-    from .collections import KeyedList
     from .live_view import LiveView, live_view
     from .components.base import Component, LiveComponent
     from .components.assigns import Assign, AssignValidationError, Slot
@@ -109,7 +108,6 @@ except ImportError:
 # that every entry resolves to the source-module object.
 _LAZY: dict[str, tuple[str, str]] = {
     "AsyncResult": ("djust.async_result", "AsyncResult"),
-    "KeyedList": ("djust.collections", "KeyedList"),
     "LiveView": ("djust.live_view", "LiveView"),
     "live_view": ("djust.live_view", "live_view"),
     "Component": ("djust.components.base", "Component"),
@@ -436,7 +434,6 @@ __all__ = [
     "permission_required",
     "rate_limit",
     "state",
-    "KeyedList",
     "computed",
     "debounce",
     "throttle",

@@ -1198,56 +1198,50 @@ Script = List[Tuple[Any, ...]]
 FRAMES_COMPARED: List[int] = []
 
 
-class KeyedTable(LiveView):
-    """A ``state(key='id')`` table exercising ``patch``, ``insert``, ``remove`` (#4528)."""
+class EditedTable(LiveView):
+    """A plain list that gains and loses rows, singly and in runs (#4528)."""
 
     exposure_policy = "explicit"
     template = (
         "<div dj-root><h1>{{ title }}</h1><table>"
-        '{% for row in items %}<tr id="row-{{ row.id }}"><td>{{ row.sku }}</td>'
-        "<td>{{ row.qty }}</td><td>{% if row.active %}on{% else %}off{% endif %}</td>"
-        "</tr>{% endfor %}</table></div>"
+        '{% for row in items %}<tr id="row-{{ row.id }}"><td>{{ forloop.counter }}</td>'
+        "<td>{{ row.sku }}</td><td>{{ row.qty }}</td></tr>{% endfor %}</table></div>"
     )
     title = state("")
-    items = state(key="id")
+    items = state(default_factory=list)
 
     def _get_context_processors(self):
         return []
 
     def mount(self, request, **kwargs):
-        self.title = "Keyed"
-        self.items = [
-            {"id": i, "sku": f"K-{i:03d}", "qty": i % 7, "active": i % 2 == 0} for i in range(24)
-        ]
+        self.title = "Edited"
+        self.items = [self._row(i) for i in range(24)]
+
+    @staticmethod
+    def _row(i):
+        return {"id": i, "sku": f"K-{i:03d}", "qty": i % 7}
 
     @event_handler()
-    def patch_row(self, row_id: int = 12):
-        row = self.items.get(row_id)
-        if row is not None:
-            self.items.patch(row_id, qty=row["qty"] + 1)
+    def insert_rows(self, at: int = 0, first: int = 900, count: int = 1):
+        self.items[at:at] = [self._row(first + n) for n in range(count)]
 
     @event_handler()
-    def insert_head(self, row_id: int = 900):
-        self.items.insert(
-            {"id": row_id, "sku": f"K-{row_id:03d}", "qty": 1, "active": True},
-            at=0,
-        )
+    def remove_rows(self, at: int = 3, count: int = 1):
+        del self.items[at : at + count]
 
     @event_handler()
-    def remove_row(self, row_id: int = 3):
-        self.items.remove(row_id)
-
-    @event_handler()
-    def direct_edit(self, idx: int = 4):
-        self.items[idx]["qty"] += 5
+    def edit_and_insert(self):
+        self.items[4]["qty"] += 5
+        self.items.append(self._row(950))
 
 
-KEYED_TABLE_SCRIPT = [
-    ("event", "patch_row", {"row_id": 12}),
-    ("event", "insert_head", {"row_id": 900}),
-    ("event", "remove_row", {"row_id": 3}),
-    ("event", "direct_edit", {"idx": 4}),
-    ("event", "patch_row", {"row_id": 900}),
+EDITED_TABLE_SCRIPT = [
+    ("event", "insert_rows", {"at": 0, "first": 900}),
+    ("event", "remove_rows", {"at": 3}),
+    ("event", "insert_rows", {"at": 10, "first": 910, "count": 3}),
+    ("event", "remove_rows", {"at": 9, "count": 4}),
+    ("event", "edit_and_insert", {}),
+    ("event", "insert_rows", {"at": 24, "first": 920}),
 ]
 
 
@@ -1256,7 +1250,7 @@ WS_CASES: List[Tuple[str, type, Script]] = [
     ("counter_server", ServerCounter, COUNTER_SCRIPT),
     ("counter_client", ClientCounter, COUNTER_SCRIPT),
     ("table", Table, TABLE_SCRIPT),
-    ("keyed_table", KeyedTable, KEYED_TABLE_SCRIPT),
+    ("edited_table", EditedTable, EDITED_TABLE_SCRIPT),
     ("nested_table", NestedTable, NESTED_SCRIPT),
     ("nested_outer_table", NestedOuterTable, NESTED_OUTER_SCRIPT),
     ("derived", Derived, DERIVED_SCRIPT),
@@ -1452,7 +1446,7 @@ async def test_websocket_frames_are_identical(monkeypatch, label, view_class, sc
 #: The cases each shortcut is also turned off alone on.
 ALONE_LABELS = (
     "table",
-    "keyed_table",
+    "edited_table",
     "nested_table",
     "derived",
     "processors",
@@ -2053,17 +2047,17 @@ def _break_list_item_deltas(patch: Any) -> None:
     patch.setattr(rust_bridge, "_list_item_delta", short)
 
 
-def _break_keyed_list_deltas(patch: Any) -> None:
+def _break_list_structural_delta(patch: Any) -> None:
     from djust.mixins import rust_bridge
 
-    # As if the keyed delta dropped the last operation before shipping to Rust.
-    real = rust_bridge._keyed_list_delta
+    # As if an insert or removal of several rows lost its last one.
+    real = rust_bridge._list_structural_delta
 
     def short(*args: Any) -> Any:
-        ops = real(*args)
-        return None if ops is None else ops[:-1]
+        delta = real(*args)
+        return ("ops", delta[1][:-1]) if delta and delta[0] == "ops" else delta
 
-    patch.setattr(rust_bridge, "_keyed_list_delta", short)
+    patch.setattr(rust_bridge, "_list_structural_delta", short)
 
 
 def _break_loop_item_render(patch: Any) -> None:
@@ -2139,7 +2133,6 @@ SABOTAGE = {
     ),
     "plain_sub_ids": (_break_plain_sub_ids, lambda: run_ws(Opaque, OPAQUE_SCRIPT)),
     "list_item_deltas": (_break_list_item_deltas, lambda: run_ws(Table, TABLE_SCRIPT)),
-    "keyed_list_deltas": (_break_keyed_list_deltas, lambda: run_ws(KeyedTable, KEYED_TABLE_SCRIPT)),
     "loop_item_render": (_break_loop_item_render, lambda: run_ws(IfTable, TABLE_SCRIPT)),
     "plain_model_scans": (
         _break_plain_model_scans,

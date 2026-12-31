@@ -124,13 +124,11 @@ def pre_snapshot(view: Any, take: Callable[..., Any]) -> Any:
     fresh = take(view, only=stale)
     merged = copy.copy(kept.snapshot)
     merged.fingerprints = dict(kept.snapshot.fingerprints)
-    merged.keyed_versions = dict(kept.snapshot.keyed_versions)
     for name in stale:
         merged.pop(name, None)
     merged.pop("_streams", None)  # always taken by ``take``, from the view
     merged.update(fresh)
     merged.fingerprints.update(fresh.fingerprints)
-    merged.keyed_versions.update(fresh.keyed_versions)
     return merged
 
 

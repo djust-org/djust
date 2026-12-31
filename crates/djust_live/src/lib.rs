@@ -9130,9 +9130,6 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Native plain-data & structural content digests for change detection (#4325, #4528).
     m.add_function(wrap_pyfunction!(fingerprint::plain_digest, m)?)?;
     m.add_function(wrap_pyfunction!(fingerprint::structural_digest, m)?)?;
-    m.add_function(wrap_pyfunction!(fingerprint::digest_row, m)?)?;
-    m.add_function(wrap_pyfunction!(fingerprint::digest_list_rows, m)?)?;
-    m.add_function(wrap_pyfunction!(fingerprint::combine_row_digests, m)?)?;
     m.add_function(wrap_pyfunction!(render_shape::render_shape_walk, m)?)?;
     // CPython's per-class version tag, for ClassSnapshot.fresh (#4400).
     m.add_function(wrap_pyfunction!(type_version::type_version_tag, m)?)?;

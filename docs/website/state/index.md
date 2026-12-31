@@ -91,49 +91,6 @@ def search(self, value: str = ""):
 
 A search for "laptop" costs one DB query; subsequent searches for "laptop" within 5 minutes are free.
 
-## Long lists: `KeyedList`
-
-A list declared with `state(key="id")` is a `KeyedList`: a normal list that also finds, changes,
-inserts and removes a row by its key. An event that changes one row of a long table then checks
-and sends only that row.
-
-```python
-from djust import LiveView, state
-from djust.decorators import event_handler
-
-
-class InventoryView(LiveView):
-    template = """<ul dj-root>
-        {% for row in rows %}<li data-key="{{ row.id }}">{{ row.name }}: {{ row.qty }}</li>{% endfor %}
-    </ul>"""
-
-    rows = state(key="id")
-
-    def mount(self, request, **kwargs):
-        self.rows = [{"id": i, "name": f"Item {i}", "qty": 0} for i in range(1000)]
-
-    @event_handler()
-    def restock(self, row_id: int = 0):
-        if self.rows.has_key(row_id):
-            self.rows.patch(row_id, qty=10)
-
-    @event_handler()
-    def discard_row(self, row_id: int = 0):
-        self.rows.discard(row_id)
-```
-
-| Method | What it does |
-| --- | --- |
-| `get(key)`, `has_key(key)`, `index_of(key)` | Find a row. |
-| `patch(key, **fields)` | Change fields of one row and return the row. A key that is not in the list raises `KeyError`. |
-| `insert(row, at=0)`, `insert(row, before=key)`, `insert(row, after=key)` | Add a row. A key that is already in the list raises `ValueError`. |
-| `upsert(row)` | Replace the row with the same key, or add it. |
-| `remove(key)`, `discard(key)` | Take a row out. `remove` raises `KeyError` when it is missing. |
-
-Each row needs a different key. Changing a row in place (`self.rows[3]["qty"] = 5`) works too. It
-costs a little more while your view keeps a reference to that row, and as much as a plain list when
-it keeps more than 64.
-
 ## Composing Decorators
 
 Decorators compose — apply multiple to one handler. Their order does not change behaviour: each one records configuration that the client reads. If both `@debounce` and `@throttle` are present, `@debounce` wins.

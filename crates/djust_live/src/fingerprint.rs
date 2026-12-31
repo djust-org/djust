@@ -24,8 +24,7 @@
 //! Because both entry points share the exact same encoding and domain tag
 //! (`DOMAIN = 0xD1`), any plain-data value produces the **bit-for-bit same**
 //! 16-byte digest and per-row digests through both [`plain_digest`] and
-//! [`structural_digest`], as well as incrementally via [`digest_row`] +
-//! [`combine_row_digests`] (used by `KeyedList`).
+//! [`structural_digest`].
 //!
 //! ## The encoding
 //!
@@ -61,7 +60,7 @@ use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyBool, PyByteArray, PyBytes, PyDate, PyDateAccess, PyDateTime, PyDelta, PyDeltaAccess, PyDict,
+    PyBool, PyBytes, PyDate, PyDateAccess, PyDateTime, PyDelta, PyDeltaAccess, PyDict,
     PyFloat, PyFrozenSet, PyInt, PyList, PySet, PyString, PyTime, PyTimeAccess, PyTuple, PyType,
     PyTzInfoAccess,
 };
@@ -765,7 +764,7 @@ impl<'a, 'py> WalkState<'a, 'py> {
             return self.hash_scalar_subclass(value, h);
         }
 
-        // Container subclasses (`KeyedList`, `OrderedDict`, `namedtuple`, etc.)
+        // Container subclasses (`OrderedDict`, `namedtuple`, etc.)
         if value.is_instance_of::<PyDict>() {
             return self.walk_dict_with_fields(value, depth, h, None);
         }
@@ -903,7 +902,7 @@ impl<'a, 'py> WalkState<'a, 'py> {
 /// Combine a contiguous byte slice of 16-byte row digests into the root list
 /// 16-byte digest (`DOMAIN + b'R' + len(n) + row_digests`).
 #[inline]
-pub fn combine_row_digests_bytes(row_digests: &[u8]) -> Option<[u8; 16]> {
+fn combine_row_digests(row_digests: &[u8]) -> Option<[u8; 16]> {
     if !row_digests.len().is_multiple_of(16) {
         return None;
     }
@@ -990,7 +989,7 @@ fn digest_value_impl(
             }
         }
         state.pop_path();
-        let digest = combine_row_digests_bytes(&rows)?;
+        let digest = combine_row_digests(&rows)?;
         return Some((
             digest,
             state.used,
@@ -1093,132 +1092,6 @@ pub fn structural_digest<'py>(
         used,
         is_plain,
         row_digests.map(|r| PyBytes::new(py, &r)),
-    ))
-}
-
-/// `digest_row(value, budget, identity_fn=None) -> (digest_16b, nodes, is_plain) | None`.
-///
-/// Computes the exact per-row 16-byte digest (domain `0xD1`, tag `b'r'`, depth 1)
-/// matching one slot of [`plain_digest`] / [`structural_digest`] for a root list.
-/// Used by `KeyedList` to incrementally re-hash only changed rows in O(1).
-#[pyfunction]
-#[pyo3(signature = (value, budget, identity_fn=None))]
-pub fn digest_row<'py>(
-    py: Python<'py>,
-    value: &Bound<'py, PyAny>,
-    budget: i64,
-    identity_fn: Option<&Bound<'py, PyAny>>,
-) -> Option<(Bound<'py, PyBytes>, i64, bool)> {
-    let mut state = WalkState {
-        used: 0,
-        budget,
-        bool_as_int: SABOTAGE.load(Ordering::Relaxed) == 1,
-        plain_only: false,
-        is_plain: true,
-        path_ids: [0; MAX_DEPTH],
-        path_len: 0,
-        rich: None,
-        identity_fn,
-    };
-    let mut rh = TeeHasher::new();
-    rh.push(DOMAIN);
-    rh.push(b'r');
-    if !state.walk(value, 1, &mut rh) {
-        return None;
-    }
-    Some((PyBytes::new(py, &rh.finish()), state.used, state.is_plain))
-}
-
-/// `combine_row_digests(row_digests) -> bytes | None`.
-///
-/// Combines a flat byte buffer (`bytes` or `bytearray`) of 16-byte row digests
-/// into the exact root-list 16-byte digest in O(n) with zero Python object
-/// traversal (~3 µs per 1,000 rows).
-#[pyfunction]
-pub fn combine_row_digests<'py>(
-    py: Python<'py>,
-    row_digests: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyBytes>>> {
-    if let Ok(b) = row_digests.cast::<PyBytes>() {
-        return Ok(combine_row_digests_bytes(b.as_bytes()).map(|d| PyBytes::new(py, &d)));
-    }
-    if let Ok(ba) = row_digests.cast::<PyByteArray>() {
-        // SAFETY: GIL is held and `combine_row_digests_bytes` executes no Python code.
-        let slice = unsafe { ba.as_bytes() };
-        return Ok(combine_row_digests_bytes(slice).map(|d| PyBytes::new(py, &d)));
-    }
-    Err(pyo3::exceptions::PyTypeError::new_err(
-        "row_digests must be bytes or bytearray",
-    ))
-}
-
-/// `digest_list_rows(list, budget, identity_fn=None) -> (digest_16b, total_nodes, row_digests, row_plain, row_nodes) | None`.
-///
-/// Single-pass Rust walk over a `list` (or `KeyedList`) that returns everything
-/// `KeyedList` needs to initialize its incremental digest cache without a
-/// per-row Python loop (#4528):
-/// * `digest_16b`: exact root list 16-byte digest
-/// * `total_nodes`: total budget units consumed (`1 + sum(row_nodes)`)
-/// * `row_digests`: `16 * n` flat bytes
-/// * `row_plain`: `n` bytes (`1` if row is strictly plain data, `0` otherwise)
-/// * `row_nodes`: per-row node counts (`Vec<i64>`)
-#[pyfunction]
-#[pyo3(signature = (value, budget, identity_fn=None))]
-#[allow(clippy::type_complexity)]
-pub fn digest_list_rows<'py>(
-    py: Python<'py>,
-    value: &Bound<'py, PyAny>,
-    budget: i64,
-    identity_fn: Option<&Bound<'py, PyAny>>,
-) -> Option<(
-    Bound<'py, PyBytes>,
-    i64,
-    Bound<'py, PyBytes>,
-    Bound<'py, PyBytes>,
-    Vec<i64>,
-)> {
-    let list = value.cast::<PyList>().ok()?;
-    let n = list.len();
-    let mut state = WalkState {
-        used: 0,
-        budget,
-        bool_as_int: SABOTAGE.load(Ordering::Relaxed) == 1,
-        plain_only: false,
-        is_plain: true,
-        path_ids: [0; MAX_DEPTH],
-        path_len: 0,
-        rich: None,
-        identity_fn,
-    };
-    if !state.count() {
-        return None;
-    }
-    let _ = state.push_path(value.as_ptr() as usize);
-    let mut rows = Vec::with_capacity(n * 16);
-    let mut row_plain = Vec::with_capacity(n);
-    let mut row_nodes = Vec::with_capacity(n);
-    let mut rh = TeeHasher::new();
-    for item in list.iter() {
-        let before_used = state.used;
-        state.is_plain = true;
-        rh.clear();
-        rh.push(DOMAIN);
-        rh.push(b'r');
-        if !state.walk(&item, 1, &mut rh) {
-            return None;
-        }
-        rows.extend_from_slice(&rh.finish_ref());
-        row_plain.push(u8::from(state.is_plain));
-        row_nodes.push(state.used - before_used);
-    }
-    state.pop_path();
-    let digest = combine_row_digests_bytes(&rows)?;
-    Some((
-        PyBytes::new(py, &digest),
-        state.used,
-        PyBytes::new(py, &rows),
-        PyBytes::new(py, &row_plain),
-        row_nodes,
     ))
 }
 
@@ -1438,32 +1311,6 @@ d = [{'p': decimal.Decimal('1.50'), 'd': datetime.date(2026, 1, 1), 't': datetim
             assert_eq!(ra, rb);
             assert_ne!(da, dc); // Decimal("1.50") != Decimal("1.5")
             assert_ne!(da, dd); // fold=0 != fold=1
-        });
-    }
-
-    #[test]
-    fn incremental_row_digest_matches_full_list_digest() {
-        Python::initialize();
-        Python::attach(|py| {
-            let rows = py
-                .eval(
-                    c"[{'id': 1, 'q': 10}, {'id': 2, 'q': 20}, {'id': 3, 'q': 30}]",
-                    None,
-                    None,
-                )
-                .unwrap();
-            let (full_d, _, full_plain, full_rows) =
-                digest_structural_value(&rows, 20_000, true, None).unwrap();
-            assert!(full_plain);
-            let mut combined = Vec::new();
-            let list = rows.cast::<PyList>().unwrap();
-            for item in list.iter() {
-                let (rd, _, rp) = digest_row(py, &item, 20_000, None).unwrap();
-                assert!(rp);
-                combined.extend_from_slice(rd.as_bytes());
-            }
-            assert_eq!(combined, full_rows.unwrap());
-            assert_eq!(combine_row_digests_bytes(&combined).unwrap(), full_d);
         });
     }
 

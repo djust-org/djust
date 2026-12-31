@@ -18,7 +18,6 @@ from typing import (
     Optional,
     Set,
     Tuple,
-    Union,
     overload,
 )
 
@@ -511,26 +510,6 @@ def structural_digest(
     ``(digest, nodes_used, is_plain, row_digests)`` or ``None`` when *budget*
     is exceeded or *value* is a non-container scalar root.
     """
-    ...
-
-def digest_row(
-    value: Any,
-    budget: int,
-    identity_fn: Optional[Callable[[Any], Any]] = None,
-) -> Optional[Tuple[bytes, int, bool]]:
-    """Single-row 16-byte digest matching one slot of ``structural_digest(..., rows=True)`` (#4528)."""
-    ...
-
-def digest_list_rows(
-    value: Any,
-    budget: int,
-    identity_fn: Optional[Callable[[Any], Any]] = None,
-) -> Optional[Tuple[bytes, int, bytes, bytes, List[int]]]:
-    """Single-pass per-row digest table for ``KeyedList`` initialization (#4528)."""
-    ...
-
-def combine_row_digests(row_digests: Union[bytes, bytearray]) -> Optional[bytes]:
-    """Combine a flat 16-byte-per-row digest buffer into the root list 16-byte digest (#4528)."""
     ...
 
 def render_shape_walk(
@@ -1665,9 +1644,6 @@ __all__ = [
     # Change detection (#4325, #4528)
     "plain_digest",
     "structural_digest",
-    "digest_row",
-    "digest_list_rows",
-    "combine_row_digests",
     "digest_rows_changed",
     "digest_rows_diff",
     "render_shape_walk",

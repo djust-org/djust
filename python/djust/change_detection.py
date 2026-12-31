@@ -431,7 +431,7 @@ def structural_digest(
     """``(digest, is_plain, row_digests)`` of ANY container natively in Rust, or None (#4528).
 
     Walks ``dict`` / ``list`` / ``tuple`` / ``set`` / ``frozenset`` /
-    subclasses / ``KeyedList`` / ``STATE_MARKER`` objects and all standard value
+    subclasses / ``STATE_MARKER`` objects and all standard value
     leaves (``Decimal``, ``date``, ``datetime``, ``time``, ``timedelta``,
     ``UUID``, scalar subclasses, cycles, opaque objects via
     :func:`_identity_serial`) directly in Rust without allocating intermediate
@@ -449,13 +449,6 @@ def structural_digest(
         or not fingerprints_by_content(value)
     ):
         return None
-    from .collections import KeyedList
-
-    if type(value) is KeyedList and _per_turn.on("keyed_list_deltas"):
-        res = value._snapshot_digest(budget, _identity_serial)
-        if res is None:
-            return None
-        return res[0], res[1], res[3]
     out = _structural_digest(value, budget, rows, _identity_serial)
     if out is None:
         return None
@@ -467,7 +460,7 @@ def content_digest(value: Any, budget: int = DEFAULT_BUDGET) -> Tuple[Any, bool]
 
     Uses :func:`native_digest` for plain containers, :func:`structural_digest`
     for rich containers (``set``, ``frozenset``, ``Decimal``, ``datetime``,
-    ``UUID``, ``SafeString``, ``KeyedList``, ``STATE_MARKER``, objects), and
+    ``UUID``, ``SafeString``, ``STATE_MARKER``, objects), and
     falls back to Python :func:`deep_fingerprint` only for scalar roots,
     budget truncation, or when native/digest shortcuts are disabled.
     On a truncated walk the first item is a fresh ``object()``: an incomplete
@@ -521,12 +514,11 @@ class AssignsSnapshot(dict):  # type: ignore[type-arg]
     the container again (#3999). See :class:`ChangedKeys` for when the sync may.
     """
 
-    __slots__ = ("fingerprints", "keyed_versions")
+    __slots__ = ("fingerprints",)
 
     def __init__(self) -> None:
         super().__init__()
         self.fingerprints: Dict[int, SnapshotEntry] = {}
-        self.keyed_versions: Dict[int, int] = {}
 
     def __eq__(self, other: object) -> bool:
         # Value semantics are the dict's: ``fingerprints`` is a side channel
@@ -552,13 +544,7 @@ class ChangedKeys(set):  # type: ignore[type-arg]
     and the sync walks as before.
     """
 
-    __slots__ = (
-        "fingerprints",
-        "pre_fingerprints",
-        "keyed_versions",
-        "pre_keyed_versions",
-        "turn",
-    )
+    __slots__ = ("fingerprints", "pre_fingerprints", "turn")
 
     def __init__(self, keys: Any = ()) -> None:
         super().__init__(keys)
@@ -566,9 +552,6 @@ class ChangedKeys(set):  # type: ignore[type-arg]
         #: The PRE-event snapshot's walks, for the item-level list delta
         #: (#4325): which rows of a list the handler changed in place.
         self.pre_fingerprints: Optional[Dict[int, SnapshotEntry]] = None
-        #: ``id(KeyedList) -> version`` at post/pre snapshots (#4528).
-        self.keyed_versions: Optional[Dict[int, int]] = None
-        self.pre_keyed_versions: Optional[Dict[int, int]] = None
         self.turn: Any = None
 
     def __eq__(self, other: object) -> bool:
@@ -589,12 +572,8 @@ def changed_keys_after(changed: Any, post: Any, pre: Any = None) -> ChangedKeys:
         turn = current_turn()
         if turn is not None:
             out.fingerprints = post.fingerprints
-            if post.keyed_versions:
-                out.keyed_versions = post.keyed_versions
             if isinstance(pre, AssignsSnapshot):
                 out.pre_fingerprints = pre.fingerprints
-                if pre.keyed_versions:
-                    out.pre_keyed_versions = pre.keyed_versions
             out.turn = weakref.ref(turn)
     return out
 

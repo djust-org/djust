@@ -1,8 +1,7 @@
 """Rust structural change detection without Python tuple trees (#4528).
 
-Verifies ``djust._rust.structural_digest``, ``digest_row``,
-``digest_list_rows``, ``combine_row_digests``, and ``digest_rows_diff`` across
-all Python types handled by ``change_detection.deep_fingerprint``:
+Verifies ``djust._rust.structural_digest`` across all Python types handled by
+``change_detection.deep_fingerprint``, and the row deltas made from its digests:
 
 * sets and frozensets (order-independent canonical hashing)
 * ``Decimal``, ``date``, ``datetime`` (naive, UTC, fixed-offset, ZoneInfo, fold),
@@ -11,7 +10,6 @@ all Python types handled by ``change_detection.deep_fingerprint``:
 * ``STATE_MARKER`` objects with and without ``fingerprint_fields``
 * cycles, depth caps, opaque objects (identity serials)
 * exact bit-for-bit agreement with ``plain_digest`` on plain data
-* per-row incremental digest agreement (``digest_row`` + ``combine_row_digests``)
 * ``digest_rows_diff`` classification for ``replace``, ``insert``, and ``remove``
 """
 
@@ -243,22 +241,6 @@ def test_rich_random_equivalence_against_deep_fingerprint():
     assert min(seen.values()) > 20
 
 
-def test_digest_row_and_combine_row_digests_exact_parity():
-    rows = [{"id": i, "price": Decimal(f"{i}.50"), "tags": {"a", f"t{i % 3}"}} for i in range(40)]
-    full = structural_digest(rows, rows=True)
-    assert full is not None
-    full_digest, is_plain, full_row_bytes = full
-    assert is_plain is False and full_row_bytes is not None
-
-    buf = bytearray()
-    for row in rows:
-        rd = _rust.digest_row(row, DEFAULT_BUDGET, _identity_serial)
-        assert rd is not None
-        buf.extend(rd[0])
-    assert bytes(buf) == full_row_bytes
-    assert _rust.combine_row_digests(bytes(buf)) == full_digest
-
-
 def test_digest_rows_diff_classifies_replace_insert_remove_and_bulk():
     base = [{"id": i, "qty": i} for i in range(32)]
     _, _, r_base = structural_digest(base, rows=True)
@@ -291,3 +273,44 @@ def test_digest_rows_diff_classifies_replace_insert_remove_and_bulk():
     mixed[10]["qty"] = -1
     _, _, r_mixed = structural_digest(mixed, rows=True)
     assert _rust.digest_rows_diff(r_base, r_mixed) is None
+
+
+def test_rust_apply_list_deltas_keeps_loop_cache_clean_slots_warm():
+    """Verify Rust apply_list_deltas updates state and preserves untouched LoopItemStore hits."""
+    tmpl = (
+        '<div dj-root><table>{% for row in items %}<tr id="row-{{ row.id }}">'
+        "<td>{{ row.sku }}</td><td>{{ row.qty }}</td></tr>{% endfor %}</table></div>"
+    )
+    rows = [{"id": i, "sku": f"S-{i}", "qty": i} for i in range(100)]
+    rv = _rust.RustLiveView(tmpl, [])
+    rv.set_loop_render_cache_enabled(False)  # exercise LoopItemStore directly
+    rv.update_state({"items": rows})
+    rv.render_with_diff()
+
+    # Patch 1 row -> 99 hits, 1 miss
+    rows[50]["qty"] = 999
+    assert rv.apply_list_deltas("items", [("replace", 50, rows[50])]) is True
+    rv.set_changed_keys(["items"])
+    html, patches, _ = rv.render_with_diff()
+    assert patches and "999" in html
+    assert rv.loop_item_store_hits() == 99
+    assert rv.loop_item_store_misses() == 1
+
+    # Prepend 1 row -> ALL 100 existing rows stay warm (100 hits, 1 miss!)
+    new_row = {"id": 999, "sku": "S-NEW", "qty": 42}
+    rows.insert(0, new_row)
+    assert rv.apply_list_deltas("items", [("insert", 0, new_row)]) is True
+    rv.set_changed_keys(["items"])
+    html, patches, _ = rv.render_with_diff()
+    assert patches and "S-NEW" in html
+    assert rv.loop_item_store_hits() == 100
+    assert rv.loop_item_store_misses() == 1
+
+    # Remove 1 row -> ALL 100 surviving rows stay warm (100 hits, 0 misses!)
+    rows.pop(10)
+    assert rv.apply_list_deltas("items", [("remove", 10)]) is True
+    rv.set_changed_keys(["items"])
+    html, patches, _ = rv.render_with_diff()
+    assert patches and 'id="row-9"' not in html
+    assert rv.loop_item_store_hits() == 100
+    assert rv.loop_item_store_misses() == 0

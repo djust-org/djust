@@ -119,36 +119,12 @@ class Table(LiveView):
         self.items[self.rows_wanted // 2]["qty"] += 1
 
     @event_handler()
-    def retitle(self, **kwargs):
-        self.title += "!"
-
-
-class KeyedTable(LiveView):
-    """A 1,000-row ``state(key='id')`` table updated via ``patch()`` (#4528)."""
-
-    exposure_policy = "explicit"
-    rows_wanted = ROWS
-    template = (
-        '<div dj-root><p>{{ title }}</p><table>{% for row in items %}<tr id="row-{{ row.id }}"'
-        ' data-key="row-{{ row.id }}"><td>{{ row.sku }}</td><td>{{ row.name }}</td>'
-        "<td>{{ row.price }}</td><td>{{ row.qty }}</td></tr>{% endfor %}</table></div>"
-    )
-    title = state("")
-    items = state(key="id")
-
-    def _get_context_processors(self):
-        return []
-
-    def mount(self, request, **kwargs):
-        self.title = "Inventory"
-        self.items = make_rows(self.rows_wanted)
+    def insert_row(self, **kwargs):
+        self.items.insert(3, {**make_rows(1)[0], "id": -1})
 
     @event_handler()
-    def cell(self, **kwargs):
-        mid = self.rows_wanted // 2
-        row = self.items.get(mid)
-        if row is not None:
-            self.items.patch(mid, qty=row["qty"] + 1)
+    def retitle(self, **kwargs):
+        self.title += "!"
 
 
 class SmallTable(Table):
@@ -591,25 +567,17 @@ async def test_a_digest_is_held_where_two_trees_were(monkeypatch):
     assert trees["fingerprints.retained_bytes"] > 100 * now["fingerprints.retained_bytes"]
 
 
-async def test_keyed_list_deltas_gate_off(monkeypatch):
-    """One-cell ``KeyedList.patch()`` skips full-list snapshot walks and sends
-    one delta op via ``apply_list_deltas`` (#4528); off, the full 1,000-row
-    list is walked and converted whole."""
-    size = harness.nodes(make_rows(ROWS))
-    now = await turn(monkeypatch, KeyedTable, "cell")
-    off = await turn(monkeypatch, KeyedTable, "cell", "keyed_list_deltas")
+async def test_an_inserted_row_is_sent_alone(monkeypatch):
+    """A row put into a plain list goes to Rust by itself (#4528); with
+    ``list_item_deltas`` off the 1,001 rows are converted and sent whole."""
+    now = await turn(monkeypatch, Table, "insert_row")
+    off = await turn(monkeypatch, Table, "insert_row", "list_item_deltas")
     assert now["reply"] == off["reply"] == "patch"
-    # On: incremental digest walks 0 full-list nodes and ships 1 delta op.
-    assert now.get("native.snapshot.nodes", 0) < 200
     assert now["apply_list_deltas.calls"] == 1 and now["apply_list_deltas.ops"] == 1
     assert now["sent_keys"] == [[]]
-    assert now["convert_for_render.nodes"] == harness.nodes(make_rows(ROWS)[0])
-    # Off: full 1,000-row walk and full list sync.
-    assert off["native.snapshot.nodes"] >= size
+    assert now["convert_for_render.nodes"] == harness.nodes(make_rows(1)[0])
     assert off.get("apply_list_deltas.calls", 0) == 0
     assert off["sent_keys"] == [["items"]]
-    assert off["convert_for_render.nodes"] == size
-    assert now["changed_keys"] == off["changed_keys"] == [["items"]]
 
 
 async def test_a_deferred_turn_saves_nothing_before_its_frame(monkeypatch):
