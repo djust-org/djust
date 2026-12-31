@@ -19,6 +19,7 @@ from djust.decorators import event_handler  # noqa: E402
 from djust.mcp import _app_sessions, apps  # noqa: E402
 from djust.mcp._sdk import load_sdk  # noqa: E402
 from djust.mcp.apps import add_live_view  # noqa: E402
+from djust.push import apush_to_view  # noqa: E402
 
 try:
     from mcp import Client  # version 2 of the mcp package
@@ -64,6 +65,16 @@ class CounterApp(LiveView):
 
     def disconnected(self):
         DISCONNECTED.append(self.who)
+
+
+class ClockApp(LiveView):
+    template = "<div dj-root><p>{{ ticks }}</p></div>"
+    tick_every = 0.05
+
+    ticks = state(0)
+
+    def handle_tick(self):
+        self.ticks += 1
 
 
 class OtherApp(LiveView):
@@ -357,6 +368,74 @@ class TestUsers:
         assert reply["closed"] == 1006 and not reply["frames"]
 
 
+class TestLiveUpdates:
+    async def test_a_waiting_call_answers_with_the_update(self):
+        async with _client(_server(live_updates=True)) as client:
+            connection, _ = await _open(client)
+            waiting = asyncio.create_task(_socket(client, connection=connection, wait=20000))
+            await asyncio.sleep(0.2)
+            assert not waiting.done()
+            await apush_to_view("%s.CounterApp" % __name__, state={"note": "pushed"})
+            reply = await asyncio.wait_for(waiting, 15)
+        assert reply["ended"] == "frames" and "pushed" in _texts(reply)
+        assert reply["wait"] is True
+
+    async def test_ticks_arrive_without_an_option(self):
+        async with _client(_server(ClockApp)) as client:
+            connection, _ = await _open(client)
+            first = await _socket(client, connection=connection, wait=20000)
+            second = await _socket(client, connection=connection, wait=20000)
+        assert first["wait"] and first["ended"] == second["ended"] == "frames"
+        assert int(_texts(second)[-1]) > int(_texts(first)[0])
+
+    async def test_no_call_waits_before_the_first_render(self):
+        async with _client(_server(ClockApp)) as client:
+            opened = await _socket(client)
+            mounted = await _socket(client, connection=opened["connection"], frames=[_mount()])
+        assert (opened["wait"], mounted["wait"]) == (False, True)
+
+    async def test_a_quiet_view_asks_for_nothing(self):
+        async with _client(_server()) as client:
+            connection, _ = await _open(client)
+            reply = await _socket(client, connection=connection, frames=[_event("add", 1)])
+        assert reply["wait"] is False and reply["poll"] is None
+
+    async def test_an_event_is_answered_while_a_call_waits(self):
+        async with _client(_server(live_updates=True)) as client:
+            connection, _ = await _open(client)
+            waiting = asyncio.create_task(_socket(client, connection=connection, wait=20000))
+            await asyncio.sleep(0.1)
+            event = await asyncio.wait_for(
+                _socket(client, connection=connection, frames=[_event("add", 1)]), 15
+            )
+            waited = await asyncio.wait_for(waiting, 15)
+        assert waited["ended"] == "call"
+        assert "1" in _texts(event) + _texts(waited)
+        assert event["first"] != waited["first"] or not waited["frames"]
+
+    async def test_a_wait_ends_on_time_and_when_the_view_closes(self):
+        async with _client(_server()) as client:
+            connection, _ = await _open(client)
+            reply = await _socket(client, connection=connection, wait=50)
+            assert reply["ended"] == "timeout" and not reply["frames"]
+            waiting = asyncio.create_task(_socket(client, connection=connection, wait=20000))
+            await asyncio.sleep(0.1)
+            await _socket(client, connection=connection, close=True)
+            assert (await asyncio.wait_for(waiting, 15))["closed"] is not None
+
+    async def test_frames_of_a_lost_reply_are_sent_again(self):
+        async with _client(_server()) as client:
+            connection, _ = await _open(client)
+            lost = await _socket(client, connection=connection, frames=[_event("add", 1)])
+            again = await _socket(
+                client, connection=connection, seen=[lost["epoch"], lost["first"]], resend=True
+            )
+            assert (again["first"], again["frames"]) == (lost["first"], lost["frames"])
+            have = [again["epoch"], again["first"] + len(again["frames"])]
+            after = await _socket(client, connection=connection, seen=have, resend=True)
+        assert not after["frames"] and after["first"] == have[1]
+
+
 def _texts(reply):
     """Every text a reply's patches and recovered pages put on the page."""
     found = []
@@ -509,6 +588,32 @@ class TestSeveralProcesses:
             keys = [session.session_key async for session in Session.objects.all()]
         assert len(keys) == 2
         assert not [key for key in keys if key in connection or key in json.dumps(mount)]
+
+    @pytest.mark.parametrize("layer", ["shared"], indirect=True)
+    async def test_a_call_waits_for_updates_in_another_process(self, layer, moves):
+        servers = [_server(live_updates=True) for _ in range(2)]
+        async with _client(servers[0]) as one, _client(servers[1]) as two:
+            connection, _ = await _open(one)
+            waiting = asyncio.create_task(_socket(two, connection=connection, wait=20000))
+            await asyncio.sleep(0.2)
+            # Both processes answer an event meanwhile, also the one that waits.
+            for ref, client in enumerate([two, one], start=1):
+                event = _socket(client, connection=connection, frames=[_event("add", ref)])
+                assert str(ref) in _texts(await asyncio.wait_for(event, 15))
+            assert (await asyncio.wait_for(waiting, 15))["ended"] == "call"
+            waiting = asyncio.create_task(_socket(two, connection=connection, wait=20000))
+            await asyncio.sleep(0.2)
+            await apush_to_view("%s.CounterApp" % __name__, state={"note": "pushed"})
+            assert "pushed" in _texts(await asyncio.wait_for(waiting, 15))
+        assert not moves
+
+    async def test_a_moved_view_starts_a_new_epoch(self):
+        async with _client(_server()) as one, _client(_server()) as two:
+            connection, _ = await _open(one)
+            before = await _socket(one, connection=connection, frames=[_event("add", 1)])
+            moved = await _socket(two, connection=connection, seen=[0, 99])
+        assert before["epoch"] == 0 and before["first"] > 0
+        assert moved["epoch"] == 1 and moved["first"] == 0 and moved["frames"]
 
     async def test_a_call_the_holder_took_is_not_run_again(self, monkeypatch, moves):
         """An answer that never comes fails the call: the event may have run."""

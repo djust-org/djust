@@ -116,6 +116,25 @@ The view's own checks run (`login_required`, `permission_required`,
 `ASGI_APPLICATION`, such as an IP allowlist, does not: the consumer is run
 directly.
 
+## Live updates
+
+Updates that nobody clicked for (`tick_every`, `push_to_view`, presence, live
+queries) reach the page as they happen. The page keeps one tool call open, and
+the server answers it when there is something to show, or after 25 seconds. The
+page then opens the next one.
+
+This is on by itself for a view that sets `tick_every` or `live_queries`. For
+one that is updated with `push_to_view` or presence, pass `live_updates=True`.
+Other views make no calls while nobody uses them. Results of background work
+started by an event (`start_async`, `@background`) always arrive this way.
+
+Some chat clients run a page's tool calls one after the other. A click would
+have to wait there until the open call ends, so the page notices, once, and
+polls from then on: every `poll_interval` seconds, 2 by default.
+
+A view that changes many times a second causes many tool calls. Keep
+`tick_every` at a second or more.
+
 ## Several server processes
 
 You can run the MCP server as several processes, on one machine or many, behind
@@ -137,7 +156,7 @@ next call.
 Without a shared channel layer the view moves with every call that reaches
 another process. That gives the right result, but `mount()` runs each time, and
 background work that is running when the view moves is lost. Use Redis if your
-views start background work.
+views start background work or show live updates.
 
 If a process takes a call and stops before it answers, the call fails and the
 page mounts the view again from the start. djust does not repeat the call,
@@ -151,7 +170,8 @@ because its event may already have run.
 | `url`, `host` | What the view sees as `request.path` and the request's host. URL kwargs come from `url`. |
 | `stylesheets` | Static files to inline. The sandbox does not load your `<link>` tags. |
 | `get_user` | Returns the Django user for a tool call. See [Users](#users). |
-| `poll_interval` | Seconds between polls for updates nobody clicked for. Off by default. |
+| `live_updates` | Show updates nobody clicked for as they happen. See [Live updates](#live-updates). |
+| `poll_interval` | Seconds between polls where a call cannot stay open. 2 with `live_updates`, else off. |
 | `csp` | Origins to allow, as the MCP Apps `csp` object, for example `{"resourceDomains": ["https://cdn.example.com"]}`. |
 | `max_connections` | Views open at once (32). More are refused. |
 
@@ -160,9 +180,6 @@ its CSS variables (`--color-text-primary` and others) are set there too.
 
 ## What does not work yet
 
-- **Updates from the server** (`tick_every`, `push_to_view`, presence)
-  arrive only with the page's next event, or with `poll_interval`. Background
-  work started by an event (`start_async`, `@background`) is always collected.
 - **Uploads** and **navigation** (`dj-navigate`, `dj-patch`, `live_redirect`).
   Links to other sites open through the chat client.
 - **Relative URLs** in the template, such as images under `/static/`. Use

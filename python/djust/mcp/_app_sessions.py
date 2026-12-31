@@ -22,7 +22,8 @@ import asyncio
 import json
 import logging
 import secrets
-from typing import Any, Dict, Optional, Sequence
+from dataclasses import asdict, dataclass, field
+from typing import Any, Dict, List, Optional
 
 from djust._internal.exposure.diagnostics import log_failure
 
@@ -39,6 +40,22 @@ ANSWER_TIMEOUT_S = 30.0
 _FIELD = "_djust_mcp_app"
 
 
+@dataclass
+class Call:
+    """What one bridge call asks of an open view."""
+
+    #: Client frames to deliver.
+    frames: List[str] = field(default_factory=list)
+    close: bool = False
+    #: What the page has: ``[epoch, count]``, the first ``count`` frames of that
+    #: epoch. A holder keeps the frames it sent until the page has them.
+    seen: List[int] = field(default_factory=list)
+    #: Send what the page has not seen again: a reply was lost.
+    resend: bool = False
+    #: Milliseconds the call may stay open until there is something to say.
+    wait: int = 0
+
+
 class AppRecord:
     """The shared record of one open view. Its methods use the database."""
 
@@ -49,6 +66,9 @@ class AppRecord:
         self.session_key: str = data["session"]
         self.holder: str = data["holder"]
         self.timezone: Optional[str] = data.get("timezone")
+        #: How often the view moved. Each holder numbers its frames from zero,
+        #: so a frame's place is (epoch, number).
+        self.epoch: int = data.get("epoch", 0)
 
     @staticmethod
     def _key(app: str, connection: str) -> str:
@@ -103,9 +123,7 @@ def _shared_layer() -> Any:
     return None if isinstance(layer, InMemoryChannelLayer) else layer
 
 
-async def ask_holder(
-    holder: str, connection: str, frames: Sequence[str], close: bool
-) -> Optional[Dict[str, Any]]:
+async def ask_holder(holder: str, connection: str, call: Call) -> Optional[Dict[str, Any]]:
     """The holder's reply to this call, or None when it did not take the call.
 
     Raises ``RuntimeError`` when it took the call and never answered: the call
@@ -122,8 +140,7 @@ async def ask_holder(
             {
                 "type": MESSAGE_TYPE,
                 "connection": connection,
-                "frames": list(frames),
-                "close": close,
+                "call": asdict(call),
                 "answer_to": answers,
                 "token": token,
             },
@@ -136,7 +153,7 @@ async def ask_holder(
         return None
     if "reply" not in accepted:
         try:
-            accepted = await _receive(layer, answers, token, ANSWER_TIMEOUT_S)
+            accepted = await _receive(layer, answers, token, ANSWER_TIMEOUT_S + call.wait / 1000)
         except asyncio.TimeoutError:
             raise RuntimeError("the process holding the view did not answer") from None
     reply = json.loads(accepted["reply"])
@@ -155,11 +172,11 @@ async def _receive(layer: Any, channel: str, token: str, timeout: float) -> Dict
     return await asyncio.wait_for(matching(), timeout)
 
 
-async def answer(call: Dict[str, Any], **fields: Any) -> None:
-    """Tell the process that handed ``call`` over that it was taken (no
+async def answer(message: Dict[str, Any], **fields: Any) -> None:
+    """Tell the process that handed a call over in ``message`` that it was taken (no
     fields), or its ``reply``."""
     layer = _shared_layer()
     if layer is not None:
         await layer.send(
-            call["answer_to"], {"type": "mcp_app.answer", "token": call["token"], **fields}
+            message["answer_to"], {"type": "mcp_app.answer", "token": message["token"], **fields}
         )

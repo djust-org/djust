@@ -93,6 +93,14 @@
         });
     }
 
+    // How updates nobody clicked for arrive: one tool call stays open until the
+    // server has something to say. A click must then travel in a second call.
+    // Not every host runs two at once, so waits start short, and get long once
+    // a click was answered during one. If one had to queue instead, or the host
+    // gave up on the call, the page polls from then on.
+    const FIRST_WAIT_MS = 2000, LONG_WAIT_MS = 25000, QUEUED_MS = 500;
+    let concurrent; // true or false once known
+
     class McpAppSocket {
         constructor(url) {
             this.url = url;
@@ -100,10 +108,20 @@
             this.onopen = this.onmessage = this.onclose = this.onerror = null;
             this._connection = '';
             this._outgoing = [];
-            this._calling = false;
+            this._sentAt = 0; // when the call that carries frames left; 0: none is out
+            this._waiting = false;
             this._pollTimer = null;
+            // Two replies can cross. Frames are numbered, and delivered in order;
+            // the epoch grows when the view moved to another server process,
+            // which starts numbering anew.
+            this._epoch = 0;
+            this._next = 0;
+            this._early = new Map();
+            this._latest = null;
+            this._opened = false;
+            this._resend = false;
             sockets.add(this);
-            toolArguments.then((args) => this._call({ arguments: args }));
+            toolArguments.then((args) => this._send({ arguments: args }));
         }
 
         send(data) {
@@ -122,52 +140,110 @@
             setTimeout(() => this._closed(1000, true), 0);
         }
 
-        // One call at a time: a host may run calls concurrently, and patches
-        // only apply in the order the server made them. Frames sent meanwhile
-        // travel together in the next call.
+        // One call with frames at a time: a host may run calls in any order.
+        // Frames sent meanwhile travel together in the next one.
         _pump() {
-            if (this._calling || this.readyState !== OPEN || !this._outgoing.length) return;
-            this._call({ connection: this._connection, frames: this._outgoing.splice(0) });
+            if (this._sentAt || this.readyState !== OPEN || !this._outgoing.length) return;
+            this._send(this._payload({ frames: this._outgoing.splice(0) }));
         }
 
-        _call(payload) {
+        _payload(fields) {
+            return Object.assign({ connection: this._connection, seen: [this._epoch, this._next] }, fields);
+        }
+
+        _send(payload) {
             if (this.readyState === CLOSED) return;
             clearTimeout(this._pollTimer);
-            this._calling = true;
+            this._sentAt = Date.now();
             callSocketTool(payload).then((reply) => {
-                this._calling = false;
+                this._sentAt = 0;
                 this._receive(reply);
-            }, (error) => {
-                this._calling = false;
-                // A lost reply may have held a patch: only a new connection
-                // (the client's own reconnect) is sure to be in step again.
-                if (this.onerror && this.readyState !== CLOSED) this.onerror(error);
-                this._closed(1006, false);
+            }, (error) => this._lost(error));
+        }
+
+        _lost(error) {
+            // Its frames may have run, or not: only a new connection (the
+            // client's own reconnect) is sure to be in step again.
+            this._sentAt = 0;
+            if (this.onerror && this.readyState !== CLOSED) this.onerror(error);
+            this._closed(1006, false);
+        }
+
+        _wait() {
+            const started = Date.now();
+            this._waiting = true;
+            callSocketTool(this._payload({ wait: concurrent ? LONG_WAIT_MS : FIRST_WAIT_MS })).then((reply) => {
+                this._waiting = false;
+                if (reply.ended === 'call') {
+                    concurrent = true;
+                } else if (reply.ended === 'timeout' && this._sentAt >= started && Date.now() - this._sentAt > QUEUED_MS) {
+                    concurrent = false;
+                }
+                this._receive(reply);
+            }, () => {
+                // It carried nothing, and the server keeps what the page has
+                // not confirmed: ask again, with calls that return at once.
+                this._waiting = false;
+                concurrent = false;
+                if (!this._sentAt) this._send(this._payload({ frames: this._outgoing.splice(0), resend: true }));
+                else this._resend = true;
             });
         }
 
         _receive(reply) {
+            const opening = !this._opened;
+            this._opened = true;
             if (this.readyState === CLOSED) {
                 // Closed while the opening call was in flight.
-                if (reply.connection) callSocketTool({ connection: reply.connection, close: true }).catch(function () {});
+                if (opening && reply.connection) {
+                    callSocketTool({ connection: reply.connection, close: true }).catch(function () {});
+                }
                 return;
             }
-            this._connection = reply.connection;
+            // From the process the view has left since.
+            if (reply.epoch < this._epoch) return this._continue();
             if (this.readyState === CONNECTING && reply.connection) {
+                this._connection = reply.connection;
                 this.readyState = OPEN;
                 if (this.onopen) this.onopen({ type: 'open' });
             }
-            for (const frame of reply.frames) {
-                if (this.readyState === OPEN && this.onmessage) this.onmessage({ type: 'message', data: frame });
+            if (reply.epoch > this._epoch) {
+                this._epoch = reply.epoch;
+                this._next = 0;
+                this._early.clear();
+                this._latest = null;
             }
-            if (reply.closed !== null) {
-                this._closed(reply.closed, reply.closed !== 1006);
+            reply.frames.forEach((frame, i) => {
+                if (reply.first + i >= this._next) this._early.set(reply.first + i, frame);
+            });
+            while (this.readyState === OPEN && this._early.has(this._next)) {
+                const frame = this._early.get(this._next);
+                this._early.delete(this._next++);
+                if (this.onmessage) this.onmessage({ type: 'message', data: frame });
+            }
+            if (reply.closed !== null) this._closed(reply.closed, reply.closed !== 1006);
+            else this._continue(reply);
+        }
+
+        /** What comes after a reply: the frames that wait, or the next look for updates. */
+        _continue(reply) {
+            if (this.readyState !== OPEN) return;
+            // The newest one says whether more is due, not the last to arrive.
+            const age = (r) => (r ? r.first + r.frames.length : -1);
+            if (reply && age(reply) >= age(this._latest) + (reply.ended === 'call')) this._latest = reply;
+            clearTimeout(this._pollTimer);
+            if (this._sentAt) return; // its reply continues
+            if (this._resend) {
+                this._resend = false;
+                this._send(this._payload({ frames: this._outgoing.splice(0), resend: true }));
             } else if (this._outgoing.length) {
                 this._pump();
-            } else if (reply.poll !== null && this.readyState === OPEN) {
+            } else if (!this._waiting && this._latest.wait && concurrent !== false) {
+                this._wait();
+            } else if (!this._waiting && this._latest.poll !== null) {
                 this._pollTimer = setTimeout(() => {
-                    if (!this._calling) this._call({ connection: this._connection, frames: [] });
-                }, reply.poll);
+                    if (!this._sentAt) this._send(this._payload({ frames: [] }));
+                }, this._latest.poll);
             }
         }
 

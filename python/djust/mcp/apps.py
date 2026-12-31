@@ -60,7 +60,7 @@ from asgiref.sync import sync_to_async
 
 from djust._internal.exposure.diagnostics import log_failure
 from djust._internal.transport.protocol import PROTOCOL_VERSION
-from ._app_sessions import AppRecord, answer, ask_holder
+from ._app_sessions import AppRecord, Call, answer, ask_holder
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +83,14 @@ _PENDING_POLL_MS = 250
 #: A connection nobody used for this long is closed. The client pings every
 #: 30 s, so only a page that is gone (or suspended) reaches it.
 _IDLE_TIMEOUT_S = 300.0
+#: The longest a call stays open to wait for an update. Chat clients give up on
+#: a call after a minute or so.
+_MAX_WAIT_S = 25.0
+#: After the first frame of an update, the time for the others to join it. Also
+#: what keeps a busy view from causing a call for every frame.
+_GATHER_S = 0.05
+#: The poll interval for live updates where a chat client allows no open call.
+_LIVE_POLL_MS = 2000
 #: How long a reply waits for the save while the view is still working.
 _BUSY_SAVE_WAIT_S = 0.1
 #: Frames kept for a page that does not collect them, before it is closed.
@@ -127,8 +135,19 @@ class _Connection:
         self.closed: Optional[int] = None
         self.last_used = time.monotonic()
         self._accepted = False
+        #: Whether the page has its first render. Until then no call waits: one
+        #: that did would hold up the mount in a client that queues calls.
+        self.mounted = False
         self._inbox: "asyncio.Queue[Dict[str, Any]]" = asyncio.Queue()
+        #: Frames for the page: ``_first`` is the number of the oldest kept, and
+        #: the first ``_taken`` of them are sent, but not known to have arrived.
         self._outbox: "deque[str]" = deque()
+        self._first = 0
+        self._taken = 0
+        #: How often the view had moved when this process got it.
+        self.epoch = 0
+        #: The one call that waits for updates.
+        self._listener: Any = None
         #: What each unanswered frame waits for, and since when; oldest first.
         self._awaiting: Dict[Any, float] = {}
         self._batches: Set[str] = set()
@@ -196,11 +215,12 @@ class _Connection:
         elif kind in ("mount", "render"):
             # A refused mount answers with a ``render`` that navigates.
             self._awaiting.pop("mount", None)
+            self.mounted = True
         elif kind == "html_recovery":
             self._awaiting.pop("request_html", None)
 
-    async def _wait(self, done: Callable[[], bool]) -> None:
-        deadline = time.monotonic() + _REPLY_TIMEOUT_S
+    async def _wait(self, done: Callable[[], bool], timeout: float = _REPLY_TIMEOUT_S) -> None:
+        deadline = time.monotonic() + timeout
         while not done() and self.closed is None:
             self._changed.clear()
             remaining = deadline - time.monotonic()
@@ -251,7 +271,7 @@ class _Connection:
         what it shows: this view's patches do not apply to the old one's.
         """
         await self.exchange([mount])
-        for raw in self.take():
+        for raw in self.discard():
             frame = json.loads(raw)
             if frame.get("type") == "mount" and self.closed is None:
                 recovery = {"type": "html_recovery", "html": frame.get("html") or ""}
@@ -259,13 +279,58 @@ class _Connection:
                 if frame.get("parameter_contracts") is not None:
                     recovery["parameter_contracts"] = frame["parameter_contracts"]
                     recovery["parameter_contract_view"] = frame.get("view")
-                self._outbox.appendleft(json.dumps(recovery))
+                self._outbox.append(json.dumps(recovery))
                 return True
         return False
 
-    def take(self) -> List[str]:
+    async def listen(self, timeout: float) -> str:
+        """Wait for a frame to send. Returns what ended the wait: ``frames``,
+        ``call`` (another call came for this view) or ``timeout``."""
+        listener = self._listener = object()
+        await self._wait(lambda: self.pending or self._listener is not listener, timeout)
+        self.last_used = time.monotonic()
+        if self._listener is not listener:
+            return "call"
+        if not self.pending:
+            return "timeout"
+        await asyncio.sleep(_GATHER_S)
+        return "frames"
+
+    def interrupt(self) -> None:
+        """Let the waiting call answer: there is a newer one."""
+        self._listener = None
+        self._changed.set()
+
+    @property
+    def pending(self) -> bool:
+        return len(self._outbox) > self._taken
+
+    def push(self, frames: Sequence[str]) -> None:
+        self._outbox.extend(frames)
+
+    def seen(self, seen: Sequence[int], resend: bool) -> None:
+        """Note what the page has; with ``resend``, send the rest again."""
+        epoch, count = seen if len(seen) == 2 else (-1, 0)
+        if epoch == self.epoch:
+            for _ in range(min(count - self._first, self._taken)):
+                self._outbox.popleft()
+                self._first += 1
+                self._taken -= 1
+        if resend:
+            self._taken = 0
+
+    def take(self) -> Tuple[int, List[str]]:
+        """The frames not sent yet, and the number of the first."""
+        first = self._first + self._taken
+        frames = list(self._outbox)[self._taken :]
+        self._taken = len(self._outbox)
+        return first, frames
+
+    def discard(self) -> List[str]:
+        """Every frame, none of which the page is to get."""
         frames = list(self._outbox)
         self._outbox.clear()
+        self._first = self._taken = 0
         return frames
 
     @property
@@ -406,7 +471,9 @@ class _App:
         get_user: Optional[Callable[[Any], Any]],
         poll_interval: Optional[float],
         max_connections: int,
+        live_updates: bool = False,
     ) -> None:
+        self.live_updates = live_updates
         self.view_path = view_path
         self.socket_tool = "%s_socket" % name
         self.title = title
@@ -415,6 +482,8 @@ class _App:
         self.stylesheets = stylesheets
         self.get_user = get_user
         self.poll_ms = int(poll_interval * 1000) if poll_interval else None
+        if live_updates and self.poll_ms is None:
+            self.poll_ms = _LIVE_POLL_MS
         self.max_connections = max_connections
         self.parameters = self._mount_parameters(view_class)
         self._arguments = self._arguments_model()
@@ -605,24 +674,28 @@ class _App:
     async def _record(self, key: str) -> Optional[AppRecord]:
         return await sync_to_async(AppRecord.load_record)(self._record_scope, key)
 
-    async def _answer(self, key: str, connection: _Connection, call: Dict[str, Any]) -> None:
+    async def _answer(self, key: str, connection: _Connection, message: Dict[str, Any]) -> None:
         """Run a call another process handed over, if this one still holds the view."""
         async with self._lock(key):
             record = await self._record(key)
             if (
-                call.get("connection") != key
+                message.get("connection") != key
                 or self._connections.get(key) is not connection
                 or record is None
                 or record.holder != connection.channel
             ):
                 return  # the other process waits, then takes the view over
-            await answer(call)
+            await answer(message)
+            call = Call(**message["call"])
             reply = None
             try:
-                reply = await self._run(key, connection, record, call["frames"], call["close"])
+                reply = await self._run(key, connection, record, call)
             except Exception as exc:
                 log_failure(logger, exc, "MCP App call failed", traceback=True)
-            await answer(call, reply=json.dumps(reply))
+                await answer(message, reply="null")
+                return
+        reply = reply or await self._reply(key, connection, call)
+        await answer(message, reply=json.dumps(reply))
 
     async def _take_over(
         self, key: str, record: AppRecord, frames: Sequence[Dict[str, Any]]
@@ -637,9 +710,12 @@ class _App:
             session_key=record.session_key,
         )
         try:
-            if not await sync_to_async(record.update_record)(holder=connection.channel):
+            if not await sync_to_async(record.update_record)(
+                holder=connection.channel, epoch=record.epoch + 1
+            ):
                 raise _Gone()
-            connection.take()  # the page had its greeting from the first holder
+            connection.epoch = record.epoch
+            connection.discard()  # the page had its greeting from the first holder
             # A page that mounts now shows nothing yet, so nothing to restore.
             if not (frames and frames[0]["type"] == "mount"):
                 mount = {"type": "mount", "protocol": PROTOCOL_VERSION, "reconnect": True}
@@ -691,38 +767,44 @@ class _App:
         return self._fields(connection.params)
 
     async def socket(
-        self,
-        context: Any,
-        connection: str,
-        frames: Sequence[str],
-        arguments: Mapping[str, Any],
-        close: bool,
+        self, context: Any, connection: str, call: Call, arguments: Mapping[str, Any]
     ) -> Dict[str, Any]:
-        """One bridge call: open, exchange frames, poll or close."""
+        """One bridge call: open, exchange frames, wait for updates or close."""
+        call.wait = max(0, min(call.wait, int(_MAX_WAIT_S * 1000)))
         if not connection:
             connection = await self._open(context, arguments)
+        # Read on every call: a view closed in any process is closed here.
+        record = await self._record(connection)
+        if record is None:
+            self._drop(connection)
+        if record is None or record.owner != _owner_of(await self._user(context)):
+            return dict(_LOST)
+        if not self._holds(connection, record):
+            reply = await ask_holder(record.holder, connection, call)
+            if reply is not None:
+                return reply
         async with self._lock(connection):
-            # Read on every call: a view closed in any process is closed here.
+            # Again: another call may have moved the view here meanwhile.
             record = await self._record(connection)
-            if record is None or record.owner != _owner_of(await self._user(context)):
-                if record is None:
-                    self._drop(connection)
+            if record is None:
                 return dict(_LOST)
-            current = self._connections.get(connection)
-            if current is None or current.channel != record.holder:
-                reply = await ask_holder(record.holder, connection, frames, close)
-                if reply is not None:
-                    return reply
-                if close:
+            if not self._holds(connection, record):
+                if call.close:
                     await sync_to_async(self._forget)(record)
                     return dict(_LOST, closed=1000)
                 try:
-                    current = await self._take_over(
-                        connection, record, self._checked(frames, record.params)[0]
+                    await self._take_over(
+                        connection, record, self._checked(call.frames, record.params)[0]
                     )
                 except _Gone:
                     return dict(_LOST)
-            return await self._run(connection, current, record, frames, close)
+            current = self._connections[connection]
+            reply = await self._run(connection, current, record, call)
+        return reply or await self._reply(connection, current, call)
+
+    def _holds(self, key: str, record: AppRecord) -> bool:
+        current = self._connections.get(key)
+        return current is not None and current.channel == record.holder
 
     async def _open(self, context: Any, arguments: Mapping[str, Any]) -> str:
         opened = await self.connect(context, arguments)
@@ -750,35 +832,50 @@ class _App:
         record.delete()
 
     async def _run(
-        self,
-        key: str,
-        current: _Connection,
-        record: AppRecord,
-        frames: Sequence[str],
-        close: bool,
-    ) -> Dict[str, Any]:
-        """One bridge call, in the process that holds the view."""
-        if close:
+        self, key: str, current: _Connection, record: AppRecord, call: Call
+    ) -> Optional[Dict[str, Any]]:
+        """Deliver a call's frames, in the process that holds the view. Returns
+        the reply when the call closed it."""
+        current.interrupt()
+        if call.close:
             dropped = self._drop(key)
             if dropped is not None:
                 await asyncio.shield(dropped)
             return dict(_LOST, closed=1000)
-        checked, refusals = self._checked(frames, current.params)
+        current.seen(call.seen, call.resend)
+        checked, refusals = self._checked(call.frames, current.params)
         await current.exchange(checked)
+        current.push(refusals)
         await current.save_view()
         for frame in checked:
             timezone = frame.get("client_timezone")
             if frame["type"] == "mount" and timezone != record.timezone:
                 if isinstance(timezone, str) and len(timezone) <= 64:
                     await sync_to_async(record.update_record)(timezone=timezone)
+        return None
+
+    async def _reply(self, key: str, current: _Connection, call: Call) -> Dict[str, Any]:
+        """The reply to a call, once there is one: outside the connection's
+        lock, so that the page's next call does not wait for this one."""
+        ended = ""
+        if call.wait:
+            ended = await current.listen(call.wait / 1000)
+            await current.save_view()
+        first, frames = current.take()
         result = {
             "connection": key,
-            "frames": current.take() + refusals,
+            "epoch": current.epoch,
+            "first": first,
+            "frames": frames,
             "closed": current.closed,
             "poll": _PENDING_POLL_MS if current.busy else self.poll_ms,
+            "wait": current.mounted and (current.busy or self.live_updates),
+            "ended": ended,
         }
-        if current.closed is not None:
-            self._drop(key)
+        if current.closed is not None and self._connections.get(key) is current:
+            dropped = self._drop(key)
+            if dropped is not None:  # its record is gone before the page calls again
+                await asyncio.shield(dropped)
         return result
 
     async def text(self, context: Any, arguments: Mapping[str, Any]) -> str:
@@ -796,7 +893,7 @@ class _App:
                     }
                 ]
             )
-            for raw in connection.take():
+            for raw in connection.discard():
                 frame = json.loads(raw)
                 if frame.get("type") == "mount":
                     return _html_text(frame.get("html") or "") or self.title
@@ -857,6 +954,7 @@ def add_live_view(
     poll_interval: Optional[float] = None,
     csp: Optional[Mapping[str, Sequence[str]]] = None,
     max_connections: int = 32,
+    live_updates: Optional[bool] = None,
 ) -> None:
     """Publish ``view`` on ``server`` as a tool that shows it in the chat.
 
@@ -887,11 +985,16 @@ def add_live_view(
             Django user the view runs as (may be async). Without it the view
             runs anonymously. A server with more than one user must set it.
         poll_interval: Seconds between polls for updates the page did not ask
-            for (``tick``, ``push_to_view``). Off by default. Background work
-            started by an event is always collected.
+            for. With ``live_updates``, used only in a chat client that does
+            not let a page make a call while another is open (2 by default).
         csp: Origins the page may reach beyond the default of none, as the MCP
             Apps ``csp`` object: ``{"resourceDomains": ["https://cdn..."]}``.
         max_connections: Views open at once; more are refused.
+        live_updates: Show updates the page did not ask for (``tick_every``,
+            ``push_to_view``, presence, live queries) as they happen: the page
+            keeps one tool call open. By default on for a view that sets
+            ``tick_every`` or ``live_queries``. Updates from background work
+            started by an event always arrive this way.
     """
     from django.utils.module_loading import import_string
 
@@ -918,6 +1021,9 @@ def add_live_view(
         get_user=get_user,
         poll_interval=poll_interval,
         max_connections=max_connections,
+        live_updates=bool(view_class.tick_every or view_class.live_queries)
+        if live_updates is None
+        else live_updates,
     )
     # The mount frame names the view by path, through the same allowlist.
     if resolve_view_class(app.view_path).view_class is not view_class:
@@ -955,9 +1061,13 @@ def add_live_view(
         frames: Sequence[str] = (),
         arguments: Optional[Dict[str, Any]] = None,
         close: bool = False,
+        seen: Sequence[int] = (),
+        resend: bool = False,
+        wait: int = 0,
     ) -> str:
+        call = Call(list(frames), close, list(seen), resend, wait)
         try:
-            reply = await app.socket(mcp_context, connection, frames, arguments or {}, close)
+            reply = await app.socket(mcp_context, connection, call, arguments or {})
         except _Refused as exc:
             raise sdk.ToolError(str(exc)) from None
         return json.dumps(reply)
@@ -968,6 +1078,9 @@ def add_live_view(
         "frames": List[str],
         "arguments": Optional[Dict[str, Any]],
         "close": bool,
+        "seen": List[int],
+        "resend": bool,
+        "wait": int,
         "return": str,
     }
 
