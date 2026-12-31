@@ -13,7 +13,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory, override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure_sessions import server_state_adapter
+from djust._internal.exposure.sessions import server_state_adapter
 from djust.decorators import state
 from djust.runtime import ViewRuntime
 from djust.tenants.mixin import TenantMixin
@@ -27,7 +27,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
 def _session_read_every_event(monkeypatch):
     """These tests pin the revocation of the very next event: the socket's
     session is read on every event (``session_recheck_interval`` 0, #4399)."""
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
 
 
 class RuntimeView(LiveView):
@@ -629,7 +629,7 @@ async def test_client_snapshot_codec_failure_invalidates_without_secret_logging(
     [("noop", "noop"), ("render", "html_update"), ("patch", "patch"), ("render-noop", "patch")],
 )
 async def test_successful_event_refreshes_client_snapshot(staged, mode, frame_type):
-    from djust._exposure_snapshots import snapshot_codec
+    from djust._internal.exposure.snapshots import snapshot_codec
 
     request = await sync_to_async(make_request)()
     runtime, transport = await mount(request, view_class=SnapshotRuntimeView)

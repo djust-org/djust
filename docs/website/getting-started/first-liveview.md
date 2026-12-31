@@ -85,7 +85,7 @@ Create `myapp/templates/myapp/counter.html`:
 
 **Template requirements:**
 
-- `{% load live_tags %}` and `{% djust_client_config %}` emit client config meta tags; djust auto-injects the client JS (~99 KB gz) into every LiveView response
+- `{% load live_tags %}` and `{% djust_client_config %}` emit client config meta tags; djust auto-injects the client JS (~98 KB gz) into every LiveView response
 - `dj-root` marks the reactive region — only this subtree is patched on updates. It is the only root attribute you write; djust stamps `dj-view` onto it server-side with the dotted path of the view rendering the page, which is what connects the page to the WebSocket session
 - (Write `dj-view="myapp.views.MyView"` yourself only to name a specific view — an embedded or sticky view, or a template shared by several views. It is a literal path; there is no `dj_view_id` variable)
 - `dj-click="increment"` binds a click event to the `increment` handler
@@ -182,3 +182,4 @@ same primitives to common shipping patterns:
 - [Build a real-time comment thread](../guides/tutorial-real-time-comments.md) — multi-user broadcast
 - [Build a multi-step form wizard](../guides/tutorial-multi-step-wizard.md) — stateful step cursor
 - [Build a typeahead with @server_function](../guides/tutorial-typeahead-server-function.md) — partial-page server RPC
+- [Show a LiveView inside an AI chat](../guides/tutorial-ai-chat.md) — a live page in Claude Desktop

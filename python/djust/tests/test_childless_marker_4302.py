@@ -97,9 +97,10 @@ def test_subset_load_from_marked_library(libs):
 
 def test_check_covers_libraries_listed_in_the_setting(libs, settings, monkeypatch):
     settings.DEBUG = True
-    monkeypatch.setattr(
-        runtime, "_project_childless_libraries", lambda: ("app_unmarked_inclusion",)
-    )
+    for module in ("djust._internal.transport.component_scope", "djust.runtime"):
+        monkeypatch.setattr(
+            f"{module}._project_childless_libraries", lambda: ("app_unmarked_inclusion",)
+        )
     found = []
     _check_childless_inclusion_tags(found)
     assert any("app_unmarked_inclusion" in m.msg for m in found)

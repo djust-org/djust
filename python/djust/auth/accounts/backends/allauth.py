@@ -21,7 +21,7 @@ from typing import Any
 from django.http import HttpRequest
 from django.urls import include, path
 
-from djust._client_ip import _trusted_proxy_count
+from djust._internal.transport.client_ip import _trusted_proxy_count
 
 from ..base import AccountBackend, Provider
 from ..providers import label_for

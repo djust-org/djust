@@ -9,7 +9,7 @@ import re
 import sys
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Tuple, cast
 
-from .._render_caches import render_caches_enabled
+from djust._internal.render.render_caches import render_caches_enabled
 from .._rust import (
     extract_item_key_only_reads,
     extract_own_reads,
@@ -1575,7 +1575,9 @@ class JITMixin:
                             with open(full_path, "r") as f:
                                 included = f.read()
                             if named_partial:
-                                from .._named_partials import selected_partial_source
+                                from djust._internal.render.named_partials import (
+                                    selected_partial_source,
+                                )
 
                                 included = selected_partial_source(
                                     included, base_path, partial_name

@@ -6,8 +6,8 @@ import pytest
 from django.contrib.sessions.backends.db import SessionStore
 from django.contrib.sessions.backends.signed_cookies import SessionStore as CookieStore
 
-from djust._exposure import ExposureContract, ExposureError, FieldExposure
-from djust._exposure_sessions import ServerStateSession, StateBinding
+from djust._internal.exposure.core import ExposureContract, ExposureError, FieldExposure
+from djust._internal.exposure.sessions import ServerStateSession, StateBinding
 
 
 @pytest.fixture
@@ -101,17 +101,17 @@ def test_rotation_invalidates_existing_adapter(store):
 # Written more than the clock-skew tolerance (30 s) "in the future" (#4105).
 @pytest.mark.parametrize("elapsed", [-31, 60, 61])
 def test_expired_and_future_envelopes_fail_closed(store, monkeypatch, elapsed):
-    monkeypatch.setattr("djust._exposure_sessions.time.time", lambda: 1000)
+    monkeypatch.setattr("djust._internal.exposure.sessions.time.time", lambda: 1000)
     store.save({"count": 7})
-    monkeypatch.setattr("djust._exposure_sessions.time.time", lambda: 1000 + elapsed)
+    monkeypatch.setattr("djust._internal.exposure.sessions.time.time", lambda: 1000 + elapsed)
     with pytest.raises(ExposureError, match="expired|timestamp"):
         store.load()
 
 
 def test_current_shorter_ttl_applies_to_old_state(store, monkeypatch):
-    monkeypatch.setattr("djust._exposure_sessions.time.time", lambda: 1000)
+    monkeypatch.setattr("djust._internal.exposure.sessions.time.time", lambda: 1000)
     store.save({"count": 7})
-    monkeypatch.setattr("djust._exposure_sessions.time.time", lambda: 1030)
+    monkeypatch.setattr("djust._internal.exposure.sessions.time.time", lambda: 1030)
     tighter = ServerStateSession(store.session, store.contract, store.binding, max_age=20)
     with pytest.raises(ExposureError, match="expired"):
         tighter.load()
@@ -200,7 +200,7 @@ def test_deleted_session_cannot_be_recreated_by_write(store):
 
 
 def test_envelope_overhead_counts_towards_storage_budget(store):
-    from djust._exposure import StateLimits
+    from djust._internal.exposure.core import StateLimits
 
     small = ExposureContract(
         "app.View", {"count": FieldExposure(persist="server")}, limits=StateLimits(max_bytes=100)
@@ -222,7 +222,7 @@ def test_a_request_with_no_session_says_how_to_start_one(rf):
     """An ordinary page with a lazy view in it: nothing has started a session."""
     from django.contrib.auth.models import AnonymousUser
 
-    from djust._exposure_sessions import request_binding
+    from djust._internal.exposure.sessions import request_binding
 
     request = rf.get("/orders/")
     request.user = AnonymousUser()

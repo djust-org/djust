@@ -77,8 +77,8 @@ def engine():
 
 @pytest.fixture(autouse=True)
 def _fresh_warning_memory(monkeypatch):
-    monkeypatch.setattr(serialization, "_REFUSED_READ_WARNED", set())
-    monkeypatch.setattr(serialization, "_EDITABLE_FLOOR_WARNED", set())
+    monkeypatch.setattr("djust._internal.state.sidecar._REFUSED_READ_WARNED", set())
+    monkeypatch.setattr("djust._internal.state.sidecar._EDITABLE_FLOOR_WARNED", set())
 
 
 def native(engine, src: str, **context) -> str:

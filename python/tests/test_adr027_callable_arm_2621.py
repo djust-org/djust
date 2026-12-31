@@ -221,7 +221,9 @@ class TestTheArmsTruthTable2621:
         on that merge and read as a regression in the wrong file.
         """
         monkeypatch.setattr(
-            "djust.serialization._crosses_as_encoded", lambda _value: False, raising=True
+            "djust._internal.state.normalizer._crosses_as_encoded",
+            lambda _value: False,
+            raising=True,
         )
         assert normalize_django_value(lambda: "x") is None
 

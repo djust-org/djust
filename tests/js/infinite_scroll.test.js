@@ -117,7 +117,7 @@ describe('dj-viewport-top / dj-viewport-bottom', () => {
         // only dispatched a CustomEvent but never reached the server —
         // the module called window.djust.pushEvent which doesn't exist.
         // The public entry point is window.djust.handleEvent (from
-        // 11-event-handler.js); verify it is called with the right args.
+        // 11-event-handler.ts); verify it is called with the right args.
         const dom = createDom(makeStream('dj-viewport-top="load_older"'));
         const calls = [];
         dom.window.djust.handleEvent = (name, params) => {

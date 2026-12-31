@@ -9,7 +9,7 @@ turn and makes repeated GETs of one page walk once (``make benchmark-components`
 
 from __future__ import annotations
 
-from djust import _render_digest as rd
+from djust._internal.render import render_digest as rd
 
 
 def _page(n: int) -> str:

@@ -304,7 +304,7 @@ async def test_stream_target_is_dj_update_ignore_excluded_from_main_diff():
 
     After the stream completes, ``_run_async_work`` calls ``render_with_diff()``.
     The article is ``dj-update="ignore"``, so the client patcher
-    (12-vdom-patch.js:910-911) skips it — the streamed content is authoritative
+    (12-vdom-patch.ts:910-911) skips it — the streamed content is authoritative
     and is not duplicated/overwritten by a competing main-render patch.
     """
     from django.test import override_settings

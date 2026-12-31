@@ -1,6 +1,6 @@
 """Where a view's saved state is kept: a pluggable store (#4132).
 
-By default the state a view keeps between requests (``djust._automatic_state``)
+By default the state a view keeps between requests (``djust._internal.state.automatic_state``)
 rests in the Django session, readable by whoever can read the session store.
 One setting moves it::
 

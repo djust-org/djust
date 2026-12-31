@@ -39,10 +39,10 @@ from typing import Any, Dict, FrozenSet, Iterable, Optional, Type
 from django.forms import BaseFormSet
 from django.forms.models import BaseModelFormSet
 
-from . import _form_data_bounds
-from ._exposure import ProviderContract
-from ._exposure_diagnostics import log_failure_for
-from ._exposure_providers import (
+from djust._internal.transport import form_data_bounds as _form_data_bounds
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.diagnostics import log_failure_for
+from djust._internal.exposure.providers import (
     provide_context,
     renderable_provider_names,
     require_mixin_before_view,

@@ -13,7 +13,7 @@ Three scenarios, the ones the issues measured:
 * a 1,000-row list with one cell changed in place.
 
 Every shortcut has a gate-off: the same turn with that one shortcut turned off
-in :mod:`djust._per_turn`, asserting that the work it saves comes back. A
+in :mod:`djust._internal.state.per_turn`, asserting that the work it saves comes back. A
 gate-off that changed no count would mean the shortcut is not reached by the
 scenario, so each asserts a strict difference. The expected figures are derived
 from the view (its rows, its processors), not restated.
@@ -26,7 +26,9 @@ from typing import Any, Dict, List
 import pytest
 from django.test import RequestFactory
 
-from djust import LiveView, _per_turn, event_handler
+from djust.change_detection import DEFAULT_BUDGET
+from djust import LiveView, event_handler
+from djust._internal.state import per_turn as _per_turn
 from djust.decorators import state
 from djust.tests import _per_turn_harness as harness
 from djust.tests._frames import legacy_type
@@ -119,12 +121,24 @@ class Table(LiveView):
         self.items[self.rows_wanted // 2]["qty"] += 1
 
     @event_handler()
+    def insert_row(self, **kwargs):
+        self.items.append({**make_rows(1)[0], "id": -1})
+
+    @event_handler()
     def retitle(self, **kwargs):
         self.title += "!"
 
 
 class SmallTable(Table):
     rows_wanted = ROWS // 4
+    title = state("")
+    items = state(default_factory=list)
+
+
+class LargeTable(Table):
+    """Over ``DEFAULT_BUDGET``, which the Python walk stops at."""
+
+    rows_wanted = 2_500
     title = state("")
     items = state(default_factory=list)
 
@@ -224,7 +238,7 @@ async def test_a_counter_turn_compiles_no_contract_and_builds_no_codec(monkeypat
 
 
 async def test_a_turn_after_the_recheck_window_loads_the_session_once(monkeypatch):
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
     now = await turn(monkeypatch, BareCounter, "inc")
     # One session load per turn: the authorization's. The save reuses it.
     assert now["session.load.calls"] == 1
@@ -388,6 +402,18 @@ async def test_list_item_deltas_gate_off(monkeypatch):
     assert now["changed_keys"] == off["changed_keys"] == [["items"]]
 
 
+async def test_a_large_table_sends_one_row_too(monkeypatch):
+    """A plain list over ``DEFAULT_BUDGET`` is still followed row by row
+    (``NATIVE_BUDGET``), and an unrelated change sends none of it."""
+    assert harness.nodes(make_rows(LargeTable.rows_wanted)) > DEFAULT_BUDGET
+    cell = await turn(monkeypatch, LargeTable, "cell")
+    assert cell["update_state_items.calls"] == 1 and cell["update_state_items.rows"] == 1
+    assert cell.get("convert_for_render.nodes", 0) < 100
+    title = await turn(monkeypatch, LargeTable, "retitle")
+    assert title["changed_keys"] == title["sent_keys"] == [["title"]]
+    assert title.get("update_state_items.calls", 0) == 0
+
+
 async def test_plain_model_scans_gate_off(monkeypatch):
     """A list the snapshot proved plain is not searched for a Model (#4325); off,
     the sync scans it again (``_normalize_db_values``, ``_holds_db_value``)."""
@@ -493,7 +519,8 @@ async def test_an_unchanged_turn_neither_serializes_nor_writes_the_saved_state(m
     """Two ``nothing`` turns after the mount. With the shortcut, the save reads
     the turn's change detection and does no work; without it, each turn
     serializes the view's saved state and writes the session."""
-    from djust import _automatic_state, _session_merge
+    from djust._internal.state import automatic_state as _automatic_state
+    from djust._internal.state import session_merge as _session_merge
 
     seen: Dict[str, int] = {"project": 0, "write": 0}
     real_project, real_save = _automatic_state.project, _session_merge.save_merged
@@ -561,6 +588,19 @@ async def test_a_digest_is_held_where_two_trees_were(monkeypatch):
     # The baseline's entries and two digests: under 2 KB for 1,000 rows.
     assert now["fingerprints.retained_bytes"] < 2048, now["fingerprints.retained_bytes"]
     assert trees["fingerprints.retained_bytes"] > 100 * now["fingerprints.retained_bytes"]
+
+
+async def test_an_inserted_row_is_sent_alone(monkeypatch):
+    """A row appended to a plain list goes to Rust by itself (#4528); with
+    ``list_item_deltas`` off the 1,001 rows are converted and sent whole."""
+    now = await turn(monkeypatch, Table, "insert_row")
+    off = await turn(monkeypatch, Table, "insert_row", "list_item_deltas")
+    assert now["reply"] == off["reply"] == "patch"
+    assert now["apply_list_deltas.calls"] == 1 and now["apply_list_deltas.ops"] == 1
+    assert now["sent_keys"] == [[]]
+    assert now["convert_for_render.nodes"] == harness.nodes(make_rows(1)[0])
+    assert off.get("apply_list_deltas.calls", 0) == 0
+    assert off["sent_keys"] == [["items"]]
 
 
 async def test_a_deferred_turn_saves_nothing_before_its_frame(monkeypatch):

@@ -30,13 +30,14 @@ Persistent audio player across Dashboard and Settings.
 
 ### 1. Define the sticky LiveView class
 
+You can either set `sticky = True` on a `LiveView` or inherit from the `StickyLiveView` convenience base class (which sets `sticky = True` for you). For a ready-made global background-task tray built on `StickyLiveView` + `LiveTaskMixin`, see [`LiveTaskTrayView`](live-tasks.md#global-sticky-task-tray-across-pages).
+
 ```python
 # myapp/views.py
-from djust import LiveView, state
+from djust import StickyLiveView, state
 from djust.decorators import event_handler
 
-class AudioPlayerView(LiveView):
-    sticky = True
+class AudioPlayerView(StickyLiveView):
     sticky_id = "audio-player"  # required for sticky=True embeds (no default)
     template_name = "myapp/audio_player.html"
     track_title = state("Nothing playing")

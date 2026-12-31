@@ -13,7 +13,7 @@ import { readScript } from './coverage-support/instrument.js';
 import { describe, it, expect, beforeEach } from 'vitest';
 
 // Load just the event handler source (not the full bundled client)
-const eventHandlerCode = readScript('./python/djust/static/djust/src/11-event-handler.js');
+const eventHandlerCode = readScript('./python/djust/static/djust/src/11-event-handler.ts');
 
 describe('handleEvent strips internal params before sending', () => {
     let handleEvent;
@@ -28,21 +28,13 @@ describe('handleEvent strips internal params before sending', () => {
 
         // Minimal stubs for handleEvent's dependencies
         const mockEnv = {
-            // Cache stubs
-            cacheConfig: new Map(),
-            buildCacheKey: (name, params) => name,
-            getCachedResult: () => null,
-            generateCacheRequestId: () => 'req-1',
-            pendingCacheRequests: new Map(),
-            PENDING_CACHE_TIMEOUT: 10000,
-
             // Loading state stub
             globalLoadingManager: {
                 startLoading: () => {},
                 stopLoading: () => {},
             },
 
-            // @debounce / @throttle gate (#2656, src/05-handler-rate-limit.js).
+            // @debounce / @throttle gate (#2656, src/05-handler-rate-limit.ts).
             // Always "not rate-limited" here: this file is about param
             // stripping, and the gate has its own suite in
             // handler_rate_limit_2656.test.js.

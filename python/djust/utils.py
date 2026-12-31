@@ -54,7 +54,7 @@ def _resolve_backend_class(path: str) -> Optional[type]:
     try:
         cls = import_string(path)
     except Exception as exc:  # noqa: BLE001 — see docstring: any import failure means "not ours"
-        from ._exposure_diagnostics import log_failure
+        from djust._internal.exposure.diagnostics import log_failure
 
         log_failure(logger, exc, "TEMPLATES BACKEND %r did not import", path, level="debug")
         return None

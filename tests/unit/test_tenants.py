@@ -12,7 +12,7 @@ Tests cover:
 import time
 import pytest
 from unittest.mock import Mock, patch
-from djust._exposure_providers import new_render_context
+from djust._internal.exposure.providers import new_render_context
 
 
 # === TenantInfo Tests ===

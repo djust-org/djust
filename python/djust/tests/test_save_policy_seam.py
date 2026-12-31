@@ -23,7 +23,8 @@ import pytest
 from django.urls import path as _path
 
 import djust
-from djust import LiveView, _save_policy
+from djust import LiveView
+from djust._internal.state import save_policy as _save_policy
 from djust.decorators import event_handler
 from djust.runtime import SSESessionTransport, Transport, WSConsumerTransport
 from djust.tests import _per_turn_harness as harness
@@ -37,16 +38,25 @@ PACKAGE = pathlib.Path(djust.__file__).parent
 COMMIT_CALL_SITES = frozenset(
     {
         ("runtime.py", "ViewRuntime._dispatch_event_render"),
-        ("runtime.py", "ViewRuntime._dispatch_single_event_body"),
-        ("runtime.py", "ViewRuntime._dispatch_component_event"),
+        (
+            "_internal/transport/runtime_children.py",
+            "_RuntimeChildrenMixin._dispatch_single_event_body",
+        ),
+        (
+            "_internal/transport/runtime_children.py",
+            "_RuntimeChildrenMixin._dispatch_component_event",
+        ),
         ("runtime.py", "ViewRuntime._dispatch_url_change_inner"),
         ("runtime.py", "ViewRuntime._schedule_explicit_catch_up.catch_up.complete"),
-        ("runtime.py", "ViewRuntime._execute_explicit_async_task.complete"),
-        ("runtime.py", "ViewRuntime._send_server_turn"),
+        (
+            "_internal/transport/runtime_async.py",
+            "_RuntimeAsyncMixin._execute_explicit_async_task.complete",
+        ),
+        ("_internal/transport/runtime_async.py", "_RuntimeAsyncMixin._send_server_turn"),
         # The commit of a consumer-owned background turn (tick, NOTIFY, a
         # push), shared by ``_render_background`` and the worker pool's
         # one-hop push turn (#4152).
-        ("websocket.py", "LiveViewConsumer._commit_explicit_background_turn"),
+        ("_internal/transport/ws_push.py", "_ConsumerPushMixin._commit_explicit_background_turn"),
     }
 )
 

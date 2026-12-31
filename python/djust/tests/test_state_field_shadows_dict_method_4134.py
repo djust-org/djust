@@ -26,7 +26,8 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory
 
-from djust import LiveView, _automatic_state
+from djust import LiveView
+from djust._internal.state import automatic_state as _automatic_state
 from djust.components.descriptors.base import LiveComponent, bound_state
 from djust.components.mixins.base import TypedState
 from djust.decorators import event_handler

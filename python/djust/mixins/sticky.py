@@ -207,7 +207,7 @@ class StickyChildRegistry:
         ]:
             child = registry.pop(view_id, None)
             if child is not None:
-                from .._child_lifecycle import dispose_child_subtree
+                from djust._internal.transport.child_lifecycle import dispose_child_subtree
 
                 dispose_child_subtree(child)
 
@@ -254,7 +254,7 @@ class StickyChildRegistry:
         child = self._child_views.pop(view_id, None)
         if child is None:
             return
-        from .._child_lifecycle import dispose_child_subtree
+        from djust._internal.transport.child_lifecycle import dispose_child_subtree
 
         dispose_child_subtree(child)
 
@@ -406,7 +406,7 @@ class StickyChildRegistry:
                 continue
             sticky_id = getattr(child, "sticky_id", None) or _view_id
             if not _authorized(child):
-                from .._child_lifecycle import discard_sticky_child
+                from djust._internal.transport.child_lifecycle import discard_sticky_child
 
                 discard_sticky_child(child)
                 continue

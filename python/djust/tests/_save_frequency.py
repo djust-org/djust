@@ -12,7 +12,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory
 
-from djust import _automatic_state
+from djust._internal.state import automatic_state as _automatic_state
 from djust.tests import _per_turn_harness as harness
 
 PATH = harness.PATH

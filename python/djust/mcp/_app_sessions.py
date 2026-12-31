@@ -24,7 +24,7 @@ import logging
 import secrets
 from typing import Any, Dict, Optional, Sequence
 
-from .._exposure_diagnostics import log_failure
+from djust._internal.exposure.diagnostics import log_failure
 
 logger = logging.getLogger(__name__)
 

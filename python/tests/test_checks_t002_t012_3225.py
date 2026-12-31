@@ -13,7 +13,7 @@ static page: djust stamps no ``dj-view`` and the client mounts only
   counted as a ``dj-view`` attribute and silenced T012.
 
 T012's trigger set is now derived from the client's directive table
-(``djust._template_bindings``), and a drift test below scans the client
+(``djust._internal.render.template_bindings``), and a drift test below scans the client
 source so a new client attribute must be classified for T012.
 """
 
@@ -171,7 +171,7 @@ def test_dj_view_transitions_is_not_a_dj_view(tmp_path, settings):
 
 def _client_attributes():
     src = Path(djust.__file__).parent / "static" / "djust" / "src"
-    source = "\n".join(p.read_text(encoding="utf-8") for p in sorted(src.glob("*.js")))
+    source = "\n".join(p.read_text(encoding="utf-8") for p in sorted(src.glob("*.[jt]s")))
     read = set(re.findall(r"""(?:get|has)Attribute\(\s*['"](dj-[a-z-]+)['"]""", source))
     read |= set(re.findall(r"\[(dj-[a-z-]+)\]", source))
     return read
@@ -182,7 +182,7 @@ def test_every_client_attribute_is_classified_for_t012():
     bare ``[dj-x]`` selector, plus the two ``_template_bindings`` tables (which
     their own test ties to the client). A name built in a template literal or a
     ``startsWith('dj-')`` loop is invisible to it."""
-    from djust._template_bindings import DIRECTIVES, NON_EVENT_ATTRIBUTES
+    from djust._internal.render.template_bindings import DIRECTIVES, NON_EVENT_ATTRIBUTES
     from djust.checks.templates import _T012_EXEMPT_ATTRIBUTES, _t012_trigger_attributes
 
     _T012_TRIGGER_ATTRIBUTES = _t012_trigger_attributes()
@@ -214,7 +214,7 @@ def test_every_trigger_attribute_is_matched_by_the_regex():
 @pytest.mark.parametrize(
     "markup",
     [
-        '<canvas dj-hook="Chart"></canvas>',  # hooks mount page-wide (14-init.js)
+        '<canvas dj-hook="Chart"></canvas>',  # hooks mount page-wide (14-init.ts)
         '<ul dj-update="append"></ul>',
         '<ul dj-stream-mode="append"></ul>',
     ],
@@ -327,7 +327,7 @@ def test_component_opt_out_needs_a_real_attribute(tmp_path, settings, body):
 
 def test_no_engine_still_reads_real_attributes(tmp_path, settings, monkeypatch):
     """Without a Django engine the template is read as tokens: same answers."""
-    import djust._template_bindings as tb
+    import djust._internal.render.template_bindings as tb
 
     monkeypatch.setattr(tb, "django_engine", lambda: None)
     assert _ids(_run(tmp_path, settings, "a.html", '<ul dj-viewport-bottom="m"></ul>')) == [

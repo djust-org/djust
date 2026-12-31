@@ -61,7 +61,10 @@ from djust.serialization import normalize_django_value  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 CORE_RS = REPO / "crates" / "djust_core" / "src" / "lib.rs"
 LIVE_RS = REPO / "crates" / "djust_live" / "src" / "lib.rs"
-SERIALIZATION_PY = REPO / "python" / "djust" / "serialization.py"
+STATE = REPO / "python" / "djust" / "_internal" / "state"
+#: The one statement of the gate, and the normalizer that asks it.
+GATE_PY = STATE / "sidecar.py"
+NORMALIZER_PY = STATE / "normalizer.py"
 
 #: A payload in every value that can carry one, so the sweep reads the ESCAPING
 #: as well as the shape — an items list that reached the page raw would be a
@@ -801,7 +804,7 @@ class TestTheGateHasOneStatement:
         rather than a rename. Both readers below are therefore spelled with
         the prefix that disambiguates them.
         """
-        source = SERIALIZATION_PY.read_text(encoding="utf-8")
+        source = GATE_PY.read_text(encoding="utf-8")
         assert self._call_sites(source, "_rust.crosses_as_encoded") == 1, (
             "the module must name the Rust export at ONE place — inside "
             "`_crosses_as_encoded`. A second spelling of the guarded import is a "
@@ -825,7 +828,7 @@ class TestTheGateHasOneStatement:
         arm (#2899 — a dict subclass with its own spelling stays raw for the
         renderer) and the final fallback (#2477/#2489) — a fourth asker is a
         new policy and has to come here and say so."""
-        source = SERIALIZATION_PY.read_text(encoding="utf-8")
+        source = NORMALIZER_PY.read_text(encoding="utf-8")
         body = source.split("def normalize_django_value", 1)[1]
         assert body.count("_crosses_as_encoded(value)") == 3, (
             "expected exactly three call sites inside `normalize_django_value`: the "

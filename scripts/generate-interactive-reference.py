@@ -127,7 +127,7 @@ def render_block() -> str:
         "| Action | Parameters | What it does |",
         "| --- | --- | --- |",
     ]
-    from djust._parameter_metadata import component_stop, declared_handlers
+    from djust._internal.transport.parameter_metadata import component_stop, declared_handlers
 
     # The component's actions, as dispatch discovers them (ADR-037 D1).
     for handler in sorted(declared_handlers(DropdownMenu, component_stop), key=lambda h: h.name):

@@ -15,7 +15,7 @@ import pytest
 from asgiref.sync import sync_to_async
 
 from djust import LiveView, state
-from djust import _snapshot_reuse
+from djust._internal.state import snapshot_reuse as _snapshot_reuse
 from djust.decorators import event_handler
 
 from . import _per_turn_harness as harness

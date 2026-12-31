@@ -33,7 +33,7 @@ from django.urls import path
 from django.utils.functional import SimpleLazyObject
 
 from djust import LiveView
-from djust._parameter_contract import ContractError, ParameterError
+from djust._internal.transport.parameter_contract import ContractError, ParameterError
 from djust.admin_ext import DjustAdminSite, DjustModelAdmin
 from djust.components.descriptors import Dropdown, Modal, Tabs
 from djust.tests._frames import frame_matches, legacy_type

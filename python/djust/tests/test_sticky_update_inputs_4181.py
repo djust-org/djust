@@ -510,7 +510,7 @@ def _http_get(view_class):
 
 def test_bad_sticky_update_inputs_is_refused(monkeypatch):
     """The tag refuses it; an explicit page answers the protected 500."""
-    import djust._exposure_diagnostics as diagnostics
+    import djust._internal.exposure.diagnostics as diagnostics
 
     seen = []
     outcome = diagnostics.protected_http_outcome

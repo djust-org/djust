@@ -149,7 +149,7 @@ class LiveViewConfig:
         # on or under pytest, nothing otherwise; "warn" / "error" = measure
         # regardless of DEBUG and log / raise QueryBudgetExceeded; "off" =
         # never. A view that declares no query_budget is never measured. See
-        # djust._query_budget.
+        # djust._internal.transport.query_budget.
         "query_budget": None,
         # Time every turn and split it into phases (handler, render, diff,
         # send, ...): OpenTelemetry spans and histograms when
@@ -169,8 +169,20 @@ class LiveViewConfig:
         "worker_pinning": True,
         # Seconds without a render after which an open page's rendered tree is packed and its
         # render caches are dropped, to save memory (0 = never). The next render unpacks it and
-        # renders the whole template once. See djust._idle_sleep.
+        # renders the whole template once. See djust._internal.transport.idle_sleep.
         "sleep_idle_pages_after": 60,
+        # LiveTaskRun retention and automatic pruning (#4525). Finished rows are
+        # retained for ``live_task_retention_days`` (default 7; None disables
+        # age-based pruning); abandoned active rows for
+        # ``live_task_stale_active_days`` (default 30). Opportunistic pruning
+        # runs at most once every ``live_task_prune_interval`` seconds per
+        # process when ``live_task_auto_prune`` is True. ``live_task_max_per_scope``
+        # optionally caps retained finished tasks per scope.
+        "live_task_retention_days": 7,
+        "live_task_stale_active_days": 30,
+        "live_task_auto_prune": True,
+        "live_task_prune_interval": 3600,
+        "live_task_max_per_scope": None,
         # Maximum incoming WebSocket message size in bytes (0 = no limit)
         "max_message_size": 65536,  # 64KB
         # How much a client may put into one form's submitted data over the socket (#3834): the
@@ -889,7 +901,7 @@ def _refuse_unread(setting: str, value: Any) -> None:
         problems = unknown_key_problems(value)
         if problems:
             raise ImproperlyConfigured(" ".join(problems))
-    elif setting in ("LIVEVIEW_CONFIG", "DJUST_TENANTS") and value is not None:
+    elif setting in ("LIVEVIEW_CONFIG", "DJUST_TENANTS", "DJUST_THEMING") and value is not None:
         raise ImproperlyConfigured(
             "settings.%s was removed in djust 2.0; use %s."
             % (setting, REMOVED_FLAT_SETTINGS[setting])

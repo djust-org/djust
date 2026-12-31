@@ -17,7 +17,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure_children import child_state_key
+from djust._internal.exposure.children import child_state_key
 from djust.decorators import state
 from djust.tests._frames import legacy_type
 from djust.tests._worker_connections import close_new_worker_connections

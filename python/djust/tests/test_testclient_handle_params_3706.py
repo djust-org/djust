@@ -5,7 +5,7 @@ declares ``params_form`` (#3689), or builds any state in ``handle_params()``,
 could not be unit-tested through it: the state the page needs was never built.
 The HTTP GET, the socket mount and ``url_change`` all call ``handle_params``
 right after ``mount()`` (with an empty dict when the URL has no query string),
-so the client does too, through the same ``djust._params_form`` decision.
+so the client does too, through the same ``djust._internal.transport.params_form`` decision.
 
 * ``mount(query_params=...)`` gives the first ``handle_params`` a query string;
 * ``url_change(query_params)`` is the ``live_patch`` / popstate frame.

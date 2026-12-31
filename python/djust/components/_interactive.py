@@ -19,7 +19,7 @@ import uuid as _uuid
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
-from djust._component_subscriptions import (
+from djust._internal.state.component_subscriptions import (
     SOURCE_PARAMETER,
     ComponentDeclaration,
     OutputContract,
@@ -200,7 +200,7 @@ class DropdownMenu(ComponentDeclaration, LiveComponent):
         bound = type(self)(label=self.label, items=self.items, visibility=self.visibility)
         bound._declaration = self
         bound._persist = self._persist
-        from djust._component_state import derive_identity
+        from djust._internal.state.component_state import derive_identity
 
         derive_identity(obj, bound, self._name, None, 0)
         bound.set_parent(obj)
@@ -273,7 +273,7 @@ class DropdownMenu(ComponentDeclaration, LiveComponent):
         }
 
     def _observes_toggle(self) -> bool:
-        from djust._component_subscriptions import compile_subscriptions
+        from djust._internal.state.component_subscriptions import compile_subscriptions
 
         owner = self._bound_owner()
         return any(
@@ -344,7 +344,10 @@ class DropdownMenu(ComponentDeclaration, LiveComponent):
     async def _emit(self, output: OutputContract, payload: dict[str, object]) -> None:
         from djust.validation import get_strict_handler_contract
         from djust.websocket_utils import _call_handler
-        from djust._component_subscriptions import compile_subscriptions, is_component_subscription
+        from djust._internal.state.component_subscriptions import (
+            compile_subscriptions,
+            is_component_subscription,
+        )
 
         owner = self._bound_owner()
         if not any(item is output for item in self.outputs):
@@ -461,7 +464,7 @@ class DropdownMenu(ComponentDeclaration, LiveComponent):
 
     def render(self) -> str:
         self._bound_owner()
-        from djust._component_state import wire_id
+        from djust._internal.state.component_state import wire_id
 
         client_owned = self.visibility == "client"
         component_id = wire_id(self)
@@ -714,7 +717,7 @@ class DropdownMenuCollection(ComponentDeclaration):
     def _install(self, view: LiveView, member: DropdownMenu) -> list[object] | None:
         """Register a new member; return the saved state it adopts, if any
         (applied by the caller once the member is in ``_members``)."""
-        from djust._component_state import derive_identity
+        from djust._internal.state.component_state import derive_identity
 
         name = self._declaration._name if self._declaration is not None else ""
         member._persist = self._persist

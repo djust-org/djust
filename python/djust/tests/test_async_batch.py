@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from djust._async_batch import AsyncBatch
+from djust._internal.transport.async_batch import AsyncBatch
 from djust.mixins.async_work import AsyncWorkMixin
 
 pytestmark = pytest.mark.asyncio

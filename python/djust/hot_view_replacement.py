@@ -121,7 +121,7 @@ def _list_event_handlers(cls: type) -> Dict[str, Callable[..., Any]]:
     inherited handlers from mixins aren't in scope for the compat check
     because mixins themselves aren't being swapped.
     """
-    from ._parameter_metadata import declared_handlers
+    from djust._internal.transport.parameter_metadata import declared_handlers
 
     return {
         handler.name: handler.function
@@ -671,7 +671,7 @@ def note_template_change(path: str) -> int:
         stack.extend(cls.__subclasses__())
     # The per-template render caches, ``get_template()``'s kept result among
     # them (#4299), are derived from the template too.
-    from djust._render_caches import clear_render_caches
+    from djust._internal.render.render_caches import clear_render_caches
 
     clear_render_caches()
     logger.debug("HVR: %s changed; reset the template caches of %d view classes", path, reset)

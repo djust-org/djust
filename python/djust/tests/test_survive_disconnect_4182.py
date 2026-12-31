@@ -19,7 +19,7 @@ from django.urls import include, path
 
 import djust.sse
 from djust import LiveView, state
-from djust._surviving_work import SURVIVING_OWNER, ViewDisposedError
+from djust._internal.transport.surviving_work import SURVIVING_OWNER, ViewDisposedError
 from djust.decorators import background, event_handler
 from djust.mixins.async_work import ViewDisposedError as ReexportedViewDisposedError
 from djust.sse import sse_urlpatterns
@@ -185,7 +185,7 @@ async def test_work_without_the_opt_in_is_cancelled(transport):
 async def test_a_sync_survivor_runs_with_its_owner_in_context():
     """A sync callback runs on a worker thread: the disposed-view guard must
     see its owner there too (``sync_to_async`` copies the context)."""
-    from djust._surviving_work import mark_surviving
+    from djust._internal.transport.surviving_work import mark_surviving
     from djust.mixins.async_work import run_async_callback
 
     view = _Plain()
@@ -318,7 +318,7 @@ class _Plain(LiveView):
 
 
 def test_background_bare_and_called_forms_still_work():
-    from djust._surviving_work import is_surviving
+    from djust._internal.transport.surviving_work import is_surviving
 
     view = _Plain()
     view.bare()
@@ -340,7 +340,7 @@ def test_survive_disconnect_must_be_a_bool():
 
 
 def test_a_disposed_view_refuses_a_survivors_push_state_and_scheduling():
-    from djust._child_lifecycle import dispose_child_subtree
+    from djust._internal.transport.child_lifecycle import dispose_child_subtree
 
     assert ReexportedViewDisposedError is ViewDisposedError
     view = _Plain()

@@ -8,11 +8,11 @@
  * (and so the claim goes red if the client ever changes).
  *
  * The chain:
- *   - `buildFormEventParams` (09-event-binding.js:525) — used by dj-change /
+ *   - `buildFormEventParams` (09-event-binding.ts:525) — used by dj-change /
  *     dj-input / dj-blur / dj-focus — hardcodes the key `field`, sources it
  *     from `getFieldName` (`data-field` -> `name` -> `id`), and merges only
  *     `dj-value-*`. It never touches `data-*`.
- *   - `extractTypedParams` (08-event-parsing.js:248) is the function that DOES
+ *   - `extractTypedParams` (08-event-parsing.ts:248) is the function that DOES
  *     collect `data-*`, and it runs on dj-click / dj-poll / dj-mounted /
  *     dj-click-away / dj-shortcut / dj-window-* / dj-document-* only.
  *   - `frameworks.py` emits none of those, so the collector never ran on the

@@ -17,8 +17,9 @@ from typing import Any, Dict, List
 
 import pytest
 
-from djust import LiveView, _automatic_state, event_handler
-from djust._automatic_state import Projection, _digests, _encode, _envelope_length
+from djust import LiveView, event_handler
+from djust._internal.state import automatic_state as _automatic_state
+from djust._internal.state.automatic_state import Projection, _digests, _encode, _envelope_length
 from djust.decorators import state
 from djust.tests import _per_turn_harness as harness
 from djust.tests._frames import legacy_type
@@ -85,7 +86,7 @@ def test_the_projection_text_is_the_whole_state_encoded_once(public, private, re
 
 
 def test_a_section_with_a_key_that_is_not_text_is_encoded_whole():
-    from djust._automatic_state import _section_text, _texts
+    from djust._internal.state.automatic_state import _section_text, _texts
 
     values = {2: "two", 1: "one"}
     assert _section_text(values, _texts(values)) == _encode(values)
@@ -260,7 +261,7 @@ def test_a_list_of_scalars_is_one_walk_call_not_one_per_member():
 
         def hook(frame: Any, event: str, arg: Any) -> None:
             if event == "call" and frame.f_code.co_name == "walk":
-                if frame.f_code.co_filename.endswith("serialization.py"):
+                if frame.f_code.co_filename.endswith("json_encoder.py"):
                     calls[0] += 1
 
         sys.setprofile(hook)

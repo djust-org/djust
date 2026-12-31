@@ -406,7 +406,7 @@ def safe_css_number(value: Any, default: str = "", *, integer: bool = False) -> 
 # the property; a value that fails is dropped. By default it is an inline ``style``. A
 # ``style-src`` without 'unsafe-inline' refuses every ``style="..."`` attribute, so with
 # ``DJUST_CONFIG["csp_strict"]`` on it is ``data-dj-style-<property>="<value>"``
-# instead, and the client module ``54-dj-style.js`` applies it with
+# instead, and the client module ``54-dj-style.ts`` applies it with
 # ``element.style.setProperty`` (the CSSOM, which a strict CSP allows).
 
 _STYLE_ATTR_PREFIX = "data-dj-style-"
@@ -497,7 +497,7 @@ def _style_z_index(value: Any) -> str:
 
 
 #: Every CSS property ``style_attrs`` writes, in one list: the client's own copy
-#: (``54-dj-style.js``) is pinned equal to it, both ways, by
+#: (``54-dj-style.ts``) is pinned equal to it, both ways, by
 #: ``python/djust/tests/test_csp_free_form_styles_3979.py`` and ``tests/js/dj_style.test.js``.
 STYLE_PROPERTY_NAMES = (
     "width",
@@ -572,7 +572,7 @@ STYLE_PROPERTIES: dict[str, Any] = {
 _STYLE_WARNED: set[str] = set()
 
 #: The page-level marker of strict-CSP style mode, written into the head of a LiveView page
-#: (and by ``{% djust_client_config %}``). ``54-dj-style.js`` applies nothing without it, so
+#: (and by ``{% djust_client_config %}``). ``54-dj-style.ts`` applies nothing without it, so
 #: ``data-dj-style-*`` on a page that did not opt in stays inert (#3979).
 STYLES_META = '<meta name="djust-styles" content="attrs">'
 
@@ -613,7 +613,7 @@ def style_attrs(props: Any = None, /, *, css: str | None = None, **kwargs: Any) 
       was dropped the pairs are written instead.
     * with ``DJUST_CONFIG["csp_strict"]`` on (a ``style-src`` without
       'unsafe-inline'), as ``' data-dj-style data-dj-style-width="240px"'``, which the client
-      module ``54-dj-style.js`` applies with ``element.style.setProperty`` (the CSSOM, which a
+      module ``54-dj-style.ts`` applies with ``element.style.setProperty`` (the CSSOM, which a
       strict CSP allows). The bare ``data-dj-style`` marks the element for the client.
 
     Returns ``""`` when nothing passes. The text has a leading space, ready to follow a tag name

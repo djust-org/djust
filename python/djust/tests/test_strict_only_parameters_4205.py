@@ -13,10 +13,13 @@ from typing import Any
 import pytest
 
 from djust import LiveView
-from djust._parameter_metadata import handler_metadata, parameter_contract_manifest
+from djust._internal.transport.parameter_metadata import (
+    handler_metadata,
+    parameter_contract_manifest,
+)
 from djust.decorators import event_handler
 from djust.validation import get_handler_signature_info, validate_handler_params
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 
 
 class _View(LiveView):

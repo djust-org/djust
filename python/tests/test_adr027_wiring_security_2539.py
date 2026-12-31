@@ -212,7 +212,6 @@ class TestTheFloorFailsClosedInTheSink2539:
     def test_a_raising_floor_renders_nothing_rather_than_the_raw_model(
         self, render, monkeypatch
     ) -> None:
-        import djust.serialization as serialization
 
         # The control FIRST, so a harness that never reaches the floor at all
         # cannot pass the fail-closed assertion by accident.
@@ -224,7 +223,8 @@ class TestTheFloorFailsClosedInTheSink2539:
             calls.append(1)
             raise RuntimeError("floor enforcement broke")
 
-        monkeypatch.setattr(serialization, "_protect_sidecar_value", exploding)
+        for module in ("djust._internal.state.sidecar", "djust.serialization"):
+            monkeypatch.setattr(f"{module}._protect_sidecar_value", exploding)
         out = render("{{ p.user.password }}", {"p": Presenter(make_user())})
         assert calls, "the floor was never consulted — this test proves nothing"
         assert "pbkdf2" not in out, f"the raw model flowed on past a broken floor: {out!r}"

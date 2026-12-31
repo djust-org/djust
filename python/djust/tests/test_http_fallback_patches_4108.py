@@ -466,7 +466,7 @@ def test_switched_off_the_answer_is_the_whole_page_from_one_render(renders, wher
 @pytest.mark.parametrize("where", ["setting", "view"])
 def test_switched_off_no_render_token_is_computed(renders, where, monkeypatch):
     """#4114: the page GET and the fallback answer skip the token when opted out."""
-    from djust import _render_digest
+    from djust._internal.render import render_digest as _render_digest
 
     calls: list[int] = []
     real = _render_digest.render_token
@@ -640,7 +640,7 @@ def test_the_right_digest_with_a_dom_of_another_shape_selects_the_whole_page(ren
 
 
 def test_a_token_names_the_shape_of_the_render_it_stands_for(renders):
-    from djust import _render_digest
+    from djust._internal.render import render_digest as _render_digest
 
     client, token = _open("/m/list/")
     assert token.partition(".")[2] == _render_digest.dom_shape(renders.htmls[-1])
@@ -886,7 +886,7 @@ def test_an_ignored_region_the_patches_do_not_touch_keeps_the_patch_answer(rende
 
 def test_an_append_region_in_the_render_selects_the_whole_page(renders, monkeypatch):
     """A ``dj-update="append"`` container still selects the whole page (#4283)."""
-    from djust import _http_fallback_baseline
+    from djust._internal.transport import http_fallback_baseline as _http_fallback_baseline
 
     # Streams are not pre-rendered at all; let the render reach the shape check.
     monkeypatch.setattr(_http_fallback_baseline, "_consumed_by_a_render", lambda view: False)
@@ -920,7 +920,7 @@ def test_a_child_the_template_source_does_not_show_still_selects_the_whole_page(
     renders, monkeypatch
 ):
     """An ``{% include %}`` can bring a child in: found after the render, not before."""
-    from djust import _http_fallback_baseline
+    from djust._internal.transport import http_fallback_baseline as _http_fallback_baseline
 
     monkeypatch.setattr(_http_fallback_baseline, "_embeds_views", lambda view: False)
     # Even a digest that matches: a page holding another view is not patched.

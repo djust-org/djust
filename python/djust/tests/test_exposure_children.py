@@ -6,9 +6,9 @@ import pytest
 from django.contrib.sessions.backends.db import SessionStore
 from django.contrib.sessions.backends.signed_cookies import SessionStore as CookieStore
 
-from djust._exposure import ExposureContract, ExposureError, FieldExposure
-from djust._exposure_children import ChildStateSession
-from djust._exposure_sessions import StateBinding
+from djust._internal.exposure.core import ExposureContract, ExposureError, FieldExposure
+from djust._internal.exposure.children import ChildStateSession
+from djust._internal.exposure.sessions import StateBinding
 
 
 @pytest.fixture
@@ -176,10 +176,10 @@ def test_invalid_restore_returns_no_partial_values(setup, mutation):
 
 
 def test_rotation_and_expiry_rejected(setup, monkeypatch):
-    monkeypatch.setattr("djust._exposure_sessions.time.time", lambda: 1000)
+    monkeypatch.setattr("djust._internal.exposure.sessions.time.time", lambda: 1000)
     adapter = ChildStateSession(**setup, max_age=10)
     adapter.save({"selected": 3})
-    monkeypatch.setattr("djust._exposure_sessions.time.time", lambda: 1010)
+    monkeypatch.setattr("djust._internal.exposure.sessions.time.time", lambda: 1010)
     with pytest.raises(ExposureError):
         adapter.load()
     setup["session"].cycle_key()
@@ -215,7 +215,7 @@ def test_changed_ancestor_invalidates_nested_child_even_if_direct_parent_matches
 
 
 def test_child_namespace_cannot_consume_parent_envelope(setup):
-    from djust._exposure_sessions import ServerStateSession
+    from djust._internal.exposure.sessions import ServerStateSession
 
     parent = ServerStateSession(setup["session"], setup["contract"], setup["binding"])
     parent.save({"selected": 5})

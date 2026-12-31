@@ -17,7 +17,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 from _transports import INIT, TransportWatch
-from djust._protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
+from djust._internal.transport.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = {

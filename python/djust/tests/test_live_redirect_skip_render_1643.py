@@ -173,7 +173,7 @@ def test_turn_end_paths_use_single_flush_helper():
     notify / async / the deferred-activity re-dispatcher) are pinned here; the
     runtime's event + skip-render turn-end paths are pinned in the runtime block
     below — together they cover every turn-end drain (#1646)."""
-    import djust._server_turn as server_turn
+    import djust._internal.transport.server_turn as server_turn
     import djust.runtime as rt_mod
     import djust.websocket as ws_mod
 

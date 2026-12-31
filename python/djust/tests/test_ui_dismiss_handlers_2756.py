@@ -258,7 +258,7 @@ def _live_components() -> List[type]:
 
 
 def _client_params(attrs: Dict[str, str]) -> Dict[str, Any]:
-    """What ``extractTypedParams`` (08-event-parsing.js) would send for the
+    """What ``extractTypedParams`` (08-event-parsing.ts) would send for the
     element: every ``data-*`` (except the routing attribute) as a snake_case key."""
     params: Dict[str, Any] = {}
     for name, value in attrs.items():
@@ -271,7 +271,7 @@ def _client_params(attrs: Dict[str, str]) -> Dict[str, Any]:
 
 def _mounted_component(cls):
     """Mount descriptor families; retain legacy constructor coverage."""
-    from djust._component_subscriptions import ComponentDeclaration
+    from djust._internal.state.component_subscriptions import ComponentDeclaration
     from djust.components._interactive import DropdownMenu
 
     kwargs = _RENDER_KWARGS.get(cls.__name__, {})
@@ -336,7 +336,7 @@ def _self_targeting_controls() -> list:
     """``(cls, framework, attr, target, tag_html)`` for every rendered
     ``dj-click`` / ``dj-change`` / ``dj-input`` whose target is a handler name
     (bare or call-form), across every HTML-rendering component in the package."""
-    from djust._component_state import wire_id
+    from djust._internal.state.component_state import wire_id
 
     rows = []
     for cls in _live_components():

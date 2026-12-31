@@ -15,8 +15,8 @@ from django.contrib.sessions.backends.signed_cookies import SessionStore
 from django.test import RequestFactory, override_settings
 
 from djust import LiveView, state
-from djust import _exposure_unsupplied
-from djust._exposure_unsupplied import UnsuppliedTemplateNameError
+from djust._internal.exposure import unsupplied as _exposure_unsupplied
+from djust._internal.exposure.unsupplied import UnsuppliedTemplateNameError
 
 pytestmark = pytest.mark.django_db
 

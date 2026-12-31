@@ -181,7 +181,7 @@ def signals():
 
 
 def _assert_value_free_signal(seen):
-    from djust._exposure import ExposureError
+    from djust._internal.exposure.core import ExposureError
 
     assert len(seen) == 1, seen
     exc = seen[0]

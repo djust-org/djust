@@ -31,7 +31,7 @@ What it cannot see: a hand-off built dynamically (``getattr(asgiref.sync, name)`
 ``partial(api_in_a_variable, ...)`` is not), and a hook reached through a call the exact
 resolver cannot follow (an attribute call to a method defined in several classes).
 
-What it asserts without checking: the ``outside`` (22), ``entry`` (4) and ``external`` (3)
+What it asserts without checking: the ``outside`` (23), ``entry`` (4) and ``external`` (3)
 entries of ``ALLOWED`` are named and carry a reason, and nothing more. They are threads of
 other subsystems (clocks, the worker pool, live queries, the dev server, an MCP app's
 caller lookup), the HTTP request entry, and calls into Django or the Rust extension; no test here proves
@@ -377,18 +377,27 @@ LEAVES: Dict[Tuple[str, str], Tuple[str, Optional[str]]] = {
     ("auth/core.py", "run_pre_mount_auth"): ("check_view_auth", None),
     # lifecycle
     ("hooks.py", "run_on_mount_hooks"): ("run_guarded_step", "lifecycle"),
-    ("_child_lifecycle.py", "run_view_disconnected"): ("run_sync_step", "lifecycle"),
-    ("_child_lifecycle.py", "begin_live_connection"): ("sync_step", "lifecycle"),
+    ("_internal/transport/child_lifecycle.py", "run_view_disconnected"): (
+        "run_sync_step",
+        "lifecycle",
+    ),
+    ("_internal/transport/child_lifecycle.py", "begin_live_connection"): ("sync_step", "lifecycle"),
     # teardown hooks (#3646): every site that calls one goes through call_teardown_hook
-    ("_child_lifecycle.py", "call_teardown_hook"): ("run_teardown_step", "lifecycle"),
-    ("_child_lifecycle.py", "dispose_child_subtree"): ("call_teardown_hook", None),
+    ("_internal/transport/child_lifecycle.py", "call_teardown_hook"): (
+        "run_teardown_step",
+        "lifecycle",
+    ),
+    ("_internal/transport/child_lifecycle.py", "dispose_child_subtree"): (
+        "call_teardown_hook",
+        None,
+    ),
     # the hook-calling helpers (their step comes from the hook's name, or is fixed)
-    ("_view_hooks.py", "call_hook"): ("sync_step", None),
-    ("_view_hooks.py", "call_hook_sync"): ("run_sync_step", None),
-    ("_view_hooks.py", "call_async_result"): ("sync_step", "async"),
-    ("_view_hooks.py", "call_tick"): ("sync_step", "tick"),
+    ("_internal/transport/view_hooks.py", "call_hook"): ("sync_step", None),
+    ("_internal/transport/view_hooks.py", "call_hook_sync"): ("run_sync_step", None),
+    ("_internal/transport/view_hooks.py", "call_async_result"): ("sync_step", "async"),
+    ("_internal/transport/view_hooks.py", "call_tick"): ("sync_step", "tick"),
     # hook step
-    ("_child_lifecycle.py", "untrack_view_presence"): ("run_sync_step", "hook"),
+    ("_internal/transport/child_lifecycle.py", "untrack_view_presence"): ("run_sync_step", "hook"),
     ("push.py", "_presence_probe"): ("run_sync_step", "hook"),
 }
 
@@ -521,30 +530,56 @@ _LIVE_TASK = (
 )
 
 ALLOWED: Dict[Tuple[str, str, str], Entry] = {
-    ("_background_render.py", "render_background", "render_background_sync"): plumbing(_RENDER),
-    ("_idle_sleep.py", "sleep_if_idle", "_sleep"): plumbing(
+    (
+        "_internal/render/background_render.py",
+        "render_background",
+        "render_background_sync",
+    ): plumbing(_RENDER),
+    ("_internal/transport/idle_sleep.py", "sleep_if_idle", "_sleep"): plumbing(
         "packs the Rust view's rendered tree (a PyO3 call); calls no view hook"
     ),
-    ("_child_async.py", "_execute_body", "_authorize"): plumbing(_AUTH_OF_CHILD, _TENANT),
-    ("_child_async.py", "_execute_body.complete", "_authorize"): plumbing(_AUTH_OF_CHILD, _TENANT),
-    ("_child_async.py", "_execute_body.complete", "render_embedded_child_html"): plumbing(
-        _RENDER, _GET_TEMPLATE
+    ("_internal/transport/child_async.py", "_execute_body", "_authorize"): plumbing(
+        _AUTH_OF_CHILD, _TENANT
     ),
-    ("_child_lifecycle.py", "fire_view_disconnected", "run_view_disconnected"): leaf(),
-    ("_child_lifecycle.py", "arelease_root_view", "_clear_live_handles"): plumbing(
-        "drops the Rust live handles (framework state); calls no view hook"
+    ("_internal/transport/child_async.py", "_execute_body.complete", "_authorize"): plumbing(
+        _AUTH_OF_CHILD, _TENANT
     ),
-    ("_child_state_index.py", "asave_indexed_child", "_child_update"): plumbing(_STATE),
-    ("_exposure_auth.py", "aauthorize_event", "_event_request"): plumbing(_SESSION, _TENANT),
-    ("_exposure_auth.py", "aauthorize_event", "authorize_event"): plumbing(_SESSION, _TENANT),
-    ("_exposure_child_persistence.py", "asave_child_states", "_capture_batch"): plumbing(_STATE),
+    (
+        "_internal/transport/child_async.py",
+        "_execute_body.complete",
+        "render_embedded_child_html",
+    ): plumbing(_RENDER, _GET_TEMPLATE),
+    (
+        "_internal/transport/child_lifecycle.py",
+        "fire_view_disconnected",
+        "run_view_disconnected",
+    ): leaf(),
+    (
+        "_internal/transport/child_lifecycle.py",
+        "arelease_root_view",
+        "_clear_live_handles",
+    ): plumbing("drops the Rust live handles (framework state); calls no view hook"),
+    ("_internal/state/child_state_index.py", "asave_indexed_child", "_child_update"): plumbing(
+        _STATE
+    ),
+    ("_internal/exposure/auth.py", "aauthorize_event", "_event_request"): plumbing(
+        _SESSION, _TENANT
+    ),
+    ("_internal/exposure/auth.py", "aauthorize_event", "authorize_event"): plumbing(
+        _SESSION, _TENANT
+    ),
+    ("_internal/exposure/child_persistence.py", "asave_child_states", "_capture_batch"): plumbing(
+        _STATE
+    ),
     # #4107: the whole save (declared fields, the automatic state, the #4095
     # over-limit naming) in one hop; it reads attributes and state() fields.
-    ("_exposure_sessions.py", "asave_server_state", "save_server_state"): plumbing(_RENDER),
-    ("_session_merge.py", "asave_merged", "save_merged"): plumbing(_SESSION),
-    ("_turn_ports.py", "run_http_turn.run_body", "call_body"): entry(_HTTP_BODY),
-    ("_view_hooks.py", "call_async_result", "handler"): refused_async(),
-    ("_view_hooks.py", "call_tick", "view.handle_tick"): refused_async(),
+    ("_internal/exposure/sessions.py", "asave_server_state", "save_server_state"): plumbing(
+        _RENDER
+    ),
+    ("_internal/state/session_merge.py", "asave_merged", "save_merged"): plumbing(_SESSION),
+    ("_internal/transport/turn_ports.py", "run_http_turn.run_body", "call_body"): entry(_HTTP_BODY),
+    ("_internal/transport/view_hooks.py", "call_async_result", "handler"): refused_async(),
+    ("_internal/transport/view_hooks.py", "call_tick", "view.handle_tick"): refused_async(),
     ("admin_ext/progress.py", "admin_action_with_progress.decorator.wrapper", "_run"): outside(
         "a Django admin action run by admin_action_with_progress in its own thread: not a LiveView turn, no view hook"
     ),
@@ -595,39 +630,70 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     ("multiloop.py", "_Runner.__init__", "self._run"): outside(
         "the multi-loop runner's own event-loop thread"
     ),
-    ("_live_queries.py", "_Dispatcher.add", "self._run"): outside(
+    ("_internal/state/live_queries.py", "_Dispatcher.add", "self._run"): outside(
         "the live-query dispatcher's daemon thread: it matches table names and schedules turns on "
         "each page's own loop; it runs no view code"
     ),
+    # #4525: islands that load while their page is being sent.
+    ("_internal/render/island_stream.py", "Fill.start", "self._context.run"): outside(
+        "one thread per streaming island; what it runs is Fill.load, which enters the render step"
+    ),
+    ("_internal/render/island_stream.py", "Fill.__call__", "_in_transaction"): plumbing(
+        "asks the open database connections whether they are in a transaction"
+    ),
     ("push.py", "_sync_presence_scope_group", "_presence_probe"): leaf(),
     # #4168: a turn's handler session writes.
-    ("runtime.py", "store_turn_session_writes", "_store_session_writes_sync"): plumbing(_SESSION),
-    ("runtime.py", "_spawn_save", "detached(run)"): plumbing(_SAVE),
-    ("runtime.py", "_SaveExecutor.submit", "_run_with_connection_hygiene"): outside(
+    (
+        "_internal/transport/save_executor.py",
+        "store_turn_session_writes",
+        "_store_session_writes_sync",
+    ): plumbing(_SESSION),
+    ("_internal/transport/save_executor.py", "_spawn_save", "detached(run)"): plumbing(_SAVE),
+    (
+        "_internal/transport/save_executor.py",
+        "_SaveExecutor.submit",
+        "_run_with_connection_hygiene",
+    ): outside(
         "the request-scoped save executor's submit(); the callable it runs is _spawn_save's run (plumbing, above)"
     ),
-    ("runtime.py", "_spawn_save", "run"): plumbing(_SAVE),
-    ("runtime.py", "WSConsumerTransport.explicit_event_request", "fresh_socket_request"): plumbing(
-        _SESSION
-    ),
+    ("_internal/transport/save_executor.py", "_spawn_save", "run"): plumbing(_SAVE),
+    (
+        "_internal/transport/adapters.py",
+        "WSConsumerTransport.explicit_event_request",
+        "fresh_socket_request",
+    ): plumbing(_SESSION),
     ("runtime.py", "ViewRuntime._dispatch_mount_body", "run_on_mount_hooks"): leaf(),
-    ("runtime.py", "ViewRuntime._dispatch_component_event", "view.render_with_diff"): plumbing(
-        _RENDER, _GET_TEMPLATE
-    ),
+    (
+        "_internal/transport/runtime_children.py",
+        "_RuntimeChildrenMixin._dispatch_component_event",
+        "view.render_with_diff",
+    ): plumbing(_RENDER, _GET_TEMPLATE),
     ("runtime.py", "ViewRuntime._build_request", "self._attach_socket_tenant"): plumbing(
         _SCOPE_INPUT
     ),
-    ("runtime.py", "ViewRuntime._render_async_result", "_shared_render.render_shared"): plumbing(
-        _RENDER
-    ),
+    (
+        "_internal/transport/runtime_async.py",
+        "_RuntimeAsyncMixin._render_async_result",
+        "_shared_render.render_shared",
+    ): plumbing(_RENDER),
     ("runtime.py", "ViewRuntime._dispatch_mount_body", "unchanged_mount"): plumbing(
         "compares two finished renders' digests and shapes; calls no view hook"
     ),
-    ("runtime.py", "ViewRuntime._render_async_result", "view.render_with_diff"): plumbing(
-        _RENDER, _GET_TEMPLATE
-    ),
-    ("runtime.py", "WSConsumerTransport.on_mount_failed", "untrack_view_presence"): leaf(),
-    ("runtime.py", "SSESessionTransport.on_mount_failed", "untrack_view_presence"): leaf(),
+    (
+        "_internal/transport/runtime_async.py",
+        "_RuntimeAsyncMixin._render_async_result",
+        "view.render_with_diff",
+    ): plumbing(_RENDER, _GET_TEMPLATE),
+    (
+        "_internal/transport/adapters.py",
+        "WSConsumerTransport.on_mount_failed",
+        "untrack_view_presence",
+    ): leaf(),
+    (
+        "_internal/transport/adapters.py",
+        "SSESessionTransport.on_mount_failed",
+        "untrack_view_presence",
+    ): leaf(),
     ("runtime.py", "ViewRuntime._dispatch_mount_body", "establish_mount_session"): plumbing(
         _SESSION
     ),
@@ -636,7 +702,7 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
         _SESSION
     ),
     (
-        "runtime.py",
+        "_internal/transport/adapters.py",
         "SSESessionTransport.explicit_event_request",
         "_derive_missing_principal",
     ): plumbing(_SESSION),
@@ -653,8 +719,8 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
         _RENDER, _GET_TEMPLATE
     ),
     (
-        "runtime.py",
-        "ViewRuntime._run_child_event",
+        "_internal/transport/runtime_children.py",
+        "_RuntimeChildrenMixin._run_child_event",
         "render_embedded_child_html",
     ): plumbing(_RENDER, _GET_TEMPLATE),
     # #4181: a carried sticky child re-rendered after the navigation's mount frame.
@@ -675,14 +741,18 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
         "self.authorize_explicit_turn_sync",
     ): plumbing(_AUTH_OF_CHILD, _TENANT),
     # #3658: the one layout render of every transport's effects drain.
-    ("_render_frame.py", "adrain_effects", "render_pending_layout"): plumbing(_RENDER),
-    ("runtime.py", "ViewRuntime._render_async_result", "view._sync_state_to_rust"): plumbing(
+    ("_internal/render/render_frame.py", "adrain_effects", "render_pending_layout"): plumbing(
         _RENDER
     ),
+    (
+        "_internal/transport/runtime_async.py",
+        "_RuntimeAsyncMixin._render_async_result",
+        "view._sync_state_to_rust",
+    ): plumbing(_RENDER),
     # #4123: the same sync, reporting whether the result has anything to render.
     (
-        "runtime.py",
-        "ViewRuntime._render_async_result",
+        "_internal/transport/runtime_async.py",
+        "_RuntimeAsyncMixin._render_async_result",
         "sync_reports_render_needed",
     ): plumbing(_RENDER),
     (
@@ -692,8 +762,16 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     ): plumbing(_STATE),
     ("runtime.py", "ViewRuntime._dispatch_mount_body", "render_view_with_diff"): plumbing(_RENDER),
     ("runtime.py", "ViewRuntime._dispatch_mount_body", "mount_frame_metadata"): plumbing(_RENDER),
-    ("runtime.py", "ViewRuntime._run_child_event", "resolve_explicit_child"): plumbing(_STATE),
-    ("runtime.py", "ViewRuntime._run_child_event", "enforce_object_permission"): leaf(),
+    (
+        "_internal/transport/runtime_children.py",
+        "_RuntimeChildrenMixin._run_child_event",
+        "resolve_explicit_child",
+    ): plumbing(_STATE),
+    (
+        "_internal/transport/runtime_children.py",
+        "_RuntimeChildrenMixin._run_child_event",
+        "enforce_object_permission",
+    ): leaf(),
     ("runtime.py", "ViewRuntime._dispatch_url_change_inner", "enforce_object_permission"): leaf(),
     (
         "runtime.py",
@@ -708,9 +786,13 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
         _SESSION
     ),
     ("runtime.py", "ViewRuntime._join_flush_group", "flush_group"): plumbing(_SESSION),
-    ("_state_flush_request.py", "request_flush", "flush_group"): plumbing(_SESSION),
-    ("_state_flush_request.py", "request_flush", "stored_serial"): plumbing(_SESSION),
-    ("_state_flush_request.py", "request_flush", "_reload_session"): plumbing(_SESSION),
+    ("_internal/state/state_flush_request.py", "request_flush", "flush_group"): plumbing(_SESSION),
+    ("_internal/state/state_flush_request.py", "request_flush", "stored_serial"): plumbing(
+        _SESSION
+    ),
+    ("_internal/state/state_flush_request.py", "request_flush", "_reload_session"): plumbing(
+        _SESSION
+    ),
     # #4095: an over-limit turn goes back to the stored state.
     ("runtime.py", "ViewRuntime._refuse_over_limit_turn", "load_server_state"): plumbing(_SESSION),
     (
@@ -755,8 +837,8 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     # Background work that failed: its session writes, under the result's
     # authorization, without saving the view (#4162).
     (
-        "runtime.py",
-        "ViewRuntime._execute_explicit_async_task.complete.keep_session_writes",
+        "_internal/transport/runtime_async.py",
+        "_RuntimeAsyncMixin._execute_explicit_async_task.complete.keep_session_writes",
         # Unless the work was torn down meanwhile (#4211).
         "_save_session_writes_unless",
     ): plumbing(_SESSION),
@@ -809,56 +891,72 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     ("updates.py", "check_in_background", "run"): plumbing(_RENDER),
     ("websocket.py", "LiveViewConsumer._queue_on_lane", "consumer._run_lane_item"): outside(_LANE),
     ("websocket.py", "LiveViewConsumer.handle_unmount", "self._unmount_slot"): outside(_LANE),
-    ("websocket.py", "LiveViewConsumer._handle_upload_frame", "owner._run_lane_item"): outside(
-        _LANE
-    ),
+    (
+        "_internal/transport/ws_uploads.py",
+        "_ConsumerUploadsMixin._handle_upload_frame",
+        "owner._run_lane_item",
+    ): outside(_LANE),
     # #4312: an upload hook queued on the owner's lane; it runs as its own
     # turn (_run_upload_hook_turn) when the lane reaches it.
-    ("websocket.py", "LiveViewConsumer._run_upload_hook", "self._run_queued_upload_hook"): outside(
-        _LANE
-    ),
     (
-        "websocket.py",
-        "LiveViewConsumer._rederive_live_redirect_user",
+        "_internal/transport/ws_uploads.py",
+        "_ConsumerUploadsMixin._run_upload_hook",
+        "self._run_queued_upload_hook",
+    ): outside(_LANE),
+    (
+        "_internal/transport/ws_slots.py",
+        "_ConsumerSlotsMixin._rederive_live_redirect_user",
         "establish_mount_session",
     ): plumbing(_SESSION),
     (
-        "websocket.py",
-        "LiveViewConsumer._handle_request_html_locked",
+        "_internal/transport/ws_slots.py",
+        "_ConsumerSlotsMixin._handle_request_html_locked",
         "self.view_instance._strip_comments_and_whitespace",
     ): plumbing(_RENDER),
     (
-        "websocket.py",
-        "LiveViewConsumer._handle_request_html_locked",
+        "_internal/transport/ws_slots.py",
+        "_ConsumerSlotsMixin._handle_request_html_locked",
         "self.view_instance._extract_liveview_content",
     ): plumbing(_RENDER),
     ("websocket.py", "LiveViewConsumer._hotreload_view", "_render_hot"): plumbing(_RENDER),
-    ("websocket.py", "LiveViewConsumer._untrack_presence_of", "untrack_view_presence"): leaf(),
     (
-        "websocket.py",
-        "LiveViewConsumer._release_consumer_view",
+        "_internal/transport/ws_slots.py",
+        "_ConsumerSlotsMixin._untrack_presence_of",
+        "untrack_view_presence",
+    ): leaf(),
+    (
+        "_internal/transport/ws_slots.py",
+        "_ConsumerSlotsMixin._release_consumer_view",
         "PresenceManager.per_connection",
     ): plumbing(_SESSION),
-    ("websocket.py", "LiveViewConsumer._handle_request_html_locked", "_sync_and_render"): plumbing(
-        _RENDER
-    ),
-    ("websocket.py", "LiveViewConsumer._handle_upload_resume", "mgr.resume_entry"): plumbing(
-        _SESSION
-    ),
+    (
+        "_internal/transport/ws_slots.py",
+        "_ConsumerSlotsMixin._handle_request_html_locked",
+        "_sync_and_render",
+    ): plumbing(_RENDER),
+    (
+        "_internal/transport/ws_uploads.py",
+        "_ConsumerUploadsMixin._handle_upload_resume",
+        "mgr.resume_entry",
+    ): plumbing(_SESSION),
     (
         "websocket.py",
         "LiveViewConsumer._hotreload_view",
         "self.view_instance._rust_view.update_template",
     ): external(_RUST_TEMPLATE),
     (
-        "websocket.py",
-        "LiveViewConsumer.handle_live_redirect_mount",
+        "_internal/transport/ws_slots.py",
+        "_ConsumerSlotsMixin.handle_live_redirect_mount",
         "old_view._preserve_sticky_children",
     ): plumbing(_PRESERVE),
-    ("websocket.py", "LiveViewConsumer._handle_request_html_locked", "contract_snapshot"): plumbing(
-        _RENDER
+    (
+        "_internal/transport/ws_slots.py",
+        "_ConsumerSlotsMixin._handle_request_html_locked",
+        "contract_snapshot",
+    ): plumbing(_RENDER),
+    ("_internal/transport/ws_push.py", "_ConsumerPushMixin._run_offloaded_turn", "turn"): plumbing(
+        _PUSH_TURN
     ),
-    ("websocket.py", "LiveViewConsumer._run_offloaded_turn", "turn"): plumbing(_PUSH_TURN),
     ("websocket_utils.py", "_validate_event_security", "check_handler_permission"): leaf(),
     ("websocket_utils.py", "_post_only_rules_deny", "check_event_auth"): leaf(),
     (
@@ -916,9 +1014,9 @@ HOOKS: Dict[str, str] = {
     "(app).connected": "stepped:lifecycle",
     "(app).disconnected": "stepped:lifecycle",
     "LiveView._should_restore_snapshot": "stepped:lifecycle",
-    "StickyChildRegistry._on_sticky_unmount": "inside:lifecycle|none@_child_lifecycle.py::dispose_child_subtree",
-    "(app)._cleanup_on_unregister": "inside:lifecycle|none@_child_lifecycle.py::dispose_child_subtree",
-    "UploadMixin._cleanup_uploads": "inside:lifecycle|none@_child_lifecycle.py::dispose_child_subtree",
+    "StickyChildRegistry._on_sticky_unmount": "inside:lifecycle|none@_internal/transport/child_lifecycle.py::dispose_child_subtree",
+    "(app)._cleanup_on_unregister": "inside:lifecycle|none@_internal/transport/child_lifecycle.py::dispose_child_subtree",
+    "UploadMixin._cleanup_uploads": "inside:lifecycle|none@_internal/transport/child_lifecycle.py::dispose_child_subtree",
     # ---- the turn's own hooks ----
     "ComponentMixin.mount": "stepped:mount",
     "SimpleLiveView.mount": "stepped:mount",
@@ -1030,6 +1128,11 @@ HOOKS: Dict[str, str] = {
     # ---- the ready-made views ----
     "LiveListView.handle_params": "stepped:handle_params",
     "_GenericViewMixin.get_cell": "inside:render@generic.py::LiveListView._generic_context",
+    "LiveListView.get_inline_form_class": (
+        "inside:event|render@generic.py::LiveListView.save_inline_edit"
+    ),
+    "LiveListView.save_inline_row": "inside:event@generic.py::LiveListView.save_inline_edit",
+    "LiveListView.modal_form_valid": "inside:event@generic.py::LiveListView.submit_modal",
     # ---- the data table ----
     "DataTableMixin.handle_cell_edit": (
         "inside:event@components/mixins/data_table.py::DataTableMixin.on_table_cell_edit"
@@ -1095,7 +1198,7 @@ HOOKS: Dict[str, str] = {
     "LiveViewConsumer._next_version": (
         "unwrapped:not-threaded:consumer internal (wire version counter), not an application hook"
     ),
-    "LiveViewConsumer._live_redirect_url_view": (
+    "_ConsumerSlotsMixin._live_redirect_url_view": (
         "unwrapped:not-threaded:consumer internal (resolves the redirect target), not an application hook"
     ),
     "DjangoJSONEncoder._serialize_model_safely": (
@@ -1225,7 +1328,7 @@ def _find_function(tree: ast.AST, qualname: str) -> Optional[ast.AST]:
 
 
 def _hook_steps() -> Dict[str, str]:
-    from djust._view_hooks import _HOOK_STEPS
+    from djust._internal.transport.view_hooks import _HOOK_STEPS
 
     return dict(_HOOK_STEPS)
 
@@ -1766,6 +1869,12 @@ EXPECTED_AUTH_SINKS: Dict[Tuple[str, str, str], Optional[str]] = {
     # The delete page's own hook loads the row through the ModelAdmin (#4218): the call is
     # ``ModelAdmin.get_object``, inside the view hook the auth step already wraps.
     ("admin_ext/views.py", "get_object", "get_object"): None,
+    # Ready-made list power-ups (#4522): per-object authorization checks inside stepped
+    # event handlers (inline edit, modal open/submit, bulk actions) and inside
+    # ``_generic_context`` during the ``render`` step.
+    ("generic.py", "_get_authorized_row", "has_object_permission"): None,
+    ("generic.py", "_modal_context", "has_object_permission"): None,
+    ("generic.py", "authorize_bulk_object", "has_object_permission"): None,
 }
 
 _TEARDOWN_HOOKS = {"_cleanup_uploads", "_cleanup_on_unregister", "_on_sticky_unmount"}
@@ -2122,4 +2231,4 @@ def test_the_unchecked_allowed_kinds_are_the_ones_the_module_docstring_names():
     """The docstring says which entries carry a reason and no mechanical check; keep that
     list from drifting (#3646 review)."""
     counts = collections.Counter(entry_.kind for entry_ in ALLOWED.values())
-    assert (counts["outside"], counts["entry"], counts["external"]) == (22, 4, 3), counts
+    assert (counts["outside"], counts["entry"], counts["external"]) == (23, 4, 3), counts

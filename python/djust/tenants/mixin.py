@@ -35,8 +35,8 @@ import logging
 from typing import Any, Dict, Optional, TYPE_CHECKING
 from urllib.parse import quote
 
-from .._exposure import ProviderContract
-from .._exposure_providers import provide_context
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.providers import provide_context
 from .resolvers import TenantInfo, resolve_tenant
 
 if TYPE_CHECKING:

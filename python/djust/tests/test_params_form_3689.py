@@ -409,7 +409,7 @@ class TestTheDocumentedExample:
         """The issue's complaint: the docstring's own example 500ed on ``?page=abc``."""
         import textwrap
 
-        from djust._params_form import run_handle_params_sync
+        from djust._internal.transport.params_form import run_handle_params_sync
         from djust.mixins.navigation import NavigationMixin
 
         doc = NavigationMixin.handle_params.__doc__
@@ -428,7 +428,7 @@ class TestTheDocumentedExample:
         """The guide's ``params_form`` snippet is executed, not just parsed."""
         import pathlib
 
-        from djust._params_form import run_handle_params_sync
+        from djust._internal.transport.params_form import run_handle_params_sync
 
         guide = pathlib.Path(__file__).resolve().parents[3] / "docs/website/guides/navigation.md"
         blocks = re.findall(r"```python\n(.*?)```", guide.read_text(), re.S)
@@ -498,7 +498,7 @@ class TestInitialFillsWhatTheUrlLeftOut:
         valid = CALLS[0][0]["closed"]
         form = FlagParams(data={"n": "abc"})
         form.is_valid()
-        from djust._params_form import initial_values
+        from djust._internal.transport.params_form import initial_values
 
         assert initial_values(form)["closed"] is valid is True
 
@@ -672,7 +672,7 @@ class TestDeclarationAndExposure:
         assert len(INVALID_CALLS) == 1
 
     def test_an_over_long_integer_binds_as_absent_instead_of_raising(self):
-        from djust._params_form import _bindable
+        from djust._internal.transport.params_form import _bindable
 
         assert dict(_bindable({"page": 10**5000, "ok": 1}).lists()) == {"ok": ["1"]}
 
@@ -988,7 +988,7 @@ class TestNoPathCallsHandleParamsDirectly:
 
     #: The helper itself, and the default ``handle_invalid_params`` that hands
     #: ``handle_params`` the initial values.
-    ALLOWED = {"_params_form.py", "mixins/navigation.py"}
+    ALLOWED = {"_internal/transport/params_form.py", "mixins/navigation.py"}
 
     def test_only_the_shared_helper_names_the_hook(self):
         import pathlib

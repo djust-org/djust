@@ -6,7 +6,7 @@ stream's latest op ("only latest matters"), which is right for a replace but
 drops text for an append: five tight appends of ``"a"``..``"e"`` reached the
 client as ``"ae"``.
 
-The client is modelled on ``17-streaming.js`` (``_applyTextOp`` and the
+The client is modelled on ``17-streaming.ts`` (``_applyTextOp`` and the
 ``replace`` op), so each test asserts what the user would see, not the queue's
 internal shape. "Inside the window" is forced as state, as in
 ``test_stream_terminal_flush_3227.py``, never as a race against the timer.

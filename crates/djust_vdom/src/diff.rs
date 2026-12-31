@@ -1,8 +1,12 @@
 //! Virtual DOM diffing.
 //!
-//! Computes a minimal `Vec<Patch>` transforming an OLD `VNode` tree into a NEW
-//! one, and a companion `sync_ids` pass that carries stable `djust_id`s forward
-//! from the old tree onto the new tree after a render.
+//! Computes a minimal `Vec<Patch>` transforming an OLD tree (`VNode` or flat
+//! [`VdomArena`]) into a NEW one, and a companion `sync_ids` pass that carries
+//! stable `djust_id`s forward from the old tree onto the new tree after a render.
+//!
+//! Both recursive `VNode` trees and flat `VdomArena` slabs go through the exact
+//! same monomorphized `TreeNode` implementation, guaranteeing byte-for-byte
+//! patch parity without converting an existing arena back to `VNode` (#4527).
 //!
 //! Key behaviors (reconstructed from the test suite):
 //! - Element nodes are matched positionally (or by `key` when keyed).
@@ -15,15 +19,270 @@
 //! - Every targeting handle (`d`/`child_d`/`ref_d`) an emitted patch carries
 //!   refers to a node present in the OLD tree (#1408 invariant); the only
 //!   exceptions are `InsertChild.node` and `InsertSubtree.html` content.
-//!
-//! In scope: [`crate::Patch`], [`crate::VNode`],
-//! [`crate::lis::longest_increasing_subsequence`], the `vdom_trace!` macro,
-//! and `ahash` maps.
 
+use crate::arena::{ArenaChildren, ArenaNodeRef, StrSpan, VdomArena};
 use crate::lis::longest_increasing_subsequence;
 use crate::vdom_trace;
-use crate::{ChildContext, Namespace, Patch, VNode};
+use crate::{ChildContext, Namespace, Patch, VNode, ID_KEY_PREFIX};
 use ahash::{AHashMap, AHashSet};
+use std::borrow::Cow;
+
+// ============================================================================
+// Unified read-only node view (`&VNode` and `ArenaNodeRef`)
+// ============================================================================
+
+pub(crate) trait TreeChildren<'a>: Copy {
+    type Node: TreeNode<'a, Children = Self>;
+    fn len(self) -> usize;
+    fn get(self, index: usize) -> Option<Self::Node>;
+    fn subslice(self, start: usize, end: usize) -> Self;
+}
+
+pub(crate) trait TreeNode<'a>: Copy {
+    type Children: TreeChildren<'a, Node = Self>;
+
+    fn tag(self) -> &'a str;
+    fn is_text(self) -> bool;
+    fn is_comment(self) -> bool;
+    fn text(self) -> Option<&'a str>;
+    fn key(self) -> Option<&'a str>;
+    fn has_djust_id(self) -> bool;
+    fn djust_id_owned(self) -> Option<String>;
+    fn djust_id_cow(self) -> Option<Cow<'a, str>>;
+    fn has_attr(self, key: &str) -> bool;
+    /// Lookup for non-`dj-id` attributes as a zero-copy `&'a str`.
+    fn attr_borrowed(self, key: &str) -> Option<&'a str>;
+    /// Sorted non-elided attribute count & indexed pair for `diff_attrs`.
+    fn raw_attr_len(self) -> usize;
+    fn raw_attr_at(self, idx: usize) -> (&'a str, &'a str);
+    fn children(self) -> Self::Children;
+    fn to_vnode_owned(self) -> VNode;
+    fn to_html_for_client(self, parent: Option<ChildContext>) -> String;
+    /// Identity key for `kept_ignores` holder set.
+    fn node_identity(self) -> (usize, u32);
+    /// If this node lives in an immutable template-shared `StaticSubtree` arena,
+    /// return its `(arena_ptr, idx)` so two handles to the same static subtree
+    /// can short-circuit diffing in O(1).
+    fn static_identity(self) -> Option<(usize, u32)> {
+        None
+    }
+}
+
+impl<'a> TreeChildren<'a> for &'a [VNode] {
+    type Node = &'a VNode;
+
+    #[inline]
+    fn len(self) -> usize {
+        <[VNode]>::len(self)
+    }
+
+    #[inline]
+    fn get(self, index: usize) -> Option<Self::Node> {
+        <[VNode]>::get(self, index)
+    }
+
+    #[inline]
+    fn subslice(self, start: usize, end: usize) -> Self {
+        &self[start..end]
+    }
+}
+
+impl<'a> TreeNode<'a> for &'a VNode {
+    type Children = &'a [VNode];
+
+    #[inline]
+    fn tag(self) -> &'a str {
+        self.tag.as_str()
+    }
+
+    #[inline]
+    fn is_text(self) -> bool {
+        VNode::is_text(self)
+    }
+
+    #[inline]
+    fn is_comment(self) -> bool {
+        VNode::is_comment(self)
+    }
+
+    #[inline]
+    fn text(self) -> Option<&'a str> {
+        self.text.as_deref()
+    }
+
+    #[inline]
+    fn key(self) -> Option<&'a str> {
+        self.key.as_deref()
+    }
+
+    #[inline]
+    fn has_djust_id(self) -> bool {
+        self.djust_id.is_some()
+    }
+
+    #[inline]
+    fn djust_id_owned(self) -> Option<String> {
+        self.djust_id.as_deref().map(String::from)
+    }
+
+    #[inline]
+    fn djust_id_cow(self) -> Option<Cow<'a, str>> {
+        self.djust_id.as_deref().map(Cow::Borrowed)
+    }
+
+    #[inline]
+    fn has_attr(self, key: &str) -> bool {
+        self.attrs.contains_key(key)
+    }
+
+    #[inline]
+    fn attr_borrowed(self, key: &str) -> Option<&'a str> {
+        self.attrs.get(key).map(String::as_str)
+    }
+
+    #[inline]
+    fn raw_attr_len(self) -> usize {
+        self.attrs.as_slice().len()
+    }
+
+    #[inline]
+    fn raw_attr_at(self, idx: usize) -> (&'a str, &'a str) {
+        let (k, v) = &self.attrs.as_slice()[idx];
+        (k.as_str(), v.as_str())
+    }
+
+    #[inline]
+    fn children(self) -> Self::Children {
+        self.children.as_slice()
+    }
+
+    #[inline]
+    fn to_vnode_owned(self) -> VNode {
+        self.clone()
+    }
+
+    #[inline]
+    fn to_html_for_client(self, parent: Option<ChildContext>) -> String {
+        VNode::to_html_for_client(self, parent)
+    }
+
+    #[inline]
+    fn node_identity(self) -> (usize, u32) {
+        (self as *const VNode as usize, 0)
+    }
+}
+
+impl<'a> TreeChildren<'a> for ArenaChildren<'a> {
+    type Node = ArenaNodeRef<'a>;
+
+    #[inline]
+    fn len(self) -> usize {
+        ArenaChildren::len(self)
+    }
+
+    #[inline]
+    fn get(self, index: usize) -> Option<Self::Node> {
+        ArenaChildren::get(self, index)
+    }
+
+    #[inline]
+    fn subslice(self, start: usize, end: usize) -> Self {
+        ArenaChildren::subslice(self, start, end)
+    }
+}
+
+impl<'a> TreeNode<'a> for ArenaNodeRef<'a> {
+    type Children = ArenaChildren<'a>;
+
+    #[inline]
+    fn tag(self) -> &'a str {
+        ArenaNodeRef::tag(self)
+    }
+
+    #[inline]
+    fn is_text(self) -> bool {
+        ArenaNodeRef::is_text(self)
+    }
+
+    #[inline]
+    fn is_comment(self) -> bool {
+        ArenaNodeRef::is_comment(self)
+    }
+
+    #[inline]
+    fn text(self) -> Option<&'a str> {
+        ArenaNodeRef::text(self)
+    }
+
+    #[inline]
+    fn key(self) -> Option<&'a str> {
+        ArenaNodeRef::key(self)
+    }
+
+    #[inline]
+    fn has_djust_id(self) -> bool {
+        ArenaNodeRef::has_djust_id(self)
+    }
+
+    #[inline]
+    fn djust_id_owned(self) -> Option<String> {
+        ArenaNodeRef::djust_id(self).map(Cow::into_owned)
+    }
+
+    #[inline]
+    fn djust_id_cow(self) -> Option<Cow<'a, str>> {
+        ArenaNodeRef::djust_id(self)
+    }
+
+    #[inline]
+    fn has_attr(self, key: &str) -> bool {
+        ArenaNodeRef::has_attr(self, key)
+    }
+
+    #[inline]
+    fn attr_borrowed(self, key: &str) -> Option<&'a str> {
+        ArenaNodeRef::attr_borrowed(self, key)
+    }
+
+    #[inline]
+    fn raw_attr_len(self) -> usize {
+        self.raw_attrs().len()
+    }
+
+    #[inline]
+    fn raw_attr_at(self, idx: usize) -> (&'a str, &'a str) {
+        let a = self.raw_attrs()[idx];
+        (
+            self.arena.sym_str(a.key),
+            self.arena.span_str(StrSpan::new(a.val_offset, a.val_len)),
+        )
+    }
+
+    #[inline]
+    fn children(self) -> Self::Children {
+        ArenaNodeRef::children(self)
+    }
+
+    #[inline]
+    fn to_vnode_owned(self) -> VNode {
+        ArenaNodeRef::to_vnode(self)
+    }
+
+    #[inline]
+    fn to_html_for_client(self, parent: Option<ChildContext>) -> String {
+        ArenaNodeRef::to_html_for_client(self, parent)
+    }
+
+    #[inline]
+    fn node_identity(self) -> (usize, u32) {
+        (self.arena as *const VdomArena as usize, self.idx)
+    }
+
+    #[inline]
+    fn static_identity(self) -> Option<(usize, u32)> {
+        ArenaNodeRef::static_identity(self)
+    }
+}
 
 // ============================================================================
 // dj-if boundary marker helpers
@@ -32,18 +291,16 @@ use ahash::{AHashMap, AHashSet};
 /// If `node` is a dj-if OPEN marker (`<!--dj-if id="X"-->`), return its
 /// boundary id `X`. A bare `<!--dj-if-->` legacy placeholder (no id) is NOT a
 /// keyed boundary and returns `None`.
-fn dj_if_open_id(node: &VNode) -> Option<String> {
+fn dj_if_open_id<'a, T: TreeNode<'a>>(node: T) -> Option<String> {
     if !node.is_comment() {
         return None;
     }
-    let text = node.text.as_deref()?;
+    let text = node.text()?;
     let trimmed = text.trim();
-    // Must be `dj-if` followed by whitespace (space/tab), then an id="..." attr.
     let after = trimmed.strip_prefix("dj-if")?;
     if !after.starts_with(' ') && !after.starts_with('\t') {
         return None;
     }
-    // Extract id="..." value.
     let key = "id=\"";
     let start = after.find(key)? + key.len();
     let rest = &after[start..];
@@ -52,8 +309,8 @@ fn dj_if_open_id(node: &VNode) -> Option<String> {
 }
 
 /// True if `node` is a dj-if CLOSE marker (`<!--/dj-if-->`).
-fn is_dj_if_close(node: &VNode) -> bool {
-    node.is_comment() && node.text.as_deref().map(|t| t.trim()) == Some("/dj-if")
+fn is_dj_if_close<'a, T: TreeNode<'a>>(node: T) -> bool {
+    node.is_comment() && node.text().map(|t| t.trim()) == Some("/dj-if")
 }
 
 /// A top-level dj-if boundary within a children slice: the open-marker local
@@ -70,20 +327,26 @@ struct Boundary {
 /// Also returns a mask marking every index that falls inside any boundary range
 /// (open through close, inclusive), so callers can pair the remaining
 /// non-boundary siblings by relative position.
-fn find_top_level_boundaries(children: &[VNode]) -> (Vec<Boundary>, Vec<bool>) {
+fn find_top_level_boundaries<'a, C: TreeChildren<'a>>(children: C) -> (Vec<Boundary>, Vec<bool>) {
+    let len = children.len();
     let mut boundaries = Vec::new();
-    let mut excluded = vec![false; children.len()];
+    let mut excluded = vec![false; len];
     let mut i = 0;
-    while i < children.len() {
-        if let Some(id) = dj_if_open_id(&children[i]) {
-            // Find matching close via depth counting.
+    while i < len {
+        let Some(node_i) = children.get(i) else {
+            break;
+        };
+        if let Some(id) = dj_if_open_id(node_i) {
             let mut depth = 1usize;
             let mut j = i + 1;
             let mut close = None;
-            while j < children.len() {
-                if dj_if_open_id(&children[j]).is_some() {
+            while j < len {
+                let Some(node_j) = children.get(j) else {
+                    break;
+                };
+                if dj_if_open_id(node_j).is_some() {
                     depth += 1;
-                } else if is_dj_if_close(&children[j]) {
+                } else if is_dj_if_close(node_j) {
                     depth -= 1;
                     if depth == 0 {
                         close = Some(j);
@@ -106,37 +369,21 @@ fn find_top_level_boundaries(children: &[VNode]) -> (Vec<Boundary>, Vec<bool>) {
     (boundaries, excluded)
 }
 
-/// Count how many NON-boundary siblings precede the local index `open`.
-///
-/// `excluded` is the mask from [`find_top_level_boundaries`] (index `k` is
-/// `true` when it falls inside ANY boundary marker span). This collapses the
-/// boundary spans so that a boundary's "significant position" is measured
-/// against its real (non-marker) siblings ONLY — not the absolute child
-/// index, which shifts whenever an EARLIER boundary body fills/empties
-/// (#1826). Two renders that keep the same non-boundary neighborhood around a
-/// boundary yield the same count even if an earlier sibling boundary changed
-/// span length.
 fn non_boundary_count_before(excluded: &[bool], open: usize) -> usize {
     (0..open).filter(|&k| !excluded[k]).count()
 }
 
-/// Serialize a boundary's full marker-pair span (open..=close, inclusive) to
-/// HTML for `InsertSubtree.html`.
-///
-/// The client parses the payload as children of the boundary's real parent,
-/// in that parent's namespace (an `<svg>` or `<math>` wrapper inside a
-/// `<template>`), so each node is written as the page writes it
-/// ([`VNode::to_html_for_client`]). `kids` is how the real parent places its
-/// children (`None` when not known: raw-text content is then escaped).
-fn serialize_boundary_html(
-    children: &[VNode],
+fn serialize_boundary_html<'a, C: TreeChildren<'a>>(
+    children: C,
     open: usize,
     close: usize,
     kids: Option<ChildContext>,
 ) -> String {
     let mut html = String::new();
-    for child in &children[open..=close] {
-        html.push_str(&child.to_html_for_client(kids));
+    for i in open..=close {
+        if let Some(child) = children.get(i) {
+            html.push_str(&child.to_html_for_client(kids));
+        }
     }
     html
 }
@@ -145,11 +392,7 @@ fn serialize_boundary_html(
 // Node kind compatibility
 // ============================================================================
 
-/// Two nodes are "compatible" for positional pairing when they are either both
-/// comments or both non-comments. A comment vs non-comment pairing is handled
-/// as remove + insert (so a legacy `<!--dj-if-->` placeholder being replaced by
-/// a real element emits InsertChild/RemoveChild, not Replace — #295).
-fn positionally_compatible(a: &VNode, b: &VNode) -> bool {
+fn positionally_compatible<'a, O: TreeNode<'a>, N: TreeNode<'a>>(a: O, b: N) -> bool {
     a.is_comment() == b.is_comment()
 }
 
@@ -157,37 +400,30 @@ fn positionally_compatible(a: &VNode, b: &VNode) -> bool {
 // dj-update="ignore" elements
 // ============================================================================
 
-/// Is `node` a `dj-update="ignore"` element: one whose content belongs to the
-/// client once it is on the page?
-fn is_ignored(node: &VNode) -> bool {
-    node.attrs.get("dj-update").map(String::as_str) == Some("ignore")
+fn is_ignored<'a, T: TreeNode<'a>>(node: T) -> bool {
+    node.attr_borrowed("dj-update") == Some("ignore")
 }
 
-/// The `id` attribute of `node`, when it has a non-empty one.
-fn html_id(node: &VNode) -> Option<&str> {
-    node.attrs
-        .get("id")
-        .map(String::as_str)
-        .filter(|id| !id.is_empty())
+fn html_id<'a, T: TreeNode<'a>>(node: T) -> Option<&'a str> {
+    node.attr_borrowed("id").filter(|id| !id.is_empty())
 }
 
-/// Were `old` and `new` paired although one is a `dj-update="ignore"` element
-/// and they are not the SAME element (another key or `id`)?
-///
-/// The page may hold anything inside an ignored element, so its content can
-/// neither be kept for another element nor be patched into another one's: such
-/// a pair is replaced whole.
-fn is_other_ignored_element(old: &VNode, new: &VNode) -> bool {
-    (is_ignored(old) || is_ignored(new)) && (old.key != new.key || html_id(old) != html_id(new))
+fn is_other_ignored_element<'a, 'b, O: TreeNode<'a>, N: TreeNode<'b>>(old: O, new: N) -> bool {
+    (is_ignored(old) || is_ignored(new)) && (old.key() != new.key() || html_id(old) != html_id(new))
 }
 
-/// Does `new` keep the content the page has for `old`: is it the same
-/// `dj-update="ignore"` element, ignored in both renders?
-///
-/// Not when only `new` is ignored: the page then still holds what the server
-/// rendered last, and the first ignored render has to be delivered.
-fn keeps_ignored_content(old: &VNode, new: &VNode) -> bool {
-    old.tag == new.tag && is_ignored(old) && is_ignored(new) && !is_other_ignored_element(old, new)
+fn keeps_ignored_content<'a, O: TreeNode<'a>, N: TreeNode<'a>>(old: O, new: N) -> bool {
+    old.tag() == new.tag()
+        && is_ignored(old)
+        && is_ignored(new)
+        && !is_other_ignored_element(old, new)
+}
+
+fn has_id_derived_key<'a, T: TreeNode<'a>>(node: T) -> bool {
+    let explicit = |name: &str| node.attr_borrowed(name).is_some_and(|v| !v.is_empty());
+    node.key().is_some_and(|k| k.starts_with(ID_KEY_PREFIX))
+        && !explicit("dj-key")
+        && !explicit("data-key")
 }
 
 /// An ignored element that keeps its content, as child-index paths from the
@@ -200,31 +436,47 @@ pub struct KeptIgnore {
 
 /// The `dj-update="ignore"` elements of `new` that keep their old content,
 /// outermost only, each with its counterpart in `old`.
-///
-/// Elements are paired exactly as [`diff_nodes`] and [`sync_ids`] pair them,
-/// so an ignored element never takes over the content of a neighbour.
 pub fn kept_ignores(old: &VNode, new: &VNode) -> Vec<KeptIgnore> {
-    // The common page has no ignored element: one walk, no pairing.
-    fn mark(node: &VNode, holders: &mut AHashSet<*const VNode>) -> bool {
+    kept_ignores_generic(old, new)
+}
+
+/// [`kept_ignores`] reading the old tree directly from a [`VdomArena`].
+pub fn kept_ignores_from_arena(old: &VdomArena, new: &VNode) -> Vec<KeptIgnore> {
+    if old.is_empty() {
+        return Vec::new();
+    }
+    kept_ignores_generic(old.root(), new)
+}
+
+/// [`kept_ignores`] reading the old subtree directly from an [`ArenaNodeRef`].
+pub fn kept_ignores_from_arena_node(old: ArenaNodeRef<'_>, new: &VNode) -> Vec<KeptIgnore> {
+    kept_ignores_generic(old, new)
+}
+
+fn kept_ignores_generic<'a, O: TreeNode<'a>, N: TreeNode<'a>>(old: O, new: N) -> Vec<KeptIgnore> {
+    fn mark<'a, N: TreeNode<'a>>(node: N, holders: &mut AHashSet<(usize, u32)>) -> bool {
         let mut found = is_ignored(node);
         if !found {
-            for child in &node.children {
-                found |= mark(child, holders);
+            let children = node.children();
+            for i in 0..children.len() {
+                if let Some(child) = children.get(i) {
+                    found |= mark(child, holders);
+                }
             }
         }
         if found {
-            holders.insert(node);
+            holders.insert(node.node_identity());
         }
         found
     }
-    fn walk(
-        old: &VNode,
-        new: &VNode,
-        holders: &AHashSet<*const VNode>,
+    fn walk<'a, O: TreeNode<'a>, N: TreeNode<'a>>(
+        old: O,
+        new: N,
+        holders: &AHashSet<(usize, u32)>,
         at: &mut KeptIgnore,
         out: &mut Vec<KeptIgnore>,
     ) {
-        if old.tag != new.tag || is_other_ignored_element(old, new) {
+        if old.tag() != new.tag() || is_other_ignored_element(old, new) {
             return;
         }
         if is_ignored(new) {
@@ -233,12 +485,16 @@ pub fn kept_ignores(old: &VNode, new: &VNode) -> Vec<KeptIgnore> {
             }
             return;
         }
-        for (oi, ni) in pair_children(&old.children, &new.children) {
-            let child = &new.children[ni];
-            if holders.contains(&(child as *const VNode)) {
+        let oc = old.children();
+        let nc = new.children();
+        for (oi, ni) in pair_children(oc, nc) {
+            let (Some(old_child), Some(new_child)) = (oc.get(oi), nc.get(ni)) else {
+                continue;
+            };
+            if holders.contains(&new_child.node_identity()) {
                 at.old_path.push(oi);
                 at.new_path.push(ni);
-                walk(&old.children[oi], child, holders, at, out);
+                walk(old_child, new_child, holders, at, out);
                 at.old_path.pop();
                 at.new_path.pop();
             }
@@ -260,67 +516,72 @@ pub fn kept_ignores(old: &VNode, new: &VNode) -> Vec<KeptIgnore> {
 // Sibling pairing
 // ============================================================================
 
-/// What a sibling is matched by across two renders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum SiblingKey<'a> {
-    /// The node's own key (`dj-key` / `data-key`).
     Key(&'a str),
-    /// The `id` of an element that is `dj-update="ignore"` in either render.
     IgnoredId(&'a str),
-    /// The tag of the only ignored element of that tag without an `id`.
     IgnoredTag(&'a str),
 }
 
-/// The keys two sibling lists are matched by, indexed by list position.
 struct SiblingKeys<'a> {
     old: Vec<Option<SiblingKey<'a>>>,
     new: Vec<Option<SiblingKey<'a>>>,
     old_at: AHashMap<SiblingKey<'a>, usize>,
     new_at: AHashMap<SiblingKey<'a>, usize>,
-    /// Is an ignored element matched by its `id` or tag?
     by_ignore: bool,
 }
 
-/// `(old, new)` list positions that pair up.
 type Pairs = Vec<(usize, usize)>;
 
 impl<'a> SiblingKeys<'a> {
-    /// `None` when nothing is keyed: the lists then pair by position.
-    ///
-    /// A key appearing more than once on either side is ambiguous and is not
-    /// used. An ignored element is matched by its `id` (else by being the only
-    /// one of its tag), so a sibling that comes or goes before it does not pair
-    /// it with another element; only when both lists hold it, and otherwise it
-    /// pairs by position like any unkeyed sibling.
-    fn of(old: &[(usize, &'a VNode)], new: &[(usize, &'a VNode)]) -> Option<Self> {
-        let keyed = new.iter().any(|(_, n)| n.key.is_some());
+    fn of<O: TreeNode<'a>, N: TreeNode<'a>>(
+        old: &[(usize, O)],
+        new: &[(usize, N)],
+    ) -> Option<Self> {
+        let keyed = new.iter().any(|(_, n)| n.key().is_some());
         let mut ignored = false;
-        let mut ids: AHashSet<&str> = AHashSet::new();
-        for (_, n) in old.iter().chain(new) {
-            if is_ignored(n) {
+        let mut ids: AHashSet<&'a str> = AHashSet::new();
+        for (_, n) in old {
+            if is_ignored(*n) {
                 ignored = true;
-                ids.extend(html_id(n));
+                ids.extend(html_id(*n));
+            }
+        }
+        for (_, n) in new {
+            if is_ignored(*n) {
+                ignored = true;
+                ids.extend(html_id(*n));
             }
         }
         if !keyed && !ignored {
             return None;
         }
-        let key = |n: &'a VNode| -> Option<SiblingKey<'a>> {
-            if let Some(key) = n.key.as_deref() {
+        let key_of = |n_key: Option<&'a str>,
+                      n_id: Option<&'a str>,
+                      n_ignored: bool,
+                      n_tag: &'a str|
+         -> Option<SiblingKey<'a>> {
+            if let Some(key) = n_key {
                 return keyed.then_some(SiblingKey::Key(key));
             }
             if !ignored {
                 return None;
             }
-            match html_id(n) {
+            match n_id {
                 Some(id) => ids.contains(id).then_some(SiblingKey::IgnoredId(id)),
-                None => is_ignored(n).then_some(SiblingKey::IgnoredTag(&n.tag)),
+                None => n_ignored.then_some(SiblingKey::IgnoredTag(n_tag)),
             }
         };
-        let mut old_keys: Vec<Option<SiblingKey>> = old.iter().map(|(_, n)| key(n)).collect();
-        let mut new_keys: Vec<Option<SiblingKey>> = new.iter().map(|(_, n)| key(n)).collect();
+        let mut old_keys: Vec<Option<SiblingKey<'a>>> = old
+            .iter()
+            .map(|(_, n)| key_of(n.key(), html_id(*n), is_ignored(*n), n.tag()))
+            .collect();
+        let mut new_keys: Vec<Option<SiblingKey<'a>>> = new
+            .iter()
+            .map(|(_, n)| key_of(n.key(), html_id(*n), is_ignored(*n), n.tag()))
+            .collect();
 
-        let mut repeated: AHashSet<SiblingKey> = AHashSet::new();
+        let mut repeated: AHashSet<SiblingKey<'a>> = AHashSet::new();
         let mut positions = |keys: &[Option<SiblingKey<'a>>]| {
             let mut at = AHashMap::with_capacity(keys.len());
             for (pos, key) in keys.iter().enumerate() {
@@ -336,7 +597,7 @@ impl<'a> SiblingKeys<'a> {
         let mut new_at = positions(&new_keys);
 
         if ignored || !repeated.is_empty() {
-            let unusable = |key: &SiblingKey| {
+            let unusable = |key: &SiblingKey<'a>| {
                 repeated.contains(key)
                     || !(matches!(key, SiblingKey::Key(_))
                         || (old_at.contains_key(key) && new_at.contains_key(key)))
@@ -361,7 +622,6 @@ impl<'a> SiblingKeys<'a> {
         })
     }
 
-    /// Siblings matched by key, in NEW order.
     fn matched(&self) -> Pairs {
         self.new
             .iter()
@@ -370,23 +630,14 @@ impl<'a> SiblingKeys<'a> {
             .collect()
     }
 
-    /// The siblings without a usable key, paired in relative order.
     fn positional(&self) -> Pairs {
-        fn unkeyed<'k>(keys: &'k [Option<SiblingKey>]) -> impl Iterator<Item = usize> + 'k {
+        fn unkeyed<'k>(keys: &'k [Option<SiblingKey<'_>>]) -> impl Iterator<Item = usize> + 'k {
             (0..keys.len()).filter(|&pos| keys[pos].is_none())
         }
         unkeyed(&self.old).zip(unkeyed(&self.new)).collect()
     }
 }
 
-/// The siblings that stay where they are when `parent`'s children are patched,
-/// as NEW child indices (a boundary by its open marker's).
-///
-/// The patches place everything else by final index among the children that are
-/// left in place, so those must already be in final order relative to EACH
-/// OTHER: keyed rows, unkeyed siblings and `{% if %}` blocks together. Choosing
-/// them for each kind on its own left a block between the wrong two rows. Each
-/// unit is `(new index, old index)`.
 fn siblings_left_in_place(mut units: Vec<(usize, usize)>) -> AHashSet<usize> {
     units.sort_unstable();
     let old_order: Vec<usize> = units.iter().map(|&(_, old)| old).collect();
@@ -396,32 +647,24 @@ fn siblings_left_in_place(mut units: Vec<(usize, usize)>) -> AHashSet<usize> {
         .collect()
 }
 
-/// The namespace of `child` under a parent placing children as `kids`.
-fn child_ns(kids: Option<ChildContext>, child: &VNode) -> Option<Namespace> {
-    kids.map(|kids| kids.child_namespace(child))
+fn child_ns<'a, T: TreeNode<'a>>(kids: Option<ChildContext>, child: T) -> Option<Namespace> {
+    kids.map(|kids| kids.child_namespace_tag(child.tag()))
 }
 
 // ============================================================================
-// Public: diff_nodes
+// Public: diff_nodes / diff_arena_vs_vnode / diff_arenas
 // ============================================================================
 
-/// True when this parent is a client-windowed `[dj-virtual]` container, whose
-/// children get KEY-addressed splice ops (ADR-026). Unconditional since 2.0,
-/// which removed the `virtual_keyed_ops` kill switch.
-fn emits_virtual_ops(parent: &VNode) -> bool {
-    parent.attrs.contains_key("dj-virtual")
+fn emits_virtual_ops<'a, T: TreeNode<'a>>(parent: T) -> bool {
+    parent.has_attr("dj-virtual")
 }
 
-/// The patches transforming `old` into `new` (see the section note above).
-///
-/// The namespace of `new` is not known here, so an `InsertSubtree` payload is
-/// serialized as text out of context; [`diff_nodes_in`] takes it.
+/// The patches transforming `old` into `new`.
 pub fn diff_nodes(old: &VNode, new: &VNode, path: &[usize]) -> Vec<Patch> {
     diff_nodes_in(old, new, path, None)
 }
 
-/// [`diff_nodes`] where `ns` is the namespace of the element `new` (`None`
-/// when not known; see [`crate::namespace_at_path`]).
+/// [`diff_nodes`] where `ns` is the namespace of the element `new`.
 pub fn diff_nodes_in(
     old: &VNode,
     new: &VNode,
@@ -433,42 +676,84 @@ pub fn diff_nodes_in(
     patches
 }
 
-/// `ns`: the namespace of `new` when it is an element, if known. `pid`: the
-/// djust_id of the parent `old` sits in, when known; a `SetText` carries it
-/// with the node's index so the client resolves the text node by id (#4001).
-fn diff_node_into(
-    old: &VNode,
+/// Diff an existing [`VdomArena`] against a newly parsed [`VNode`] directly.
+pub fn diff_arena_vs_vnode_in(
+    old: &VdomArena,
     new: &VNode,
+    path: &[usize],
+    ns: Option<Namespace>,
+) -> Vec<Patch> {
+    if old.is_empty() {
+        return Vec::new();
+    }
+    let mut patches = Vec::new();
+    diff_node_into(old.root(), new, path, None, &mut patches, ns);
+    patches
+}
+
+/// Diff a single [`ArenaNodeRef`] subtree against a [`VNode`] directly.
+pub fn diff_arena_node_vs_vnode_in(
+    old: ArenaNodeRef<'_>,
+    new: &VNode,
+    path: &[usize],
+    ns: Option<Namespace>,
+) -> Vec<Patch> {
+    let mut patches = Vec::new();
+    diff_node_into(old, new, path, None, &mut patches, ns);
+    patches
+}
+
+/// Diff two [`VdomArena`] trees directly (with O(1) skip for shared static subtrees).
+pub fn diff_arenas_in(
+    old: &VdomArena,
+    new: &VdomArena,
+    path: &[usize],
+    ns: Option<Namespace>,
+) -> Vec<Patch> {
+    if old.is_empty() || new.is_empty() {
+        return Vec::new();
+    }
+    let mut patches = Vec::new();
+    diff_node_into(old.root(), new.root(), path, None, &mut patches, ns);
+    patches
+}
+
+fn diff_node_into<'a, O: TreeNode<'a>, N: TreeNode<'a>>(
+    old: O,
+    new: N,
     path: &[usize],
     pid: Option<&str>,
     out: &mut Vec<Patch>,
     ns: Option<Namespace>,
 ) {
-    // Tag mismatch (including #text vs element, element vs #text) -> Replace.
-    // So is an ignored element paired with another element.
-    if old.tag != new.tag || is_other_ignored_element(old, new) {
-        vdom_trace!("Replace at {:?}: <{}> -> <{}>", path, old.tag, new.tag);
+    // O(1) fast path: identical immutable template-shared static subtree nodes
+    // have identical tags, non-`dj-id` attrs, text, and descendants.
+    if let (Some(oi), Some(ni)) = (old.static_identity(), new.static_identity()) {
+        if oi == ni {
+            return;
+        }
+    }
+
+    if old.tag() != new.tag() || is_other_ignored_element(old, new) {
+        vdom_trace!("Replace at {:?}: <{}> -> <{}>", path, old.tag(), new.tag());
         out.push(Patch::Replace {
             path: path.to_vec(),
-            d: Option::map(old.djust_id.clone(), String::from),
-            node: new.clone(),
+            d: old.djust_id_owned(),
+            node: new.to_vnode_owned(),
         });
         return;
     }
 
-    // Text / comment nodes: compare text content.
     if new.is_text() || new.is_comment() {
-        if old.text != new.text {
-            // The parent's dj-id plus this node's index in it (#4001); only
-            // together, and only when the parent has an id to look up.
+        if old.text() != new.text() {
             let (parent_d, index) = match (pid, path.last()) {
                 (Some(pid), Some(&index)) => (Some(pid.to_string()), Some(index)),
                 _ => (None, None),
             };
             out.push(Patch::SetText {
                 path: path.to_vec(),
-                d: Option::map(old.djust_id.clone(), String::from),
-                text: String::from(new.text.clone().unwrap_or_default()),
+                d: old.djust_id_owned(),
+                text: new.text().unwrap_or_default().to_string(),
                 parent_d,
                 index,
             });
@@ -476,38 +761,28 @@ fn diff_node_into(
         return;
     }
 
-    // Same-tag element: diff attributes on this node first (so survivor
-    // mutations precede child removals in the emitted Vec — #1420 ordering).
     diff_attrs(old, new, path, out);
 
-    // dj-update="ignore": the new node's interior is preserved verbatim from
-    // the old render (server splices old children in before diffing). Emit no
-    // child patches — the subtree is treated as unchanged. (#1252 / #1417)
-    // An element that was not ignored until now is diffed: the content of its
-    // first ignored render has to reach the page.
     if keeps_ignored_content(old, new) {
         return;
     }
 
-    // data-djust-replace: clear-and-fill the children wholesale.
-    if old.attrs.contains_key("data-djust-replace") && new.attrs.contains_key("data-djust-replace")
-    {
+    if old.has_attr("data-djust-replace") && new.has_attr("data-djust-replace") {
         diff_children_replace_mode(old, new, path, out);
         return;
     }
 
-    // General child reconciliation (handles dj-if boundaries + keyed/unkeyed).
+    let old_id = old.djust_id_cow();
     diff_children(
-        &old.children,
-        &new.children,
+        old.children(),
+        new.children(),
         0,
         0,
         path,
-        old.djust_id.as_deref(),
+        old_id.as_deref(),
         out,
-        // The NEW tree is authoritative for what this container is now.
         emits_virtual_ops(new),
-        ns.map(|ns| ns.children_of(new)),
+        ns.map(|ns| ns.children_of_tag(new.tag(), new.attr_borrowed("encoding"))),
     );
 }
 
@@ -515,42 +790,41 @@ fn diff_node_into(
 // Attribute diff
 // ============================================================================
 
-fn diff_attrs(old: &VNode, new: &VNode, path: &[usize], out: &mut Vec<Patch>) {
-    // Both sides are sorted by name (`Attrs`), so one merge walk finds what
-    // was set and what was removed. The patches keep their order: every
-    // SetAttr in name order, then every RemoveAttr in name order.
+fn diff_attrs<'a, O: TreeNode<'a>, N: TreeNode<'a>>(
+    old: O,
+    new: N,
+    path: &[usize],
+    out: &mut Vec<Patch>,
+) {
     use std::cmp::Ordering;
-    let d = || old.djust_id.as_deref().map(String::from);
-    let (old_pairs, new_pairs) = (old.attrs.as_slice(), new.attrs.as_slice());
-    let mut removed: Vec<&String> = Vec::new();
+    let d = || old.djust_id_owned();
+    let old_len = old.raw_attr_len();
+    let new_len = new.raw_attr_len();
+    let mut removed: Vec<&'a str> = Vec::new();
     let (mut i, mut j) = (0, 0);
-    while i < old_pairs.len() || j < new_pairs.len() {
-        let order = match (old_pairs.get(i), new_pairs.get(j)) {
-            (Some((ok, _)), Some((nk, _))) => ok.cmp(nk),
-            (Some(_), None) => Ordering::Less,
+    while i < old_len || j < new_len {
+        let order = match (i < old_len, j < new_len) {
+            (true, true) => old.raw_attr_at(i).0.cmp(new.raw_attr_at(j).0),
+            (true, false) => Ordering::Less,
             _ => Ordering::Greater,
         };
         match order {
-            // Only in the old tree: removed, unless it is the id artifact
-            // or a dj-* event binding (client-side handlers never go).
             Ordering::Less => {
-                let key = &old_pairs[i].0;
+                let key = old.raw_attr_at(i).0;
                 if !key.starts_with("dj-") {
                     removed.push(key);
                 }
                 i += 1;
             }
-            // New, or changed. `dj-id` is an id artifact, never diffed as
-            // a normal attribute.
             Ordering::Greater | Ordering::Equal => {
-                let (key, new_val) = &new_pairs[j];
-                let unchanged = order == Ordering::Equal && old_pairs[i].1 == *new_val;
+                let (key, new_val) = new.raw_attr_at(j);
+                let unchanged = order == Ordering::Equal && old.raw_attr_at(i).1 == new_val;
                 if key != "dj-id" && !unchanged {
                     out.push(Patch::SetAttr {
                         path: path.to_vec(),
                         d: d(),
-                        key: key.clone(),
-                        value: new_val.clone(),
+                        key: key.to_string(),
+                        value: new_val.to_string(),
                     });
                 }
                 if order == Ordering::Equal {
@@ -564,7 +838,7 @@ fn diff_attrs(old: &VNode, new: &VNode, path: &[usize], out: &mut Vec<Patch>) {
         out.push(Patch::RemoveAttr {
             path: path.to_vec(),
             d: d(),
-            key: key.clone(),
+            key: key.to_string(),
         });
     }
 }
@@ -573,26 +847,34 @@ fn diff_attrs(old: &VNode, new: &VNode, path: &[usize], out: &mut Vec<Patch>) {
 // data-djust-replace mode
 // ============================================================================
 
-fn diff_children_replace_mode(old: &VNode, new: &VNode, path: &[usize], out: &mut Vec<Patch>) {
-    let d = old.djust_id.clone();
-    // Remove all old children, descending index (so earlier indices stay valid).
-    for i in (0..old.children.len()).rev() {
+fn diff_children_replace_mode<'a, O: TreeNode<'a>, N: TreeNode<'a>>(
+    old: O,
+    new: N,
+    path: &[usize],
+    out: &mut Vec<Patch>,
+) {
+    let d = old.djust_id_owned();
+    let old_children = old.children();
+    for i in (0..old_children.len()).rev() {
+        let child_d = old_children.get(i).and_then(|c| c.djust_id_owned());
         out.push(Patch::RemoveChild {
             path: path.to_vec(),
-            d: Option::map(d.clone(), String::from),
+            d: d.clone(),
             index: i,
-            child_d: Option::map(old.children[i].djust_id.clone(), String::from),
+            child_d,
         });
     }
-    // Insert all new children, ascending index.
-    for (i, child) in new.children.iter().enumerate() {
-        out.push(Patch::InsertChild {
-            path: path.to_vec(),
-            d: Option::map(d.clone(), String::from),
-            index: i,
-            node: child.clone(),
-            ref_d: None,
-        });
+    let new_children = new.children();
+    for i in 0..new_children.len() {
+        if let Some(child) = new_children.get(i) {
+            out.push(Patch::InsertChild {
+                path: path.to_vec(),
+                d: d.clone(),
+                index: i,
+                node: child.to_vnode_owned(),
+                ref_d: None,
+            });
+        }
     }
 }
 
@@ -600,50 +882,40 @@ fn diff_children_replace_mode(old: &VNode, new: &VNode, path: &[usize], out: &mu
 // Child reconciliation (dj-if boundaries + keyed/unkeyed)
 // ============================================================================
 
-/// Reconcile two children slices. `old`/`new` are slices; `old_off`/`new_off`
-/// are the ABSOLUTE indices of `old[0]`/`new[0]` within the diff parent's full
-/// children vector (so emitted indices/paths are parent-absolute even when this
-/// is a recursive call over a dj-if boundary body). `ppath` is the parent's
-/// path; `pid` the parent's djust_id.
 #[allow(clippy::too_many_arguments)]
-fn diff_children(
-    old: &[VNode],
-    new: &[VNode],
+fn diff_children<'a, OC: TreeChildren<'a>, NC: TreeChildren<'a>>(
+    old: OC,
+    new: NC,
     old_off: usize,
     new_off: usize,
     ppath: &[usize],
     pid: Option<&str>,
     out: &mut Vec<Patch>,
-    // virtual_parent: true when the PARENT is a `[dj-virtual]` container and
-    // the ADR-026 flag is on — its children are a client-side window, so
-    // index-addressed ops are meaningless and keyed splice ops are emitted.
     virtual_parent: bool,
-    // How the parent places its children (their namespaces), if known.
     kids: Option<ChildContext>,
 ) {
     let (old_boundaries, old_excluded) = find_top_level_boundaries(old);
     let (new_boundaries, new_excluded) = find_top_level_boundaries(new);
-    let old_nb: Vec<(usize, &VNode)> = old
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| !old_excluded[*i])
-        .map(|(i, n)| (old_off + i, n))
-        .collect();
-    let new_nb: Vec<(usize, &VNode)> = new
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| !new_excluded[*i])
-        .map(|(i, n)| (new_off + i, n))
-        .collect();
+    let mut old_nb: Vec<(usize, OC::Node)> = Vec::with_capacity(old.len());
+    for (i, &excl) in old_excluded.iter().enumerate() {
+        if !excl {
+            if let Some(n) = old.get(i) {
+                old_nb.push((old_off + i, n));
+            }
+        }
+    }
+    let mut new_nb: Vec<(usize, NC::Node)> = Vec::with_capacity(new.len());
+    for (i, &excl) in new_excluded.iter().enumerate() {
+        if !excl {
+            if let Some(n) = new.get(i) {
+                new_nb.push((new_off + i, n));
+            }
+        }
+    }
 
-    // A [dj-virtual] parent addresses its rows by key and has no use for these.
     let keys = (!virtual_parent)
         .then(|| SiblingKeys::of(&old_nb, &new_nb))
         .flatten();
-    // Keyed siblings around `{% if %}` blocks, or around an ignored element
-    // (moving that reloads an iframe in it): one choice of what stays in place.
-    // Unkeyed siblings never move, so there the count/ordinal rule below is
-    // exact; a list without blocks has its own rule in `reconcile_keyed`.
     let in_place: Option<AHashSet<usize>> = keys.as_ref().and_then(|keys| {
         let mut units: Vec<(usize, usize)> = Vec::new();
         if !old_boundaries.is_empty() && !new_boundaries.is_empty() {
@@ -674,15 +946,11 @@ fn diff_children(
         Some(siblings_left_in_place(units))
     });
 
-    // --- Boundary matching by id ---
     if !old_boundaries.is_empty() || !new_boundaries.is_empty() {
         let new_ids: AHashMap<&str, &Boundary> =
             new_boundaries.iter().map(|b| (b.id.as_str(), b)).collect();
         let old_ids: AHashMap<&str, &Boundary> =
             old_boundaries.iter().map(|b| (b.id.as_str(), b)).collect();
-        // Ordinal of each NEW boundary among same-level boundaries (its index
-        // in `new_boundaries`). Paired with the non-boundary-sibling count to
-        // decide MoveSubtree by RELATIVE position (#1826).
         let new_ordinals: AHashMap<&str, usize> = new_boundaries
             .iter()
             .enumerate()
@@ -691,24 +959,6 @@ fn diff_children(
 
         for (old_ordinal, ob) in old_boundaries.iter().enumerate() {
             if let Some(nb) = new_ids.get(ob.id.as_str()) {
-                // Matched in both. Emit MoveSubtree to relocate the id-less
-                // marker span ONLY when the boundary actually repositioned
-                // relative to its real (non-marker) siblings — a plain
-                // MoveChild can't target the markers (#1666). Then recurse
-                // into the body.
-                //
-                // #1826: the decision must NOT use the absolute child offset
-                // (`old_off + ob.open` vs `new_off + nb.open`). Filling an
-                // EARLIER empty dj-if body inserts nodes that shift the
-                // absolute index of every LATER boundary even though those
-                // boundaries did NOT move relative to their siblings — which
-                // emitted spurious MoveSubtree ops the client couldn't pair
-                // (`close marker not found`). Instead key on (count of
-                // non-boundary siblings before the boundary, ordinal among
-                // same-level boundaries): both are invariant to a sibling
-                // boundary's span-length change, so only a GENUINE reposition
-                // (a real element inserted/removed before the boundary, or a
-                // boundary reorder) flips the key and emits the move.
                 let old_key = (
                     non_boundary_count_before(&old_excluded, ob.open),
                     old_ordinal,
@@ -726,14 +976,11 @@ fn diff_children(
                         id: ob.id.clone(),
                         path: ppath.to_vec(),
                         d: pid.map(|s| s.to_string()),
-                        // The move TARGET stays the absolute new index — only
-                        // the move DECISION was wrong, not this value.
                         index: new_off + nb.open,
                     });
                 }
-                // Matched in both -> recurse into the body slice.
-                let old_body = &old[ob.open + 1..ob.close];
-                let new_body = &new[nb.open + 1..nb.close];
+                let old_body = old.subslice(ob.open + 1, ob.close);
+                let new_body = new.subslice(nb.open + 1, nb.close);
                 diff_children(
                     old_body,
                     new_body,
@@ -742,19 +989,15 @@ fn diff_children(
                     ppath,
                     pid,
                     out,
-                    // A dj-if body lives INSIDE this parent, so it inherits
-                    // the parent's virtual-ness.
                     virtual_parent,
                     kids,
                 );
             } else {
-                // Old-only -> RemoveSubtree.
                 out.push(Patch::RemoveSubtree { id: ob.id.clone() });
             }
         }
         for nb in &new_boundaries {
             if !old_ids.contains_key(nb.id.as_str()) {
-                // New-only -> InsertSubtree.
                 out.push(Patch::InsertSubtree {
                     id: nb.id.clone(),
                     path: ppath.to_vec(),
@@ -766,7 +1009,6 @@ fn diff_children(
         }
     }
 
-    // --- Non-boundary sibling reconciliation ---
     if virtual_parent {
         reconcile_virtual(&old_nb, &new_nb, ppath, pid, out, kids);
     } else if let Some(keys) = &keys {
@@ -785,35 +1027,18 @@ fn diff_children(
     }
 }
 
-/// Reconcile the children of a `[dj-virtual]` parent: KEY-addressed ops when
-/// they can express the change, else (with a warning) the plain reconcilers.
-fn reconcile_virtual(
-    old_nb: &[(usize, &VNode)],
-    new_nb: &[(usize, &VNode)],
+fn reconcile_virtual<'a, O: TreeNode<'a>, N: TreeNode<'a>>(
+    old_nb: &[(usize, O)],
+    new_nb: &[(usize, N)],
     ppath: &[usize],
     pid: Option<&str>,
     out: &mut Vec<Patch>,
     kids: Option<ChildContext>,
 ) {
-    // A [dj-virtual] parent gets KEY-addressed ops (ADR-026): its children on
-    // the client are only the visible window, so an index means different
-    // things on the two sides.
-    //
-    // The gate is the PARENT, not whether a child is keyed. Gating on the
-    // children let two shapes escape to the index-addressed path: an EMPTY new
-    // list (clear the feed, a filter matching nothing) and an all-unkeyed new
-    // list — both of which then emit RemoveChild/InsertChild against a windowed
-    // container, which is the exact failure this exists to remove. "Clear the
-    // list" is about the most common operation a feed has.
     let Some(reason) = virtual_keyed_unsupported(old_nb, new_nb) else {
         reconcile_virtual_keyed(old_nb, new_nb, ppath, pid, out, kids);
         return;
     };
-    // Key-addressed ops cannot express this change, so fall back to the plain
-    // reconcilers — which handle both cases explicitly and warn — rather than
-    // silently dropping it. The fallback still emits index-addressed ops, which
-    // is wrong for a windowed container; that is why this warns rather than
-    // passing quietly.
     vdom_trace!(
         "DJE-052: [dj-virtual] children fell back to index diffing: {}",
         reason
@@ -830,87 +1055,59 @@ fn reconcile_virtual(
     }
 }
 
-/// Reconcile a `[dj-virtual]` parent's keyed children into KEY-addressed
-/// splice ops (ADR-026, #2017 items 2-4).
-///
-/// Uses the same LIS minimisation as `reconcile_keyed`, and for a reason that
-/// is easy to get wrong: the FIRST version of this skipped LIS, arguing that
-/// the client applies these to an item pool where a move is an array splice
-/// rather than a DOM operation, so extra moves are cheap. That reasoning was
-/// about the wrong cost. Without LIS every surviving key gets a move, so a
-/// single append to a 50-item list emitted 50 moves — and on the 10k-row feeds
-/// `dj-virtual` exists for, one append would emit 10k ops. The binding cost is
-/// WIRE SIZE, not DOM mutations, and O(n) ops per patch defeats the purpose of
-/// virtualising at all.
-/// Why `reconcile_virtual_keyed` cannot handle these children, if it cannot.
-///
-/// Key-addressed ops address a row by its key and anchor it to a neighbour's
-/// key. Two shapes are unrepresentable in that scheme, and both are silent
-/// data loss if the reconciler is handed them anyway:
-///
-/// - **An unkeyed child** has no address at all, so every change to it —
-///   content, insertion, removal — is invisible. `reconcile_keyed` handles
-///   this case at length (a positional group, LIS disabled, a DJE-050
-///   warning); this reconciler had none of it.
-/// - **A duplicate key** makes `before_key` ambiguous: two rows answer to the
-///   same anchor. `reconcile_keyed` demotes ambiguous keys to positional
-///   diffing and warns DJE-051; here they would collapse in a hash set and the
-///   extra row would simply never appear (or never leave).
-fn virtual_keyed_unsupported(
-    old_nb: &[(usize, &VNode)],
-    new_nb: &[(usize, &VNode)],
+fn virtual_keyed_unsupported<'a, O: TreeNode<'a>, N: TreeNode<'a>>(
+    old_nb: &[(usize, O)],
+    new_nb: &[(usize, N)],
 ) -> Option<&'static str> {
-    if new_nb.iter().any(|(_, n)| n.key.is_none()) || old_nb.iter().any(|(_, n)| n.key.is_none()) {
+    if new_nb.iter().any(|(_, n)| n.key().is_none())
+        || old_nb.iter().any(|(_, n)| n.key().is_none())
+    {
         return Some("include a child with no dj-key");
     }
-    for list in [old_nb, new_nb] {
-        let mut seen: AHashSet<&str> = AHashSet::new();
-        for (_, n) in list.iter() {
-            if let Some(k) = n.key.as_deref() {
-                if !seen.insert(k) {
-                    return Some("include a duplicate dj-key");
-                }
+    let mut seen_old: AHashSet<&str> = AHashSet::new();
+    for (_, n) in old_nb {
+        if let Some(k) = n.key() {
+            if !seen_old.insert(k) {
+                return Some("include a duplicate dj-key");
+            }
+        }
+    }
+    let mut seen_new: AHashSet<&str> = AHashSet::new();
+    for (_, n) in new_nb {
+        if let Some(k) = n.key() {
+            if !seen_new.insert(k) {
+                return Some("include a duplicate dj-key");
             }
         }
     }
     None
 }
 
-fn reconcile_virtual_keyed(
-    old_nb: &[(usize, &VNode)],
-    new_nb: &[(usize, &VNode)],
+fn reconcile_virtual_keyed<'a, O: TreeNode<'a>, N: TreeNode<'a>>(
+    old_nb: &[(usize, O)],
+    new_nb: &[(usize, N)],
     ppath: &[usize],
     pid: Option<&str>,
     out: &mut Vec<Patch>,
     kids: Option<ChildContext>,
 ) {
-    // Old positions by key, so a surviving key can be located in old-order.
     let mut old_pos: AHashMap<&str, usize> = AHashMap::new();
     for (i, (_, n)) in old_nb.iter().enumerate() {
-        if let Some(k) = n.key.as_deref() {
-            // First occurrence wins; duplicate keys are ambiguous and are
-            // reported separately by the shared `ambiguous_keys` warning.
+        if let Some(k) = n.key() {
             old_pos.entry(k).or_insert(i);
         }
     }
 
-    // (position within this vec, ABSOLUTE index in new_nb, key, node).
-    // The absolute index is what a child path must use: the filtered position
-    // diverges from it the moment an unkeyed sibling precedes a keyed one, and
-    // a content patch built from the wrong one rewrites the WRONG child. The
-    // gate above rejects unkeyed children, so today they cannot diverge — this
-    // carries both anyway rather than depending on a caller's invariant.
-    let new_keyed: Vec<(usize, usize, &str, &VNode)> = new_nb
+    let new_keyed: Vec<(usize, usize, &str, N)> = new_nb
         .iter()
-        .filter_map(|(abs, n)| n.key.as_deref().map(|k| (*abs, k, *n)))
+        .filter_map(|&(abs, n)| n.key().map(|k| (abs, k, n)))
         .enumerate()
         .map(|(i, (abs, k, n))| (i, abs, k, n))
         .collect();
 
-    // Removals: an old key with no counterpart in the new list.
     let new_key_set: AHashSet<&str> = new_keyed.iter().map(|(_, _, k, _)| *k).collect();
-    for (_, n) in old_nb.iter() {
-        if let Some(k) = n.key.as_deref() {
+    for (_, n) in old_nb {
+        if let Some(k) = n.key() {
             if !new_key_set.contains(k) {
                 out.push(Patch::VirtualRemove {
                     path: ppath.to_vec(),
@@ -921,9 +1118,6 @@ fn reconcile_virtual_keyed(
         }
     }
 
-    // Survivors in NEW order, carrying their OLD index. Their old-index
-    // sequence is what the LIS runs over: the increasing subsequence is
-    // already in relative order and needs no move.
     let survivors: Vec<(&str, usize)> = new_keyed
         .iter()
         .filter_map(|(_, _, k, _)| old_pos.get(k).map(|oi| (*k, *oi)))
@@ -935,30 +1129,11 @@ fn reconcile_virtual_keyed(
         .filter_map(|si| survivors.get(*si).map(|(k, _)| *k))
         .collect();
 
-    // Content updates for survivors. Without this a surviving row's text
-    // change emits NOTHING for a [dj-virtual] parent — the structural ops
-    // below only reposition. `reconcile_keyed` recurses for every matched
-    // pair (step 3) and this must too; emitted BEFORE the structural ops to
-    // match that function's phase ordering.
-    for (_, _abs, key, new_node) in new_keyed.iter() {
-        let Some(oi) = old_pos.get(*key) else {
+    for &(_, _abs, key, new_node) in &new_keyed {
+        let Some(&oi) = old_pos.get(key) else {
             continue;
         };
-        let (_, old_node) = old_nb[*oi];
-        // Diff against an EMPTY base path, so the inner patches are relative
-        // to the row's own root, and wrap them in a key-addressed op (#2136).
-        //
-        // These used to be emitted as ordinary patches whose path was the
-        // item's ABSOLUTE index. For a windowed container that index is
-        // meaningless — it counts ITEMS while the DOM holds only the visible
-        // window — and the patches carry no dj-id (text nodes have none), so
-        // they resolved purely positionally. Measured against a real mounted
-        // list: editing row `k0` after a scroll silently rewrote `k7`, with
-        // applyPatches returning true and no warning.
-        //
-        // Key-addressed, the client finds the row in the POOL, which is also
-        // what makes an OFF-WINDOW update land — the row is detached, and
-        // mutating a detached node is fine.
+        let (_, old_node) = old_nb[oi];
         let mut inner: Vec<Patch> = Vec::new();
         diff_node_into(
             old_node,
@@ -972,28 +1147,21 @@ fn reconcile_virtual_keyed(
             out.push(Patch::VirtualUpdate {
                 path: ppath.to_vec(),
                 d: pid.map(|s| s.to_string()),
-                key: (*key).to_string(),
+                key: key.to_string(),
                 patches: inner,
             });
         }
     }
 
-    // Structural ops, walked in REVERSE new order. `before_key` names the NEXT
-    // new sibling, so that anchor must already be in place when the op is
-    // applied — which reverse order guarantees and forward order does not.
-    // Forward, prepending [x, y] onto [a, b] emits "insert x before y" while y
-    // is still absent: the client cannot find the anchor, falls back to the
-    // tail, and the list ends up y,a,b,x instead of x,y,a,b.
-    for (i, _, key, node) in new_keyed.iter().rev() {
+    for &(i, _, key, node) in new_keyed.iter().rev() {
         let before_key = new_keyed.get(i + 1).map(|(_, _, k, _)| (*k).to_string());
 
-        if old_pos.contains_key(*key) {
-            // Survivor: emit a move ONLY if it is outside the stable run.
-            if !stable.contains(*key) {
+        if old_pos.contains_key(key) {
+            if !stable.contains(key) {
                 out.push(Patch::VirtualMove {
                     path: ppath.to_vec(),
                     d: pid.map(|s| s.to_string()),
-                    key: (*key).to_string(),
+                    key: key.to_string(),
                     before_key,
                 });
             }
@@ -1001,22 +1169,17 @@ fn reconcile_virtual_keyed(
             out.push(Patch::VirtualInsert {
                 path: ppath.to_vec(),
                 d: pid.map(|s| s.to_string()),
-                key: (*key).to_string(),
-                node: (*node).clone(),
+                key: key.to_string(),
+                node: node.to_vnode_owned(),
                 before_key,
             });
         }
     }
 }
 
-/// Positional reconciliation: pair the i-th old non-boundary sibling with the
-/// i-th new one. Compatible pairs recurse (Replace on tag mismatch); a
-/// comment-vs-noncomment pair is remove+insert; surplus old -> RemoveChild,
-/// surplus new -> InsertChild. Used for fully-unkeyed lists; intentionally
-/// positional (no moves) — matches the original's indexed-diff behavior.
-fn reconcile_indexed(
-    old_nb: &[(usize, &VNode)],
-    new_nb: &[(usize, &VNode)],
+fn reconcile_indexed<'a, O: TreeNode<'a>, N: TreeNode<'a>>(
+    old_nb: &[(usize, O)],
+    new_nb: &[(usize, N)],
     ppath: &[usize],
     pid: Option<&str>,
     out: &mut Vec<Patch>,
@@ -1038,40 +1201,24 @@ fn reconcile_indexed(
                 child_ns(kids, new_node),
             );
         } else {
-            // Incompatible kind: remove old, insert new.
             push_remove_child(old_abs, old_node, ppath, pid, out);
             push_insert_child(new_abs, new_node, ppath, pid, out);
         }
     }
-    // Surplus old -> remove (descending order so apply-index fallback is safe).
     for i in (common..old_nb.len()).rev() {
         let (old_abs, old_node) = old_nb[i];
         push_remove_child(old_abs, old_node, ppath, pid, out);
     }
-    // Surplus new -> insert (ascending order).
     for &(new_abs, new_node) in new_nb.iter().skip(common) {
         push_insert_child(new_abs, new_node, ppath, pid, out);
     }
 }
 
-/// Keyed reconciliation with LIS-based move minimization.
-///
-/// - DUPLICATE KEYS (a key appearing >1 time on either side) are *ambiguous*:
-///   keyed matching can't disambiguate them, so their siblings are reconciled
-///   positionally instead (preventing a last-wins map from matching two new
-///   nodes onto one old node and emitting a corrupting Replace).
-/// - In the MIXED case (any effectively-unkeyed sibling interleaved with keyed
-///   ones) the LIS-skip is disabled — every displaced keyed child gets a
-///   MoveChild (#1260) — AND every effectively-unkeyed sibling that carries a
-///   djust_id and changed absolute position also gets a MoveChild, so it is not
-///   stranded by the keyed reorder.
-/// - With `in_place` ([`siblings_left_in_place`]) that set decides what moves
-///   instead: `{% if %}` blocks among the siblings were weighed with them.
 #[allow(clippy::too_many_arguments)]
-fn reconcile_keyed(
-    old_nb: &[(usize, &VNode)],
-    new_nb: &[(usize, &VNode)],
-    keys: &SiblingKeys<'_>,
+fn reconcile_keyed<'a, O: TreeNode<'a>, N: TreeNode<'a>>(
+    old_nb: &[(usize, O)],
+    new_nb: &[(usize, N)],
+    keys: &SiblingKeys<'a>,
     in_place: Option<&AHashSet<usize>>,
     ppath: &[usize],
     pid: Option<&str>,
@@ -1080,25 +1227,17 @@ fn reconcile_keyed(
 ) {
     warn_duplicate_keys(old_nb, new_nb);
 
-    // DJE-050: a raw unkeyed sibling alongside keyed ones. A whitespace-only
-    // text node doesn't count: it is the " " the parser keeps between inline
-    // items (#2999, `{% for %}<b dj-key=…>…</b> {% endfor %}`), not a
-    // developer mistake, and warning on it would fire on every such list.
-    let is_separator = |n: &VNode| {
+    let is_separator = |n: N| {
         n.is_text()
-            && n.text
-                .as_deref()
+            && n.text()
                 .is_some_and(djust_base::html_whitespace::is_html_whitespace_only)
     };
-    // Keys derived from `id` by the opt-in `key_by_id` (#4228) do not count:
-    // with that opt-in most parents mix id-keyed and id-less children (a
-    // `<label>` beside an `<input id>`), which is expected, not a mistake.
     if new_nb
         .iter()
-        .any(|(_, n)| n.key.is_none() && !is_separator(n))
+        .any(|(_, n)| n.key().is_none() && !is_separator(*n))
         && new_nb
             .iter()
-            .any(|(_, n)| n.key.is_some() && !crate::has_id_derived_key(n))
+            .any(|(_, n)| n.key().is_some() && !has_id_derived_key(*n))
     {
         vdom_trace!("DJE-050: Mixed keyed/unkeyed siblings during keyed diff");
         tracing::warn!(
@@ -1107,10 +1246,7 @@ fn reconcile_keyed(
         );
     }
 
-    // The LIS-skip is only sound for fully-(effectively-)keyed lists.
     let has_unkeyed = keys.old.iter().chain(&keys.new).any(Option::is_none);
-
-    // Matched effective-keyed pairs, in NEW order: (old_list_pos, new_list_pos).
     let matched = keys.matched();
 
     // 1) Remove old effective-keyed children absent from new.
@@ -1120,15 +1256,14 @@ fn reconcile_keyed(
         }
     }
 
-    // 2) Positional group = effectively-unkeyed siblings (key None OR ambiguous).
-    //    Move a repositioned member that carries a djust_id (#1260 generalization).
-    let old_pos: Vec<(usize, &VNode)> = old_nb
+    // 2) Positional group = effectively-unkeyed siblings.
+    let old_pos: Vec<(usize, O)> = old_nb
         .iter()
         .zip(&keys.old)
         .filter(|(_, key)| key.is_none())
         .map(|(sibling, _)| *sibling)
         .collect();
-    let new_pos: Vec<(usize, &VNode)> = new_nb
+    let new_pos: Vec<(usize, N)> = new_nb
         .iter()
         .zip(&keys.new)
         .filter(|(_, key)| key.is_none())
@@ -1142,15 +1277,7 @@ fn reconcile_keyed(
             Some(in_place) => !in_place.contains(&new_abs),
             None => old_abs != new_abs,
         };
-        if displaced && old_node.djust_id.is_none() {
-            // #2999: an id-less sibling (a text such as the " " kept between
-            // inline items, or ", ") that changes position can't be moved —
-            // MoveChild addresses by dj-id — and left in place it would sit
-            // at its OLD position among children that are being reordered
-            // around it. Children that neither move nor get re-inserted must
-            // already be in final relative order for the placement model
-            // (patch.rs::apply_patches / the client's _applyPatchBatch)
-            // to be exact, so re-create it at its new position instead.
+        if displaced && !old_node.has_djust_id() {
             push_remove_child(old_abs, old_node, ppath, pid, out);
             push_insert_child(new_abs, new_node, ppath, pid, out);
         } else if positionally_compatible(old_node, new_node) {
@@ -1160,7 +1287,7 @@ fn reconcile_keyed(
                     d: pid.map(|s| s.to_string()),
                     from: old_abs,
                     to: new_abs,
-                    child_d: Option::map(old_node.djust_id.clone(), String::from),
+                    child_d: old_node.djust_id_owned(),
                 });
             }
             let mut child_path = ppath.to_vec();
@@ -1210,7 +1337,6 @@ fn reconcile_keyed(
     }
 
     // 5) Moves for matched effective-keyed pairs.
-    //    `matched` is in NEW order; the sequence of old_list_pos is what we LIS.
     let keep: AHashSet<usize> = if let Some(in_place) = in_place {
         matched
             .iter()
@@ -1218,8 +1344,6 @@ fn reconcile_keyed(
             .filter(|&np| in_place.contains(&new_nb[np].0))
             .collect()
     } else if has_unkeyed {
-        // Mixed case: do NOT trust LIS; keep a pair "in place" only when its
-        // absolute index is unchanged.
         let mut s = AHashSet::new();
         for &(op, np) in &matched {
             if old_nb[op].0 == new_nb[np].0 {
@@ -1228,7 +1352,6 @@ fn reconcile_keyed(
         }
         s
     } else {
-        // Fully-keyed: keep the longest increasing subsequence of old positions.
         let old_seq: Vec<usize> = matched.iter().map(|&(op, _)| op).collect();
         let lis = longest_increasing_subsequence(&old_seq);
         lis.iter().map(|&seq_i| matched[seq_i].1).collect()
@@ -1245,37 +1368,47 @@ fn reconcile_keyed(
             d: pid.map(|s| s.to_string()),
             from: old_abs,
             to: new_abs,
-            child_d: Option::map(old_node.djust_id.clone(), String::from),
+            child_d: old_node.djust_id_owned(),
         });
     }
 }
 
-/// Warns DJE-051 once per key appearing more than once on either side (the key
-/// value is interpolated so the message names the offender). Such keys are
-/// ambiguous: see [`SiblingKeys::of`].
-fn warn_duplicate_keys(old_nb: &[(usize, &VNode)], new_nb: &[(usize, &VNode)]) {
+fn warn_duplicate_keys<'a, O: TreeNode<'a>, N: TreeNode<'a>>(
+    old_nb: &[(usize, O)],
+    new_nb: &[(usize, N)],
+) {
     let mut ambiguous: AHashSet<&str> = AHashSet::new();
-    for (which, list) in [("old", old_nb), ("new", new_nb)] {
-        let mut seen: AHashSet<&str> = AHashSet::new();
-        for (_, n) in list.iter() {
-            if let Some(k) = n.key.as_deref() {
-                if !seen.insert(k) && ambiguous.insert(k) {
-                    vdom_trace!("DJE-051: Duplicate dj-key in {} children: {}", which, k);
-                    tracing::warn!(
-                        "DJE-051: Duplicate dj-key '{}' in {} children (each keyed sibling \
-                         must have a unique key; ambiguous keys fall back to positional diffing)",
-                        k,
-                        which
-                    );
-                }
+    let mut seen_old: AHashSet<&str> = AHashSet::new();
+    for (_, n) in old_nb {
+        if let Some(k) = n.key() {
+            if !seen_old.insert(k) && ambiguous.insert(k) {
+                vdom_trace!("DJE-051: Duplicate dj-key in old children: {}", k);
+                tracing::warn!(
+                    "DJE-051: Duplicate dj-key '{}' in old children (each keyed sibling \
+                     must have a unique key; ambiguous keys fall back to positional diffing)",
+                    k
+                );
+            }
+        }
+    }
+    let mut seen_new: AHashSet<&str> = AHashSet::new();
+    for (_, n) in new_nb {
+        if let Some(k) = n.key() {
+            if !seen_new.insert(k) && ambiguous.insert(k) {
+                vdom_trace!("DJE-051: Duplicate dj-key in new children: {}", k);
+                tracing::warn!(
+                    "DJE-051: Duplicate dj-key '{}' in new children (each keyed sibling \
+                     must have a unique key; ambiguous keys fall back to positional diffing)",
+                    k
+                );
             }
         }
     }
 }
 
-fn push_remove_child(
+fn push_remove_child<'a, O: TreeNode<'a>>(
     old_abs: usize,
-    old_node: &VNode,
+    old_node: O,
     ppath: &[usize],
     pid: Option<&str>,
     out: &mut Vec<Patch>,
@@ -1284,13 +1417,13 @@ fn push_remove_child(
         path: ppath.to_vec(),
         d: pid.map(|s| s.to_string()),
         index: old_abs,
-        child_d: Option::map(old_node.djust_id.clone(), String::from),
+        child_d: old_node.djust_id_owned(),
     });
 }
 
-fn push_insert_child(
+fn push_insert_child<'a, N: TreeNode<'a>>(
     new_abs: usize,
-    new_node: &VNode,
+    new_node: N,
     ppath: &[usize],
     pid: Option<&str>,
     out: &mut Vec<Patch>,
@@ -1299,7 +1432,7 @@ fn push_insert_child(
         path: ppath.to_vec(),
         d: pid.map(|s| s.to_string()),
         index: new_abs,
-        node: new_node.clone(),
+        node: new_node.to_vnode_owned(),
         ref_d: None,
     });
 }
@@ -1309,42 +1442,59 @@ fn push_insert_child(
 // ============================================================================
 
 /// Copy stable `djust_id`s (and the matching `dj-id` attribute) from `old` onto
-/// the logically-corresponding nodes of `new`, in place. Mirrors the diff's
-/// matching so that after a render `new` (the next render's `old`) carries the
-/// same ids the client DOM holds (#1408). dj-if-boundary aware: unmatched
-/// boundaries are skipped (fresh ids preserved), matched boundaries recurse.
-///
-/// A pair the diff replaces whole keeps the ids of the new node, which is what
-/// the `Replace` carried.
+/// the logically-corresponding nodes of `new`, in place.
 pub fn sync_ids(old: &VNode, new: &mut VNode) {
-    if old.tag != new.tag || is_other_ignored_element(old, new) {
+    sync_ids_generic(old, new);
+}
+
+/// [`sync_ids`] reading the old tree directly from a [`VdomArena`].
+pub fn sync_ids_from_arena(old: &VdomArena, new: &mut VNode) {
+    if !old.is_empty() {
+        sync_ids_generic(old.root(), new);
+    }
+}
+
+/// [`sync_ids`] reading the old subtree directly from an [`ArenaNodeRef`].
+pub fn sync_ids_from_arena_node(old: ArenaNodeRef<'_>, new: &mut VNode) {
+    sync_ids_generic(old, new);
+}
+
+fn sync_ids_generic<'a, O: TreeNode<'a>>(old: O, new: &mut VNode) {
+    if old.tag() != new.tag.as_str() || is_other_ignored_element(old, &*new) {
         return;
     }
-    // Carry this node's id forward.
-    if old.djust_id.is_some() {
-        new.djust_id = old.djust_id.clone();
-        if new.attrs.contains_key("dj-id") || old.attrs.contains_key("dj-id") {
-            if let Some(id) = &old.djust_id {
-                new.attrs
-                    .insert("dj-id".to_string(), String::from(id.clone()));
-            }
+    if let Some(old_id) = old.djust_id_cow() {
+        let id_str = old_id.as_ref();
+        new.djust_id = Some(Box::<str>::from(id_str));
+        if new.attrs.contains_key("dj-id") || old.has_attr("dj-id") {
+            new.attrs.insert("dj-id".to_string(), id_str.to_string());
         }
     }
-    sync_children(&old.children, &mut new.children);
-}
-
-fn sync_children(old: &[VNode], new: &mut [VNode]) {
-    for (oi, ni) in pair_children(old, new) {
-        sync_ids(&old[oi], &mut new[ni]);
+    let pairs = {
+        let new_children: &[VNode] = new.children.as_slice();
+        pair_children_diff_lt(old.children(), new_children)
+    };
+    let oc = old.children();
+    for (oi, ni) in pairs {
+        if let Some(old_child) = oc.get(oi) {
+            sync_ids_generic(old_child, &mut new.children[ni]);
+        }
     }
 }
 
-/// The children of `new` that continue a child of `old`, as `(old, new)`
-/// indices: the pairing [`diff_children`] diffs by. The bodies of `{% if %}`
-/// blocks present in both are paired with each other; the content of any other
-/// block, and its markers, pair with nothing.
-fn pair_children(old: &[VNode], new: &[VNode]) -> Pairs {
-    fn pair(old: &[VNode], new: &[VNode], old_off: usize, new_off: usize, out: &mut Pairs) {
+/// [`pair_children`] allowing distinct lifetimes on `old` and `new` (needed by
+/// `sync_ids_generic` so the borrow of `new.children` ends before mutating it).
+fn pair_children_diff_lt<'a, 'b, OC: TreeChildren<'a>, NC: TreeChildren<'b>>(
+    old: OC,
+    new: NC,
+) -> Pairs {
+    fn pair<'a, 'b, OC: TreeChildren<'a>, NC: TreeChildren<'b>>(
+        old: OC,
+        new: NC,
+        old_off: usize,
+        new_off: usize,
+        out: &mut Pairs,
+    ) {
         let (old_boundaries, old_excluded) = find_top_level_boundaries(old);
         let (new_boundaries, new_excluded) = find_top_level_boundaries(new);
         if !old_boundaries.is_empty() && !new_boundaries.is_empty() {
@@ -1353,8 +1503,8 @@ fn pair_children(old: &[VNode], new: &[VNode]) -> Pairs {
             for nb in &new_boundaries {
                 if let Some(ob) = old_ids.get(nb.id.as_str()) {
                     pair(
-                        &old[ob.open + 1..ob.close],
-                        &new[nb.open + 1..nb.close],
+                        old.subslice(ob.open + 1, ob.close),
+                        new.subslice(nb.open + 1, nb.close),
                         old_off + ob.open + 1,
                         new_off + nb.open + 1,
                         out,
@@ -1363,20 +1513,169 @@ fn pair_children(old: &[VNode], new: &[VNode]) -> Pairs {
             }
         }
 
-        fn siblings<'a>(
-            nodes: &'a [VNode],
-            excluded: &[bool],
-            offset: usize,
-        ) -> Vec<(usize, &'a VNode)> {
-            nodes
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| !excluded[*i])
-                .map(|(i, n)| (offset + i, n))
-                .collect()
+        let mut old_nb: Vec<(usize, OC::Node)> = Vec::with_capacity(old.len());
+        for (i, &excl) in old_excluded.iter().enumerate() {
+            if !excl {
+                if let Some(n) = old.get(i) {
+                    old_nb.push((old_off + i, n));
+                }
+            }
         }
-        let old_nb = siblings(old, &old_excluded, old_off);
-        let new_nb = siblings(new, &new_excluded, new_off);
+        let mut new_nb: Vec<(usize, NC::Node)> = Vec::with_capacity(new.len());
+        for (i, &excl) in new_excluded.iter().enumerate() {
+            if !excl {
+                if let Some(n) = new.get(i) {
+                    new_nb.push((new_off + i, n));
+                }
+            }
+        }
+        let keyed = new_nb.iter().any(|(_, n)| n.key().is_some());
+        let mut ignored = false;
+        let mut ids: AHashSet<&str> = AHashSet::new();
+        for (_, n) in &old_nb {
+            if is_ignored(*n) {
+                ignored = true;
+                ids.extend(html_id(*n));
+            }
+        }
+        for (_, n) in &new_nb {
+            if is_ignored(*n) {
+                ignored = true;
+                ids.extend(html_id(*n));
+            }
+        }
+        if !keyed && !ignored {
+            out.extend(old_nb.iter().zip(&new_nb).map(|(o, n)| (o.0, n.0)));
+            return;
+        }
+        // Own small keys only when keyed/ignored so `'a` and `'b` stay decoupled.
+        #[derive(Clone, PartialEq, Eq, Hash)]
+        enum OwnedKey {
+            Key(String),
+            IgnoredId(String),
+            IgnoredTag(String),
+        }
+        let make_key = |k: Option<&str>, id: Option<&str>, ign: bool, tag: &str| {
+            if let Some(k) = k {
+                return keyed.then(|| OwnedKey::Key(k.to_string()));
+            }
+            if !ignored {
+                return None;
+            }
+            match id {
+                Some(id) => ids
+                    .contains(id)
+                    .then(|| OwnedKey::IgnoredId(id.to_string())),
+                None => ign.then(|| OwnedKey::IgnoredTag(tag.to_string())),
+            }
+        };
+        let mut old_keys: Vec<Option<OwnedKey>> = old_nb
+            .iter()
+            .map(|(_, n)| make_key(n.key(), html_id(*n), is_ignored(*n), n.tag()))
+            .collect();
+        let mut new_keys: Vec<Option<OwnedKey>> = new_nb
+            .iter()
+            .map(|(_, n)| make_key(n.key(), html_id(*n), is_ignored(*n), n.tag()))
+            .collect();
+        let mut repeated: AHashSet<OwnedKey> = AHashSet::new();
+        let mut old_at: AHashMap<OwnedKey, usize> = AHashMap::with_capacity(old_keys.len());
+        for (pos, k) in old_keys.iter().enumerate() {
+            if let Some(k) = k {
+                if old_at.insert(k.clone(), pos).is_some() {
+                    repeated.insert(k.clone());
+                }
+            }
+        }
+        let mut new_at: AHashMap<OwnedKey, usize> = AHashMap::with_capacity(new_keys.len());
+        for (pos, k) in new_keys.iter().enumerate() {
+            if let Some(k) = k {
+                if new_at.insert(k.clone(), pos).is_some() {
+                    repeated.insert(k.clone());
+                }
+            }
+        }
+        if ignored || !repeated.is_empty() {
+            let unusable = |k: &OwnedKey| {
+                repeated.contains(k)
+                    || !(matches!(k, OwnedKey::Key(_))
+                        || (old_at.contains_key(k) && new_at.contains_key(k)))
+            };
+            for list in [&mut old_keys, &mut new_keys] {
+                for slot in list.iter_mut() {
+                    if slot.as_ref().is_some_and(&unusable) {
+                        *slot = None;
+                    }
+                }
+            }
+            old_at.retain(|k, pos| old_keys[*pos].as_ref() == Some(k));
+            new_at.retain(|k, pos| new_keys[*pos].as_ref() == Some(k));
+        }
+        let by_ignore = ignored && new_at.keys().any(|k| !matches!(k, OwnedKey::Key(_)));
+        if !(keyed || by_ignore) {
+            out.extend(old_nb.iter().zip(&new_nb).map(|(o, n)| (o.0, n.0)));
+            return;
+        }
+        for (np, k) in new_keys.iter().enumerate() {
+            if let Some(k) = k {
+                if let Some(&op) = old_at.get(k) {
+                    out.push((old_nb[op].0, new_nb[np].0));
+                }
+            }
+        }
+        let old_u = (0..old_keys.len()).filter(|&p| old_keys[p].is_none());
+        let new_u = (0..new_keys.len()).filter(|&p| new_keys[p].is_none());
+        for (op, np) in old_u.zip(new_u) {
+            out.push((old_nb[op].0, new_nb[np].0));
+        }
+    }
+    let mut out = Vec::with_capacity(new.len().min(old.len()));
+    pair(old, new, 0, 0, &mut out);
+    out
+}
+
+/// The children of `new` that continue a child of `old`, as `(old, new)` indices.
+fn pair_children<'a, OC: TreeChildren<'a>, NC: TreeChildren<'a>>(old: OC, new: NC) -> Pairs {
+    fn pair<'a, OC: TreeChildren<'a>, NC: TreeChildren<'a>>(
+        old: OC,
+        new: NC,
+        old_off: usize,
+        new_off: usize,
+        out: &mut Pairs,
+    ) {
+        let (old_boundaries, old_excluded) = find_top_level_boundaries(old);
+        let (new_boundaries, new_excluded) = find_top_level_boundaries(new);
+        if !old_boundaries.is_empty() && !new_boundaries.is_empty() {
+            let old_ids: AHashMap<&str, &Boundary> =
+                old_boundaries.iter().map(|b| (b.id.as_str(), b)).collect();
+            for nb in &new_boundaries {
+                if let Some(ob) = old_ids.get(nb.id.as_str()) {
+                    pair(
+                        old.subslice(ob.open + 1, ob.close),
+                        new.subslice(nb.open + 1, nb.close),
+                        old_off + ob.open + 1,
+                        new_off + nb.open + 1,
+                        out,
+                    );
+                }
+            }
+        }
+
+        let mut old_nb: Vec<(usize, OC::Node)> = Vec::with_capacity(old.len());
+        for (i, &excl) in old_excluded.iter().enumerate() {
+            if !excl {
+                if let Some(n) = old.get(i) {
+                    old_nb.push((old_off + i, n));
+                }
+            }
+        }
+        let mut new_nb: Vec<(usize, NC::Node)> = Vec::with_capacity(new.len());
+        for (i, &excl) in new_excluded.iter().enumerate() {
+            if !excl {
+                if let Some(n) = new.get(i) {
+                    new_nb.push((new_off + i, n));
+                }
+            }
+        }
         match SiblingKeys::of(&old_nb, &new_nb) {
             Some(keys) => out.extend(
                 keys.matched()
@@ -1390,4 +1689,58 @@ fn pair_children(old: &[VNode], new: &[VNode]) -> Pairs {
     let mut out = Vec::with_capacity(new.len().min(old.len()));
     pair(old, new, 0, 0, &mut out);
     out
+}
+
+#[cfg(test)]
+mod arena_parity_tests {
+    use super::*;
+    use crate::arena::{StaticVdomTable, VdomArena};
+    use crate::{parse_html_continue_with_namespace, parse_html_with_namespace};
+
+    fn assert_diff_parity(old_html: &str, new_html: &str, static_chunks: &[&str]) {
+        let (old_vnode, old_ns) = parse_html_with_namespace(old_html).expect("parse old");
+        let (mut new_vnode_ref, new_ns) =
+            parse_html_continue_with_namespace(new_html).expect("parse new");
+        assert_eq!(old_ns, new_ns);
+
+        let shared = StaticVdomTable::from_static_chunks(static_chunks);
+        let old_arena = VdomArena::from_vnode_shared(&old_vnode, Some(shared.clone()));
+        let new_arena = VdomArena::from_vnode_shared(&new_vnode_ref, Some(shared));
+
+        let expected = diff_nodes_in(&old_vnode, &new_vnode_ref, &[], Some(new_ns));
+        let via_arena_vnode = diff_arena_vs_vnode_in(&old_arena, &new_vnode_ref, &[], Some(new_ns));
+        let via_arenas = diff_arenas_in(&old_arena, &new_arena, &[], Some(new_ns));
+
+        let exp_json = serde_json::to_string(&expected).expect("json");
+        assert_eq!(
+            serde_json::to_string(&via_arena_vnode).expect("json"),
+            exp_json,
+            "diff_arena_vs_vnode_in mismatch"
+        );
+        assert_eq!(
+            serde_json::to_string(&via_arenas).expect("json"),
+            exp_json,
+            "diff_arenas_in mismatch"
+        );
+
+        let mut new_vnode_arena = new_vnode_ref.clone();
+        sync_ids(&old_vnode, &mut new_vnode_ref);
+        sync_ids_from_arena(&old_arena, &mut new_vnode_arena);
+        assert_eq!(
+            new_vnode_arena, new_vnode_ref,
+            "sync_ids_from_arena mismatch"
+        );
+    }
+
+    #[test]
+    fn arena_diff_matches_vnode_diff_across_complex_mutations() {
+        let static_card = r#"<section class="card card--wide"><h2 class="title">Header</h2><p class="body">Static content long enough to share across views.</p></section>"#;
+        let old = format!(
+            r#"<div dj-root class="a" data-old="1"><p>Count: 1</p>{static_card}<!--dj-if id="if-1"--><span>yes</span><!--/dj-if--><ul dj-virtual><li dj-key="k1">One</li><li dj-key="k2">Two</li><li dj-key="k3">Three</li></ul><div id="ig" dj-update="ignore"><b>keep</b></div></div>"#
+        );
+        let new = format!(
+            r#"<div dj-root class="b" data-new="2"><p>Count: 2</p>{static_card}<!--dj-if id="if-2"--><em>alt</em><!--/dj-if--><ul dj-virtual><li dj-key="k3">Three!</li><li dj-key="k1">One</li><li dj-key="k4">Four</li></ul><div id="ig" dj-update="ignore"><b>changed</b></div></div>"#
+        );
+        assert_diff_parity(&old, &new, &[static_card]);
+    }
 }
