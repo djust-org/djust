@@ -101,6 +101,9 @@ class LiveViewSSE {
         urlParams.set('view', viewPath);
         urlParams.set('_djust_url', window.location.pathname);
         urlParams.set('_djust_tab', djustTabId());
+        // #4525: the islands this page was sent after itself.
+        const fills = document.querySelector('meta[name="djust-islands"]');
+        if (fills) urlParams.set('_djust_islands', fills.getAttribute('content')!);
         urlParams.set('protocol', String(window.djust.PROTOCOL));
         // #2966: dj-track-static. The stream GET is the mount, and an
         // EventSource auto-reconnect re-requests this same URL, so the page's

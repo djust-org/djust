@@ -1633,6 +1633,9 @@ class LiveViewWebSocket {
                 frame.render_digest = shown.token;
                 frame.render_elements = shown.elements;
             }
+            // #4525: the islands this page was sent after itself.
+            const fills = document.querySelector('meta[name="djust-islands"]');
+            if (fills) frame.islands = fills.getAttribute('content');
         }
         // #2966: a reconnecting page view asks whether its tracked assets
         // are stale (dj-track-static). Shared with the SSE mount (#1646).

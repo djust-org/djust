@@ -75,7 +75,7 @@ _VIEW_SETUP_NAMES = frozenset({"head"})
 _PRIVATE = re.compile(r"_[A-Za-z][A-Za-z0-9_]*\Z", re.ASCII)
 #: Framework slots that exist after ``mount()`` on some paths: never saved.
 _PRIVATE_BOOKKEEPING = frozenset(
-    {"_framework_attrs", "_user_private_keys", "_reactive_state", "_lazy_thunks"}
+    {"_framework_attrs", "_user_private_keys", "_reactive_state", "_lazy_thunks", "_island_fills"}
 )
 
 #: Hard cap on a view's automatic state, encoded, and the size at which a
