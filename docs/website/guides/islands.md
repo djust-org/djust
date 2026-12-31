@@ -196,6 +196,46 @@ but it does delay the events after it. Turn on
 [`worker_threads`](deployment.md#more-than-one-core-per-process-worker_threads)
 if your islands are slow.
 
+## Shared islands (`shared=True`)
+
+Whole-page [`shared_render = True`](shared-render.md) cannot share an
+authenticated page whose outer shell displays `{{ user.username }}` or
+`{% csrf_token %}`. Set `shared=True` on an individual `@island` to share its
+render across viewers while keeping the outer page personalized:
+
+```python
+class DashboardView(LiveView):
+    template_name = "shop/dashboard.html"
+    login_required = True
+    live_queries = [Order]
+    live_queries_scope = ("tenant_id",)
+    period = state("week")
+
+    @island("shop/_leaderboard.html", shared=True)
+    def leaderboard(self):
+        return {"rows": Order.objects.top_products(self.period)}
+```
+
+- **Rendered once per process:** viewers with the same view class, address, view
+  attributes, tenant, and locale reuse the cached island markup instead of
+  re-running queries and template rendering.
+- **Every attribute counts, not only those the method reads:** djust cannot see
+  all that a method reaches through a helper function, so two views that differ in
+  any attribute never share. Keep what belongs to one person off `self`
+  (`{{ user }}` in the page's template is fine): with `self.owner_id =
+  request.user.id` in `mount()`, the island is rendered for each viewer. An
+  attribute djust cannot compare, such as a component, has the same effect, and
+  logs a warning once.
+- **Per-user authorization stays enforced:** every viewer still runs
+  `login_required` and `check_permissions` on mount, events, and live-query
+  refreshes.
+- **Immediate invalidation:** any committed write to a table the island read
+  invalidates the cached offer immediately; uncommitted `transaction.atomic()`
+  reads are never published to other viewers.
+- **Fail-closed safety:** if a `shared=True` island reads private request state
+  (`request.user`, `request.session`, cookies, headers), reads another island,
+  emits a CSRF token, or mutates view attributes, djust logs a warning once and renders it per viewer.
+
 ## Good to know
 
 - **The method only loads.** Do not assign to `self` in it: it does not run on

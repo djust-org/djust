@@ -45,7 +45,7 @@ impl Value {
             }
             Value::String(s)
             | Value::SafeString(s)
-            | Value::ModelName(s)
+            | Value::ModelName(s, _)
             | Value::Decimal(s)
             | Value::BigInt(s) => s.capacity(),
             Value::List(items) | Value::Tuple(items) | Value::DictView { items, .. } => {

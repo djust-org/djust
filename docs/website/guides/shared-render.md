@@ -68,7 +68,9 @@ views, [islands](islands.md), streams, uploads, `temporary_assigns` or `static_r
 attribute holds an object that djust cannot compare.
 
 To show a small part that differs, such as the visitor's name, put it outside the
-LiveView's root element, in the layout around it.
+LiveView's root element, in the layout around it — or keep the outer page
+personalized and share only the expensive region with
+[`@island(..., shared=True)`](islands.md#shared-islands-sharedtrue).
 
 ## What djust cannot check
 

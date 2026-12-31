@@ -213,7 +213,7 @@ def test_an_unreachable_surface_pair_returns_the_best_effort_and_is_flagged_by_w
     preset = replace(
         THEME_PRESETS["default"], name="user_midtone", light=impossible, dark=impossible
     )
-    settings.DJUST_THEMING = {"contrast_check_scope": "all"}
+    settings.DJUST_CONFIG = {"theme": {"contrast_check_scope": "all"}}
     with patch("djust.theming.checks.get_registry") as registry:
         registry.return_value.list_presets.return_value = {"user_midtone": preset}
         warnings = check_preset_contrast(app_configs=None)
@@ -232,7 +232,7 @@ def test_an_ordinary_user_preset_cannot_trip_the_solved_pairs(settings):
     light = replace(base.light, destructive=ColorScale(0, 100, 50))  # 4.0:1 on white
     dark = replace(base.dark, destructive=ColorScale(0, 100, 20))  # 1.7:1 on near-black
     preset = replace(base, name="user_loud_red", light=light, dark=dark)
-    settings.DJUST_THEMING = {"contrast_check_scope": "all"}
+    settings.DJUST_CONFIG = {"theme": {"contrast_check_scope": "all"}}
     with patch("djust.theming.checks.get_registry") as registry:
         registry.return_value.list_presets.return_value = {"user_loud_red": preset}
         warnings = check_preset_contrast(app_configs=None)

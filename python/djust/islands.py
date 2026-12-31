@@ -39,6 +39,7 @@ import functools
 import itertools
 import json
 import logging
+import time
 import types
 import weakref
 from contextvars import ContextVar
@@ -88,6 +89,7 @@ def island(
     placeholder: Optional[str] = None,
     poll: Union[int, float, None] = None,
     depends_on: Iterable[str] = (),
+    shared: bool = False,
     stream: bool = False,
     stream_timeout: float = 5.0,
 ) -> Callable[[Callable[..., Any]], "Island"]:
@@ -107,6 +109,12 @@ def island(
         depends_on: Names of view attributes the method reads in a way djust
             cannot see (``getattr(self, name)``). What the method and the view's
             methods it calls read as ``self.name`` is found without it.
+        shared: Render the island once per process and share its markup across
+            viewers whose views hold the same: address, attributes, tenant and
+            locale. The outer page may still be personalized from the request
+            (``{{ user }}``). Renders for each viewer when the island reads
+            private request state (user, session, cookies, headers) or emits a
+            CSRF token.
         stream: Load it while the page is being sent, and send it at the end of
             the same response (:mod:`djust._island_stream`). Needs ``lazy=True``.
         stream_timeout: Seconds the response is held open for this island. One
@@ -120,6 +128,8 @@ def island(
         raise TypeError("@island(stream=True) needs lazy=True")
     if poll is not None and (isinstance(poll, bool) or not poll > 0):
         raise ValueError("@island(poll=...) takes a number of seconds above zero")
+    if not isinstance(shared, bool):
+        raise TypeError("@island(shared=...) takes a bool")
     if isinstance(stream_timeout, bool) or not stream_timeout > 0:
         raise ValueError("@island(stream_timeout=...) takes a number of seconds above zero")
     if isinstance(depends_on, str):
@@ -134,6 +144,7 @@ def island(
             placeholder,
             poll,
             names,
+            shared,
             stream=stream,
             stream_timeout=float(stream_timeout),
         )
@@ -152,6 +163,7 @@ class Island:
         placeholder: Optional[str],
         poll: Union[int, float, None],
         depends_on: FrozenSet[str],
+        shared: bool = False,
         *,
         stream: bool = False,
         stream_timeout: float = 5.0,
@@ -168,6 +180,7 @@ class Island:
         self.placeholder = placeholder
         self.poll = poll
         self.depends_on = depends_on
+        self.shared = shared
         self.stream = stream
         self.stream_timeout = stream_timeout
         _templates.update(t.partition("#")[0] for t in (template_name, placeholder) if t)
@@ -189,6 +202,10 @@ class Island:
     def __get__(self, view: Any, owner: Optional[type] = None) -> Any:
         if view is None:
             return self
+        watch = view.__dict__.get("_djust_shared_island_watch")
+        if watch is not None:
+            # A shared island reads another one, whose kept markup may be one person's.
+            watch.note("the island %s" % self.name)
         islands = view.__dict__.setdefault(ISLANDS_ATTR, {})
         bound = islands.get(self.name)
         if bound is None or bound.declaration is not self:
@@ -264,10 +281,13 @@ class BoundIsland:
         self._inputs: Any = None
         #: Refreshes asked for, and the number of them the markup answers.
         self._asked = 0
+        self._asked_at = 0.0
         self._answered = 0
         self._failed = False
         #: The markup the last render of the page, or patch, put into it.
         self._shown: Optional[str] = None
+        #: Monotonic timestamp of the render this viewer currently displays (shared islands).
+        self._loaded_at = 0.0
         self._loads = itertools.count(1)
         self._stored = 0
         #: The background load has returned; its task ends after its result turn.
@@ -284,6 +304,7 @@ class BoundIsland:
     def refresh(self) -> None:
         """Load the island again with this turn; a lazy one, loaded or not, right after it."""
         self._asked += 1
+        self._asked_at = time.monotonic()
 
     def render(self) -> SafeString:
         """The island's markup, loaded first if it is stale and not ``lazy``."""
@@ -345,9 +366,15 @@ class BoundIsland:
         """
         number = next(self._loads)
         inputs, asked = self._current_inputs(), self._asked
+        explicit_at = self._asked_at if asked > self._answered else 0.0
         written = _held_rows.mark_generation(self)
         try:
-            html = self._call()
+            if self.declaration.shared:
+                from . import _shared_render
+
+                html = _shared_render.run_island(self, self._call, explicit_at=explicit_at)
+            else:
+                html = self._call()
         except Exception:
             if once:
                 self._settle(inputs, asked, written)

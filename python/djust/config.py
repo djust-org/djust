@@ -901,7 +901,7 @@ def _refuse_unread(setting: str, value: Any) -> None:
         problems = unknown_key_problems(value)
         if problems:
             raise ImproperlyConfigured(" ".join(problems))
-    elif setting in ("LIVEVIEW_CONFIG", "DJUST_TENANTS") and value is not None:
+    elif setting in ("LIVEVIEW_CONFIG", "DJUST_TENANTS", "DJUST_THEMING") and value is not None:
         raise ImproperlyConfigured(
             "settings.%s was removed in djust 2.0; use %s."
             % (setting, REMOVED_FLAT_SETTINGS[setting])

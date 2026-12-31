@@ -4,8 +4,10 @@ djust CLI - Command-line tools for djust developers
 
 Usage:
     python -m djust new <name> [options]  Create a new djust project (recommended)
+    python -m djust new <name> --template <minimal-wsgi|saas|ai-chat|crud-generic>
     python -m djust startapp <name>       Create a new djust app
 
+    djust doctor [--prod] [--json]        Audit environment & production readiness
     python -m djust ai <subcommand>       Discover capabilities and UI components
 
     python -m djust mcp install            Write .mcp.json for Claude Code / Cursor
@@ -495,6 +497,7 @@ def cmd_new(args: argparse.Namespace) -> None:
     _print_update_notice()
 
     try:
+        template = getattr(args, "template", None)
         generate_project(
             app_name=args.name,
             with_auth=getattr(args, "with_auth", False),
@@ -504,12 +507,15 @@ def cmd_new(args: argparse.Namespace) -> None:
             from_schema=getattr(args, "from_schema", None),
             auto_setup=not getattr(args, "no_setup", False),
             bare=getattr(args, "bare", False),
+            template=template,
         )
     except (ValueError, ScaffoldSetupError) as e:
         print("Error: %s" % e)
         sys.exit(1)
 
     features = []
+    if template:
+        features.append("template=%s" % template)
     if getattr(args, "with_auth", False):
         features.append("auth")
     if getattr(args, "with_db", False):
@@ -525,7 +531,9 @@ def cmd_new(args: argparse.Namespace) -> None:
     if features:
         print("  Features: %s" % ", ".join(features))
     print("\nNext steps:")
-    for step in next_steps(args.name, setup_ran=not getattr(args, "no_setup", False)):
+    for step in next_steps(
+        args.name, setup_ran=not getattr(args, "no_setup", False), template=template
+    ):
         print("  %s" % step)
     print("\nThen open http://127.0.0.1:8000/\n")
 
@@ -1344,9 +1352,61 @@ def cmd_ai(rest: list[str]) -> int:
         return 1
 
 
+def cmd_doctor(rest: list[str]) -> int:
+    """Run ``manage.py djust_doctor`` via DJANGO_SETTINGS_MODULE or the nearest manage.py."""
+    from django.core.management.base import CommandError
+
+    module = os.environ.get("DJANGO_SETTINGS_MODULE")
+    if module:
+        import django
+        from django.core.management import call_command
+
+        if os.getcwd() not in sys.path:
+            sys.path.insert(0, os.getcwd())
+        try:
+            django.setup()
+        except Exception as exc:
+            print("djust doctor: could not load settings %s: %s" % (module, exc), file=sys.stderr)
+            return 2
+        try:
+            call_command("djust_doctor", *rest)
+        except SystemExit as exc:
+            return int(exc.code) if isinstance(exc.code, int) else 0
+        except CommandError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        return 0
+
+    try:
+        manage_py = _find_ai_manage_py()
+    except ValueError as exc:
+        print(
+            "djust doctor: %s; run `python manage.py djust_doctor` directly." % exc,
+            file=sys.stderr,
+        )
+        return 2
+    if manage_py:
+        import subprocess
+
+        return subprocess.run(
+            [sys.executable, manage_py, "djust_doctor", *rest],
+            cwd=os.path.dirname(manage_py),
+        ).returncode
+
+    print(
+        "djust doctor: no manage.py found and DJANGO_SETTINGS_MODULE is not set.\n"
+        "Run from a Django project directory or set DJANGO_SETTINGS_MODULE.",
+        file=sys.stderr,
+    )
+    return 2
+
+
 def main() -> None:
     if len(sys.argv) >= 2 and sys.argv[1] == "ai":
         sys.exit(cmd_ai(sys.argv[2:]))
+
+    if len(sys.argv) >= 2 and sys.argv[1] == "doctor":
+        sys.exit(cmd_doctor(sys.argv[2:]))
 
     # `deploy` is detected before argparse so the Click subcommand owns its
     # own argv (flags, prompts, streaming output) without argparse interference.
@@ -1364,12 +1424,24 @@ def main() -> None:
     subparsers.add_parser(
         "ai", help="AI capability discovery (inventory, suggest, manifest)", add_help=False
     )
+    subparsers.add_parser(
+        "doctor",
+        help="Run djust environment and production readiness checks (`djust doctor --prod`)",
+        add_help=False,
+    )
 
     # new command (recommended)
     new_parser = subparsers.add_parser(
         "new", help="Create a new djust project with optional features"
     )
     new_parser.add_argument("name", help="Project name")
+    new_parser.add_argument(
+        "--template",
+        dest="template",
+        choices=("minimal-wsgi", "saas", "ai-chat", "crud-generic"),
+        default=None,
+        help="Curated 2.0 starter kit (minimal-wsgi, saas, ai-chat, crud-generic)",
+    )
     new_parser.add_argument(
         "--with-auth",
         action="store_true",

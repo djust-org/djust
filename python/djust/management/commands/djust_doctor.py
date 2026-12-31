@@ -5,8 +5,14 @@ Performs runtime diagnostics to catch common configuration issues:
 Rust extension, Python/Django versions, Channels, Redis, templates,
 static files, routing, and ASGI server availability.
 
+With ``--prod``, also audits production readiness: ``DJUST_CONFIG``,
+Redis reachability and timeouts, ``DJUST_ALLOWED_ORIGINS`` / ``ALLOWED_HOSTS``,
+reverse-proxy WebSocket/SSL headers, Content-Security-Policy, session engine,
+and Django Tasks worker readiness.
+
 Usage:
     python manage.py djust_doctor             # Pretty output
+    python manage.py djust_doctor --prod      # Include production readiness audit
     python manage.py djust_doctor --json      # JSON output for CI
     python manage.py djust_doctor --quiet     # Exit code only (0=pass, 1=warn, 2=fail)
     python manage.py djust_doctor --check rust  # Run a single check
@@ -160,6 +166,14 @@ def check_rust_extension() -> "_CheckResult":
         )
 
 
+def _is_http_only_mode() -> bool:
+    """Return True when ``DJUST_CONFIG`` explicitly runs in HTTP-only/WSGI mode."""
+    from django.conf import settings
+
+    raw = getattr(settings, "DJUST_CONFIG", None)
+    return isinstance(raw, dict) and raw.get("use_websocket") is False
+
+
 def check_channels_installed() -> "_CheckResult":
     """Check if Django Channels is installed."""
     try:
@@ -173,6 +187,13 @@ def check_channels_installed() -> "_CheckResult":
             "Django Channels %s" % ver,
         )
     except ImportError:
+        if _is_http_only_mode():
+            return _CheckResult(
+                "channels_installed",
+                "infrastructure",
+                _CheckResult.INFO,
+                "Django Channels not installed (optional in HTTP-only/WSGI mode)",
+            )
         return _CheckResult(
             "channels_installed",
             "infrastructure",
@@ -188,6 +209,13 @@ def check_asgi_configured() -> "_CheckResult":
 
     val = getattr(settings, "ASGI_APPLICATION", None)
     if not val:
+        if _is_http_only_mode():
+            return _CheckResult(
+                "asgi_configured",
+                "infrastructure",
+                _CheckResult.INFO,
+                "ASGI_APPLICATION not set (running in HTTP-only/WSGI mode)",
+            )
         return _CheckResult(
             "asgi_configured",
             "infrastructure",
@@ -209,6 +237,13 @@ def check_channel_layers() -> "_CheckResult":
 
     layers = getattr(settings, "CHANNEL_LAYERS", None)
     if not layers:
+        if _is_http_only_mode():
+            return _CheckResult(
+                "channel_layers",
+                "infrastructure",
+                _CheckResult.INFO,
+                "CHANNEL_LAYERS not set (optional in HTTP-only/WSGI mode)",
+            )
         return _CheckResult(
             "channel_layers",
             "infrastructure",
@@ -469,12 +504,583 @@ def check_asgi_server() -> "_CheckResult":
             _CheckResult.OK,
             "%s installed (ASGI server)" % ", ".join(servers),
         )
+    if _is_http_only_mode():
+        return _CheckResult(
+            "asgi_server",
+            "routing",
+            _CheckResult.INFO,
+            "No ASGI server installed (optional in HTTP-only/WSGI mode; use Gunicorn/uWSGI)",
+        )
     return _CheckResult(
         "asgi_server",
         "routing",
         _CheckResult.WARN,
         "No ASGI server found (install uvicorn or daphne)",
         detail="pip install 'uvicorn[standard]'  # or: pip install 'djust[daphne]'",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Production readiness checks (--prod) (#4523)
+# ---------------------------------------------------------------------------
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]", "testserver"})
+
+
+def check_prod_djust_config() -> "_CheckResult":
+    """Audit DEBUG, SECRET_KEY, DJUST_CONFIG keys, STATE_BACKEND, and allowed modules."""
+    from django.conf import settings
+
+    from djust._config_keys import unknown_key_problems
+
+    failures: list[str] = []
+    warnings: list[str] = []
+
+    if getattr(settings, "DEBUG", False):
+        failures.append("DEBUG=True (must be False in production).")
+
+    secret_key = str(getattr(settings, "SECRET_KEY", "") or "")
+    if not secret_key or secret_key.startswith("django-insecure-") or len(secret_key) < 32:
+        failures.append("SECRET_KEY is missing, short (<32 chars), or uses django-insecure-.")
+
+    raw_cfg = getattr(settings, "DJUST_CONFIG", None)
+    if raw_cfg is not None and not isinstance(raw_cfg, dict):
+        failures.append("DJUST_CONFIG must be a dict (got %s)." % type(raw_cfg).__name__)
+    elif isinstance(raw_cfg, dict):
+        for problem in unknown_key_problems(raw_cfg):
+            warnings.append(problem)
+        backend = raw_cfg.get("STATE_BACKEND", "memory")
+        if backend not in ("memory", "redis"):
+            failures.append(
+                "DJUST_CONFIG['STATE_BACKEND'] is %r (expected 'memory' or 'redis')." % backend
+            )
+        elif backend == "redis" and not raw_cfg.get("REDIS_URL"):
+            warnings.append(
+                "STATE_BACKEND='redis' without DJUST_CONFIG['REDIS_URL'] (falls back to localhost)."
+            )
+
+    allowed_modules = getattr(settings, "LIVEVIEW_ALLOWED_MODULES", None)
+    if not allowed_modules:
+        warnings.append(
+            "LIVEVIEW_ALLOWED_MODULES is empty/unset; list your app view modules explicitly."
+        )
+
+    if failures:
+        return _CheckResult(
+            "prod_djust_config",
+            "production",
+            _CheckResult.FAIL,
+            "Production config has %d critical issue(s)" % len(failures),
+            detail="\n".join(failures + warnings),
+        )
+    if warnings:
+        return _CheckResult(
+            "prod_djust_config",
+            "production",
+            _CheckResult.WARN,
+            "Production config has %d warning(s)" % len(warnings),
+            detail="\n".join(warnings),
+        )
+    mode_label = "HTTP-only/WSGI" if _is_http_only_mode() else "WebSocket/ASGI"
+    return _CheckResult(
+        "prod_djust_config",
+        "production",
+        _CheckResult.OK,
+        "DJUST_CONFIG and core production settings OK (%s)" % mode_label,
+    )
+
+
+def _probe_redis_target(target: Any) -> tuple[str, str, Optional[str]]:
+    """Probe a Redis target (URL, (host, port), or dict). Returns (status, label, detail)."""
+    if isinstance(target, dict) and isinstance(target.get("address"), str):
+        label = _redact_redis_url(target["address"])
+    elif isinstance(target, dict) and "host" in target:
+        label = "%s:%s" % (target["host"], target.get("port", 6379))
+    elif isinstance(target, str):
+        label = _redact_redis_url(target)
+    elif isinstance(target, (list, tuple)) and len(target) >= 2:
+        label = "%s:%s" % (target[0], target[1])
+    elif isinstance(target, dict):
+        return (
+            _CheckResult.WARN,
+            "dict host",
+            "Redis host form not directly probeable (e.g. sentinel dict).",
+        )
+    else:
+        return (_CheckResult.WARN, str(target), "Unsupported Redis host specification.")
+
+    try:
+        import redis as redis_lib
+
+        if isinstance(target, (list, tuple)):
+            client = redis_lib.Redis(host=target[0], port=target[1], socket_timeout=_PROBE_TIMEOUT)
+        elif isinstance(target, str):
+            client = redis_lib.from_url(target, socket_timeout=_PROBE_TIMEOUT)
+        elif isinstance(target, dict) and isinstance(target.get("address"), str):
+            client = redis_lib.from_url(target["address"], socket_timeout=_PROBE_TIMEOUT)
+        else:
+            client = redis_lib.Redis(
+                host=target["host"],
+                port=target.get("port", 6379),
+                socket_timeout=_PROBE_TIMEOUT,
+            )
+        client.ping()
+        return (_CheckResult.OK, label, None)
+    except ImportError:
+        return (_CheckResult.WARN, label, "redis-py is not installed (pip install redis).")
+    except Exception as exc:
+        return (_CheckResult.FAIL, label, str(exc))
+
+
+def check_prod_redis() -> "_CheckResult":
+    """Audit Redis reachability and channels_redis socket_timeout across channel layers and state backend."""
+    from django.conf import settings
+
+    raw_cfg = getattr(settings, "DJUST_CONFIG", None)
+    cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
+    layers = getattr(settings, "CHANNEL_LAYERS", None) or {}
+    default_layer = layers.get("default", {}) if isinstance(layers, dict) else {}
+    layer_backend = str(default_layer.get("BACKEND", "") or "")
+    state_backend = cfg.get("STATE_BACKEND", "memory")
+
+    targets: list[tuple[str, Any]] = []
+    warnings: list[str] = []
+    failures: list[str] = []
+    ok_labels: list[str] = []
+
+    if "Redis" in layer_backend:
+        hosts = default_layer.get("CONFIG", {}).get("hosts") or [("localhost", 6379)]
+        first_host = hosts[0]
+        targets.append(("CHANNEL_LAYERS", first_host))
+        timeout = first_host.get("socket_timeout") if isinstance(first_host, dict) else None
+        if not isinstance(timeout, (int, float)) or timeout <= 5:
+            warnings.append(
+                "CHANNEL_LAYERS Redis host should set socket_timeout > 5 (recommended: 20) "
+                "to avoid redis-py 8's 5s default dropping idle WebSockets."
+            )
+    elif not _is_http_only_mode():
+        if "InMemory" in layer_backend:
+            warnings.append(
+                "CHANNEL_LAYERS uses InMemoryChannelLayer (single-process only). "
+                "Switch to channels_redis.core.RedisChannelLayer for multi-worker deploys."
+            )
+        elif not layer_backend:
+            warnings.append(
+                "CHANNEL_LAYERS is not configured; cross-process server push and presence require Redis."
+            )
+
+    if state_backend == "redis":
+        redis_url = cfg.get("REDIS_URL") or "redis://localhost:6379/0"
+        targets.append(("STATE_BACKEND", redis_url))
+
+    if not targets:
+        if warnings:
+            return _CheckResult(
+                "prod_redis",
+                "production",
+                _CheckResult.WARN,
+                "Redis not configured for production scaling",
+                detail="\n".join(warnings),
+            )
+        return _CheckResult(
+            "prod_redis",
+            "production",
+            _CheckResult.INFO,
+            "HTTP-only/WSGI mode: Redis not required until scaling to SSE/WebSockets",
+        )
+
+    for source, target in targets:
+        status, label, detail = _probe_redis_target(target)
+        if status == _CheckResult.OK:
+            ok_labels.append("%s (%s)" % (source, label))
+        elif status == _CheckResult.FAIL:
+            failures.append("%s (%s): %s" % (source, label, detail or "unreachable"))
+        else:
+            warnings.append("%s (%s): %s" % (source, label, detail or "not probed"))
+
+    if failures:
+        return _CheckResult(
+            "prod_redis",
+            "production",
+            _CheckResult.FAIL,
+            "Redis unreachable (%d endpoint(s) failed)" % len(failures),
+            detail="\n".join(failures + warnings),
+        )
+    if warnings:
+        return _CheckResult(
+            "prod_redis",
+            "production",
+            _CheckResult.WARN,
+            "Redis reachable with %d warning(s)" % len(warnings),
+            detail="\n".join(warnings),
+        )
+    return _CheckResult(
+        "prod_redis",
+        "production",
+        _CheckResult.OK,
+        "Redis reachable: %s" % ", ".join(ok_labels),
+    )
+
+
+def check_prod_origins() -> "_CheckResult":
+    """Audit ALLOWED_HOSTS, DJUST_ALLOWED_ORIGINS, CSRF_TRUSTED_ORIGINS, and missing-origin policy."""
+    from django.conf import settings
+
+    from djust.security.origin import _parse_origin, missing_origin_allowed, trusted_origins
+
+    failures: list[str] = []
+    warnings: list[str] = []
+
+    allowed_hosts = list(getattr(settings, "ALLOWED_HOSTS", None) or [])
+    proxy_trusted = bool(getattr(settings, "DJUST_TRUSTED_PROXIES", None)) and bool(
+        getattr(settings, "SECURE_PROXY_SSL_HEADER", None)
+    )
+    if not allowed_hosts:
+        failures.append("ALLOWED_HOSTS is empty.")
+    elif "*" in allowed_hosts and not proxy_trusted:
+        failures.append(
+            "ALLOWED_HOSTS contains '*' without both DJUST_TRUSTED_PROXIES and SECURE_PROXY_SSL_HEADER."
+        )
+    elif all(str(h).lower() in _LOOPBACK_HOSTS for h in allowed_hosts):
+        warnings.append(
+            "ALLOWED_HOSTS only lists localhost/loopback addresses (%s)." % ", ".join(allowed_hosts)
+        )
+
+    origins = trusted_origins()
+    for entry in origins:
+        if not isinstance(entry, str):
+            failures.append("Trusted origin %r is not a string." % (entry,))
+            continue
+        candidate = entry.replace("://*.", "://", 1) if "://*." in entry else entry
+        parsed = _parse_origin(candidate)
+        if parsed is None:
+            failures.append(
+                "Malformed origin %r (expected full scheme://host[:port], e.g. 'https://app.example.com')."
+                % entry
+            )
+        elif parsed[0] == "http" and parsed[1] not in _LOOPBACK_HOSTS:
+            warnings.append("Non-HTTPS origin %r in trusted origins." % entry)
+
+    if missing_origin_allowed():
+        warnings.append(
+            "DJUST_ALLOW_MISSING_ORIGIN=True accepts WebSocket/SSE requests without an Origin header."
+        )
+
+    if not origins and not _is_http_only_mode():
+        warnings.append(
+            "Neither DJUST_ALLOWED_ORIGINS nor CSRF_TRUSTED_ORIGINS is set; set your public "
+            "https:// origin(s) for reverse-proxied WebSocket and SSE handshakes."
+        )
+
+    if failures:
+        return _CheckResult(
+            "prod_origins",
+            "production",
+            _CheckResult.FAIL,
+            "Origin / host allowlist has %d error(s)" % len(failures),
+            detail="\n".join(failures + warnings),
+        )
+    if warnings:
+        return _CheckResult(
+            "prod_origins",
+            "production",
+            _CheckResult.WARN,
+            "Origin / host allowlist has %d warning(s)" % len(warnings),
+            detail="\n".join(warnings),
+        )
+    return _CheckResult(
+        "prod_origins",
+        "production",
+        _CheckResult.OK,
+        "Hosts and trusted origins OK (%d origin(s))" % len(origins),
+    )
+
+
+def check_prod_proxy_headers() -> "_CheckResult":
+    """Audit reverse-proxy SSL/Host headers and ASGI WebSocket origin validation."""
+    from django.conf import settings
+
+    failures: list[str] = []
+    warnings: list[str] = []
+
+    allowed_hosts = list(getattr(settings, "ALLOWED_HOSTS", None) or [])
+    if getattr(settings, "USE_X_FORWARDED_HOST", False) and "*" in allowed_hosts:
+        failures.append(
+            "USE_X_FORWARDED_HOST=True with wildcard ALLOWED_HOSTS allows Host header injection."
+        )
+
+    proxy_header = getattr(settings, "SECURE_PROXY_SSL_HEADER", None)
+    if proxy_header is None:
+        warnings.append(
+            "SECURE_PROXY_SSL_HEADER is not set. Behind a reverse proxy (Nginx/Caddy/ALB), set "
+            "SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https') and pass "
+            "Upgrade / Connection / X-Forwarded-Proto headers for WebSockets."
+        )
+    elif (
+        not isinstance(proxy_header, (tuple, list))
+        or len(proxy_header) != 2
+        or not isinstance(proxy_header[0], str)
+        or not proxy_header[0].startswith("HTTP_")
+        or not isinstance(proxy_header[1], str)
+        or not proxy_header[1]
+    ):
+        failures.append(
+            "SECURE_PROXY_SSL_HEADER=%r is malformed (expected e.g. ('HTTP_X_FORWARDED_PROTO', 'https'))."
+            % (proxy_header,)
+        )
+
+    asgi_path = getattr(settings, "ASGI_APPLICATION", None)
+    if asgi_path and not _is_http_only_mode():
+        try:
+            from django.utils.module_loading import import_string
+            from djust.routing import DjustOriginValidator
+
+            app = import_string(asgi_path)
+            ws_app = getattr(app, "application_mapping", {}).get("websocket")
+            if ws_app is not None and not isinstance(ws_app, DjustOriginValidator):
+                # Walk simple middleware wrappers if any
+                cursor = ws_app
+                found = False
+                for _ in range(8):
+                    if isinstance(cursor, DjustOriginValidator):
+                        found = True
+                        break
+                    cursor = getattr(cursor, "application", getattr(cursor, "inner", None))
+                    if cursor is None:
+                        break
+                if not found:
+                    failures.append(
+                        "ASGI websocket router is not wrapped in djust.routing.DjustOriginValidator (CSWSH risk)."
+                    )
+        except Exception:
+            pass  # Unimportable ASGI app is handled elsewhere
+
+    if failures:
+        return _CheckResult(
+            "prod_proxy_headers",
+            "production",
+            _CheckResult.FAIL,
+            "Proxy / WebSocket security headers have %d error(s)" % len(failures),
+            detail="\n".join(failures + warnings),
+        )
+    if warnings:
+        return _CheckResult(
+            "prod_proxy_headers",
+            "production",
+            _CheckResult.WARN,
+            "Proxy header configuration has %d warning(s)" % len(warnings),
+            detail="\n".join(warnings),
+        )
+    return _CheckResult(
+        "prod_proxy_headers",
+        "production",
+        _CheckResult.OK,
+        "Proxy SSL and WebSocket origin headers configured",
+    )
+
+
+def _csp_has_unsafe_eval(policy: Any) -> bool:
+    """Return True if a dict/mapping CSP policy includes 'unsafe-eval'."""
+    if not isinstance(policy, dict):
+        return False
+    directives = policy.get("DIRECTIVES", policy)
+    if not isinstance(directives, dict):
+        return False
+    for values in directives.values():
+        if isinstance(values, str) and "unsafe-eval" in values:
+            return True
+        if isinstance(values, (list, tuple, set)) and any("unsafe-eval" in str(v) for v in values):
+            return True
+    return False
+
+
+def check_prod_csp() -> "_CheckResult":
+    """Audit Content-Security-Policy configuration for production deployments."""
+    from django.conf import settings
+
+    middleware = [str(m) for m in (getattr(settings, "MIDDLEWARE", None) or [])]
+    has_csp_middleware = any("csp" in m.lower() for m in middleware)
+    csp_policy = getattr(settings, "CONTENT_SECURITY_POLICY", None) or getattr(
+        settings, "SECURE_CSP", None
+    )
+    csp_report_only = getattr(settings, "SECURE_CSP_REPORT_ONLY", None)
+    legacy_csp_keys = [
+        name for name in dir(settings) if name.startswith("CSP_") and getattr(settings, name, None)
+    ]
+
+    if not (has_csp_middleware or csp_policy or csp_report_only or legacy_csp_keys):
+        connect_src = "'self'" if _is_http_only_mode() else "'self' wss:"
+        return _CheckResult(
+            "prod_csp",
+            "production",
+            _CheckResult.WARN,
+            "No Content-Security-Policy configured",
+            detail=(
+                "Configure Django 6.0 ContentSecurityPolicyMiddleware (SECURE_CSP) or django-csp "
+                "with default-src 'self'; script-src 'self'; style-src 'self'; connect-src %s"
+                % connect_src
+            ),
+        )
+
+    warnings: list[str] = []
+    if _csp_has_unsafe_eval(csp_policy) or _csp_has_unsafe_eval(csp_report_only):
+        warnings.append("CSP includes 'unsafe-eval'; djust does not require unsafe-eval.")
+    if csp_report_only and not (csp_policy or legacy_csp_keys):
+        warnings.append(
+            "Only SECURE_CSP_REPORT_ONLY is configured (report-only mode, not enforcing)."
+        )
+
+    if warnings:
+        return _CheckResult(
+            "prod_csp",
+            "production",
+            _CheckResult.WARN,
+            "Content-Security-Policy configured with %d warning(s)" % len(warnings),
+            detail="\n".join(warnings),
+        )
+    return _CheckResult(
+        "prod_csp",
+        "production",
+        _CheckResult.OK,
+        "Content-Security-Policy configured",
+    )
+
+
+def check_prod_session_engine() -> "_CheckResult":
+    """Audit SESSION_ENGINE compatibility with server-side LiveView state and cookie flags."""
+    from django.conf import settings
+
+    from djust._exposure_sessions import (
+        SUPPORTED_SESSION_ENGINES,
+        session_engine_store,
+        session_store_supported,
+    )
+
+    engine = getattr(settings, "SESSION_ENGINE", "django.contrib.sessions.backends.db")
+    failures: list[str] = []
+    warnings: list[str] = []
+
+    store_cls = session_engine_store(engine)
+    if store_cls is None:
+        failures.append("SESSION_ENGINE=%r could not be imported." % (engine,))
+    elif not session_store_supported(store_cls):
+        failures.append(
+            "SESSION_ENGINE=%r cannot store server-side LiveView state (persist='server' / HTTP fallback). "
+            "Use one of: %s." % (engine, ", ".join(SUPPORTED_SESSION_ENGINES))
+        )
+    elif engine in (
+        "django.contrib.sessions.backends.cache",
+        "django.contrib.sessions.backends.cached_db",
+    ):
+        alias = getattr(settings, "SESSION_CACHE_ALIAS", "default")
+        cache_cfg = (getattr(settings, "CACHES", None) or {}).get(alias, {})
+        cache_backend = str(cache_cfg.get("BACKEND", "") or "")
+        if "DummyCache" in cache_backend:
+            failures.append(
+                "SESSION_ENGINE=%r uses DummyCache (%r), which discards all session state."
+                % (engine, alias)
+            )
+        elif "LocMemCache" in cache_backend:
+            warnings.append(
+                "SESSION_ENGINE=%r uses LocMemCache (%r), which is not shared across multiple "
+                "Gunicorn/Uvicorn workers. Use Redis or database sessions." % (engine, alias)
+            )
+
+    if not getattr(settings, "SESSION_COOKIE_SECURE", False):
+        warnings.append("SESSION_COOKIE_SECURE is False (enable for HTTPS production deployments).")
+    if not getattr(settings, "SESSION_COOKIE_HTTPONLY", True):
+        warnings.append("SESSION_COOKIE_HTTPONLY is False (recommended: True).")
+
+    if failures:
+        return _CheckResult(
+            "prod_session_engine",
+            "production",
+            _CheckResult.FAIL,
+            "Session engine incompatible with production LiveView state",
+            detail="\n".join(failures + warnings),
+        )
+    if warnings:
+        return _CheckResult(
+            "prod_session_engine",
+            "production",
+            _CheckResult.WARN,
+            "Session engine (%s) has %d warning(s)" % (engine.rsplit(".", 1)[-1], len(warnings)),
+            detail="\n".join(warnings),
+        )
+    return _CheckResult(
+        "prod_session_engine",
+        "production",
+        _CheckResult.OK,
+        "Session engine OK (%s, secure cookies enabled)" % engine.rsplit(".", 1)[-1],
+    )
+
+
+def check_prod_tasks_worker() -> "_CheckResult":
+    """Audit Django Tasks backend and db_worker readiness for @live_task background jobs."""
+    from django.conf import settings
+    from django.utils.module_loading import import_string
+
+    tasks_cfg = getattr(settings, "TASKS", None)
+    default_task = tasks_cfg.get("default", {}) if isinstance(tasks_cfg, dict) else {}
+    backend = str(default_task.get("BACKEND", "") or "")
+    installed_apps = list(getattr(settings, "INSTALLED_APPS", None) or [])
+
+    if not backend or "ImmediateBackend" in backend or "DummyBackend" in backend:
+        from djust.live_tasks import LiveTaskMixin
+
+        has_live_task_views = bool(LiveTaskMixin.__subclasses__())
+        has_db_tasks_app = any(
+            app == "django_tasks_db" or app.startswith("django_tasks_db.") for app in installed_apps
+        )
+        if has_live_task_views or has_db_tasks_app:
+            return _CheckResult(
+                "prod_tasks_worker",
+                "production",
+                _CheckResult.WARN,
+                "Django Tasks uses %s; @live_task jobs will block web requests"
+                % (backend.rsplit(".", 1)[-1] if backend else "ImmediateBackend (default)"),
+                detail=(
+                    "Configure TASKS = {'default': {'BACKEND': 'django_tasks_db.DatabaseBackend'}} "
+                    "and run `python manage.py db_worker` alongside your web server."
+                ),
+            )
+        return _CheckResult(
+            "prod_tasks_worker",
+            "production",
+            _CheckResult.INFO,
+            "Django Tasks not configured (optional until using @live_task / LiveTaskMixin)",
+            detail="Install `djust[tasks]`, add `django_tasks_db`, and run `python manage.py db_worker`.",
+        )
+
+    if "django_tasks_db" in backend:
+        if not any(
+            app == "django_tasks_db" or app.startswith("django_tasks_db.") for app in installed_apps
+        ):
+            return _CheckResult(
+                "prod_tasks_worker",
+                "production",
+                _CheckResult.FAIL,
+                "TASKS uses %s, but 'django_tasks_db' is not in INSTALLED_APPS" % backend,
+                detail="Add 'django_tasks_db' to INSTALLED_APPS and run `python manage.py migrate`.",
+            )
+
+    try:
+        import_string(backend)
+    except Exception as exc:
+        return _CheckResult(
+            "prod_tasks_worker",
+            "production",
+            _CheckResult.FAIL,
+            "TASKS backend %r could not be imported" % backend,
+            detail="%s\nInstall `djust[tasks]` or verify TASKS['default']['BACKEND']." % exc,
+        )
+
+    return _CheckResult(
+        "prod_tasks_worker",
+        "production",
+        _CheckResult.OK,
+        "Django Tasks backend ready (%s)" % backend.rsplit(".", 1)[-1],
+        detail="Ensure `python manage.py db_worker` (or your backend worker) runs alongside the web server.",
     )
 
 
@@ -494,11 +1100,29 @@ _ALL_CHECKS = [
     ("asgi_server", check_asgi_server),
 ]
 
+_PROD_CHECKS = [
+    ("prod_djust_config", check_prod_djust_config),
+    ("prod_redis", check_prod_redis),
+    ("prod_origins", check_prod_origins),
+    ("prod_proxy_headers", check_prod_proxy_headers),
+    ("prod_csp", check_prod_csp),
+    ("prod_session_engine", check_prod_session_engine),
+    ("prod_tasks_worker", check_prod_tasks_worker),
+]
+
 
 class Command(BaseCommand):
     help = "Run djust environment health checks"
 
     def add_arguments(self, parser: CommandParser) -> None:
+        parser.add_argument(
+            "--prod",
+            action="store_true",
+            help=(
+                "Run production readiness audit (DJUST_CONFIG, Redis, origins, "
+                "proxy WS headers, CSP, session engine, Django Tasks worker)"
+            ),
+        )
         parser.add_argument(
             "--json",
             action="store_true",
@@ -513,7 +1137,7 @@ class Command(BaseCommand):
             "--check",
             type=str,
             default=None,
-            help="Run a single check by name (e.g., --check redis)",
+            help="Run a single check by name (e.g., --check redis or --check prod_csp)",
         )
         parser.add_argument(
             "--verbose",
@@ -522,22 +1146,30 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
+        use_prod = options.get("prod", False)
         use_json = options["json"]
         quiet = options["quiet"]
         single = options.get("check")
         verbose = options.get("verbose", False)
 
+        # When --check names a prod_* check directly, allow running it even without --prod.
+        all_registered = list(_ALL_CHECKS) + list(_PROD_CHECKS)
+        if single:
+            active_checks = [(n, fn) for n, fn in all_registered if n == single]
+        elif use_prod:
+            active_checks = all_registered
+        else:
+            active_checks = list(_ALL_CHECKS)
+
         results = []
-        for name, fn in _ALL_CHECKS:
-            if single and name != single:
-                continue
+        for _name, fn in active_checks:
             result = _timed(fn)
             if result is not None:
                 results.append(result)
 
         if single and not results:
             # Unknown check name
-            known = [n for n, _ in _ALL_CHECKS]
+            known = [n for n, _ in all_registered]
             self.stderr.write("Unknown check: %s\nAvailable: %s" % (single, ", ".join(known)))
             return
 
@@ -555,7 +1187,7 @@ class Command(BaseCommand):
             }
             self.stdout.write(json_module.dumps(output, indent=2))
         else:
-            self._pretty_output(results, verbose)
+            self._pretty_output(results, verbose, prod=use_prod)
 
         # Set exit code
         if has_fail:
@@ -563,10 +1195,13 @@ class Command(BaseCommand):
         if has_warn:
             raise SystemExit(1)
 
-    def _pretty_output(self, results: list["_CheckResult"], verbose: bool) -> None:
+    def _pretty_output(
+        self, results: list["_CheckResult"], verbose: bool, *, prod: bool = False
+    ) -> None:
+        heading = "djust doctor --prod" if prod else "djust doctor"
         self.stdout.write("")
-        self.stdout.write(self.style.MIGRATE_HEADING("djust doctor"))
-        self.stdout.write(self.style.MIGRATE_HEADING("============"))
+        self.stdout.write(self.style.MIGRATE_HEADING(heading))
+        self.stdout.write(self.style.MIGRATE_HEADING("=" * len(heading)))
         self.stdout.write("")
 
         # Group by category
