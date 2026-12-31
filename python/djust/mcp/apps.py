@@ -630,7 +630,6 @@ class _App:
         self,
         owner: Optional[str],
         page: Page,
-        open_session: Callable[[], Tuple[Any, Any]],
         *,
         user: Any = None,
         session_key: str = "",
