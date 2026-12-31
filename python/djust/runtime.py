@@ -76,6 +76,7 @@ from . import _per_turn, _shared_render
 from ._protocol import PROTOCOL_VERSION
 from ._params_form import run_handle_params
 from ._view_hooks import call_async_result, call_hook
+from ._handler_cache import cached
 from ._held_rows import rows_written, writes_by
 from ._background_render import snapshot_delivers_nothing, sync_reports_render_needed
 
@@ -3406,8 +3407,7 @@ def _still_owned(root: Any, child: Any) -> bool:
 def _public_decorator_metadata(view_instance: Any) -> List[Tuple[str, Dict[str, Any]]]:
     """``(name, _djust_decorators)`` for every public decorated method.
 
-    The mount frame's ``cache_config`` and ``handler_config`` are read from
-    here. A class attribute that is a descriptor other than a function,
+    The mount frame's ``handler_config`` is read from here. A class attribute that is a descriptor other than a function,
     ``staticmethod`` or ``classmethod`` is not read: that would run a
     ``@property`` or bind a class-level component on the event loop. The
     framework's own ``changed_fields`` / ``is_dirty`` properties fingerprint
@@ -4502,26 +4502,13 @@ class ViewRuntime(RuntimeTurnPort):
             except Exception:  # noqa: BLE001 — an asset check must never break mount
                 logger.warning("dj-track-static check failed; no stale assets reported")
 
-        # Both configs read the same decorator scan: run it once per mount (#4299).
-        try:
-            decorator_metadata: Optional[List[Tuple[str, Dict[str, Any]]]] = (
-                _public_decorator_metadata(view_instance)
-            )
-        except Exception:  # noqa: BLE001 — each extractor rescans and drops its own config
-            decorator_metadata = None
-
-        # Optional cache_config (mirrors WS consumer)
-        cache_config = self._extract_cache_config(view_instance, decorator_metadata)
-        if cache_config:
-            mount_msg["cache_config"] = cache_config
-
         # handler_config (#2656) — @debounce / @throttle metadata for the
-        # client-side rate-limit gate in src/05-handler-rate-limit.js. Same
-        # transport as cache_config deliberately: the mount frame is
+        # client-side rate-limit gate in src/05-handler-rate-limit.js. On the
+        # mount frame deliberately: it is
         # CSP-strict (no inline <script>) and survives the #1610 mount morph,
         # unlike the `window.handlerMetadata` script tag, which the client
         # now reads only as an HTTP-path fallback.
-        handler_config = self._extract_handler_config(view_instance, decorator_metadata)
+        handler_config = self._extract_handler_config(view_instance)
         if handler_config:
             mount_msg["handler_config"] = handler_config
 
@@ -4862,6 +4849,9 @@ class ViewRuntime(RuntimeTurnPort):
 
         coerced_params = validation.get("coerced_params", params)
         call_args, call_kwargs = validated_call_arguments(validation)
+
+        # A repeated ``@cache`` call puts the kept result back instead (#4501).
+        handler = cached(view, handler, call_args, call_kwargs)
 
         # Snapshot pre-handler assigns for change detection.
         from .websocket import _compute_changed_keys, _resolve_skip_render, _snapshot_assigns
@@ -5284,6 +5274,7 @@ class ViewRuntime(RuntimeTurnPort):
         call_args, call_kwargs = validated_call_arguments(validation)
 
         # --- handler invocation -------------------------------------------
+        handler = cached(target_view, handler, call_args, call_kwargs)
         pre_assigns = _snapshot_assigns(self.view_instance)
         _handler_start = time.perf_counter()
         try:
@@ -5594,6 +5585,7 @@ class ViewRuntime(RuntimeTurnPort):
 
         coerced_params = validation.get("coerced_params", params)
         call_args, call_kwargs = validated_call_arguments(validation)
+        handler = cached(target_view, handler, call_args, call_kwargs)
 
         _handler_start = time.perf_counter()
         try:
@@ -6525,30 +6517,6 @@ class ViewRuntime(RuntimeTurnPort):
 
         return own_route_kwargs(view_instance, page_url)
 
-    def _extract_cache_config(
-        self,
-        view_instance: Any,
-        metadata: Optional[List[Tuple[str, Dict[str, Any]]]] = None,
-    ) -> Optional[Dict[str, Any]]:
-        """Extract @cache decorator metadata from the view's handlers.
-
-        Sole live copy after the mount flip (#1919/#1920): the bespoke
-        ``LiveViewConsumer`` twin was removed as dead code in #1921.
-        ``metadata`` is a ``_public_decorator_metadata`` scan the caller
-        already ran (#4299); without it the view is scanned here.
-        """
-        try:
-            if metadata is None:
-                metadata = _public_decorator_metadata(view_instance)
-            cache_config: Dict[str, Any] = {}
-            for attr_name, decorators in metadata:
-                cache_info = decorators.get("cache")
-                if cache_info:
-                    cache_config[attr_name] = cache_info
-            return cache_config or None
-        except Exception:
-            return None
-
     #: Decorator keys the client rate-limit gate consumes (#2656). Kept
     #: narrow on purpose — the mount frame ships only what a client module
     #: actually reads, so a new metadata-only decorator cannot silently
@@ -6562,7 +6530,9 @@ class ViewRuntime(RuntimeTurnPort):
     ) -> Optional[Dict[str, Any]]:
         """Extract @debounce / @throttle metadata from the view's handlers.
 
-        Mirrors :meth:`_extract_cache_config`; ships on the mount frame as
+        Sole live copy after the mount flip (#1919/#1920). ``metadata`` is a
+        ``_public_decorator_metadata`` scan the caller already ran (#4299);
+        without it the view is scanned here. Ships on the mount frame as
         ``handler_config`` and is consumed by ``setHandlerConfig`` in
         ``static/djust/src/05-handler-rate-limit.js`` (#2656).
         """

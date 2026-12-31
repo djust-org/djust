@@ -8,7 +8,7 @@ This document provides complete examples of the state management tools (`@deboun
 
 Three rules apply to every example on this page:
 
-- **Every handler needs `@event_handler`.** Every transport rejects an event whose method is not decorated with `@event_handler`. `@debounce`, `@throttle` and `@cache` only configure the client; they do not register the method as an event.
+- **Every handler needs `@event_handler`.** Every transport rejects an event whose method is not decorated with `@event_handler`. `@debounce`, `@throttle` and `@cache` only add configuration; they do not register the method as an event.
 - **`dj-input` and `dj-change` send `value` and `field`,** not a keyword named after the input. The typed value arrives as `value`, and the input's `name` arrives as `field`. Static context goes in `dj-value-*` attributes (for example `dj-value-item-id:int="{{ item.id }}"`).
 - **The live region is a literal `<div dj-root>`.** The server stamps `dj-view` onto that exact string. Put classes and other attributes on an inner element, or write `dj-view="app.views.MyView"` yourself.
 
@@ -47,7 +47,7 @@ Three rules apply to every example on this page:
 |------|-----------|------------------|------|
 | **Delay until user stops typing/interacting** | `@debounce(wait)` | Search input, text area, slider | `@debounce(wait=0.5)` |
 | **Limit event frequency** | `@throttle(interval)` | Load-more button, refresh button | `@throttle(interval=1.0)` |
-| **Cache server responses in the browser** | `@cache(ttl, key_params)` | Autocomplete, read-only lookups | `@cache(ttl=60, key_params=["value"])` |
+| **Reuse the result of a repeated call** | `@cache(ttl, key_params)` | Autocomplete, read-only lookups | `@cache(ttl=60, key_params=["value"])` |
 | **Auto-save form drafts** | `DraftModeMixin` | Long forms, email composer, comments | `class MyView(DraftModeMixin, LiveView)` |
 | **Show/hide loading indicators** | `dj-loading.*` (HTML) | Button states, spinner visibility | `<button dj-loading.disable>` |
 
@@ -56,7 +56,7 @@ Three rules apply to every example on this page:
 | Pattern | Decorators | Use Case |
 |---------|------------|----------|
 | **Debounced Search** | `@debounce(0.5)` | Basic search (100 keystrokes → 1 request) |
-| **Cached Lookup** | `@debounce(0.5)`<br>`@cache(ttl=60)` | Read-only lookup with browser caching |
+| **Cached Lookup** | `@debounce(0.5)`<br>`@cache(ttl=60)` | Read-only lookup whose result is reused |
 | **Filtered Dashboard** | `@debounce(0.3)` | Dashboard with several filter inputs |
 | **Form with Drafts** | `DraftModeMixin`<br>`@debounce(1.0)` | Auto-save form with server sync |
 | **Load More** | `@throttle(interval=1.0)` | Load more with rate limiting |
@@ -89,7 +89,7 @@ def increment(self):
 ```python
 from djust.decorators import cache, event_handler
 
-# A cache hit replays the stored patches without running this method,
+# A repeated call puts the kept result back without running this method,
 # so keep cached handlers to read-only lookups.
 @event_handler
 @cache(ttl=300, key_params=["value"])
@@ -161,7 +161,7 @@ def load_more(self):
 
 ### Decorator Order
 
-The order of `@debounce`, `@throttle` and `@cache` does not matter. Each one only adds client-side configuration to the handler's metadata. Put `@event_handler` on every handler (on top, by convention). If both `@debounce` and `@throttle` are present, `@debounce` wins.
+The order of `@debounce`, `@throttle` and `@cache` does not matter. Each one only adds configuration to the handler's metadata. Put `@event_handler` on every handler (on top, by convention). If both `@debounce` and `@throttle` are present, `@debounce` wins.
 
 ```python
 @event_handler
@@ -709,7 +709,7 @@ class DashboardView(LiveView):
         """Fetch metrics for period.
 
         This is a plain helper, not an event, so @cache would do nothing here
-        (@cache caches event responses in the browser). For server-side
+        (@cache keeps the results of event handlers, per view). For general
         memoization use Django's cache framework (django.core.cache).
         """
         start = timezone.now() - self.PERIODS.get(period, timedelta(hours=24))
@@ -1275,7 +1275,7 @@ These examples demonstrate:
 1. **@event_handler**: Required on every handler
 2. **@debounce**: Search, filters, form inputs
 3. **@throttle**: Refresh buttons, typing indicators, load more
-4. **@cache**: Read-only lookups cached in the browser
+4. **@cache**: Read-only lookups whose result is reused
 5. **dj-loading.\*** and **dj-disable-with**: Loading states in HTML
 6. **DraftModeMixin**: Forms, email composer, chat
 7. **WizardMixin**: Multi-step forms
