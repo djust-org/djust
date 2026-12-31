@@ -198,6 +198,20 @@
     const FIRST_WAIT_MS = 2000, LONG_WAIT_MS = 25000, QUEUED_MS = 500;
     let concurrent; // true or false once known
 
+    // Of an upload, in one call. As Base64 it stays under 1 MB, what web servers
+    // and MCP servers commonly accept as a request.
+    const MAX_CALL_BYTES = 512 * 1024;
+
+    function base64(buffer) {
+        const bytes = new Uint8Array(buffer);
+        let text = '';
+        // In steps: a call takes only so many arguments.
+        for (let i = 0; i < bytes.length; i += 8192) {
+            text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+        }
+        return btoa(text);
+    }
+
     class McpAppSocket {
         constructor(url) {
             this.url = url;
@@ -205,6 +219,7 @@
             this.onopen = this.onmessage = this.onclose = this.onerror = null;
             this._connection = '';
             this._outgoing = [];
+            this._inFlight = 0;
             this._sentAt = 0; // when the call that carries frames left; 0: none is out
             this._waiting = false;
             this._pollTimer = null;
@@ -225,12 +240,13 @@
         send(data) {
             if (this.readyState === CONNECTING) throw new Error('The socket is still connecting');
             if (this.readyState !== OPEN) return;
-            if (typeof data !== 'string') {
-                console.error('[djust] File uploads are not available in an MCP App.');
-                return;
-            }
             this._outgoing.push(data);
             this._pump();
+        }
+
+        /** The bytes of an upload that wait here or are on their way. */
+        get bufferedAmount() {
+            return this._outgoing.reduce((sum, data) => sum + (data.byteLength || 0), this._inFlight);
         }
 
         close() {
@@ -242,7 +258,21 @@
         // Frames sent meanwhile travel together in the next one.
         _pump() {
             if (this._sentAt || this.readyState !== OPEN || !this._outgoing.length) return;
-            this._send(this._payload({ frames: this._outgoing.splice(0) }));
+            this._send(this._payload({ frames: this._takeOutgoing() }));
+        }
+
+        /** The frames of the next call: as many as fit, and at least one. */
+        _takeOutgoing() {
+            let size = 0, count = 0;
+            for (const data of this._outgoing) {
+                size += data.byteLength || 0;
+                if (count && size > MAX_CALL_BYTES) break;
+                count += 1;
+            }
+            const taken = this._outgoing.splice(0, count);
+            this._inFlight = taken.reduce((sum, data) => sum + (data.byteLength || 0), 0);
+            return taken.map((data) => (typeof data === 'string' ? data
+                : JSON.stringify({ type: 'upload_frame', data: base64(data) })));
         }
 
         _payload(fields) {
@@ -255,6 +285,7 @@
             this._sentAt = Date.now();
             callSocketTool(payload).then((reply) => {
                 this._sentAt = 0;
+                this._inFlight = 0;
                 this._receive(reply);
             }, (error) => this._lost(error));
         }
@@ -283,7 +314,7 @@
                 // not confirmed: ask again, with calls that return at once.
                 this._waiting = false;
                 concurrent = false;
-                if (!this._sentAt) this._send(this._payload({ frames: this._outgoing.splice(0), resend: true }));
+                if (!this._sentAt) this._send(this._payload({ frames: this._takeOutgoing(), resend: true }));
                 else this._resend = true;
             });
         }
@@ -352,7 +383,7 @@
             if (this._sentAt) return; // its reply continues
             if (this._resend) {
                 this._resend = false;
-                this._send(this._payload({ frames: this._outgoing.splice(0), resend: true }));
+                this._send(this._payload({ frames: this._takeOutgoing(), resend: true }));
             } else if (this._outgoing.length) {
                 this._pump();
             } else if (!this._waiting && this._latest.wait && concurrent !== false) {

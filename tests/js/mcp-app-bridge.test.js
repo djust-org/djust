@@ -249,6 +249,43 @@ describe('mcp-app-bridge', () => {
         });
     });
 
+    describe('uploads', () => {
+        const chunk = (size, fill = 7) => new window.Uint8Array(size).fill(fill).buffer;
+
+        it('carries binary frames as Base64, in order with the others', async () => {
+            const { socket } = await open({});
+            socket.send('before');
+            await answer(toolCalls()[1], {});
+            socket.send('{"type":"upload_register"}');
+            socket.send(chunk(20000));
+            socket.send('after');
+            await answer(toolCalls()[2], {});
+            const [frame, after] = last().frames;
+            expect(after).toBe('after');
+            const { type, data } = JSON.parse(frame);
+            expect(type).toBe('upload_frame');
+            expect(Buffer.from(data, 'base64').equals(Buffer.alloc(20000, 7))).toBe(true);
+        });
+
+        it('limits what one call carries, and says how much waits', async () => {
+            const { socket } = await open({});
+            const size = 200 * 1024;
+            for (let i = 0; i < 4; i++) socket.send(chunk(size, i));
+            expect(last().frames).toHaveLength(1);
+            expect(socket.bufferedAmount).toBe(4 * size);
+            await answer(toolCalls().at(-1), {});
+            expect(last().frames).toHaveLength(2);
+            expect(socket.bufferedAmount).toBe(3 * size);
+            await answer(toolCalls().at(-1), {});
+            expect(last().frames).toHaveLength(1);
+            await answer(toolCalls().at(-1), {});
+            expect(socket.bufferedAmount).toBe(0);
+
+            socket.send(chunk(900 * 1024)); // larger than a call should be: alone
+            expect(last().frames).toHaveLength(1);
+        });
+    });
+
     describe('navigation', () => {
         const page = (html) => { window.document.body.innerHTML = html; };
         const sent = () => last().frames.map((frame) => JSON.parse(frame));

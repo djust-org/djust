@@ -11,6 +11,7 @@ iframe with ``sandbox="allow-scripts"``, so an opaque origin) and forwards its
   ``dj-model`` field, a form submit and background work patch the page;
 * the page makes no network request and violates no policy;
 * the host's theme reaches the page, and its size and links reach the host;
+* files arrive whole, in calls of limited size;
 * links and ``live_redirect`` move between the app's views;
 * a lost tool call makes the client reconnect and mount again;
 * teardown disconnects the view on the server.
@@ -30,6 +31,8 @@ one the view moves with each call, and background work is not checked). Exits 0 
 non-zero with the failures. Not part of the CI suite (see README.md).
 """
 
+import base64
+import hashlib
 import json
 import os
 import socket
@@ -88,11 +91,13 @@ PROJECT = {
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="12"/></svg>
     """,
     "mcpapp/views.py": '''
+        import hashlib
         import time
         from pathlib import Path
 
         from djust import LiveView, state
         from djust.decorators import event_handler
+        from djust.uploads import UploadMixin
 
         LOG = Path(__file__).with_name("log")
 
@@ -175,6 +180,24 @@ PROJECT = {
             def back(self):
                 self.live_redirect("/orders/?page=3")
 
+        class Files(UploadMixin, LiveView):
+            template = """
+            <div dj-root><h1>Files</h1>
+              <input id="file" type="file" dj-upload="photos">
+              <div dj-upload-preview="photos"></div><div dj-upload-progress="photos"></div>
+              <ul>{% for name in names %}<li>{{ name }}</li>{% endfor %}</ul></div>
+            """
+            names = state(default_factory=list)
+
+            def mount(self, request, **kwargs):
+                self.allow_upload("photos", accept=".png", max_file_size=20_000_000)
+
+            def handle_upload_finished(self, name, entry):
+                for done in self.consume_uploaded_entries(name):
+                    with done.file as content:
+                        digest = hashlib.sha256(content.read()).hexdigest()
+                    self.names = [*self.names, "%s %s" % (done.safe_client_name, digest)]
+
         class Staff(LiveView):
             login_required = True
             template = "<div dj-root><h1>Staff</h1></div>"
@@ -221,6 +244,8 @@ PROJECT = {
 
         add_live_view(server, "mcpapp.views.Orders", name="show_orders", description="Show orders.",
                       url="/orders/", views=["mcpapp.views.Order", "mcpapp.views.Staff"])
+
+        add_live_view(server, "mcpapp.views.Files", name="show_files", description="Show files.")
 
         @server.custom_route("/{name}", methods=["GET"])
         async def page(request):
@@ -300,6 +325,10 @@ async function startHost(sandbox, tool, args) {
   document.body.append(frame);
 }
 """
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
 
 # The specification's default policy, for an app that declares no origin.
 CSP = (
@@ -572,6 +601,45 @@ def main():
             login = "https://shop.example/accounts/login/"
             check("its login opens outside", links == [login], links)
             check("navigation causes no error", not console, console)
+
+            if count == 1 or redis:  # an upload stays with the process that began it
+                page = browser.new_page()
+                page.set_default_timeout(5000)
+                page.on("pageerror", lambda e: console.append(str(e)))
+                page.on("console", lambda m: console.append(m.text) if m.type == "error" else None)
+                page.goto(base + "/host.html")
+                console.clear()
+                page.evaluate(
+                    "url => startHost(url, 'show_files', {})",
+                    f"http://127.0.0.1:{sandbox.server_port}/",
+                )
+                app = page.frame_locator("iframe").frame_locator("iframe")
+                app.locator("#file").wait_for()
+                data = PNG + os.urandom(5_000_000)
+                start = time.time()
+                app.locator("#file").set_input_files(
+                    {"name": "big.png", "mimeType": "image/png", "buffer": data}
+                )
+                digest = hashlib.sha256(data).hexdigest()
+                expect("a file arrives whole", "li", "big.png " + digest, timeout=30000)
+                calls = page.evaluate("() => seen.calls.map(c => JSON.stringify(c).length)")
+                print("     5 MB in %.1f s, %d calls" % (time.time() - start, len(calls)))
+                check("no call is larger than 1 MB", max(calls) < 1_000_000, max(calls))
+                shown = page.frames[-1].evaluate(
+                    "() => [...document.querySelectorAll('[dj-upload-preview] img')]"
+                    ".map(i => i.src.slice(0, 5))"
+                )
+                check("the preview shows", shown == ["data:"], shown)
+                check("uploads cause no policy violation", not console, console)
+                app.locator("#file").set_input_files(
+                    {"name": "bad.exe", "mimeType": "image/png", "buffer": b"MZ"}
+                )
+                page.wait_for_timeout(500)
+                check("a refused file does not arrive", app.locator("li").count() == 1)
+                app.locator("#file").set_input_files(
+                    {"name": "small.png", "mimeType": "image/png", "buffer": PNG}
+                )
+                expect("the next one does", "li", "small.png")
 
             # Updates nobody clicked for, in a host that runs calls side by side
             # and in one that runs them one at a time.
