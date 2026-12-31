@@ -89,7 +89,6 @@ from djust.components.templatetags._overlays import (  # noqa: F401
     DropdownNode,
     do_dropdown,
     toast_container,
-    _tooltip_id_counter,
     TooltipNode,
     do_tooltip,
     progress,

@@ -29,7 +29,7 @@ from django.utils.safestring import mark_safe
 from djust import _rust
 from djust._internal.state import per_turn as _per_turn
 from djust.change_detection import (
-    DEFAULT_BUDGET,
+    NATIVE_BUDGET,
     content_digest,
     deep_fingerprint,
     native_digest,
@@ -190,7 +190,7 @@ def test_cycles_depth_cap_and_opaque_objects():
 
 
 def test_budget_exhaustion_returns_none_and_truncates_in_content_digest():
-    big = [{"x": i, "p": Decimal(i)} for i in range(DEFAULT_BUDGET)]
+    big = [{"x": i, "p": Decimal(i)} for i in range(NATIVE_BUDGET // 4)]
     assert structural_digest(big) is None
     ret, truncated = content_digest(big)
     assert truncated and ret != content_digest(big)[0]

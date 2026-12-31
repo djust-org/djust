@@ -1,0 +1,1 @@
+- **The browser client no longer has a response cache.** Since #4501 `@cache` keeps its results on the server, so the client's copy was never filled. `window.djust.setCacheConfig()`, `window.djust.clearCache()` and `window.djust.invalidateCache()` are gone with it: delete the calls.

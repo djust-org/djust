@@ -354,7 +354,7 @@ REMOVED = {"@optimistic": "#2699", "@client_state": "#2680"}
 NOW_WIRED = {
     "@debounce": "05-handler-rate-limit.ts",
     "@throttle": "05-handler-rate-limit.ts",
-    "@cache": "04-cache.ts",
+    "@cache": "_internal/transport/handler_cache.py",
 }
 
 

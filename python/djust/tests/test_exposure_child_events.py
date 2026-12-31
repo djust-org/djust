@@ -226,9 +226,12 @@ async def test_parent_child_save_failure_has_no_success_ack(failure, monkeypatch
 
     from django.contrib.sessions.backends.db import SessionStore
 
+    from djust import runtime as runtime_module
+
     runtime, transport, request = await mount()
     transport.sent.clear()
     release = threading.Event()
+    deadline = runtime_module.EVENT_STATE_SAVE_TIMEOUT_S
     if failure == "auth":
         monkeypatch.setattr(EventChild, "check_permissions", lambda self, request: False)
     elif failure == "object":
@@ -283,6 +286,10 @@ async def test_parent_child_save_failure_has_no_success_ack(failure, monkeypatch
         )
     if failure in ("storage", "timeout"):
         monkeypatch.setattr(SessionStore, "save", original)
+        # The reload saves for real, however long this machine takes for it.
+        monkeypatch.setattr(
+            "djust._internal.transport.save_executor.EVENT_STATE_SAVE_TIMEOUT_S", deadline
+        )
     monkeypatch.setattr(EventChild, "check_permissions", lambda self, request: True)
     monkeypatch.setattr(EventChild, "has_object_permission", lambda self, request, obj: True)
     restored, _, _ = await mount(request.session.session_key)

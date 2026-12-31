@@ -63,7 +63,6 @@ function setup(inner) {
         window._sent = [];
         window.fetch = async function(url, opts) {
             const params = JSON.parse(opts.body);
-            delete params._cacheRequestId;
             window._sent.push({event: opts.headers['X-Djust-Event'], params});
             return {ok: true, json: async () => ({patches: [], parameter_contracts: ${JSON.stringify(manifest)},
                 parameter_contract_view: 'app.Page'})};

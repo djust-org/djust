@@ -277,9 +277,3 @@ const globalLoadingManager = {
 
 // Expose globalLoadingManager under djust namespace
 window.djust.globalLoadingManager = globalLoadingManager;
-
-// Generate unique request ID for cache tracking
-let cacheRequestCounter = 0;
-function generateCacheRequestId() {
-    return `cache_${Date.now()}_${++cacheRequestCounter}`;
-}

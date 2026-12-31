@@ -1335,7 +1335,7 @@ class RequestMixin:
         # stream (``@island(..., stream=True)``) follow the page from here.
         fills: List[Any] = []
         if not self._is_asgi_context(getattr(self, "request", None)):
-            from .._island_stream import take_fills
+            from djust._internal.render.island_stream import take_fills
 
             fills = take_fills(self)
 
@@ -1348,7 +1348,7 @@ class RequestMixin:
                 if shell_close:
                     yield shell_close
                 if fills:
-                    from .._island_stream import flush
+                    from djust._internal.render.island_stream import flush
 
                     yield from flush(fills)
             finally:

@@ -116,7 +116,7 @@ def island(
             private request state (user, session, cookies, headers) or emits a
             CSRF token.
         stream: Load it while the page is being sent, and send it at the end of
-            the same response (:mod:`djust._island_stream`). Needs ``lazy=True``.
+            the same response (:mod:`djust._internal.render.island_stream`). Needs ``lazy=True``.
         stream_timeout: Seconds the response is held open for this island. One
             that takes longer loads over the connection, as any lazy one does.
     """
@@ -471,7 +471,7 @@ class BoundIsland:
         markup = self._plain_markup()
         if not self._is_streaming_initial_get():
             return markup
-        from ._island_stream import register
+        from djust._internal.render.island_stream import register
 
         return register(self, markup)
 
@@ -551,7 +551,7 @@ def _provider(owner: type, view_class: type) -> ProviderContract:
 
 def provide(view: Any, context: Any) -> None:
     """Write the view's islands into its render context, loading the stale ones."""
-    from . import _island_stream
+    from djust._internal.render import island_stream as _island_stream
 
     if not _has_islands(type(view)):
         return

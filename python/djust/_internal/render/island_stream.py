@@ -38,7 +38,7 @@ from django.utils.safestring import SafeString
 
 from djust._internal.state import held_rows as _held_rows
 from djust._internal.exposure.diagnostics import log_failure_for
-from .turns import _current_turn
+from djust.turns import _current_turn
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ class Fill:
 
     def load(self) -> str:
         """Load the island and return its markup; a load that raises shows ``failed``."""
-        from .sync_turn import sync_step
+        from djust.sync_turn import sync_step
 
         step: Callable[[], str] = sync_step(self.view, "render", self._load)
         return step()
@@ -163,7 +163,7 @@ class Fill:
         """The thunk of the ASGI response (``arender_chunks`` runs them together)."""
         from asgiref.sync import sync_to_async
 
-        from .sync_turn import sync_step
+        from djust.sync_turn import sync_step
 
         if await sync_to_async(_in_transaction)():
             load = sync_to_async(sync_step(self.view, "render", self._load))

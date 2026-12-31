@@ -437,8 +437,8 @@ async def test_mount_keeps_a_failure_as_a_failure(stream_templates):
 
 def test_a_kept_island_knows_the_tables_it_read(stream_templates):
     """A later write to one of them reloads it, as if this view had loaded it."""
-    from djust import _island_stream
     from djust._internal.state import held_rows as _held_rows
+    from djust._internal.render import island_stream as _island_stream
 
     class RowsView(StreamingDashboardView):
         @island("stream_box.html", lazy=True, stream=True)

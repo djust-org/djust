@@ -629,10 +629,10 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
         "each page's own loop; it runs no view code"
     ),
     # #4525: islands that load while their page is being sent.
-    ("_island_stream.py", "Fill.start", "self._context.run"): outside(
+    ("_internal/render/island_stream.py", "Fill.start", "self._context.run"): outside(
         "one thread per streaming island; what it runs is Fill.load, which enters the render step"
     ),
-    ("_island_stream.py", "Fill.__call__", "_in_transaction"): plumbing(
+    ("_internal/render/island_stream.py", "Fill.__call__", "_in_transaction"): plumbing(
         "asks the open database connections whether they are in a transaction"
     ),
     ("push.py", "_sync_presence_scope_group", "_presence_probe"): leaf(),

@@ -32,7 +32,7 @@ from djust.db import PostgresNotifyListener, pg_notify_trigger_sql
 from djust.islands import island
 from djust.sse import sse_urlpatterns
 from djust.tenants import TenantInfo
-from djust.testing import open_live_page
+from djust.testing import open_live_page as _open_live_page
 
 pytestmark = [pytest.mark.django_db(transaction=True)]
 
@@ -264,6 +264,13 @@ urlpatterns = [
     path("mut-isl/", MutatingSharedIslandView.as_view()),
     path("djust/sse/", include(sse_urlpatterns)),
 ]
+
+
+def open_live_page(*args, **kwargs):
+    """Open a page once the writes made so far are handed on: a test's own setup rows would
+    otherwise reach the page as one more render on a slow machine."""
+    assert _live_queries._dispatcher.flush()
+    return _open_live_page(*args, **kwargs)
 
 
 @pytest.fixture(autouse=True)
