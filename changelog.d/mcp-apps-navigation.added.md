@@ -1,0 +1,1 @@
+- **Navigation in MCP Apps.** Links, `dj-patch`, `dj-navigate`, `live_patch()` and `live_redirect()` work in a LiveView shown in an AI chat (`djust.mcp.apps`). The page can move to the views listed in the new `views` option of `add_live_view`; every other link opens outside the chat.

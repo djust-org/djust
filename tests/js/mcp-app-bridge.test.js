@@ -249,6 +249,67 @@ describe('mcp-app-bridge', () => {
         });
     });
 
+    describe('navigation', () => {
+        const page = (html) => { window.document.body.innerHTML = html; };
+        const sent = () => last().frames.map((frame) => JSON.parse(frame));
+        const click = (selector, init) => window.document.querySelector(selector)
+            .dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, ...init }));
+
+        it.each([
+            ['<a href="/orders/3/">x</a>', {}, { how: 'link', to: '/orders/3/' }],
+            ['<a href="?page=2">x</a>', { ctrlKey: true }, { how: 'open', to: '?page=2' }],
+            ['<a href="/x" target="_blank">x</a>', {}, { how: 'open', to: '/x' }],
+            ['<a href="?tab=b" dj-patch>x</a>', {}, { how: 'patch', to: '?tab=b' }],
+            ['<button dj-patch="?tab=b">x</button>', {}, { how: 'patch', to: '?tab=b' }],
+            ['<a dj-navigate="/orders/">x</a>', {}, { how: 'redirect', to: '/orders/' }],
+        ])('sends %s %j to the server', async (html, init, frame) => {
+            await open({});
+            page(html);
+            const own = vi.fn();
+            window.document.body.firstChild.addEventListener('click', own);
+            click('a, button', init);
+            expect(sent()).toEqual([{ type: 'navigate', ...frame }]);
+            // The client's own handlers would need a URL.
+            expect(own).toHaveBeenCalledTimes(html.includes('dj-') ? 0 : 1);
+        });
+
+        it('fills in the value of a field with dj-patch', async () => {
+            await open({});
+            page('<select dj-patch="?sort={value}"><option value="a&b" selected></option></select>');
+            window.document.querySelector('select').dispatchEvent(new window.Event('change', { bubbles: true }));
+            expect(sent()).toEqual([{ type: 'navigate', how: 'patch', to: '?sort=a%26b' }]);
+        });
+
+        it('leaves anchors, other schemes and handled clicks alone', async () => {
+            await open({});
+            const count = posted.length;
+            for (const html of ['<a href="#x">x</a>', '<a href="mailto:a@b.c">x</a>', '<a href="/x" onclick="return false">x</a>']) {
+                page(html);
+                window.document.querySelector('a').addEventListener('click', (e) => e.preventDefault());
+                click('a');
+            }
+            expect(posted).toHaveLength(count);
+        });
+
+        it('does what the server says, and tells the client nothing', async () => {
+            const { events } = await open({ frames: ['{"type": "mcp_app", "do": "open", "url": "https://shop.example/x"}'] });
+            expect(texts(events)).toEqual([]);
+            expect(posted.at(-1)).toMatchObject({ method: 'ui/open-link', params: { url: 'https://shop.example/x' } });
+
+            window.scrollTo = vi.fn();
+            const liveRedirectMount = vi.fn();
+            const navigation = {};
+            window.djust = { liveViewInstance: { liveRedirectMount }, navigation };
+            window.document.dispatchEvent(new window.Event('DOMContentLoaded'));
+            const target = { view: 'shop.Orders', url: '/orders/', params: { page: '2' } };
+            navigation.handleNavigation({ action: 'live_patch', path: '/x' });
+            navigation.handleNavigation({ action: 'live_redirect', path: '/orders/', params: { page: 2 } });
+            expect(sent()).toEqual([{ type: 'navigate', how: 'redirect', to: '/orders/', params: { page: 2 } }]);
+            await answer(toolCalls().at(-1), { frames: [JSON.stringify({ type: 'mcp_app', do: 'mount', ...target })] });
+            expect(liveRedirectMount).toHaveBeenCalledWith({ type: 'live_redirect_mount', ...target });
+        });
+    });
+
     it('ignores messages that are not from the host', async () => {
         new window.WebSocket('ws://x/');
         await fromHost({ method: 'ui/notifications/tool-input', params: { arguments: {} } }, { postMessage() {} });

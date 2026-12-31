@@ -5,7 +5,7 @@ may give each call to another process. The live view is held by one of them,
 the *holder*. This module keeps what the others need to find or replace it:
 
 * :class:`AppRecord`, one row of the project's session store per open view:
-  whose it is, its arguments, the session its state is saved in, and the
+  whose it is, where its page is, the session its state is saved in, and the
   holder's channel. Every call reads it, so a view closed in one process is
   closed in all of them;
 * :func:`ask_holder`, which hands a call to the holder over the channel layer.
@@ -62,7 +62,8 @@ class AppRecord:
     def __init__(self, session: Any, data: Dict[str, Any]) -> None:
         self._session = session
         self.owner: Optional[str] = data["owner"]
-        self.params: Dict[str, Any] = data["params"]
+        #: The view and URL the page shows (``_app_navigation.Page``).
+        self.page: Dict[str, Any] = data["page"]
         self.session_key: str = data["session"]
         self.holder: str = data["holder"]
         self.timezone: Optional[str] = data.get("timezone")
