@@ -15,7 +15,7 @@ two ``{% include %}``s of one fragment       this issue
 ===========================================  ============================
 
 The client resolves ``RemoveSubtree`` / ``InsertSubtree`` / ``MoveSubtree`` by
-FIRST matching id (``static/djust/src/12-vdom-patch.js``), so a toggle inside
+FIRST matching id (``static/djust/src/12-vdom-patch.ts``), so a toggle inside
 the second include lands on the first.
 
 Every assertion here is POSITIONAL. Under the bug the two ids are EQUAL, and a

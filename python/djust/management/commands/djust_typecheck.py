@@ -442,7 +442,7 @@ def _provider_context_names(cls: type) -> Set[str]:
     own ``get_context_data()``, which the AST walk skips with the rest of djust.
     ``djust.T027`` counts them the same way.
     """
-    from djust._exposure import ExposureError, provider_contracts_for
+    from djust._internal.exposure.core import ExposureError, provider_contracts_for
 
     try:
         return {name for contract in provider_contracts_for(cls) for name in contract.rendered}

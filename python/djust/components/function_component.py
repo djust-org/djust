@@ -349,7 +349,7 @@ class CallTagHandler:
         if template_name and not isinstance(result, str):
             from django.template.loader import render_to_string
 
-            from .._include_guard import include_guard_scope
+            from djust._internal.render.include_guard import include_guard_scope
 
             template_context = assigns if result is None else result
             # Django's engine renders this file, so its {% include %} goes

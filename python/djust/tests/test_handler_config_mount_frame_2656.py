@@ -1,7 +1,7 @@
 """#2656 — the server half of ``@debounce`` / ``@throttle``.
 
 The decorators used to stamp metadata nothing read. The client half now lives
-in ``static/djust/src/05-handler-rate-limit.js``; this file pins the SERVER
+in ``static/djust/src/05-handler-rate-limit.ts``; this file pins the SERVER
 contract it consumes — the ``handler_config`` key on the mount frame
 (``ViewRuntime._extract_handler_config`` -> mount frame -> ``setHandlerConfig``).
 
@@ -106,7 +106,7 @@ class TestMountFrameCarriesHandlerConfig:
         cfg = frame.get("handler_config")
         assert cfg is not None, (
             "the mount frame carries no handler_config — the client rate-limit "
-            "gate (src/05-handler-rate-limit.js) never engages, which is the "
+            "gate (src/05-handler-rate-limit.ts) never engages, which is the "
             "inert state #2656 exists to end"
         )
         assert cfg["search"]["debounce"] == {"wait": 0.5, "max_wait": 2.0}
@@ -166,10 +166,10 @@ class TestExtractHandlerConfig:
         from djust.runtime import ViewRuntime
 
         module = (
-            Path(__file__).resolve().parents[1] / "static/djust/src/05-handler-rate-limit.js"
+            Path(__file__).resolve().parents[1] / "static/djust/src/05-handler-rate-limit.ts"
         ).read_text()
         for key in ViewRuntime._CLIENT_RATE_LIMIT_KEYS:
             assert f"cfg.{key}" in module, (
                 f"runtime ships '{key}' on the mount frame but "
-                f"05-handler-rate-limit.js never reads cfg.{key}"
+                f"05-handler-rate-limit.ts never reads cfg.{key}"
             )

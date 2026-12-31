@@ -107,7 +107,7 @@ class NotificationMixin:
         try:
             await listening(channel)
         except Exception as exc:  # noqa: BLE001 - no caller is left to raise to
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             self.__dict__.setdefault("_listen_unstarted", set()).add(channel)
             log_failure_for(

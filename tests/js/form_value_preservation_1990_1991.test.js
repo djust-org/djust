@@ -6,7 +6,7 @@
  *   LiveView root, wiping unrelated drafts. Fix: a textarea marked
  *   dj-update="ignore" (already the "client-owned, don't update" convention
  *   honored by morphElement) is now SKIPPED by the sweep. Both sweep sites
- *   (02-response-handler.js's applyPatches path + 12-vdom-patch.js's
+ *   (02-response-handler.ts's applyPatches path + 12-vdom-patch.ts's
  *   preserveFormValues innerHTML path) route through ONE shared helper,
  *   syncBroadcastTextareas, so the opt-out lives in exactly one place
  *   (parallel-path-drift cure, #1646).
@@ -23,6 +23,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { JSDOM } from 'jsdom';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const fs = await import('fs');
 const clientCode = fs.readFileSync('./python/djust/static/djust/client.js', 'utf-8');
@@ -108,13 +109,11 @@ describe('#1991 broadcast textarea sweep — per-field opt-out (dj-update="ignor
         // If a future edit re-inlines `querySelectorAll('textarea').forEach(...)`
         // at either call site instead of calling the shared helper, the opt-out
         // would silently drift back to being honored at only one site.
-        const responseHandler = fs.readFileSync(
-            './python/djust/static/djust/src/02-response-handler.js',
-            'utf-8',
+        const responseHandler = readClientSource(
+            './python/djust/static/djust/src/02-response-handler.ts'
         );
-        const vdomPatch = fs.readFileSync(
-            './python/djust/static/djust/src/12-vdom-patch.js',
-            'utf-8',
+        const vdomPatch = readClientSource(
+            './python/djust/static/djust/src/12-vdom-patch.ts'
         );
 
         it('02-response-handler broadcast block calls syncBroadcastTextareas', () => {

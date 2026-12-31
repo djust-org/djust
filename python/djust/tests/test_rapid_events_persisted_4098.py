@@ -50,7 +50,10 @@ from django.test import RequestFactory, override_settings
 
 from djust import LiveView, event_handler
 from djust import runtime as runtime_module
-from djust._exposure_sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S, server_state_adapter
+from djust._internal.exposure.sessions import (
+    MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S,
+    server_state_adapter,
+)
 from djust.components.descriptors.base import LiveComponent, TypedState
 from djust.decorators import state
 from djust.runtime import ViewRuntime
@@ -371,10 +374,10 @@ async def test_waiting_the_cap_ends_in_the_reload_error_not_a_promise():
 
 async def test_a_held_save_past_a_short_cap_answers_the_reload_error(monkeypatch):
     """End to end, with the cap and the default lowered together."""
-    from djust import _exposure_sessions
+    from djust._internal.exposure import sessions as _exposure_sessions
 
     monkeypatch.setattr(_exposure_sessions, "MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(runtime_module, "EVENT_STATE_SAVE_TIMEOUT_S", 0.05)
+    monkeypatch.setattr("djust._internal.transport.save_executor.EVENT_STATE_SAVE_TIMEOUT_S", 0.05)
     runtime, transport, request = await _mount_runtime()
 
     with SaveGate(hold={1}) as gate:

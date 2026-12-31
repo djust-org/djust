@@ -43,7 +43,7 @@ PROCESSORS = {"lazy": PROCESSOR, "old": OLD_PROCESSOR}
 @pytest.fixture(autouse=True)
 def _one_tab_id(monkeypatch):
     # Every page load mints a tab id (#4106); these tests compare two loads.
-    from djust import _automatic_state
+    from djust._internal.state import automatic_state as _automatic_state
 
     monkeypatch.setattr(_automatic_state, "new_tab_id", lambda: "tab-3028-fixed-id")
 

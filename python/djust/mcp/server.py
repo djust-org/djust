@@ -84,7 +84,7 @@ def template_handler_report(template_path: str) -> Dict[str, Any]:
     resolve the template, its includes and parents are followed, and each
     owner is matched by the files its scan actually read, not by file name.
     """
-    from djust._template_bindings import scan_source
+    from djust._internal.render.template_bindings import scan_source
     from djust.checks.bindings import (
         OwnerReport,
         _django_engine,

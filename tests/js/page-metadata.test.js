@@ -1,5 +1,5 @@
 /**
- * Tests for page metadata — 25-page-metadata.js
+ * Tests for page metadata — 25-page-metadata.ts
  */
 
 import { describe, it, expect } from 'vitest';

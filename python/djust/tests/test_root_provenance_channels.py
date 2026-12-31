@@ -2,7 +2,13 @@
 
 import pytest
 
-from djust._render_provenance import RenderedHTML, collapse, fold, join, restore_preserved
+from djust._internal.render.render_provenance import (
+    RenderedHTML,
+    collapse,
+    fold,
+    join,
+    restore_preserved,
+)
 
 
 @pytest.mark.parametrize(

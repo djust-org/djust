@@ -238,7 +238,7 @@ async def test_cancellation_is_not_swallowed_and_scope_is_reset():
     import asyncio
     from types import SimpleNamespace
 
-    from djust._exposure_diagnostics import diagnostics_allowed
+    from djust._internal.exposure.diagnostics import diagnostics_allowed
     from djust.runtime import ViewRuntime
     from djust.tests.test_runtime_state_save_tt_1894 import MockTransport
 
@@ -259,7 +259,7 @@ async def test_cancellation_is_not_swallowed_and_scope_is_reset():
 def test_protected_failure_restriction_survives_nested_unwinding_only_until_turn_exit():
     from types import SimpleNamespace
 
-    from djust._exposure_diagnostics import (
+    from djust._internal.exposure.diagnostics import (
         diagnostic_scope,
         diagnostics_allowed,
         restrict_diagnostics,

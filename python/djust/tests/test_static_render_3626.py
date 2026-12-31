@@ -119,7 +119,7 @@ def _fresh_temporary_assigns_warning_registry():
     as "a static view without temporary_assigns does not warn" otherwise passes
     vacuously whenever an earlier test already released the same class, and only has
     teeth when it happens to run first (#3691)."""
-    from djust import _static_render
+    from djust._internal.render import static_render as _static_render
 
     _static_render._WARNED_TEMPORARY_ASSIGNS.clear()
     yield
@@ -648,7 +648,7 @@ class TestTemporaryAssignsOnAStaticView:
         import logging
 
         key = await _session_key()
-        with caplog.at_level(logging.WARNING, logger="djust._static_render"):
+        with caplog.at_level(logging.WARNING, logger="djust._internal.render.static_render"):
             with override_settings(LIVEVIEW_ALLOWED_MODULES=[MODULE]):
                 async with _Socket(key) as socket:
                     mounted = await socket.mount(StaticMessagesPage)
@@ -656,7 +656,7 @@ class TestTemporaryAssignsOnAStaticView:
                     await socket.event("toggle", 2)
         assert "first-message" in mounted["html"]
         assert legacy_type(first) == "html_update" and "first-message" not in first["html"]
-        warned = [r for r in caplog.records if r.name == "djust._static_render"]
+        warned = [r for r in caplog.records if r.name == "djust._internal.render.static_render"]
         assert len(warned) == 1, [r.getMessage() for r in warned]  # once, not per render
         text = warned[0].getMessage()
         assert "StaticMessagesPage" in text and "temporary_assigns (messages)" in text
@@ -665,28 +665,28 @@ class TestTemporaryAssignsOnAStaticView:
         import logging
 
         key = await _session_key()
-        with caplog.at_level(logging.WARNING, logger="djust._static_render"):
+        with caplog.at_level(logging.WARNING, logger="djust._internal.render.static_render"):
             with override_settings(LIVEVIEW_ALLOWED_MODULES=[MODULE]):
                 async with _Socket(key) as socket:
                     await socket.mount(MessagesPage)
                     await socket.event("toggle", 1)
-        assert [r for r in caplog.records if r.name == "djust._static_render"] == []
+        assert [r for r in caplog.records if r.name == "djust._internal.render.static_render"] == []
 
     async def test_a_static_view_without_temporary_assigns_does_not_warn(self, backend, caplog):
         import logging
 
         key = await _session_key()
-        with caplog.at_level(logging.WARNING, logger="djust._static_render"):
+        with caplog.at_level(logging.WARNING, logger="djust._internal.render.static_render"):
             with override_settings(LIVEVIEW_ALLOWED_MODULES=[MODULE]):
                 async with _Socket(key) as socket:
                     await socket.mount(StaticDiagram)
                     await socket.event("toggle", 1)
-        assert [r for r in caplog.records if r.name == "djust._static_render"] == []
+        assert [r for r in caplog.records if r.name == "djust._internal.render.static_render"] == []
 
 
 class TestWhichViewsAreReleased:
     def test_only_the_values_the_title_reads_are_kept(self):
-        from djust._static_render import release_render_baseline
+        from djust._internal.render.static_render import release_render_baseline
 
         view = StaticComputedTitlePage()
         view._rust_view = _Spy()
@@ -703,7 +703,7 @@ class TestWhichViewsAreReleased:
         return view
 
     def test_the_html_renderer_is_released_in_full(self):
-        from djust._static_render import release_render_baseline
+        from djust._internal.render.static_render import release_render_baseline
 
         view = self._view()
         assert release_render_baseline(view) is True
@@ -717,7 +717,7 @@ class TestWhichViewsAreReleased:
         assert view._prev_context_fingerprints == {}
 
     def test_a_native_renderer_is_never_released(self):
-        from djust._static_render import release_render_baseline
+        from djust._internal.render.static_render import release_render_baseline
         from djust.renderers.native import NativeRenderer
 
         view = self._view()
@@ -728,7 +728,7 @@ class TestWhichViewsAreReleased:
 
     @pytest.mark.parametrize("flag", ["yes", 1, None])
     def test_only_true_on_the_class_opts_in(self, flag):
-        from djust._static_render import is_static_render, release_render_baseline
+        from djust._internal.render.static_render import is_static_render, release_render_baseline
 
         view = self._view(type("Odd", (Diagram,), {"static_render": flag}))
         assert is_static_render(view) is False

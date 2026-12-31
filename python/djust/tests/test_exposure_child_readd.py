@@ -10,7 +10,7 @@ from asgiref.sync import sync_to_async
 from django.contrib.sessions.backends.db import SessionStore
 
 from djust import LiveView, event_handler
-from djust._exposure_children import child_state_key
+from djust._internal.exposure.children import child_state_key
 from djust.decorators import state
 from djust.tests.test_exposure_child_events import EventChild, mount
 

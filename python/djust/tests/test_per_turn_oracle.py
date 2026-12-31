@@ -2,7 +2,7 @@
 
 A differential oracle. Every case below is one view and one sequence of turns,
 run twice in the same process: once with every shortcut in
-:mod:`djust._per_turn` turned OFF (the code path ``main`` had before them) and
+:mod:`djust._internal.state.per_turn` turned OFF (the code path ``main`` had before them) and
 once with all of them on. The frames the client would receive must be equal,
 byte for byte, over a real ``WebsocketCommunicator``, over the SSE endpoints,
 and over a GET plus the page-POST fallback.
@@ -49,7 +49,8 @@ from django.test import RequestFactory
 from django.utils.functional import SimpleLazyObject
 from django.utils.safestring import mark_safe
 
-from djust import LiveView, _per_turn, event_handler
+from djust import LiveView, event_handler
+from djust._internal.state import per_turn as _per_turn
 from djust.components.descriptors.base import LiveComponent, TypedState
 from djust.decorators import state
 from djust.forms import FormMixin
@@ -64,7 +65,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
 def _one_tab(monkeypatch):
     """Every page load here is the same tab (#4106): the GET's id is the one
     the harness's client sends back, and the page bytes are repeatable."""
-    from djust import _automatic_state
+    from djust._internal.state import automatic_state as _automatic_state
 
     monkeypatch.setattr(_automatic_state, "new_tab_id", lambda: harness.TAB)
 
@@ -1197,11 +1198,60 @@ Script = List[Tuple[Any, ...]]
 #: How many frames / responses each passing comparison covered (for the report).
 FRAMES_COMPARED: List[int] = []
 
+
+class EditedTable(LiveView):
+    """A plain list that gains and loses rows, singly and in runs (#4528)."""
+
+    exposure_policy = "explicit"
+    template = (
+        "<div dj-root><h1>{{ title }}</h1><table>"
+        '{% for row in items %}<tr id="row-{{ row.id }}"><td>{{ forloop.counter }}</td>'
+        "<td>{{ row.sku }}</td><td>{{ row.qty }}</td></tr>{% endfor %}</table></div>"
+    )
+    title = state("")
+    items = state(default_factory=list)
+
+    def _get_context_processors(self):
+        return []
+
+    def mount(self, request, **kwargs):
+        self.title = "Edited"
+        self.items = [self._row(i) for i in range(24)]
+
+    @staticmethod
+    def _row(i):
+        return {"id": i, "sku": f"K-{i:03d}", "qty": i % 7}
+
+    @event_handler()
+    def insert_rows(self, at: int = 0, first: int = 900, count: int = 1):
+        self.items[at:at] = [self._row(first + n) for n in range(count)]
+
+    @event_handler()
+    def remove_rows(self, at: int = 3, count: int = 1):
+        del self.items[at : at + count]
+
+    @event_handler()
+    def edit_and_insert(self):
+        self.items[4]["qty"] += 5
+        self.items.append(self._row(950))
+
+
+EDITED_TABLE_SCRIPT = [
+    ("event", "insert_rows", {"at": 0, "first": 900}),
+    ("event", "remove_rows", {"at": 3}),
+    ("event", "insert_rows", {"at": 10, "first": 910, "count": 3}),
+    ("event", "remove_rows", {"at": 9, "count": 4}),
+    ("event", "edit_and_insert", {}),
+    ("event", "insert_rows", {"at": 24, "first": 920}),
+]
+
+
 WS_CASES: List[Tuple[str, type, Script]] = [
     ("counter", Counter, COUNTER_SCRIPT),
     ("counter_server", ServerCounter, COUNTER_SCRIPT),
     ("counter_client", ClientCounter, COUNTER_SCRIPT),
     ("table", Table, TABLE_SCRIPT),
+    ("edited_table", EditedTable, EDITED_TABLE_SCRIPT),
     ("nested_table", NestedTable, NESTED_SCRIPT),
     ("nested_outer_table", NestedOuterTable, NESTED_OUTER_SCRIPT),
     ("derived", Derived, DERIVED_SCRIPT),
@@ -1236,7 +1286,7 @@ def _normalise(frame: Dict[str, Any]) -> Dict[str, Any]:
     """
     token = frame.get("state_snapshot_signed")
     if isinstance(token, str):
-        from djust._exposure_snapshots import _SALT
+        from djust._internal.exposure.snapshots import _SALT
 
         payload = json.loads(signing.TimestampSigner(salt=_SALT).unsign(token))
         payload.pop("created")
@@ -1351,7 +1401,7 @@ async def observe(run: Callable[[], Any]) -> List[Any]:
     stored state shows as a "non-serializable value" warning (#1786) before it
     shows in any frame.
     """
-    from djust import _automatic_state
+    from djust._internal.state import automatic_state as _automatic_state
 
     # Its once-per-process reports would be in the first run's log only.
     _automatic_state._NOTICED.clear()
@@ -1397,6 +1447,7 @@ async def test_websocket_frames_are_identical(monkeypatch, label, view_class, sc
 #: The cases each shortcut is also turned off alone on.
 ALONE_LABELS = (
     "table",
+    "edited_table",
     "nested_table",
     "derived",
     "processors",
@@ -1791,7 +1842,7 @@ async def _redeclared_run() -> Any:
 
 
 def _break_contract_cache(patch: Any) -> None:
-    from djust import _exposure
+    from djust._internal.exposure import core as _exposure
 
     patch.setattr(_exposure._ClassFacts, "fresh", lambda self: True)
 
@@ -1905,7 +1956,7 @@ def _break_deferred_save(patch: Any) -> None:
 
 
 def _break_unchanged_save_skip(patch: Any) -> None:
-    from djust import _automatic_state
+    from djust._internal.state import automatic_state as _automatic_state
 
     # As if every state encoded to what the store already holds.
     real = _automatic_state.project
@@ -1965,7 +2016,7 @@ def _break_native_fingerprints(patch: Any) -> None:
 
 
 def _break_snapshot_reuse(patch: Any) -> None:
-    from djust import _snapshot_reuse
+    from djust._internal.state import snapshot_reuse as _snapshot_reuse
 
     # As if the checks were missing: the kept snapshot is taken as the next
     # pre snapshot even after a push rendered another state in between.
@@ -1995,6 +2046,19 @@ def _break_list_item_deltas(patch: Any) -> None:
         return None if delta is None else (delta[0][:-1], delta[1][:-1])
 
     patch.setattr(rust_bridge, "_list_item_delta", short)
+
+
+def _break_list_structural_delta(patch: Any) -> None:
+    from djust.mixins import rust_bridge
+
+    # As if an insert or removal of several rows lost its last one.
+    real = rust_bridge._list_structural_delta
+
+    def short(*args: Any) -> Any:
+        delta = real(*args)
+        return ("ops", delta[1][:-1]) if delta and delta[0] == "ops" else delta
+
+    patch.setattr(rust_bridge, "_list_structural_delta", short)
 
 
 def _break_loop_item_render(patch: Any) -> None:
@@ -2118,6 +2182,20 @@ async def test_a_shortcut_that_served_a_stale_value_fails_the_oracle(monkeypatch
             FLIPS["n"] = 0
             broken = await observe(run)
     assert as_bytes(honest) != as_bytes(broken), f"breaking {shortcut} changed no frame"
+
+
+async def test_an_incomplete_row_delta_fails_the_oracle(monkeypatch):
+    """``list_item_deltas`` also sends inserted and removed rows (#4528): one of
+    several left out must show in a frame of the ``edited_table`` case."""
+    from django.test import override_settings
+
+    run = lambda: run_ws(EditedTable, EDITED_TABLE_SCRIPT)  # noqa: E731
+    with harness.shortcuts(monkeypatch), override_settings(DJUST_STATE_SAVE_INTERVAL=0):
+        honest = await observe(run)
+        with monkeypatch.context() as patch:
+            _break_list_structural_delta(patch)
+            broken = await observe(run)
+    assert as_bytes(honest) != as_bytes(broken), "a lost row changed no frame"
 
 
 async def test_a_nested_body_stored_without_its_read_check_fails_the_oracle(monkeypatch):

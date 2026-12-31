@@ -36,13 +36,17 @@ from django.test import RequestFactory, override_settings
 
 from djust import LiveView, state
 from djust.components.descriptors.base import LiveComponent, TypedState
-from djust._parameter_contract import ContractError, ParameterContract, ParameterError
+from djust._internal.transport.parameter_contract import (
+    ContractError,
+    ParameterContract,
+    ParameterError,
+)
 from djust.decorators import event_handler
 from djust.websocket import LiveViewConsumer
 
 from ._auto_recover_bridge import Browser, SSEServer, http_answer, ws_connect, ws_forward
 from ._ws_frames import drain_extra, has_type, receive_until
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 
 FORM = """<div dj-root>
 <form dj-auto-recover="restore" data-step="2" data-mode="edit">
@@ -714,7 +718,7 @@ def _source_for(monkeypatch, handler_source: str) -> None:
 
 def test_a_recovery_target_keeps_its_own_policy():
     """R1 is gone: a dj-auto-recover target is not downgraded to legacy."""
-    from djust._parameter_metadata import parameter_contract_manifest
+    from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 
     with override_settings(DJUST_CONFIG={}):
         manifest = parameter_contract_manifest(StrictRecovery())
@@ -732,7 +736,7 @@ def test_a_recovery_target_keeps_its_own_policy():
 
 
 def _binding_findings(view_class: type) -> list:
-    from djust._template_bindings import django_engine
+    from djust._internal.render.template_bindings import django_engine
     from djust.checks.bindings import _messages, scan_owner
 
     report = scan_owner(view_class, "view", django_engine(), {})

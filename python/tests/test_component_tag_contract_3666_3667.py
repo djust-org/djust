@@ -4,7 +4,7 @@ Since 2.0 every ``djust_components`` tag but the core layout ones renders its ow
 the Rust engine (one render path per tag, ``djust.components.rust_handlers``). What is left here
 from the native-handler fidelity work (#3666, #3667):
 
-* ``TestMissingArguments``: ``djust._positional_args.missing_arguments`` (still used by the native
+* ``TestMissingArguments``: ``djust._internal.render.positional_args.missing_arguments`` (still used by the native
   handlers that remain: the core layout tags and the ``theme_tags`` handlers) against Django's real
   ``parse_bits`` over a grid of signatures and calls, quirk included.
 * ``TestInclusionTag``: ``toast_container``'s template contract and the print stylesheet that hides
@@ -169,7 +169,7 @@ class TestMissingArguments:
     def test_missing_arguments_agrees_with_parse_bits(self):
         from django.template.base import Token, TokenType
 
-        from djust._positional_args import missing_arguments, positional_spec
+        from djust._internal.render.positional_args import missing_arguments, positional_spec
         from djust.template_libraries import _parser
 
         agreed = 0

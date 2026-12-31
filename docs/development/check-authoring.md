@@ -111,8 +111,7 @@ config setting should never cause hundreds of warnings to start firing.
 ```python
 def _contrast_check_scope() -> str:
     """Return 'active' or 'all'. Unknown values fall back to 'active'."""
-    cfg = getattr(settings, "DJUST_THEMING", {}) or {}
-    scope = cfg.get("contrast_check_scope", "active")
+    scope = _merged_theme_config().get("contrast_check_scope", "active")
     return "all" if scope == "all" else "active"   # safe default
 
 

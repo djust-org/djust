@@ -214,7 +214,7 @@ def _clock_at(now: float):
 
     import django.core.signing as signing
 
-    import djust._exposure_snapshots as snapshots
+    import djust._internal.exposure.snapshots as snapshots
 
     frozen = _FrozenTime(now)
     stack = contextlib.ExitStack()
@@ -315,7 +315,7 @@ def test_importing_a_removed_signing_name_names_the_replacement(name):
 
 
 def test_the_snapshot_lifetime_helper_is_still_importable_from_security():
-    from djust._exposure_snapshots import DEFAULT_MAX_AGE, get_max_age
+    from djust._internal.exposure.snapshots import DEFAULT_MAX_AGE, get_max_age
     from djust.security import DEFAULT_MAX_AGE as exported_default
     from djust.security import get_max_age as exported
 

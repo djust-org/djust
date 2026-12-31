@@ -152,8 +152,8 @@ def engine():
 
 @pytest.fixture(autouse=True)
 def _floor(monkeypatch):
-    monkeypatch.setattr(serialization, "_REFUSED_READ_WARNED", set())
-    monkeypatch.setattr(serialization, "_EDITABLE_FLOOR_WARNED", set())
+    monkeypatch.setattr("djust._internal.state.sidecar._REFUSED_READ_WARNED", set())
+    monkeypatch.setattr("djust._internal.state.sidecar._EDITABLE_FLOOR_WARNED", set())
     with override_settings(DJUST_SENSITIVE_FIELDS=FLOOR_SETTING):
         yield
 
@@ -728,7 +728,7 @@ class TestFailClosed:
             raise RuntimeError("no copy")
 
         form = shapes(True)
-        monkeypatch.setattr(serialization, "copy", SimpleNamespace(copy=boom))
+        monkeypatch.setattr("djust._internal.state.sidecar.copy", SimpleNamespace(copy=boom))
         with caplog.at_level(logging.WARNING, logger="djust.serialization"):
             out = native(engine, "{{ form.password }}|{{ form.as_p }}|{{ form }}", form=form)
         assert MARKER not in out
@@ -790,7 +790,8 @@ class TestCost:
             asked.append(name)
             return real(floor, name)
 
-        monkeypatch.setattr(serialization, "_floor_field_readable", counting)
+        for module in ("djust._internal.state.sidecar", "djust.serialization"):
+            monkeypatch.setattr(f"{module}._floor_field_readable", counting)
         form = shapes(True)
         native(engine, "{{ form.as_p }}", form=form)
         assert 0 < len(asked) <= 4 * len(form.fields), (len(asked), len(form.fields))
@@ -799,8 +800,7 @@ class TestCost:
         blanked = []
         real = serialization._floor_blank_bound_field
         monkeypatch.setattr(
-            serialization,
-            "_floor_blank_bound_field",
+            "djust._internal.state.sidecar._floor_blank_bound_field",
             lambda *a, **k: blanked.append(a) or real(*a, **k),
         )
 

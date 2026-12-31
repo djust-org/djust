@@ -249,7 +249,7 @@ class ActivityMixin:
         * Exceptions raised by a single drained handler are logged and
           swallowed so one bad event can't break the remaining flush.
         """
-        from .._exposure_diagnostics import diagnostic_scope, restrict_diagnostics
+        from djust._internal.exposure.diagnostics import diagnostic_scope, restrict_diagnostics
 
         with diagnostic_scope():
             restrict_diagnostics(self)
@@ -258,7 +258,7 @@ class ActivityMixin:
 
     async def _flush_deferred_activity_events_inner(self, consumer: Any) -> None:
         """Drain while preserving restrictions across the complete queue pass."""
-        from .._exposure_diagnostics import diagnostics_allowed, restrict_diagnostics
+        from djust._internal.exposure.diagnostics import diagnostics_allowed, restrict_diagnostics
 
         queues = getattr(self, "_deferred_activity_events", None)
         if not queues:

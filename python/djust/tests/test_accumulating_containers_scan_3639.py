@@ -9,7 +9,7 @@ whole. Each claim is a case here.
 from __future__ import annotations
 
 from djust import LiveView
-from djust._accumulating_containers import (
+from djust._internal.state.accumulating_containers import (
     accumulating_container_ids,
     view_accumulating_container_ids,
 )

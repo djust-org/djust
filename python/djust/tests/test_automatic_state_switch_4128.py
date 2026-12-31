@@ -29,7 +29,8 @@ from django.contrib.sessions.models import Session
 from django.test import RequestFactory, override_settings
 from django.urls import path
 
-from djust import LiveView, _automatic_state, event_handler
+from djust import LiveView, event_handler
+from djust._internal.state import automatic_state as _automatic_state
 from djust.components.descriptors.base import LiveComponent, TypedState
 from djust.decorators import state
 from djust.tests import _per_turn_harness as harness

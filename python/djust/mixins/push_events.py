@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Tuple
 
 from .commands import CommandsMixin
 
-from .._surviving_work import refuse_if_disposed
+from djust._internal.transport.surviving_work import refuse_if_disposed
 
 if TYPE_CHECKING:
     from djust.js import JSChain
@@ -199,14 +199,14 @@ class PushEventMixin(CommandsMixin):
             return
         if consumer is not None:
             return
-        from .._live_target import sse_runtime_for
+        from djust._internal.transport.live_target import sse_runtime_for
 
         runtime = sse_runtime_for(self)
         if runtime is None:
             return  # HTTP fallback / tests: events stay queued for the response
         # One effects-only ``render`` frame (#3658). Drained (never read in
         # place): the SSE turn end drains too, so each event is sent once.
-        from .._render_frame import drain_effects, render_frame
+        from djust._internal.render.render_frame import drain_effects, render_frame
 
         effects = drain_effects(self, kinds=("push_event",))
         if effects:

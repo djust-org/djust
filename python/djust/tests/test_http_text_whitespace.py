@@ -156,7 +156,7 @@ class TestOneRuleOnEveryPath:
 
     @pytest.mark.parametrize("html", SAMPLES)
     def test_plain_and_tracked_agree(self, html):
-        from djust._render_provenance import RenderedHTML, fold
+        from djust._internal.render.render_provenance import RenderedHTML, fold
 
         tracked = fold(RenderedHTML(html, ((0, len(html.encode())),)))
         assert isinstance(tracked, RenderedHTML)
@@ -164,7 +164,7 @@ class TestOneRuleOnEveryPath:
 
     @pytest.mark.parametrize("html", SAMPLES)
     def test_tracked_with_held_blocks_agrees(self, html):
-        from djust._render_provenance import RenderedHTML, fold, join
+        from djust._internal.render.render_provenance import RenderedHTML, fold, join
 
         token = "__PRESERVED_BLOCK_0__"
         held = RenderedHTML(token, held=((0, len(token), "<pre>z</pre>"),))

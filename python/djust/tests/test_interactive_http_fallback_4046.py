@@ -10,7 +10,7 @@ three.
 Then: the wire id cannot be forged or replayed across sessions, users,
 tenants, tabs or routes; the saved record's lifecycle (opt-out, missing,
 expired, tampered, over the limit, rows other tabs show, removed rows); tabs,
-pages and ids (the table in ``djust._component_state``); a refused input (an
+pages and ids (the table in ``djust._internal.state.component_state``); a refused input (an
 unknown selection) answered as a refused event on each transport; and, for a
 component event: the view's authorization, object permission, handler
 parameter contract and rate limit on the HTTP fallback, and the parameter
@@ -33,7 +33,7 @@ from django.test import Client, RequestFactory, override_settings
 from django.urls import path
 
 from djust import LiveView, state
-from djust._component_state import (
+from djust._internal.state.component_state import (
     PASS_THROUGH,
     TAG_LENGTH,
     resolve_component_target,
@@ -43,7 +43,7 @@ from djust.components.interactive import DropdownMenu
 from djust.decorators import event_handler
 from djust.tests import _per_turn_harness as harness
 from djust.tests.http_fallback_matrix import PAGE, post_event
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 
 MODULE = __name__
 URL = harness.PATH
@@ -505,7 +505,7 @@ async def run_sse(
 
 @pytest.fixture
 def routes():
-    from djust import _component_state
+    from djust._internal.state import component_state as _component_state
 
     ROWS[:] = ["42", "87"]
     PAGES.clear()
@@ -921,7 +921,7 @@ def test_a_missing_record_starts_the_menus_fresh_and_still_routes(routes):
 def test_an_expired_record_starts_the_menus_fresh_and_still_routes(routes, monkeypatch):
     import time as real_time
 
-    from djust import _exposure_sessions
+    from djust._internal.exposure import sessions as _exposure_sessions
 
     page = FallbackPage()
     assert page.event("toggle", 0) == 200
@@ -1138,7 +1138,7 @@ def test_a_member_retired_by_sync_in_a_handler_takes_a_new_identity_when_added_b
 
 
 # --------------------------------------------------------------------------- #
-# Tabs, pages and ids (the table in djust._component_state's docstring)
+# Tabs, pages and ids (the table in djust._internal.state.component_state's docstring)
 # --------------------------------------------------------------------------- #
 
 
@@ -1419,7 +1419,7 @@ async def test_waiters_get_the_components_own_id_not_the_wire_id(routes, monkeyp
 
 @pytest.mark.django_db(transaction=True)
 def test_the_manifest_keys_components_by_the_id_the_page_carries(routes):
-    from djust._parameter_metadata import parameter_contract_manifest
+    from djust._internal.transport.parameter_metadata import parameter_contract_manifest
 
     request = _request()
     view = _view(request)
@@ -1547,7 +1547,7 @@ async def test_an_explicit_view_never_gets_the_refusal_detail_over_sse_in_debug(
 def test_rows_that_do_not_fit_the_budget_are_left_out_and_logged_once(routes, caplog):
     import logging
 
-    caplog.set_level(logging.WARNING, logger="djust._component_state")
+    caplog.set_level(logging.WARNING, logger="djust._internal.state.component_state")
     client = Client()
     for page in range(1, 16):
         assert FallbackPage("/long-paged/?page=%d" % page, client).event("toggle", 0) == 200
@@ -1561,10 +1561,10 @@ def test_rows_that_do_not_fit_the_budget_are_left_out_and_logged_once(routes, ca
 def test_the_merge_keeps_at_most_the_remembered_cap_of_other_rows(routes, caplog):
     import logging
 
-    from djust._component_state import merge_stored_records
+    from djust._internal.state.component_state import merge_stored_records
     from djust.components._interactive import MAX_REMEMBERED
 
-    caplog.set_level(logging.WARNING, logger="djust._component_state")
+    caplog.set_level(logging.WARNING, logger="djust._internal.state.component_state")
     view = _view(_request())
     entry = [0, False, False, "", "", 0]
     stored = {

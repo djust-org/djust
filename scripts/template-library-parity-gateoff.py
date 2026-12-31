@@ -98,7 +98,7 @@ MUTATIONS: list[tuple[str, pathlib.Path, str, str]] = [
     (
         "harness: the process-global tooltip counter is not reset",
         PKG / "harness.py",
-        "    djust_components._tooltip_id_counter = itertools.count(1)\n",
+        "    _overlays._tooltip_id_counter = itertools.count(1)\n",
         "    pass\n",
     ),
     (

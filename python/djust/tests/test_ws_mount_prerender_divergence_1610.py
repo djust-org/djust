@@ -1,7 +1,7 @@
 """Tests for #1610 — server-side correctness pin for WS-mount HTML divergence.
 
 The bug class fixed by this PR is *client-side*: the `skipMountHtml` branch
-in `python/djust/static/djust/src/03-websocket.js` previously only stamped
+in `python/djust/static/djust/src/03-websocket.ts` previously only stamped
 dj-id attributes onto the existing prerender DOM, silently dropping any
 content that differed between HTTP-prerender context and WS-mount context.
 

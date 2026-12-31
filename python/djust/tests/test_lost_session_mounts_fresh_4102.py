@@ -17,7 +17,7 @@ from django.test import Client, override_settings
 from django.urls import path
 
 from djust import LiveView
-from djust._automatic_state import TAB_HEADER
+from djust._internal.state.automatic_state import TAB_HEADER
 from djust.decorators import event_handler, state
 from djust.tests._frames import legacy_type
 from djust.tests.http_fallback_matrix import PAGE

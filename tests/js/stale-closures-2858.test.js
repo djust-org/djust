@@ -1,11 +1,11 @@
 /**
  * Regression tests for #2858 — the three remaining stale-closure sites of
  * the #2845 class:
- *   1. dj-poll        (09-event-binding.js)  — setInterval closure captured
+ *   1. dj-poll        (09-event-binding.ts)  — setInterval closure captured
  *      the handler name, the interval, and bind-time params.
- *   2. _bindModel     (20-model-binding.js)  — change/input closure captured
+ *   2. _bindModel     (20-model-binding.ts)  — change/input closure captured
  *      field/lazy/debounce parsed at bind time.
- *   3. bindUploadHandlers (15-uploads.js)    — change/drop closures captured
+ *   3. bindUploadHandlers (15-uploads.ts)    — change/drop closures captured
  *      the upload slot name at bind time.
  *
  * Same defect shape as #2855 (dj-shortcut / dj-click-away): an element that

@@ -1,7 +1,7 @@
 """The default exposure policy is ``"explicit"`` (ADR-038; exposure-flip plan, PR 1).
 
 Three places hold the default: the ``LiveView.exposure_policy`` class attribute,
-the fallback in ``djust._exposure`` for an owner that has no policy at all, and
+the fallback in ``djust._internal.exposure.core`` for an owner that has no policy at all, and
 the inventory command's reading of a class without one. ``"legacy"`` is a
 removed value: the tests of the legacy mechanism itself are gone (#4198).
 
@@ -14,8 +14,8 @@ import pytest
 from django.test import RequestFactory, override_settings
 
 from djust import LiveView
-from djust._exposure import _read_exposure_policy, states_exposure_policy
-from djust._exposure_diagnostics import (
+from djust._internal.exposure.core import _read_exposure_policy, states_exposure_policy
+from djust._internal.exposure.diagnostics import (
     PROTECTED_FAILURE,
     diagnostics_policy_allows,
     exception_details_allowed_for,
@@ -176,7 +176,7 @@ def _unsupplied_records(caplog, view_class):
 
 @pytest.fixture
 def fresh_reports():
-    from djust import _exposure_unsupplied
+    from djust._internal.exposure import unsupplied as _exposure_unsupplied
 
     saved = dict(_exposure_unsupplied._REPORTED)
     _exposure_unsupplied._REPORTED.clear()
@@ -224,7 +224,7 @@ def test_with_debug_off_nothing_is_logged_and_the_template_is_not_inspected(
     def inspected(view, context):
         raise AssertionError("the template was inspected with DEBUG off")
 
-    monkeypatch.setattr("djust._exposure_unsupplied.unsupplied_template_names", inspected)
+    monkeypatch.setattr("djust._internal.exposure.unsupplied.unsupplied_template_names", inspected)
     with caplog.at_level(logging.DEBUG, logger=UNSUPPLIED_LOGGER):
         assert "[][<!--dj-if-->][]" in _get(_OneXStyle)
     assert [r for r in caplog.records if r.name == UNSUPPLIED_LOGGER] == []
@@ -236,7 +236,7 @@ def test_a_failing_diagnostic_does_not_break_the_render(caplog, fresh_reports, m
     def broken(view, context):
         raise RuntimeError("DIAGNOSTIC_SECRET_SENTINEL")
 
-    monkeypatch.setattr("djust._exposure_unsupplied.unsupplied_template_names", broken)
+    monkeypatch.setattr("djust._internal.exposure.unsupplied.unsupplied_template_names", broken)
     with caplog.at_level(logging.DEBUG, logger=UNSUPPLIED_LOGGER):
         assert "[][<!--dj-if-->][]" in _get(_OneXStyle)
     assert "SENTINEL" not in caplog.text

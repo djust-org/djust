@@ -1,6 +1,6 @@
 /**
  * The combobox's Escape inside a dialog or sheet, and its commit on blur
- * (src/53-component-behaviors.js).
+ * (src/53-component-behaviors.ts).
  *
  * Before: with the list open, Escape inside a `{% modal %}` closed the whole
  * dialog (the dialog keyboard handler runs first, and a native <dialog>

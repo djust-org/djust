@@ -2,7 +2,7 @@
  * The DOM shape: one spec, two implementations (#4108).
  *
  * `fixtures/dom_shape_vectors_4108.json` lists rendered roots with the shape
- * the server computes for each (`dom_shape`, python/djust/_render_digest.py,
+ * the server computes for each (`dom_shape`, python/djust/_internal/render/render_digest.py,
  * held to the same file by python/djust/tests/test_render_digest_4108.py).
  * The built client must compute the same value from the DOM the browser
  * builds from that markup. Where the file says `differs`, the browser's HTML

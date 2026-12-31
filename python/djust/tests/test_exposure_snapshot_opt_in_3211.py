@@ -21,8 +21,8 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import override_settings
 
 from djust import LiveView, event_handler
-from djust._component_state import wire_id
-from djust._exposure_sessions import server_state_adapter
+from djust._internal.state.component_state import wire_id
+from djust._internal.exposure.sessions import server_state_adapter
 from djust.components._interactive import DropdownMenu
 from djust.components.descriptors.base import LiveComponent as DescriptorComponent
 from djust.decorators import state

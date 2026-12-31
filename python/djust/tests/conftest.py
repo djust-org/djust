@@ -130,9 +130,8 @@ def generous_save_timeout(monkeypatch):
     session backend is, so they raise the bound. `test_the_event_save_is_still
     _bounded` keeps the production bound itself honest.
     """
-    from djust import runtime
 
-    monkeypatch.setattr(runtime, "EVENT_STATE_SAVE_TIMEOUT_S", 30.0)
+    monkeypatch.setattr("djust._internal.transport.save_executor.EVENT_STATE_SAVE_TIMEOUT_S", 30.0)
 
 
 @pytest.fixture(autouse=True)
@@ -153,9 +152,9 @@ def _exposure_tests_use_a_generous_save_timeout(request, monkeypatch):
     ``test_runtime_state_save_tt_1894``) live in other modules and keep it.
     """
     if request.module.__name__.rpartition(".")[2].startswith("test_exposure_"):
-        from djust import runtime
-
-        monkeypatch.setattr(runtime, "EVENT_STATE_SAVE_TIMEOUT_S", 30.0)
+        monkeypatch.setattr(
+            "djust._internal.transport.save_executor.EVENT_STATE_SAVE_TIMEOUT_S", 30.0
+        )
 
 
 def observability_request_factory(**defaults: Any) -> Any:

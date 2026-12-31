@@ -3060,7 +3060,7 @@ def _value_variant(obj: object) -> str:
     if isinstance(obj, float):
         return "Float"
     if isinstance(obj, str):
-        if type(obj).__name__ == "ModelName" and type(obj).__module__ == "djust.serialization":
+        if type(obj).__name__ == "ModelName" and type(obj).__module__.startswith("djust."):
             return "ModelName"  # #3947: checked before the SafeString/String split, as Rust does
         return "SafeString" if isinstance(obj, SafeData) else "String"
     if isinstance(obj, tuple):

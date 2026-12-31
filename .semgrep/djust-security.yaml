@@ -176,7 +176,7 @@ rules:
       Object.assign() with untrusted sources can lead to prototype pollution.
 
       Refuse the dangerous keys at the point of the write, the way the client
-      bundle does (UNSAFE_KEYS in static/djust/src/00-namespace.js):
+      bundle does (UNSAFE_KEYS in static/djust/src/00-namespace.ts):
 
         for (const [k, v] of Object.entries(untrustedSource)) {
           if (UNSAFE_KEYS.includes(k)) continue;

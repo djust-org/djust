@@ -17,7 +17,9 @@ from django.template import engines
 from django.urls import include, path
 from django.utils import timezone
 
-from djust import LiveView, _live_queries, _shared_render, event_handler, sse, state
+from djust import LiveView, event_handler, sse, state
+from djust._internal.state import live_queries as _live_queries
+from djust._internal.render import shared_render as _shared_render
 from djust.decorators import push_handler
 from djust.islands import island
 from djust.live_tasks import LiveTaskMixin

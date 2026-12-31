@@ -144,10 +144,9 @@ describe('dj-dialog', () => {
             '<dialog id="d" dj-dialog="open" dj-dialog-close-event="close_settings">hi</dialog>'
         );
         const el = dom.window.document.getElementById('d');
-        // Spy on handleEvent. #1706: 35-dj-dialog.js reads the published alias
-        // `globalThis.djust.handleEvent`, NOT the bare global (block-scoped in
-        // the double-load guard, out of scope at module 35's bundle top
-        // level). Stub the alias so the spy is on production's invoke path.
+        // Spy on handleEvent. #1706: 35-dj-dialog.ts reads the published alias
+        // `globalThis.djust.handleEvent`, NOT the bare global (out of scope
+        // when the module is loaded as its own chunk). Stub the alias so the spy is on production's invoke path.
         const calls = [];
         dom.window.eval(`
             window._origHandleEvent = window.handleEvent;

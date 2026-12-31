@@ -16,7 +16,7 @@ The markup of an island is kept. A render of the page writes it again without
 calling the method, until the island is *stale*:
 
 * a value of the view the method reads has changed (:meth:`Island._names`);
-* a table the method or its template read was written (:mod:`djust._held_rows`,
+* a table the method or its template read was written (:mod:`djust._internal.state.held_rows`,
   which keeps one read set per island beside the view's own);
 * ``self.revenue.refresh()``, a ``poll`` or a ``refresh_island`` event asked.
 
@@ -39,6 +39,7 @@ import functools
 import itertools
 import json
 import logging
+import time
 import types
 import weakref
 from contextvars import ContextVar
@@ -48,13 +49,13 @@ from django.template.loader import get_template
 from django.utils.html import format_html
 from django.utils.safestring import SafeString, mark_safe
 
-from . import _held_rows
+from djust._internal.state import held_rows as _held_rows
 from ._class_snapshot import namespace
-from ._exposure import RESERVED_STATE_NAMES, ProviderContract
+from djust._internal.exposure.core import RESERVED_STATE_NAMES, ProviderContract
 from .change_detection import deep_digest, fingerprints_by_content, object_leaf
 from .turns import Turn, current_turn
 
-__all__ = ["BoundIsland", "Island", "island"]
+__all__ = ["BoundIsland", "Island", "has_streaming_islands", "island"]
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,9 @@ def island(
     placeholder: Optional[str] = None,
     poll: Union[int, float, None] = None,
     depends_on: Iterable[str] = (),
+    shared: bool = False,
+    stream: bool = False,
+    stream_timeout: float = 5.0,
 ) -> Callable[[Callable[..., Any]], "Island"]:
     """Declare a method of a LiveView as an island of its page.
 
@@ -105,19 +109,45 @@ def island(
         depends_on: Names of view attributes the method reads in a way djust
             cannot see (``getattr(self, name)``). What the method and the view's
             methods it calls read as ``self.name`` is found without it.
+        shared: Render the island once per process and share its markup across
+            viewers whose views hold the same: address, attributes, tenant and
+            locale. The outer page may still be personalized from the request
+            (``{{ user }}``). Renders for each viewer when the island reads
+            private request state (user, session, cookies, headers) or emits a
+            CSRF token.
+        stream: Load it while the page is being sent, and send it at the end of
+            the same response (:mod:`djust._internal.render.island_stream`). Needs ``lazy=True``.
+        stream_timeout: Seconds the response is held open for this island. One
+            that takes longer loads over the connection, as any lazy one does.
     """
     if not isinstance(template_name, str) or not template_name:
         raise TypeError("@island needs the name of the island's template: @island('app/_box.html')")
     if placeholder is not None and not lazy:
         raise TypeError("@island(placeholder=...) needs lazy=True")
+    if stream and not lazy:
+        raise TypeError("@island(stream=True) needs lazy=True")
     if poll is not None and (isinstance(poll, bool) or not poll > 0):
         raise ValueError("@island(poll=...) takes a number of seconds above zero")
+    if not isinstance(shared, bool):
+        raise TypeError("@island(shared=...) takes a bool")
+    if isinstance(stream_timeout, bool) or not stream_timeout > 0:
+        raise ValueError("@island(stream_timeout=...) takes a number of seconds above zero")
     if isinstance(depends_on, str):
         depends_on = (depends_on,)
     names = frozenset(depends_on)
 
     def declare(loader: Callable[..., Any]) -> "Island":
-        return Island(loader, template_name, lazy, placeholder, poll, names)
+        return Island(
+            loader,
+            template_name,
+            lazy,
+            placeholder,
+            poll,
+            names,
+            shared,
+            stream=stream,
+            stream_timeout=float(stream_timeout),
+        )
 
     return declare
 
@@ -133,8 +163,12 @@ class Island:
         placeholder: Optional[str],
         poll: Union[int, float, None],
         depends_on: FrozenSet[str],
+        shared: bool = False,
+        *,
+        stream: bool = False,
+        stream_timeout: float = 5.0,
     ) -> None:
-        from ._view_hooks import is_async_hook
+        from djust._internal.transport.view_hooks import is_async_hook
 
         if not isinstance(loader, types.FunctionType):
             raise TypeError("@island decorates a method of a LiveView")
@@ -146,6 +180,9 @@ class Island:
         self.placeholder = placeholder
         self.poll = poll
         self.depends_on = depends_on
+        self.shared = shared
+        self.stream = stream
+        self.stream_timeout = stream_timeout
         _templates.update(t.partition("#")[0] for t in (template_name, placeholder) if t)
         self.name = loader.__name__
         self._read_names: "weakref.WeakKeyDictionary[type, FrozenSet[str]]" = (
@@ -165,6 +202,10 @@ class Island:
     def __get__(self, view: Any, owner: Optional[type] = None) -> Any:
         if view is None:
             return self
+        watch = view.__dict__.get("_djust_shared_island_watch")
+        if watch is not None:
+            # A shared island reads another one, whose kept markup may be one person's.
+            watch.note("the island %s" % self.name)
         islands = view.__dict__.setdefault(ISLANDS_ATTR, {})
         bound = islands.get(self.name)
         if bound is None or bound.declaration is not self:
@@ -240,10 +281,13 @@ class BoundIsland:
         self._inputs: Any = None
         #: Refreshes asked for, and the number of them the markup answers.
         self._asked = 0
+        self._asked_at = 0.0
         self._answered = 0
         self._failed = False
         #: The markup the last render of the page, or patch, put into it.
         self._shown: Optional[str] = None
+        #: Monotonic timestamp of the render this viewer currently displays (shared islands).
+        self._loaded_at = 0.0
         self._loads = itertools.count(1)
         self._stored = 0
         #: The background load has returned; its task ends after its result turn.
@@ -260,6 +304,7 @@ class BoundIsland:
     def refresh(self) -> None:
         """Load the island again with this turn; a lazy one, loaded or not, right after it."""
         self._asked += 1
+        self._asked_at = time.monotonic()
 
     def render(self) -> SafeString:
         """The island's markup, loaded first if it is stale and not ``lazy``."""
@@ -321,9 +366,15 @@ class BoundIsland:
         """
         number = next(self._loads)
         inputs, asked = self._current_inputs(), self._asked
+        explicit_at = self._asked_at if asked > self._answered else 0.0
         written = _held_rows.mark_generation(self)
         try:
-            html = self._call()
+            if self.declaration.shared:
+                from djust._internal.render import shared_render as _shared_render
+
+                html = _shared_render.run_island(self, self._call, explicit_at=explicit_at)
+            else:
+                html = self._call()
         except Exception:
             if once:
                 self._settle(inputs, asked, written)
@@ -387,7 +438,7 @@ class BoundIsland:
         try:
             self._load(once=True)
         except Exception as exc:  # noqa: BLE001 - shown in the island, not as a page error
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             self._failed = True
             log_failure_for(
@@ -406,7 +457,25 @@ class BoundIsland:
 
     # -- markup -------------------------------------------------------------
 
+    def _is_streaming_initial_get(self) -> bool:
+        """Whether the page being rendered sends this island after itself."""
+        return (
+            self.declaration.stream
+            and self._html is None
+            and not self._failed
+            and bool(self._view.__dict__.get("_djust_streaming_get", False))
+            and not _connected(self._view)
+        )
+
     def _markup(self) -> SafeString:
+        markup = self._plain_markup()
+        if not self._is_streaming_initial_get():
+            return markup
+        from djust._internal.render.island_stream import register
+
+        return register(self, markup)
+
+    def _plain_markup(self) -> SafeString:
         declaration = self.declaration
         content = self._html
         if content is None:
@@ -461,6 +530,14 @@ def declared(view_class: type) -> Dict[str, Island]:
     return found
 
 
+def has_streaming_islands(view_or_class: Any) -> bool:
+    """Whether ``view_or_class`` declares any ``@island(..., lazy=True, stream=True)``."""
+    view_class = view_or_class if isinstance(view_or_class, type) else type(view_or_class)
+    if not _has_islands(view_class):
+        return False
+    return any(spec.stream for spec in declared(view_class).values())
+
+
 def _provider(owner: type, view_class: type) -> ProviderContract:
     """The context provider (ADR-038 E2-0) of the islands ``owner`` is the first to declare."""
     mro = view_class.__mro__
@@ -474,10 +551,14 @@ def _provider(owner: type, view_class: type) -> ProviderContract:
 
 def provide(view: Any, context: Any) -> None:
     """Write the view's islands into its render context, loading the stale ones."""
+    from djust._internal.render import island_stream as _island_stream
+
     if not _has_islands(type(view)):
         return
     for name in declared(type(view)):
         bound = getattr(view, name)
+        if bound.declaration.stream and _connected(view):
+            _island_stream.adopt(bound)
         markup = bound.render()
         bound._shown = markup
         context._provide(context._djust_manifest[name], name, markup)
@@ -534,7 +615,7 @@ def queue_stale(view: Any) -> None:
     """Queue the loads that are due in the background, before a turn's work is captured.
 
     An event's answer names the background work it started
-    (:class:`djust._async_batch.AsyncBatch`), so its islands are looked at
+    (:class:`djust._internal.transport.async_batch.AsyncBatch`), so its islands are looked at
     before that and not by the render after it.
     """
     islands = getattr(view, "__dict__", {}).get(ISLANDS_ATTR)

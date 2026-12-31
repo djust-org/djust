@@ -44,7 +44,7 @@ from .test_exposure_sse_resilience_3200 import _fresh_key, _request
 def _session_read_every_event(monkeypatch):
     """Revocation reaches the very next event here: the socket's session is
     read on every event (``session_recheck_interval`` 0, #4399)."""
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
 
 
 pytestmark = pytest.mark.django_db(transaction=True)

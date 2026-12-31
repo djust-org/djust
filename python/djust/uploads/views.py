@@ -136,7 +136,7 @@ class UploadStatusView(View):
             # An explicit view's upload (#4175): another user or tenant in the
             # same session is refused as a missing id is.
             try:
-                from .._exposure_sessions import request_principal_digest
+                from djust._internal.exposure.sessions import request_principal_digest
 
                 principal = request_principal_digest(request)
             except Exception:  # noqa: BLE001 — an underivable principal owns nothing

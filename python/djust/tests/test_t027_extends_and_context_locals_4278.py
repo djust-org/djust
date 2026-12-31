@@ -228,7 +228,7 @@ class TenantView(LiveView):
 
 
 def test_t027_counts_names_a_provider_contract_renders(templates, monkeypatch):
-    from djust._exposure import ProviderContract
+    from djust._internal.exposure.core import ProviderContract
 
     class WithProvider(TenantView):
         tenant = "held"

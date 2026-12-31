@@ -20,7 +20,7 @@
  * between the right significant siblings, not one slot early.
  *
  * Gate-off proof (Action #1200/#1468): flipping `isSignificantChild` in
- * `src/12-vdom-patch.js` back to counting all comments and rebuilding makes the
+ * `src/12-vdom-patch.ts` back to counting all comments and rebuilding makes the
  * `mid-insert` case below fail (X lands before A instead of between A and B).
  * Verified during authoring; see scratch/vdom-1636.
  */

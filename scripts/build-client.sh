@@ -1,6 +1,11 @@
 #!/bin/bash
-# Concatenate source modules into built JS files, then emit minified +
-# pre-compressed siblings for production serving.
+# Strip the types from the TypeScript source modules, concatenate them into
+# built JS files, then emit minified + pre-compressed siblings for production
+# serving.
+#
+# The types are blanked out, never compiled (scripts/client-source.mjs): what
+# ships is the code as written in src/, at the same line numbers. Type errors do
+# not stop this build; `npm run typecheck` reports them.
 #
 # Output files (under python/djust/static/djust/):
 #   client.js       — FULL bundle: readable concat of every source module;
@@ -23,9 +28,8 @@
 #                     map manually in DevTools ("Add source map…") when needed.
 #
 # debug-panel.js is concatenated only: it is served solely under DEBUG, and
-# unminified. Minification is skipped gracefully if terser isn't installed,
-# so contributors can still iterate on the raw source modules without an npm
-# install.
+# unminified. Building needs Node and an `npm ci` (#4526): the browser cannot
+# run the TypeScript sources as they are.
 #
 # #2054: client.js / client.min.js (and debug-panel.js) are
 # committed to git — terser is npm-pinned via package-lock.json, so their
@@ -44,10 +48,21 @@
 # files being pre-built or committed. Still generated here (uncommitted) so
 # local dev / `make start` / whitenoise-in-dev-mode has them on disk.
 set -e
+# The module order is the bundle order: byte order, whatever the locale.
+export LC_ALL=C
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 SRC_DIR="$PROJECT_DIR/python/djust/static/djust/src"
 STATIC_DIR="$PROJECT_DIR/python/djust/static/djust"
+
+# --- types (#4526) ---------------------------------------------------------
+#
+# JS_DIR holds every source module as plain JavaScript, under its source file
+# name (15-uploads.ts keeps its name, without its types), so the rest of this
+# script and the size manifest name modules as src/ does.
+JS_DIR="$(mktemp -d)"
+trap 'rm -rf "$JS_DIR"' EXIT
+node "$SCRIPT_DIR/client-source.mjs" "$SRC_DIR" "$JS_DIR"
 
 # --- minification helper ---------------------------------------------------
 #
@@ -70,14 +85,12 @@ minify_and_compress() {
         return 0
     fi
 
-    # --keep-fnames (#1676): after the #1635 single-IIFE wrap, terser's
-    # name-mangling renamed cross-module function declarations (e.g.
-    # applyPatches -> ie) inconsistently across the IIFE scope, so a call
-    # site / export referencing the mangled name threw
-    # `ReferenceError: <name> is not defined` in the MINIFIED bundle only
-    # (the unminified client.js resolves via the shared outer-IIFE scope).
-    # Preserving function names keeps every cross-module reference resolvable.
-    # Costs ~2 KB gzipped; correctness > size for a prod-breaking class of bug.
+    # Function names are mangled too (#4526). They were kept (#1676) while a
+    # module could name a function of another module that was out of its scope:
+    # sloppy-mode hoisting made that work in client.js, and mangling broke it.
+    # Three checks now stop such a reference before it ships: tsc, which does
+    # not resolve it, scripts/check-cross-iife-refs.mjs, and the lint of every
+    # .min.js for undeclared names (tests/js/client-chunks-4007.test.js).
     #
     # --source-map WITHOUT `url=` (#2662): still writes <output>.map next to
     # the bundle for local DevTools use, but appends NO `//# sourceMappingURL`
@@ -88,7 +101,6 @@ minify_and_compress() {
     "$terser_bin" "$input" \
         --compress \
         --mangle \
-        --keep-fnames \
         --comments=false \
         --source-map "includeSources,root='./'" \
         --output "$output_min" 2>/dev/null || {
@@ -135,51 +147,51 @@ minify_and_compress() {
 # DJUST_CONFIG['client_bundle'] = 'full' injects. The CORE bundle
 # (client-core.js / client-core.min.js) is the default the LiveView
 # post-processing injects: every module EXCEPT those listed here, which are
-# built as chunks/<name>.js and loaded by src/13c-chunk-loader.js only when the
+# built as chunks/<name>.js and loaded by src/13c-chunk-loader.ts only when the
 # page uses them.
 #
 # Spec: "<chunk name>|<src modules>|<core bindings the chunk reads>".
 # A chunk runs outside the core IIFE, so every core-scope name it uses must be
 # listed in the third field (and exposed by window.djust._chunkScope in
-# 13c-chunk-loader.js). The build rewrites each such identifier to a read
+# 13c-chunk-loader.ts). The build rewrites each such identifier to a read
 # through that object; tests/js/client-chunks-4007.test.js fails the build's
 # output if a chunk is left with any other free identifier. The source
 # modules themselves are not edited.
 CHUNK_SPECS=(
-    "uploads|15-uploads.js|liveViewWS isWSConnected slotIdFor slotFrameFields"
-    "virtual-list|29-virtual-list.js|"
-    "cursor-overlay|16-cursor-overlay.js|"
-    "tutorial|28-tutorial-bubble.js|"
-    "service-worker|33-sw-registration.js 46-state-snapshot.js|findPageViewContainer"
+    "uploads|15-uploads.ts|liveViewWS isWSConnected slotIdFor slotFrameFields"
+    "virtual-list|29-virtual-list.ts|"
+    "cursor-overlay|16-cursor-overlay.ts|"
+    "tutorial|28-tutorial-bubble.ts|"
+    "service-worker|33-sw-registration.ts 46-state-snapshot.ts|findPageViewContainer"
     # #4320, slice 2: the remaining dj-* and DEBUG-triggered feature modules.
-    "component-behaviors|53-component-behaviors.js|"
-    "keyboard-nav|51-keyboard-nav.js|_djustOutsideFocus"
-    "error-overlay|36-error-overlay.js 47-hvr.js|"
-    "dj-style|54-dj-style.js|"
-    "flip|44-dj-flip.js|"
-    "transitions|40a-transition-helpers.js 41-dj-transition.js 42-dj-remove.js 43-dj-transition-group.js|_destroyDetachedHooks"
-    "infinite-scroll|30-infinite-scroll.js|"
-    "prefetch|22-prefetch.js|"
-    "track-static|39-dj-track-static.js|"
-    "dialog|35-dj-dialog.js|"
+    "component-behaviors|53-component-behaviors.ts|"
+    "keyboard-nav|51-keyboard-nav.ts|_djustOutsideFocus"
+    "error-overlay|36-error-overlay.ts 47-hvr.ts|"
+    "dj-style|54-dj-style.ts|"
+    "flip|44-dj-flip.ts|"
+    "transitions|40a-transition-helpers.ts 41-dj-transition.ts 42-dj-remove.ts 43-dj-transition-group.ts|_destroyDetachedHooks"
+    "infinite-scroll|30-infinite-scroll.ts|"
+    "prefetch|22-prefetch.ts|"
+    "track-static|39-dj-track-static.ts|"
+    "dialog|35-dj-dialog.ts|"
     # #4519: remaining optional feature modules trimmed from client-core.
-    "js-commands|26-js-commands.js 27-exec-listener.js|djLog"
-    "local-bindings|55-local-bindings.js|"
-    "lazy-hydration|13-lazy-hydration.js|LiveViewWebSocket _scanSet _startHttpOnlyTransport djLog djustQueryParams findPageViewContainer handleEvent installSlotListeners isWSConnected liveViewWS registerSlot reinitAfterDOMUpdate"
-    "drafts|06-draft-manager.js|UNSAFE_KEYS _readControls _scanSet _writeControl djLog"
-    "widgets|55-widgets.js|"
-    "streaming|17-streaming.js|_warnDeadScripts reinitAfterDOMUpdate teardownPollsIn"
-    "child-view|45-child-view.js|"
-    "dj-mutation|37-dj-mutation.js|"
-    "form-polish|34-form-polish.js|djLog"
-    "activity|49-activity.js|"
-    "lazy-fill|50-lazy-fill.js|"
-    "colocated-hooks|32-colocated-hooks.js|"
-    "audio|51-audio-loader.js|"
-    "sticky-scroll|38-dj-sticky-scroll.js|"
-    "flash|23-flash.js|"
-    "server-functions|48-server-functions.js|"
-    "dj-layout|40-dj-layout.js|"
+    "js-commands|26-js-commands.ts 27-exec-listener.ts|djLog"
+    "local-bindings|55-local-bindings.ts|"
+    "lazy-hydration|13-lazy-hydration.ts|LiveViewWebSocket _scanSet _startHttpOnlyTransport djLog djustQueryParams findPageViewContainer handleEvent installSlotListeners isWSConnected liveViewWS registerSlot reinitAfterDOMUpdate"
+    "drafts|06-draft-manager.ts|UNSAFE_KEYS _readControls _scanSet _writeControl djLog"
+    "widgets|55-widgets.ts|"
+    "streaming|17-streaming.ts|_warnDeadScripts reinitAfterDOMUpdate teardownPollsIn"
+    "child-view|45-child-view.ts|"
+    "dj-mutation|37-dj-mutation.ts|"
+    "form-polish|34-form-polish.ts|djLog"
+    "activity|49-activity.ts|"
+    "lazy-fill|50-lazy-fill.ts|"
+    "colocated-hooks|32-colocated-hooks.ts|"
+    "audio|51-audio-loader.ts|"
+    "sticky-scroll|38-dj-sticky-scroll.ts|"
+    "flash|23-flash.ts|"
+    "server-functions|48-server-functions.ts|"
+    "dj-layout|40-dj-layout.ts|"
 )
 CHUNK_DIR="$STATIC_DIR/chunks"
 
@@ -222,31 +234,31 @@ assert_no_test_helpers() {
 # inside the IIFE, so nothing observable changes.
 #
 # Each bundle ends by naming itself on window.djust._clientBundle (first
-# bundle on the page wins), which 13c-chunk-loader.js reads at init.
+# bundle on the page wins), which 13c-chunk-loader.ts reads at init.
 CLIENT_OUT="$STATIC_DIR/client.js"
 CORE_OUT="$STATIC_DIR/client-core.js"
-if ls "$SRC_DIR"/[0-9]*.js 1>/dev/null 2>&1; then
+if ls "$JS_DIR"/[0-9]* 1>/dev/null 2>&1; then
     {
         printf ';(function () {\n'
-        cat "$SRC_DIR"/[0-9]*.js
+        cat "$JS_DIR"/[0-9]*
         printf "\nwindow.djust._clientBundle = window.djust._clientBundle || 'full';\n"
         printf '})();\n'
     } > "$CLIENT_OUT"
-    echo "Built client.js from $(ls "$SRC_DIR"/[0-9]*.js | wc -l | tr -d ' ') modules ($(wc -c < "$CLIENT_OUT" | tr -d ' ') bytes, IIFE-wrapped)"
+    echo "Built client.js from $(ls "$JS_DIR"/[0-9]* | wc -l | tr -d ' ') modules ($(wc -c < "$CLIENT_OUT" | tr -d ' ') bytes, IIFE-wrapped)"
     assert_no_test_helpers "$CLIENT_OUT"
     minify_and_compress "$CLIENT_OUT"
 
     core_count=0
     {
         printf ';(function () {\n'
-        for f in "$SRC_DIR"/[0-9]*.js; do
+        for f in "$JS_DIR"/[0-9]*; do
             if ! is_chunk_module "$(basename "$f")"; then
                 cat "$f"
                 core_count=$((core_count + 1))
             fi
         done
         printf "\nwindow.djust._clientBundle = window.djust._clientBundle || 'core';\n"
-        # The private bridge chunks read core bindings through (13c-chunk-loader.js).
+        # The private bridge chunks read core bindings through (13c-chunk-loader.ts).
         printf "if (window.djust._clientBundle === 'core' && window.djust._exposeChunkScope) window.djust._exposeChunkScope();\n"
         printf '})();\n'
     } > "$CORE_OUT"
@@ -262,11 +274,11 @@ if ls "$SRC_DIR"/[0-9]*.js 1>/dev/null 2>&1; then
         bridged=$(echo "$spec" | cut -d'|' -f3)
         out="$CHUNK_DIR/$name.js"
         body=$(for m in $mods; do
-            if [ ! -f "$SRC_DIR/$m" ]; then
+            if [ ! -f "$JS_DIR/$m" ]; then
                 echo "ERROR: chunk $name names missing module $m" >&2
                 exit 1
             fi
-            cat "$SRC_DIR/$m"
+            cat "$JS_DIR/$m"
         done) || exit 1
         if [ -n "$bridged" ]; then
             # Identifier boundaries only: never a property (`.name`), a longer
@@ -293,11 +305,11 @@ if ls "$SRC_DIR"/[0-9]*.js 1>/dev/null 2>&1; then
 fi
 
 # Build debug-panel.js
-DEBUG_SRC_DIR="$SRC_DIR/debug"
+DEBUG_SRC_DIR="$JS_DIR/debug"
 DEBUG_OUT="$STATIC_DIR/debug-panel.js"
 if [ -d "$DEBUG_SRC_DIR" ]; then
-    cat "$DEBUG_SRC_DIR"/[0-9]*.js > "$DEBUG_OUT"
-    echo "Built debug-panel.js from $(ls "$DEBUG_SRC_DIR"/[0-9]*.js | wc -l | tr -d ' ') modules ($(wc -c < "$DEBUG_OUT" | tr -d ' ') bytes)"
+    cat "$DEBUG_SRC_DIR"/[0-9]* > "$DEBUG_OUT"
+    echo "Built debug-panel.js from $(ls "$DEBUG_SRC_DIR"/[0-9]* | wc -l | tr -d ' ') modules ($(wc -c < "$DEBUG_OUT" | tr -d ' ') bytes)"
     # Not minified: the panel is injected only under DEBUG, and always as the
     # readable debug-panel.js (mixins/post_processing.py), so a .min.js would
     # be shipped in every wheel and never served.
@@ -341,7 +353,7 @@ write_size_manifest() {
 
     min_raw=$(wc -c < "$STATIC_DIR/client.min.js" | tr -d ' ')
     raw=$(wc -c < "$STATIC_DIR/client.js" | tr -d ' ')
-    modules=$(ls "$SRC_DIR"/[0-9]*.js 2>/dev/null | wc -l | tr -d ' ')
+    modules=$(ls "$JS_DIR"/[0-9]* 2>/dev/null | wc -l | tr -d ' ')
     min_gz=$(wc -c < "$STATIC_DIR/client.min.js.gz" | tr -d ' ')
     gz=$(gzip -n -9 -c "$STATIC_DIR/client.js" | wc -c | tr -d ' ')
 

@@ -133,7 +133,7 @@ PATH_RULES: tuple[PathRule, ...] = (
         statuses=frozenset({"A", "D", "M"}),
         patterns=(r"^python/djust/static/djust/src/",),
         targets=("tests/test_client_size_manifest_2138.py",),
-        example="python/djust/static/djust/src/12-vdom-patch.js",
+        example="python/djust/static/djust/src/12-vdom-patch.ts",
     ),
 )
 

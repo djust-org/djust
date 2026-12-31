@@ -1,5 +1,5 @@
 /**
- * Tests for 45-child-view.js — embedded child LiveView dispatch.
+ * Tests for 45-child-view.ts — embedded child LiveView dispatch.
  *
  * Phase A (v0.5.7) shipped the wire-only receiver; Phase B (v0.6.0)
  * wires the scoped applier. After Phase B, ``handleChildUpdate``:
@@ -38,7 +38,7 @@ function createDomWithChildren() {
     );
 }
 
-describe('45-child-view.js — child_update dispatch (Phase A)', () => {
+describe('45-child-view.ts — child_update dispatch (Phase A)', () => {
     it('1. handleChildUpdate scopes lookup to [dj-view][data-djust-embedded="..."]', async () => {
         const dom = createDomWithChildren();
         await nextFrame(dom);
@@ -130,7 +130,7 @@ describe('45-child-view.js — child_update dispatch (Phase A)', () => {
 
         // Phase B wires a SCOPED applier call — applyPatches(patches, rootEl)
         // where rootEl is the child_a subtree. Spy on the published alias
-        // ``globalThis.djust.applyPatches`` that 45-child-view.js reaches for
+        // ``globalThis.djust.applyPatches`` that 45-child-view.ts reaches for
         // (#1688: the alias, not a bare cross-IIFE symbol).
         let spyCalls = [];
         const win = dom.window;

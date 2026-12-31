@@ -114,7 +114,7 @@ After diffing, `sync_ids()` copies old djust_ids to matched nodes in the new tre
 
 ## Client-Side Patch Application
 
-Patches are serialized as JSON and sent over WebSocket. The client-side JavaScript applies them in `12-vdom-patch.js`:
+Patches are serialized as JSON and sent over WebSocket. The client-side JavaScript applies them in `12-vdom-patch.ts`:
 
 ```javascript
 // ID-based resolution (primary, O(1)):

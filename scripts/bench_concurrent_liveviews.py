@@ -307,7 +307,7 @@ async def _connect(n: int) -> List[Any]:
 
 
 async def _mount(comm) -> float:
-    from djust._protocol import PROTOCOL_FIELD, PROTOCOL_VERSION
+    from djust._internal.transport.protocol import PROTOCOL_FIELD, PROTOCOL_VERSION
 
     start = time.perf_counter()
     await comm.send_json_to(

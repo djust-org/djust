@@ -6,8 +6,8 @@ Provides automatic draft saving to localStorage for forms and editors.
 
 from typing import Any, Optional
 
-from ._exposure import ProviderContract
-from ._exposure_providers import provide_context
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.providers import provide_context
 
 #: ADR-038 E2-1: the draft configuration keys, render-only.
 DRAFTS_PROVIDER = ProviderContract(

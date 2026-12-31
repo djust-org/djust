@@ -7,8 +7,8 @@ from asgiref.sync import sync_to_async
 from django.contrib.sessions.backends.db import SessionStore
 
 from djust import LiveView, event_handler
-from djust._exposure_children import child_state_key
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.exposure.children import child_state_key
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 from djust.tests._frames import legacy_type
 from djust.tests.test_exposure_child_events import EventChild, mount
 
@@ -19,7 +19,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
 def _session_read_every_event(monkeypatch):
     """These tests pin the revocation of the very next event: the socket's
     session is read on every event (``session_recheck_interval`` 0, #4399)."""
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
 
 
 @pytest.fixture(autouse=True)
@@ -92,7 +92,9 @@ async def test_background_contract_failure_withholds_html_and_completes_batch(
         def invalid(_root):
             raise ValueError("SECRET_CONTRACT_DISCOVERY")
 
-        monkeypatch.setattr("djust._parameter_metadata.parameter_contract_manifest", invalid)
+        monkeypatch.setattr(
+            "djust._internal.transport.parameter_metadata.parameter_contract_manifest", invalid
+        )
         release.set()
         await drain_owned_tasks(child)
         await asyncio.wait_for(completed.wait(), 1)

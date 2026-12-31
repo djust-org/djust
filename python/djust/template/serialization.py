@@ -90,7 +90,7 @@ def rebuild_namedtuple(value: Any, items: List[Any]) -> Any:
         # diagnostics are allowed (``test_log_exposure_pin`` pins this). Imported here,
         # not at module level: the template backend must not load the exposure modules
         # at import time (``test_lazy_package_init_2559`` pins the allowlist).
-        from djust._exposure_diagnostics import log_failure
+        from djust._internal.exposure.diagnostics import log_failure
 
         log_failure(
             logger,

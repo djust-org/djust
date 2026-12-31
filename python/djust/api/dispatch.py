@@ -60,7 +60,7 @@ def _permission_denied(owners: tuple, exc: PermissionDenied) -> JsonResponse:
     text goes to the server log only, through that gate (value-free
     outside DEBUG).
     """
-    from .._exposure_diagnostics import log_failure_for
+    from djust._internal.exposure.diagnostics import log_failure_for
 
     log_failure_for(
         logger,
@@ -76,7 +76,7 @@ def _permission_denied(owners: tuple, exc: PermissionDenied) -> JsonResponse:
 def _caller_key(request: HttpRequest) -> str:
     """Per-caller key for the HTTP API, shared with WS/SSE (F27 + F28).
 
-    The IP fallback resolves through :func:`djust._client_ip.resolve_client_ip`
+    The IP fallback resolves through :func:`djust._internal.transport.client_ip.resolve_client_ip`
     (honoring ``DJUST_TRUSTED_PROXY_COUNT``) — identical to the WS/SSE paths —
     instead of trusting raw ``REMOTE_ADDR``. Behind a reverse proxy that closes
     F28: per-real-client buckets (no shared-proxy bucket), and no XFF spoof.
@@ -196,7 +196,7 @@ def _client_projection(view_instance: Any) -> Dict[str, Any]:
     An unavailable projection (unknown policy, failing factory) yields no
     fields rather than falling back to public attributes.
     """
-    from .._exposure import ExposureError, explicit_state_projection
+    from djust._internal.exposure.core import ExposureError, explicit_state_projection
 
     try:
         return explicit_state_projection(view_instance, "client")
@@ -364,7 +364,7 @@ def _api_turn(
         from ..observability.tracing import run_http
 
         return run_http(request, body, **labels)
-    from .._turn_ports import run_http_turn
+    from djust._internal.transport.turn_ports import run_http_turn
 
     return run_http_turn(request, body, json_body=True, **labels)
 
@@ -402,7 +402,7 @@ def _dispatch_api_authenticated(
         # A required tenant that does not resolve.
         return api_error(404, "not_found", "Not found")
     except Exception as exc:
-        from .._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,
@@ -459,6 +459,7 @@ def _dispatch_api_authenticated(
             details={
                 "expected": validation.get("expected", []),
                 "missing": validation.get("missing", []),
+                "field_errors": validation.get("field_errors", {}),
                 "provided": validation.get("provided", []),
                 "type_errors": validation.get("type_errors") or [],
             },
@@ -476,7 +477,7 @@ def _dispatch_api_authenticated(
     except PermissionDenied as exc:
         return _permission_denied((view,), exc)
     except Exception as exc:
-        from .._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,
@@ -499,7 +500,7 @@ def _dispatch_api_authenticated(
         # api_response() / serialize= must surface as 403, not 500.
         return _permission_denied((view,), exc)
     except TypeError as exc:
-        from .._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,
@@ -516,7 +517,7 @@ def _dispatch_api_authenticated(
             "Response transform raised an unexpected error",
         )
     except Exception as exc:
-        from .._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,
@@ -623,7 +624,7 @@ def _dispatch_server_function_checked(
     """``dispatch_server_function`` after CSRF (the body of its turn)."""
     # 3. Parse JSON body. Only the wrapped shape ``{"params": {...}}`` is
     # accepted — the JS client helper at
-    # ``static/djust/src/48-server-functions.js`` always sends this form.
+    # ``static/djust/src/48-server-functions.ts`` always sends this form.
     # Rejecting flat bodies and ``{"params": {...}, "other": ...}`` shapes
     # removes the ambiguity where a caller's own field literally named
     # ``params`` would be silently unwrapped (dropping every sibling key).
@@ -662,7 +663,7 @@ def _dispatch_server_function_checked(
         # A required tenant that does not resolve.
         return api_error(404, "not_found", "Not found")
     except Exception as exc:
-        from .._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,
@@ -713,6 +714,7 @@ def _dispatch_server_function_checked(
             details={
                 "expected": validation.get("expected", []),
                 "missing": validation.get("missing", []),
+                "field_errors": validation.get("field_errors", {}),
                 "provided": validation.get("provided", []),
                 "type_errors": validation.get("type_errors") or [],
             },
@@ -726,7 +728,7 @@ def _dispatch_server_function_checked(
     except PermissionDenied as exc:
         return _permission_denied((view,), exc)
     except Exception as exc:
-        from .._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,
@@ -746,7 +748,7 @@ def _dispatch_server_function_checked(
     try:
         body = json.dumps({"result": result}, cls=DjangoJSONEncoder)
     except (TypeError, ValueError) as exc:
-        from .._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,

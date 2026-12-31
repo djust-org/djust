@@ -19,7 +19,7 @@ format!("#c{}:{}", python_float_repr(real), python_float_repr(imag))
 Some(EqClass::Mapping) => format!("m{}", e.repr),
 _ => format!("o{value:?}"),
 Err(_) => format!("d{text}"),
-Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => format!("s{s}"),
+Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => format!("s{s}"),
 other => format!("o{other:?}"),
 return "#nan".to_string();
 return "#0".to_string();
@@ -110,29 +110,32 @@ blank_html: if literal_blocked {
 blank_openings: Vec::new(),
 text.into()
 Value::List(s.chars().map(|c| Value::String(c.to_string())).collect()),
+return Err(DjangoRustError::TemplateError(format!(
 loop_dict.insert("parentloop".into(), parentloop);
 loop_dict.insert("length".into(), Value::Integer(len_values));
 let parent_if_loop_path = ctx.dj_if_loop_path().to_string();
 let site = format!(
+let site = format!(
 .flatten()
 .flatten();
+.flatten(),
+PreHit::FosterSafe(html.to_string())
 ctx.set_dj_if_loop_path(format!("{parent_if_loop_path}-{index}"));
 loop_dict.insert("counter0".into(), Value::Integer(counter as i64));
 loop_dict.insert("counter".into(), Value::Integer(counter as i64 + 1));
 "revcounter".into(),
 "revcounter0".into(),
 loop_dict.insert("first".into(), Value::Bool(counter == 0));
-"last".into(),
-ctx.set("forloop".to_string(), Value::Object(Box::new(loop_dict.clone())));
+loop_dict.insert("last".into(), Value::Bool(counter as i64 == len_values - 1));
+"forloop".to_string(),
 pyo3::exceptions::PyValueError::new_err(format!(
-.is_safe(&format!("{iterable}.{index}.{i}"))
+&& context.is_safe(&format!("{iterable}.{index}.{i}"))
 format!("{base}.{index}.{i}"),
-.flatten();
-Some(html) => R::from(html),
-cache.insert(hash, html.to_string())
-item_html.to_string(),
+crate::loop_cache::with_active_cache(|cache| cache.get(hash)).flatten()
+R::from(html)
+cache.insert(hash, html.to_string());
+cache.record_manifest_item(hash, parse_hit, item_html.to_string());
 store.store(key, index, hash, html.to_string());
-other => Err(DjangoRustError::TemplateError(format!(
 format!(
 let kind = filters::python_type_name(&other).to_owned();
 pyo3::exceptions::PyTypeError::new_err(format!(
@@ -711,7 +714,6 @@ return Err(e.into());
 let open = format!("<{sentinel_tag} ");
 reduced_html.clone()
 text_changes.push((idx, old_frag.to_string(), new_frag.to_string()));
-node.text = Some(new_text.clone().into());
 Some("[]".to_string())
 Some("[]".to_string())
 PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string())
@@ -723,10 +725,12 @@ PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string())
 Some("[]".to_string())
 self.html_deferred = self.defer_html && patches.as_deref().is_some_and(|p| p != "[]");
 let hydrated_html = if self.html_deferred {
+.map(|n| n.tag().to_string())
 .unwrap_or_else(|| "body".to_string()),
 None => "body".to_string(),
 .map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string()))?;
 self.last_html = Some(full_html.clone());
+let prefix = format!("{key}.");
 let prefix = format!("{key}.");
 let prefix = format!("{key}.");
 let open = format!("<{tag} ");
@@ -798,41 +802,8 @@ marks.insert(format!("{prefix}.{WHOLE_MARK}"));
 dict.set_item("__str__", value.str()?.to_string())?;
 return Ok(serde_json::Value::Number(i.into()));
 Ok(s) => Ok(serde_json::Value::String(s.to_string())),
-return if foreign { None } else { Some(raw.to_string()) };
-if pfx < e.html_start {
-} else if pfx >= e.html_end {
-let offset_in_text = pfx - entry.html_start;
-if pfx + old_mid.len() > entry.html_end {
-let (old_text, djust_id) = (old_text.to_string(), djust_id.to_string());
-let old_html_end = entry.html_end;
-|| !old_html.is_char_boundary(entry.html_start)
-let old_raw = &old_html[entry.html_start..old_html_end];
-text_node_index[entry_idx].html_end = new_html_end;
-e.html_start = (e.html_start as isize + delta_add) as usize;
-e.html_end = (e.html_end as isize + delta_add) as usize;
-node.text = Some(edit.text.clone().into());
-let mut i = text_node_index.partition_point(|e| e.html_start <= pfx);
-if pfx > text_node_index[i].html_end {
-if old_bytes.get(entry.html_end) != Some(&b'<') {
-let new_start = usize::try_from(entry.html_start as isize + shift).ok()?;
-let old_raw = old_html.get(entry.html_start..entry.html_end)?;
-if entry.html_end >= tail_start && shift == final_shift {
-if old_bytes.get(entry.html_end..)? != new_bytes.get(new_end..)? {
-let next_new_start = usize::try_from(next.html_start as isize + shift).ok()?;
-if next.html_start < entry.html_end
-|| old_bytes.get(entry.html_end..next.html_start)?
-Some(own_id.to_string())
-let start = (entry.html_start as isize + delta) as usize;
-let old_run_len = entry.html_end - entry.html_start;
-entry.html_start = start;
-entry.html_end = start + new_run_len;
-entry.html_end =
-(entry.html_end as isize + (start as isize - entry.html_start as isize)) as usize;
-entry.html_start = start;
 offsets.extend(span.close.map(|(s, e)| [s, e]).into_iter().flatten());
 offsets.extend(stamp.flatten());
-String::from(text.clone()),
-String::from(djust_id),
 PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Template parsing error: {e}"))
 Ok(py_dict.into())
 PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Template parsing error: {e}"))
@@ -893,7 +864,7 @@ let mut view = RustLiveViewBackend::new_rust(TEMPLATE.to_string());
 view.set_changed_keys(vec!["label".to_string()]);
 view.set_changed_keys(vec!["rows".to_string()]);
 view.set_changed_keys(vec!["highlight_id".to_string()]);
-(e.html_start, e.html_end, e.path())
+(e.html_start as usize, e.html_end as usize, idx.path_of(i))
 let mut view = RustLiveViewBackend::new_rust("<p>hello</p>".to_string());
 view.update_state_rust(HashMap::from([("rows".to_string(), Value::List(rows))]));
 view.set_state("n".to_string(), Value::Integer(1));

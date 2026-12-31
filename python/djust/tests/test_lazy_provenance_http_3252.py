@@ -22,8 +22,8 @@ TAG = '<div dj-view="' + MOD + '.Child" dj-lazy></div>'
 
 
 def test_moduleless_parent_registers_without_crashing():
-    from djust._lazy_containers import register_lazy_containers
-    from djust._render_provenance import RenderedHTML
+    from djust._internal.state.lazy_containers import register_lazy_containers
+    from djust._internal.render.render_provenance import RenderedHTML
 
     # Match #2488's names-only eval namespace: type() cannot copy __name__.
     cls = eval('type("Moduleless", (), {"exposure_policy": "explicit"})', {})  # noqa: S307
@@ -208,7 +208,7 @@ def test_reentrant_and_parallel_results_do_not_share_metadata():
 
 
 def test_normalizer_restores_only_its_owned_placeholder_not_safe_payload_text():
-    from djust._render_provenance import RenderedHTML
+    from djust._internal.render.render_provenance import RenderedHTML
 
     html, spans, _ = render(
         "{{ forged|safe }}<pre>" + TAG + "</pre>{{ forged|safe }}",
@@ -594,7 +594,7 @@ def test_wrapper_pages_do_not_emit_unmountable_lazy_ids(tmp_path, settings):
 
 
 def test_compiled_template_tree_gates_tracking(tmp_path):
-    from djust._render_provenance import _needs_provenance
+    from djust._internal.render.render_provenance import _needs_provenance
 
     dirs = (str(tmp_path),)
     (tmp_path / "plain.html").write_text("<p>This includes prose that extends an idea.</p>")
@@ -646,7 +646,7 @@ def test_resolved_template_plan_uses_selection_bindings_and_overrides(
 
 
 def test_utf8_slicing_and_batched_composition_keep_original_node_offsets():
-    from djust._render_provenance import RenderedHTML, join
+    from djust._internal.render.render_provenance import RenderedHTML, join
 
     html = RenderedHTML("é🙂<div>", ((0, 11),), origins=((0, 11, 10, "node"),))
     part = html[1:]
@@ -699,7 +699,7 @@ def test_old_occurrence_address_is_refused():
     ],
 )
 def test_tracked_normalization_is_byte_identical_and_keeps_real_container_authority(middle):
-    from djust._render_provenance import RenderedHTML
+    from djust._internal.render.render_provenance import RenderedHTML
 
     html, spans, _ = render(TAG + middle + TAG)
     page = Page()

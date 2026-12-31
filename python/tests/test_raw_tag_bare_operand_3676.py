@@ -74,7 +74,7 @@ def _mechanism_names(source: str) -> set[str]:
     """The mechanism names a module's source refers to, however it reaches them.
 
     Parsed, not matched as text: a call, a name passed around, an import under another
-    name (``from djust._positional_args import with_positional_args as wrap``) and an
+    name (``from djust._internal.render.positional_args import with_positional_args as wrap``) and an
     attribute of the module (``_positional_args.with_positional_args``) all count.
     """
     import ast
@@ -485,7 +485,7 @@ class TestTheMechanism:
     @pytest.fixture
     def registered(self, library):
         from djust import _rust
-        from djust._positional_args import with_argument_contract
+        from djust._internal.render.positional_args import with_argument_contract
 
         class Inline:
             def render(self, args, context):
@@ -542,7 +542,7 @@ class TestTheMechanism:
         assert self._render("{% zz_keyword_3676 title=1 %}", {}) == "title=1"
 
     def test_the_wrapper_forwards_what_the_engine_reads_off_a_handler(self, library):
-        from djust._positional_args import with_argument_contract
+        from djust._internal.render.positional_args import with_argument_contract
 
         class Handler:
             RESOLVE_ARG_POSITIONS = frozenset({0})
@@ -557,7 +557,7 @@ class TestTheMechanism:
         assert not hasattr(wrapped, "rewrite_args_at_parse")
 
     def test_a_handlers_own_validator_still_runs(self, library):
-        from djust._positional_args import with_argument_contract
+        from djust._internal.render.positional_args import with_argument_contract
 
         calls: list[list[str]] = []
 
@@ -582,7 +582,7 @@ class TestTheMechanism:
 
         Found by parsing, not by a regular expression over the text, so the name is caught
         however it is reached: called, passed around, imported under another name
-        (``from djust._positional_args import with_positional_args as wrap``) or read off the
+        (``from djust._internal.render.positional_args import with_positional_args as wrap``) or read off the
         module (``_positional_args.with_positional_args``). The scan EXCLUDES a test
         directory by the path RELATIVE to the package, never the absolute one: a checkout
         under a directory called ``tests`` has every file under it, and an absolute-path
@@ -596,7 +596,7 @@ class TestTheMechanism:
         scanned = [
             path
             for path in sorted(root.rglob("*.py"))
-            if "tests" not in path.relative_to(root).parts and path.name != "_positional_args.py"
+            if "tests" not in path.relative_to(root).parts and path.name != "positional_args.py"
         ]
         # The scan must be able to see something: a filter that matched every file would
         # pass an empty list of callers for the wrong reason.
@@ -614,22 +614,27 @@ class TestTheMechanism:
         "source",
         [
             "with_positional_args('t', h, lib)",
-            "from djust._positional_args import with_positional_args as wrap\nwrap('t', h, lib)",
-            "import djust._positional_args as m\nm.DjangoCheckedTagHandler(h, 't', f)",
+            "from djust._internal.render.positional_args import with_positional_args as wrap\nwrap('t', h, lib)",
+            "import djust._internal.render.positional_args as m\nm.DjangoCheckedTagHandler(h, 't', f)",
             "handler_class = DjangoCheckedTagHandler",
-            "import djust._positional_args as m\ngetattr(m, 'with_positional_args')('t', h, lib)",
+            "import djust._internal.render.positional_args as m\ngetattr(m, 'with_positional_args')('t', h, lib)",
         ],
     )
     def test_the_pin_sees_every_way_to_reach_a_mechanism(self, source):
         """Gate-off for the pin above, through the same function it uses: each way of reaching
         a mechanism is reported, and a module that only reaches ``with_argument_contract`` is not."""
         assert _mechanism_names(source)
-        assert not _mechanism_names("from djust._positional_args import with_argument_contract")
+        assert not _mechanism_names(
+            "from djust._internal.render.positional_args import with_argument_contract"
+        )
 
     def test_simple_and_inclusion_tags_keep_the_positional_mechanism(self):
         """One entry point, two mechanisms, each tag gets exactly one: a ``simple_tag``
         is wrapped by the positional rewrite (#3664), not by the compile check."""
-        from djust._positional_args import PositionalTagHandler, with_argument_contract
+        from djust._internal.render.positional_args import (
+            PositionalTagHandler,
+            with_argument_contract,
+        )
 
         from django import template
 
@@ -656,7 +661,7 @@ class TestTheMechanism:
 
         if not hasattr(template.Library, "simple_block_tag"):
             pytest.skip("Django < 5.2 has no simple_block_tag")
-        from djust._positional_args import with_argument_contract
+        from djust._internal.render.positional_args import with_argument_contract
 
         library = template.Library()
 
@@ -672,7 +677,7 @@ class TestTheMechanism:
         assert with_argument_contract("zz_sblock_3676", handler, library) is handler
 
     def test_a_tag_the_library_does_not_have_is_unchanged(self, library):
-        from djust._positional_args import with_argument_contract
+        from djust._internal.render.positional_args import with_argument_contract
 
         class Handler:
             def render(self, args, context):

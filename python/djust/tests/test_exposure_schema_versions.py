@@ -21,8 +21,8 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory, override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure import ExposureContract, ExposureError
-from djust._exposure_sessions import save_server_state, server_state_adapter
+from djust._internal.exposure.core import ExposureContract, ExposureError
+from djust._internal.exposure.sessions import save_server_state, server_state_adapter
 from djust.decorators import state
 from djust.runtime import ViewRuntime
 from djust.tests.test_runtime_state_save_tt_1894 import MockTransport
@@ -152,13 +152,13 @@ def test_contract_version_property_is_not_evaluated(staged, monkeypatch):
 async def test_server_state_max_age_setting_is_honored(staged, monkeypatch, elapsed, restored):
     real = time.time
     base = int(real())
-    monkeypatch.setattr("djust._exposure_sessions.time.time", lambda: base)
+    monkeypatch.setattr("djust._internal.exposure.sessions.time.time", lambda: base)
     with override_settings(DJUST_SERVER_STATE_MAX_AGE=30):
         key = await saved_six()
         stored = await sync_to_async(raw_session)(key)
         envelope = next(v for k, v in stored.items() if k.startswith("_djust_explicit_"))
         assert envelope["expires"] - envelope["created"] == 30
-        monkeypatch.setattr("djust._exposure_sessions.time.time", lambda: base + elapsed)
+        monkeypatch.setattr("djust._internal.exposure.sessions.time.time", lambda: base + elapsed)
         runtime, _, frame = await remount(key)
     assert runtime.view_instance.count == restored
     assert f">{restored}<" in frame["html"]
@@ -398,7 +398,7 @@ class SnapshotCodecView(LiveView):
 
 @pytest.mark.parametrize("index", range(6))
 def test_non_primitive_snapshot_values_are_rejected_not_stringified(staged, index):
-    from djust._exposure_snapshots import snapshot_codec
+    from djust._internal.exposure.snapshots import snapshot_codec
 
     request = make_request()
     view = object.__new__(SnapshotCodecView)
@@ -411,6 +411,6 @@ def test_non_primitive_snapshot_values_are_rejected_not_stringified(staged, inde
 
 
 def test_codec_identifier_is_json_primitives_v1_only():
-    from djust import _exposure
+    from djust._internal.exposure import core as _exposure
 
     assert _exposure._CODEC_VERSION == "json-primitives-v1"

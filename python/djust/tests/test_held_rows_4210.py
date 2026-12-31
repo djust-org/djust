@@ -25,7 +25,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db.models.query import QuerySet
 from django.utils.functional import cached_property
 
-from djust import _held_rows
+from djust._internal.state import held_rows as _held_rows
 from djust.sync_turn import run_sync_step
 from djust.tests.test_held_rows_4112 import TAG, _Probe, _rows, _world
 

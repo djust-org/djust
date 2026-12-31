@@ -396,9 +396,18 @@ SHARED = {"_check_event_security", "_validate_event_security"}
 CALLERS = {
     ("websocket_utils.py", "_validate_event_security"): "WebSocket/SSE/runtime chokepoint",
     ("runtime.py", "ViewRuntime._dispatch_event_render"): "runtime (WebSocket, SSE)",
-    ("runtime.py", "ViewRuntime._dispatch_single_event_body"): "released events (WebSocket, SSE)",
-    ("runtime.py", "ViewRuntime._run_child_event"): "sticky child views",
-    ("runtime.py", "ViewRuntime._dispatch_component_event"): "component events",
+    (
+        "_internal/transport/runtime_children.py",
+        "_RuntimeChildrenMixin._dispatch_single_event_body",
+    ): "released events (WebSocket, SSE)",
+    (
+        "_internal/transport/runtime_children.py",
+        "_RuntimeChildrenMixin._run_child_event",
+    ): "sticky child views",
+    (
+        "_internal/transport/runtime_children.py",
+        "_RuntimeChildrenMixin._dispatch_component_event",
+    ): "component events",
     ("mixins/request.py", "RequestMixin._post_turn_body"): "page-POST fallback",
     ("testing.py", "LiveViewTestClient.send_event"): "test client",
     ("testing.py", "LiveComponentTestClient.send_event"): "component test client",
@@ -489,7 +498,7 @@ REVIEWED_DISPATCH = {
     ("api/dispatch.py", "_dispatch_api_authenticated"): (
         "HTTP API: refuses all but @event_handler(expose_api=True)"
     ),
-    ("websocket.py", "LiveViewConsumer._prepare_server_push"): (
+    ("_internal/transport/ws_push.py", "_ConsumerPushMixin._prepare_server_push"): (
         "server push from the channel layer, not a client"
     ),
     ("websocket.py", "LiveViewConsumer._route_to_view"): (

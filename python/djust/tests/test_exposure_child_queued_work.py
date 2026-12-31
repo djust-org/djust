@@ -15,7 +15,7 @@ from asgiref.sync import sync_to_async
 from django.contrib.sessions.backends.db import SessionStore
 
 from djust import LiveView, event_handler
-from djust._exposure_children import child_state_key
+from djust._internal.exposure.children import child_state_key
 from djust.tests._frames import legacy_type
 from djust.tests.test_exposure_child_events import EventChild, EventParent, mount
 
@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
 def _session_read_every_event(monkeypatch):
     """These tests pin the revocation of the very next event: the socket's
     session is read on every event (``session_recheck_interval`` 0, #4399)."""
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
 
 
 WORK_SENTINEL = "QUEUED_WORK_RESULT_SENTINEL"

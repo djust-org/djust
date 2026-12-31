@@ -155,7 +155,7 @@ def test_no_scope_string_spells_another_tenants_group(scope):
 
 
 def test_tenant_scope_for_id_is_the_state_key_prefix():
-    from djust._tenant_state import tenant_scope_for_id
+    from djust._internal.state.tenant_state import tenant_scope_for_id
 
     for tenant_id in ("acme", "a:b", "x/y z", 42):
         view = _RoomView()

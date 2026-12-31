@@ -2,7 +2,7 @@
 
 ``Component.event_attrs`` is the one place a component renders the attributes
 an element emits an event with: ``dj-<trigger>`` plus typed ``dj-value-*``
-params the client already parses (``08-event-parsing.js``), and the
+params the client already parses (``08-event-parsing.ts``), and the
 instance's ``name`` so one handler serves any number of instances.
 """
 
