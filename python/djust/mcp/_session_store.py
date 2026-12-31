@@ -178,7 +178,7 @@ class McpConnectionStore:
     def enabled(self) -> bool:
         return self._resolve_store() is not None
 
-    def save(self, checkpoint: ConnectionCheckpoint) -> None:
+    def save_checkpoint(self, checkpoint: ConnectionCheckpoint) -> None:
         store = self._resolve_store()
         if store is None:
             return
@@ -200,13 +200,14 @@ class McpConnectionStore:
             else:
                 store.save(key, raw, expires=expires)
         except Exception as exc:  # noqa: BLE001 - never fail a turn if store is down
+            err_name = type(exc).__name__
             logger.warning(
                 "MCP App state store save failed for %s: %s",
                 self.app_name,
-                type(exc).__name__,
+                err_name,
             )
 
-    def load(self, connection_id: str, owner_pk: Any) -> Optional[ConnectionCheckpoint]:
+    def load_checkpoint(self, connection_id: str, owner_pk: Any) -> Optional[ConnectionCheckpoint]:
         store = self._resolve_store()
         if store is None:
             return None
@@ -225,10 +226,11 @@ class McpConnectionStore:
             else:
                 raw = store.load(key)
         except Exception as exc:  # noqa: BLE001
+            err_name = type(exc).__name__
             logger.warning(
                 "MCP App state store load failed for %s: %s",
                 self.app_name,
-                type(exc).__name__,
+                err_name,
             )
             return None
         if raw is None:
@@ -241,7 +243,7 @@ class McpConnectionStore:
             return None
         return checkpoint
 
-    def delete(self, connection_id: str, owner_pk: Any) -> None:
+    def delete_checkpoint(self, connection_id: str, owner_pk: Any) -> None:
         store = self._resolve_store()
         if store is None:
             return
@@ -254,8 +256,9 @@ class McpConnectionStore:
             else:
                 store.delete([key])
         except Exception as exc:  # noqa: BLE001
+            err_name = type(exc).__name__
             logger.warning(
                 "MCP App state store delete failed for %s: %s",
                 self.app_name,
-                type(exc).__name__,
+                err_name,
             )

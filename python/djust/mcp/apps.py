@@ -611,12 +611,14 @@ def _open_session(user: Any) -> Tuple[Any, Any]:
 
 def _reopen_session(session_key: str, user: Any) -> Tuple[Any, Any]:
     """Re-open an existing Django session on another worker and re-verify ``user``."""
+    import importlib
     from types import SimpleNamespace
 
+    from django.conf import settings
     from django.contrib.auth import get_user
-    from django.contrib.sessions.backends.db import SessionStore
 
-    session = SessionStore(session_key=session_key)
+    engine = importlib.import_module(settings.SESSION_ENGINE)
+    session = engine.SessionStore(session_key=session_key)
     if session_key and session.exists(session_key):
         session.load()
         principal = get_user(SimpleNamespace(session=session))
@@ -624,6 +626,10 @@ def _reopen_session(session_key: str, user: Any) -> Tuple[Any, Any]:
         if getattr(principal, "pk", None) == getattr(user, "pk", None):
             return session, principal
     return _open_session(user)
+
+
+def _save_session(session: Any) -> None:
+    session.save()
 
 
 def _delete_session(session: Any) -> None:
@@ -903,7 +909,9 @@ class _App:
         """Reload a connection checkpointed in ``DJUST_STATE_STORE`` on another worker."""
         if not self.connection_store.enabled:
             return None
-        checkpoint = await sync_to_async(self.connection_store.load)(connection_id, user.pk)
+        checkpoint = await sync_to_async(self.connection_store.load_checkpoint)(
+            connection_id, user.pk
+        )
         if checkpoint is None:
             return None
         if checkpoint.view_path not in self._allowed_view_paths:
@@ -946,8 +954,10 @@ class _App:
                 if view is not None and checkpoint.state_values:
                     restore_view_state(view, checkpoint.state_values)
                     if hasattr(view, "_sync_state_to_rust") and hasattr(view, "render_with_diff"):
-                        await sync_to_async(view._sync_state_to_rust)()
-                        await sync_to_async(view.render_with_diff)()
+                        from ..sync_turn import sync_step
+
+                        await sync_to_async(sync_step(view, "render", view._sync_state_to_rust))()
+                        await sync_to_async(sync_step(view, "render", view.render_with_diff))()
                 conn.seq = checkpoint.seq
                 conn._outbox.clear()
                 if checkpoint.consent_envelope is not None:
@@ -970,7 +980,7 @@ class _App:
         session = conn.scope.get("session")
         session_key = getattr(session, "session_key", None) or ""
         if session is not None and not session_key:
-            await sync_to_async(session.save)()
+            await sync_to_async(_save_session)(session)
             session_key = getattr(session, "session_key", "") or ""
         env = self.consent.active_envelope(connection_id)
         checkpoint = ConnectionCheckpoint(
@@ -985,7 +995,7 @@ class _App:
             expires_at=time.time() + _IDLE_TIMEOUT_S,
             consent_envelope=env.to_dict() if env is not None else None,
         )
-        await sync_to_async(self.connection_store.save)(checkpoint)
+        await sync_to_async(self.connection_store.save_checkpoint)(checkpoint)
 
     def _disconnect(
         self,
@@ -1017,7 +1027,7 @@ class _App:
             if delete_store and self.connection_store.enabled:
                 owner_pk = connection.owner
                 task = asyncio.get_running_loop().create_task(
-                    sync_to_async(self.connection_store.delete)(key, owner_pk)
+                    sync_to_async(self.connection_store.delete_checkpoint)(key, owner_pk)
                 )
                 _background_tasks.add(task)
                 task.add_done_callback(_bg_done)

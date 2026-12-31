@@ -589,6 +589,8 @@ EXPECTED_DECODE_SITES = {
     ("_automatic_state.py", "_read"),
     # ... and the in-memory copy an over-limit refusal rolls back to.
     ("_automatic_state.py", "_decoded"),
+    # #4529: MCP Apps multi-process checkpoint rehydration.
+    ("mcp/_session_store.py", "restore_view_state"),
     # 2.0 removed the page-POST fallback's session restore and the component
     # session restore, with their decodes (``mixins/request.py``,
     # ``mixins/components.py``).

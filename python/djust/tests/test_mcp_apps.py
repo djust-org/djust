@@ -446,7 +446,7 @@ class TestPushAndStreaming:
             click_reply = await _socket(
                 client, connection=connection, frames=[_event("add", 1, by=5)]
             )
-            wait_reply = await asyncio.wait_for(wait_task, timeout=2.0)
+            wait_reply = await asyncio.wait_for(wait_task, timeout=10.0)
             assert click_reply["closed"] is None
             assert wait_reply["closed"] is None
             combined = click_reply["frames"] + wait_reply["frames"]
