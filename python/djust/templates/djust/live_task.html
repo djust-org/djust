@@ -4,7 +4,10 @@
     <span class="dj-live-task__message" role="status">{% if task.cancelling %}Cancelling{% elif task.message %}{{ task.message }}{% elif task.status == "queued" %}Waiting to start{% else %}Working{% endif %}</span>
     {% if task.can_cancel %}<button type="button" class="dj-live-task__cancel" dj-click="cancel_live_task" dj-value-key="{{ task.key }}">Cancel</button>{% endif %}
   {% else %}
-    <span class="dj-live-task__message" role="status">{% if task.status == "succeeded" %}Done{% elif task.status == "cancelled" %}Cancelled{% else %}{{ task.error }}{% endif %}</span>
+    <span class="dj-live-task__message" role="status">{% if task.status == "succeeded" %}{% if task.summary %}{{ task.summary }}{% else %}Done{% endif %}{% elif task.status == "cancelled" %}Cancelled{% else %}{{ task.error }}{% endif %}</span>
+    {% for artifact in task.artifacts %}
+      <a class="dj-live-task__artifact" href="{{ artifact.url }}"{% if artifact.filename %} download="{{ artifact.filename }}"{% endif %}>{{ artifact.label }}{% if artifact.human_size %} ({{ artifact.human_size }}){% endif %}</a>
+    {% endfor %}
     <button type="button" class="dj-live-task__dismiss" dj-click="dismiss_live_task" dj-value-key="{{ task.key }}">Dismiss</button>
   {% endif %}
 </div>

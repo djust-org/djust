@@ -330,6 +330,22 @@ async def _live_task_group(view: Any) -> Optional[str]:
         return None
 
 
+async def _child_live_task_groups(view: Any) -> list[tuple[str, Any, str]]:
+    """``(child_id, child, group)`` for embedded/sticky children mixing in ``LiveTaskMixin``."""
+    getter = getattr(view, "_get_all_child_views", None)
+    if not callable(getter):
+        return []
+    children = getter() or {}
+    if not isinstance(children, dict):
+        return []
+    found: list[tuple[str, Any, str]] = []
+    for child_id, child in list(children.items()):
+        group = await _live_task_group(child)
+        if group:
+            found.append((child_id, child, group))
+    return found
+
+
 async def sync_push_scope_groups(consumer: Any, view: Any) -> None:
     """Make ``consumer``'s scoped-push group membership match ``view.push_scope``.
 
@@ -387,12 +403,21 @@ async def sync_push_scope_groups(consumer: Any, view: Any) -> None:
     if channel_layer is not None:
         await _sync_presence_scope_group(consumer, view, view_path, channel_layer)
     task_group = await _live_task_group(view) if channel_layer is not None else None
-    if channel_layer is None or (not wanted and not joined and not task_group):
+    child_task_groups = (
+        await _child_live_task_groups(view)
+        if channel_layer is not None and view is not None
+        else []
+    )
+    if channel_layer is None or (
+        not wanted and not joined and not task_group and not child_task_groups
+    ):
         return
     current = dict(joined)
     wanted_groups = {key: push_scope_group_name(view_path, key, tenant_scope) for key in wanted}
     if task_group:
         wanted_groups[_LIVE_TASK_SCOPE] = task_group
+    for child_id, _child, child_group in child_task_groups:
+        wanted_groups[f"{_LIVE_TASK_SCOPE}:{child_id}"] = child_group
     # A group another view of the socket still names stays joined: the channel
     # is one member of it for every view (#3252). A scope whose group name
     # changed (the view's tenant did) is left and joined again below.
@@ -414,11 +439,18 @@ async def sync_push_scope_groups(consumer: Any, view: Any) -> None:
             continue
         current[key] = group
     consumer._push_scope_groups = current
+    refreshed_groups: set[str] = set()
     if task_group and joined.get(_LIVE_TASK_SCOPE) != task_group and view._has_active_live_tasks():
+        refreshed_groups.add(task_group)
+    for child_id, child, child_group in child_task_groups:
+        scope_key = f"{_LIVE_TASK_SCOPE}:{child_id}"
+        if joined.get(scope_key) != child_group and child._has_active_live_tasks():
+            refreshed_groups.add(child_group)
+    for group in sorted(refreshed_groups):
         # The page was rendered before this join: a task that finished in
         # between was announced to nobody here, so look once more.
         try:
-            await channel_layer.send(consumer.channel_name, live_tasks_changed_message(task_group))
+            await channel_layer.send(consumer.channel_name, live_tasks_changed_message(group))
         except Exception:  # noqa: BLE001 - the next change is announced as usual
             logger.warning("Error refreshing the live tasks of %s", view_path)
 

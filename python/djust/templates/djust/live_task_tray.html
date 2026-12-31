@@ -1,0 +1,15 @@
+<aside class="dj-live-task-tray" data-live-task-tray aria-label="Background tasks">
+  {% if has_live_tasks %}
+    <header class="dj-live-task-tray__header">
+      <span class="dj-live-task-tray__title">Background tasks{% if active_task_count %} ({{ active_task_count }} active){% endif %}</span>
+      {% if finished_task_count %}
+        <button type="button" class="dj-live-task-tray__clear" dj-click="dismiss_finished_tasks">Clear finished</button>
+      {% endif %}
+    </header>
+    <div class="dj-live-task-tray__list">
+      {% for key, task in live_tasks.items %}
+        {% include "djust/live_task.html" with task=task %}
+      {% endfor %}
+    </div>
+  {% endif %}
+</aside>

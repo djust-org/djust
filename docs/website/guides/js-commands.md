@@ -19,6 +19,10 @@ Eleven commands are supported:
 | `focus` | Move keyboard focus |
 | `dispatch` | Fire a `CustomEvent` on the target |
 | `push` | Send a server event (the escape hatch for server round-trips) |
+| `set_local` / `toggle_local` | Update browser-local state (`data-dj-local`), optionally optimistically |
+| `optimistic_append` | Append a pending item to a list container until the paired `push` confirms or rolls back |
+| `optimistic_prepend` | Prepend a pending item to a list container until the paired `push` confirms or rolls back |
+| `optimistic_remove` | Hide a list item optimistically in place until the paired `push` confirms or rolls back |
 
 ---
 
@@ -175,6 +179,99 @@ document.addEventListener('djust:local-rollback', (event) => {
 
 A rollback changes the page only. The event may have reached the server, for
 example when the connection dropped before the answer.
+
+### Optimistic list mutations
+
+Use `JS.optimistic_append`, `JS.optimistic_prepend`, and `JS.optimistic_remove`
+(or `djust.js.optimisticAppend`, `optimisticPrepend`, `optimisticRemove` in JS)
+to update lists immediately before the server responds, with automatic VDOM
+reconciliation and rollback on failure.
+
+```python
+from djust import LiveView, state
+from djust.decorators import event_handler
+from djust.js import JS
+
+
+class TaskBoardView(LiveView):
+    template_name = "tasks/board.html"
+    tasks = state(default_factory=list, persist="server")
+
+    def mount(self, request, **kwargs):
+        self.add_task_cmd = JS.optimistic_append(
+            "#task-list",
+            template="#task-row-tpl",
+            fields={"title": "#task-title", "badge": "Saving..."},
+            clear_input=True,
+        ).push("create_task")
+        self.remove_task_cmd = JS.optimistic_remove(closest="li").push("delete_task")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(add_task_cmd=self.add_task_cmd, remove_task_cmd=self.remove_task_cmd)
+        return context
+
+    @event_handler()
+    def create_task(self, title: str) -> None:
+        self.tasks = [*self.tasks, {"id": len(self.tasks) + 1, "title": title}]
+
+    @event_handler()
+    def delete_task(self, task_id: int) -> None:
+        self.tasks = [t for t in self.tasks if t["id"] != task_id]
+```
+
+```html
+<template id="task-row-tpl">
+  <li class="task-row">
+    <span data-dj-optimistic-field="title"></span>
+    <em data-dj-optimistic-field="badge"></em>
+  </li>
+</template>
+
+<ul id="task-list">
+  {% for task in tasks %}
+  <li data-key="{{ task.id }}">
+    {{ task.title }}
+    <button type="button" dj-click="{{ remove_task_cmd }}" dj-value-task-id="{{ task.id }}">Delete</button>
+  </li>
+  {% endfor %}
+</ul>
+
+<form dj-submit="{{ add_task_cmd }}">
+  {% csrf_token %}
+  <input id="task-title" name="title" required>
+  <button type="submit">Add task</button>
+</form>
+```
+
+How reconciliation and rollback work:
+
+- **Pending styling**: inserted elements receive `.dj-optimistic-pending`,
+  `data-dj-optimistic-pending="append|prepend"`, and `aria-busy="true"`.
+  Removed elements are hidden in place (`hidden`, `aria-hidden="true"`,
+  `data-dj-optimistic-pending="remove"`, and `pending_class`) so VDOM child
+  indices remain aligned while the server processes the event.
+- **Safe templating**: `<template>` slots marked with `data-dj-optimistic-field`
+  are always populated via `textContent` (never `innerHTML`), and tag/attribute
+  names are allowlisted on both server and client.
+- **Clean confirmation**: before server VDOM patches apply, in-flight optimistic
+  inserts are detached temporarily so child indices match the server's baseline
+  DOM. When the paired `push` confirms, the pending node is removed and the
+  server-rendered row takes its place; other still-in-flight inserts stay visible.
+- **Automatic rollback**: on server error, validation refusal, rate limit,
+  timeout (10 seconds), lost connection, or a chain without a `push`, inserted
+  pending nodes are removed, any inputs cleared by `clear_input=True` are
+  restored, removed elements become visible again, and a bubbling
+  `djust:optimistic-rollback` `CustomEvent` fires with
+  `detail: { op, reason }`.
+
+```javascript
+document.addEventListener('djust:optimistic-rollback', (event) => {
+    const { op, reason } = event.detail;
+    if (reason === 'cancelled') return;
+    document.querySelector('#status').textContent = `Action (${op}) failed: ${reason}`;
+});
+```
 
 ### Limits of local state
 
@@ -540,7 +637,7 @@ await js.exec();
 
 ## Backwards compatibility with `dj-click="handler_name"`
 
-The `dj-click` binding detects whether its value is a JSON command list (`[[...]]`) or a plain handler name, and dispatches accordingly. Other event attributes (`dj-submit`, `dj-change`, …) do not interpret chains; a chain there is sent to the server as an event name. Use `dj-click`, a hook's `this.js()`, or `push_commands` for those. **Existing code continues to work unchanged** — you only opt into JS Commands by assigning a chain.
+The `dj-click` and `dj-submit` bindings detect whether their value is a JSON command list (`[[...]]`) or a plain handler name, and dispatch accordingly. On `dj-submit`, form field values are captured before the chain runs (so `optimistic_append(..., clear_input=True)` clears the input immediately while the paired `push` still sends the captured fields through strict contract binding). Other event attributes (`dj-change`, `dj-input`, …) do not interpret chains; use `dj-click`, `dj-submit`, a hook's `this.js()`, or `push_commands` for those. **Existing code continues to work unchanged** — you only opt into JS Commands by assigning a chain.
 
 ```html
 <!-- Plain handler — sends an event to the server. Same as before. -->

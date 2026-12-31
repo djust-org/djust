@@ -94,7 +94,7 @@ from .security.error_handling import event_error_ref
 from .serialization import fast_json_loads
 from .turns import Turn, current_turn, run_turn
 from .validation import (
-    validate_handler_params,
+    avalidate_handler_params,
     validated_call_arguments,
 )
 from .websocket_utils import (
@@ -3876,6 +3876,7 @@ class ViewRuntime(RuntimeTurnPort):
         view_instance._websocket_query_string = ""
 
         # Optional client timezone (validate IANA string).
+        view_instance.__dict__["_island_fills"] = data.get("islands")
         view_instance.client_timezone = None
         if client_timezone:
             try:
@@ -4828,7 +4829,7 @@ class ViewRuntime(RuntimeTurnPort):
 
         # Parameter validation
         coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
+        validation = await avalidate_handler_params(
             handler, params, event_name, coerce=coerce, positional_args=positional_args
         )
         if not validation["valid"]:
@@ -4842,6 +4843,7 @@ class ViewRuntime(RuntimeTurnPort):
                     "expected_params": validation["expected"],
                     "provided_params": validation["provided"],
                     "missing_params": validation.get("missing", []),
+                    "field_errors": validation.get("field_errors", {}),
                     "type_errors": validation["type_errors"],
                 },
             )
@@ -5256,7 +5258,7 @@ class ViewRuntime(RuntimeTurnPort):
 
         positional_args = (params or {}).pop("_args", []) if isinstance(params, dict) else []
         coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
+        validation = await avalidate_handler_params(
             handler,
             params or {},
             event_name,
@@ -5564,7 +5566,7 @@ class ViewRuntime(RuntimeTurnPort):
             return
 
         coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
+        validation = await avalidate_handler_params(
             handler, params, event_name, coerce=coerce, positional_args=positional_args
         )
         if not validation["valid"]:
@@ -5578,6 +5580,7 @@ class ViewRuntime(RuntimeTurnPort):
                     "expected_params": validation["expected"],
                     "provided_params": validation["provided"],
                     "missing_params": validation.get("missing", []),
+                    "field_errors": validation.get("field_errors", {}),
                     "type_errors": validation["type_errors"],
                 },
             )
@@ -5737,7 +5740,7 @@ class ViewRuntime(RuntimeTurnPort):
         event_data.pop("component_id", None)
 
         coerce = get_handler_coerce_setting(handler)
-        validation = validate_handler_params(
+        validation = await avalidate_handler_params(
             handler, event_data, event_name, coerce=coerce, positional_args=positional_args
         )
         if not validation["valid"]:
@@ -5751,6 +5754,7 @@ class ViewRuntime(RuntimeTurnPort):
                     "expected_params": validation["expected"],
                     "provided_params": validation["provided"],
                     "missing_params": validation.get("missing", []),
+                    "field_errors": validation.get("field_errors", {}),
                     "type_errors": validation["type_errors"],
                 },
             )

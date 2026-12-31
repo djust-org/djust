@@ -45,7 +45,8 @@ import uuid
 from dataclasses import dataclass
 import datetime
 from functools import wraps
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 from asgiref.sync import async_to_sync, sync_to_async
 from django.core.exceptions import ImproperlyConfigured
@@ -60,11 +61,15 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "LiveTask",
     "LiveTaskMixin",
+    "LiveTaskTrayView",
+    "TaskArtifact",
     "TaskCancelled",
     "TaskFailed",
+    "TaskResult",
     "TaskRun",
     "clear_live_tasks",
     "live_task",
+    "prune_scope_tasks",
 ]
 
 #: ``run.progress()`` writes at most this often; the calls between are free.
@@ -76,6 +81,165 @@ _ACTIVE = ("queued", "running")
 _RUN_ARG = "_djust_run"
 _MAX_TEXT = 500
 _MAX_KEY = 200
+_RESULT_ENVELOPE_KEY = "__djust_task_result__"
+_SAFE_ARTIFACT_SCHEMES = frozenset({"", "http", "https"})
+
+#: Process-local timestamp of the last opportunistic retention prune sweep.
+_last_auto_prune_at: float = 0.0
+
+
+def _safe_artifact_url(url: str) -> str:
+    """Validate an artifact download URL; reject unsafe schemes and protocol-relative URLs."""
+    if not isinstance(url, str):
+        raise ValueError("TaskArtifact url must be a string")
+    cleaned = url.strip()
+    if not cleaned:
+        raise ValueError("TaskArtifact url must not be empty")
+    if cleaned.startswith("//") or any(ord(ch) < 0x20 for ch in cleaned):
+        raise ValueError("TaskArtifact url must be a safe relative or http(s) URL")
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() not in _SAFE_ARTIFACT_SCHEMES:
+        raise ValueError(
+            "TaskArtifact url scheme %r is not allowed; use a relative path or http(s)"
+            % parsed.scheme
+        )
+    if parsed.scheme and not parsed.netloc:
+        raise ValueError("TaskArtifact absolute url must include a host")
+    return cleaned
+
+
+def _format_human_size(size_bytes: Optional[int]) -> str:
+    if size_bytes is None or isinstance(size_bytes, bool) or size_bytes < 0:
+        return ""
+    value = float(size_bytes)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024.0 or unit == "TB":
+            return f"{int(value)} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024.0
+    return ""
+
+
+@dataclass(frozen=True)
+class TaskArtifact:
+    """Typed downloadable output produced by a ``@live_task`` (e.g. a CSV/PDF export)."""
+
+    url: str
+    label: str = "Download"
+    filename: str = ""
+    content_type: str = ""
+    size_bytes: Optional[int] = None
+    expires_at: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        safe_url = _safe_artifact_url(self.url)
+        object.__setattr__(self, "url", safe_url)
+        object.__setattr__(self, "label", str(self.label or "Download")[:_MAX_TEXT])
+        object.__setattr__(self, "filename", str(self.filename or "")[:_MAX_KEY])
+        object.__setattr__(self, "content_type", str(self.content_type or "")[:_MAX_KEY])
+        if self.size_bytes is not None:
+            if isinstance(self.size_bytes, bool) or not isinstance(self.size_bytes, int):
+                raise ValueError("TaskArtifact size_bytes must be a non-negative int or None")
+            if self.size_bytes < 0:
+                raise ValueError("TaskArtifact size_bytes must be non-negative")
+        if self.expires_at is not None:
+            if isinstance(self.expires_at, (datetime.datetime, datetime.date)):
+                object.__setattr__(self, "expires_at", self.expires_at.isoformat())
+            else:
+                object.__setattr__(self, "expires_at", str(self.expires_at)[:_MAX_KEY])
+
+    @property
+    def human_size(self) -> str:
+        return _format_human_size(self.size_bytes)
+
+    def to_dict(self) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "url": self.url,
+            "label": self.label,
+            "filename": self.filename,
+            "content_type": self.content_type,
+            "size_bytes": self.size_bytes,
+            "expires_at": self.expires_at,
+        }
+        return payload
+
+    def as_context(self) -> Dict[str, Any]:
+        return {**self.to_dict(), "human_size": self.human_size}
+
+    @classmethod
+    def from_dict(cls, raw: Any) -> Optional["TaskArtifact"]:
+        if not isinstance(raw, dict):
+            return None
+        try:
+            return cls(
+                url=raw.get("url", ""),
+                label=raw.get("label", "Download"),
+                filename=raw.get("filename", ""),
+                content_type=raw.get("content_type", ""),
+                size_bytes=raw.get("size_bytes"),
+                expires_at=raw.get("expires_at"),
+            )
+        except (TypeError, ValueError):
+            return None
+
+
+@dataclass(frozen=True)
+class TaskResult:
+    """Typed return envelope for a ``@live_task`` carrying summary, data, and artifacts."""
+
+    summary: str = ""
+    data: Any = None
+    artifacts: Tuple[TaskArtifact, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "summary", str(self.summary or "")[:_MAX_TEXT])
+        if isinstance(self.artifacts, TaskArtifact):
+            items: Tuple[TaskArtifact, ...] = (self.artifacts,)
+        else:
+            items = tuple(self.artifacts)
+        for item in items:
+            if not isinstance(item, TaskArtifact):
+                raise TypeError("TaskResult artifacts must be TaskArtifact instances")
+        object.__setattr__(self, "artifacts", items)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            _RESULT_ENVELOPE_KEY: 1,
+            "summary": self.summary,
+            "data": self.data,
+            "artifacts": [a.to_dict() for a in self.artifacts],
+        }
+
+
+def _encode_task_result(result: Any, extra_artifacts: List[TaskArtifact]) -> Any:
+    """Normalize a task's return value (plus ``run.add_artifact()`` outputs) to JSON."""
+    if isinstance(result, TaskResult):
+        combined = (*extra_artifacts, *result.artifacts)
+        envelope = TaskResult(summary=result.summary, data=result.data, artifacts=combined)
+        return json.loads(json.dumps(envelope.to_dict()))
+    if isinstance(result, TaskArtifact):
+        combined = (*extra_artifacts, result)
+        envelope = TaskResult(summary="", data=result.to_dict(), artifacts=combined)
+        return json.loads(json.dumps(envelope.to_dict()))
+    if extra_artifacts:
+        envelope = TaskResult(summary="", data=result, artifacts=tuple(extra_artifacts))
+        return json.loads(json.dumps(envelope.to_dict()))
+    return json.loads(json.dumps(result))
+
+
+def _decode_task_result(stored: Any) -> Tuple[Any, str, Tuple[TaskArtifact, ...]]:
+    """Decode ``LiveTaskRun.result`` into ``(result_data, summary, artifacts)``."""
+    if isinstance(stored, dict) and stored.get(_RESULT_ENVELOPE_KEY) == 1:
+        summary = str(stored.get("summary") or "")
+        data = stored.get("data")
+        raw_artifacts = stored.get("artifacts")
+        artifacts: List[TaskArtifact] = []
+        if isinstance(raw_artifacts, list):
+            for entry in raw_artifacts:
+                parsed = TaskArtifact.from_dict(entry)
+                if parsed is not None:
+                    artifacts.append(parsed)
+        return data, summary, tuple(artifacts)
+    return stored, "", ()
 
 
 class TaskCancelled(BaseException):
@@ -158,7 +322,50 @@ class TaskRun:
         self.id = run_id
         self._scope = scope
         self._fields: Dict[str, Any] = {}
+        self._artifacts: List[TaskArtifact] = []
         self._written = 0.0
+
+    def add_artifact(
+        self,
+        url: str,
+        *,
+        label: str = "Download",
+        filename: str = "",
+        content_type: str = "",
+        size_bytes: Optional[int] = None,
+        expires_at: Optional[str] = None,
+    ) -> TaskArtifact:
+        """Attach a downloadable artifact (e.g. an export file link) to this task run."""
+        artifact = TaskArtifact(
+            url=url,
+            label=label,
+            filename=filename,
+            content_type=content_type,
+            size_bytes=size_bytes,
+            expires_at=expires_at,
+        )
+        self._artifacts.append(artifact)
+        return artifact
+
+    async def aadd_artifact(
+        self,
+        url: str,
+        *,
+        label: str = "Download",
+        filename: str = "",
+        content_type: str = "",
+        size_bytes: Optional[int] = None,
+        expires_at: Optional[str] = None,
+    ) -> TaskArtifact:
+        """:meth:`add_artifact` for an ``async def`` task."""
+        return self.add_artifact(
+            url,
+            label=label,
+            filename=filename,
+            content_type=content_type,
+            size_bytes=size_bytes,
+            expires_at=expires_at,
+        )
 
     def progress(
         self,
@@ -261,11 +468,15 @@ class TaskRun:
             .update(status=status, updated_at=_now(), **fields)
         ):
             _announce(self._scope)
+            _maybe_auto_prune(scope=self._scope)
 
-    def _succeed(self, result: Any) -> None:
+    def _succeed(self, result: Any) -> Any:
         # Refuse here what the task backend would refuse after us, so the two
-        # records agree.
-        self._finish("succeeded", result=json.loads(json.dumps(result)))
+        # records agree. Return the JSON-safe encoded payload so Django's task
+        # backend (normalize_json) can store TaskResult return values too.
+        encoded = _encode_task_result(result, self._artifacts)
+        self._finish("succeeded", result=encoded)
+        return encoded
 
     def _fail(self, exc: BaseException) -> None:
         text = str(exc) if isinstance(exc, TaskFailed) else ""
@@ -287,8 +498,7 @@ def _wrap(func: Callable[..., Any]) -> Callable[..., Any]:
                 return await sync_to_async(run._stored_result)()
             try:
                 result = await func(run, *args, **kwargs)
-                await sync_to_async(run._succeed)(result)
-                return result
+                return await sync_to_async(run._succeed)(result)
             except TaskCancelled:
                 await sync_to_async(run._finish)("cancelled")
                 return None
@@ -307,8 +517,7 @@ def _wrap(func: Callable[..., Any]) -> Callable[..., Any]:
             return run._stored_result()
         try:
             result = func(run, *args, **kwargs)
-            run._succeed(result)
-            return result
+            return run._succeed(result)
         except TaskCancelled:
             run._finish("cancelled")
             return None
@@ -379,6 +588,10 @@ class LiveTask:
     cancelling: bool
     #: Running, but silent for longer than ``live_task_stall_after``.
     stalled: bool
+    #: Optional human-readable completion summary from :class:`TaskResult`.
+    summary: str = ""
+    #: Typed downloadable artifacts attached to this task.
+    artifacts: Tuple[TaskArtifact, ...] = ()
 
     @property
     def active(self) -> bool:
@@ -409,6 +622,8 @@ class LiveTask:
             "percent": self.percent,
             "message": self.message,
             "result": self.result,
+            "summary": self.summary,
+            "artifacts": [a.as_context() for a in self.artifacts],
             "error": self.error,
             "cancelling": self.cancelling,
             "stalled": self.stalled,
@@ -447,6 +662,11 @@ class LiveTaskMixin:
     #: Seconds without a sign of life after which a running task counts as
     #: stalled (its worker probably died) and cancelling ends it at once.
     live_task_stall_after: float = 300
+
+    #: Optional shared namespace for cross-view / sticky-tray visibility.
+    #: When set (e.g. ``"global"``), every view sharing this value sees the
+    #: same user- and tenant-scoped tasks across ``live_redirect`` navigation.
+    live_task_scope: Optional[str] = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -498,6 +718,7 @@ class LiveTaskMixin:
             self._load_live_tasks()
             transaction.on_commit(enqueue, using=_db())
             _announce(scope)
+            _maybe_auto_prune(scope=scope)
         self._load_live_tasks()
         return self.live_tasks[key]
 
@@ -584,6 +805,17 @@ class LiveTaskMixin:
             _announce(scope)
         self._load_live_tasks()
 
+    def dismiss_all_finished_tasks(self) -> int:
+        """Forget every finished task in this view's scope; active tasks remain."""
+        scope = self._live_task_scope()
+        if scope is None:
+            return 0
+        removed = int(_rows().filter(scope=scope).exclude(status__in=_ACTIVE).delete()[0])
+        if removed:
+            _announce(scope)
+        self._load_live_tasks()
+        return removed
+
     # -- what the page shows --------------------------------------------------
 
     @property
@@ -636,6 +868,11 @@ class LiveTaskMixin:
         self.dismiss_task(key)
 
     @event_handler
+    def dismiss_finished_tasks(self) -> None:
+        """What the Clear finished button of ``djust/live_task_tray.html`` calls."""
+        self.dismiss_all_finished_tasks()
+
+    @event_handler
     def refresh_live_tasks(self) -> None:
         """Read the tasks again: a ``dj-poll`` target for pages without a live
         connection, or without a channel layer their workers share."""
@@ -657,6 +894,7 @@ class LiveTaskMixin:
         after: Dict[str, LiveTask] = {}
         if scope is not None:
             for row in _rows().filter(scope=scope).order_by("created_at", "key"):
+                result_data, summary, artifacts = _decode_task_result(row.result)
                 after[row.key] = LiveTask(
                     key=row.key,
                     run_id=row.run_id,
@@ -664,10 +902,12 @@ class LiveTaskMixin:
                     current=row.current,
                     total=row.total,
                     message=row.message,
-                    result=row.result,
+                    result=result_data,
                     error=row.error,
                     cancelling=row.cancel_requested and row.status in _ACTIVE,
                     stalled=row.status == "running" and row.updated_at < silent,
+                    summary=summary,
+                    artifacts=artifacts,
                 )
         self._live_task_snapshots = after
         for key, task in after.items():
@@ -714,25 +954,150 @@ class LiveTaskMixin:
             owner = ("view", uuid.uuid4().hex)
         else:
             return None
-        cls = type(self)
-        scope = _digest(
-            f"{cls.__module__}.{cls.__qualname__}", tenant, str(self.get_live_task_scope()), *owner
-        )
+        shared = getattr(self, "live_task_scope", None)
+        if isinstance(shared, str) and shared:
+            scope = _digest("shared", shared, tenant, *owner)
+        else:
+            cls = type(self)
+            scope = _digest(
+                f"{cls.__module__}.{cls.__qualname__}",
+                tenant,
+                str(self.get_live_task_scope()),
+                *owner,
+            )
         self._live_task_scope_id = scope
         return scope
 
 
-def clear_live_tasks(*, everything: bool = False) -> int:
-    """Delete the records of finished tasks (``djust clear``); return how many.
+def _retention_setting(name: str, default: Any) -> Any:
+    try:
+        from .config import config
 
-    Finished ones are kept for 7 days, so a user can come back for a result.
-    One that never finished goes 30 days after its last sign of life.
-    ``everything`` deletes every finished one now and leaves active ones alone.
+        return config.get(name, default)
+    except Exception:  # noqa: BLE001 - safe fallback before Django settings load
+        return default
+
+
+def prune_scope_tasks(scope: str, max_finished: int) -> int:
+    """Keep at most ``max_finished`` most-recently-updated finished rows for ``scope``."""
+    if not scope or isinstance(max_finished, bool) or max_finished < 0:
+        return 0
+    finished_slots = list(
+        _rows()
+        .filter(scope=scope)
+        .exclude(status__in=_ACTIVE)
+        .order_by("-updated_at", "-created_at")
+        .values_list("slot", flat=True)[max_finished:]
+    )
+    if not finished_slots:
+        return 0
+    return int(_rows().filter(slot__in=finished_slots).delete()[0])
+
+
+def clear_live_tasks(
+    *,
+    everything: bool = False,
+    retention_days: Optional[float] = None,
+    stale_active_days: Optional[float] = None,
+) -> int:
+    """Delete expired records of background tasks (``djust clear`` / auto-prune).
+
+    Defaults come from ``DJUST_CONFIG["live_task_retention_days"]`` (7 days)
+    and ``DJUST_CONFIG["live_task_stale_active_days"]`` (30 days). Setting a
+    retention value to ``None`` disables age-based pruning for that bucket.
+    ``everything=True`` deletes every finished row immediately and leaves active
+    rows alone.
     """
     now = _now()
     finished = _rows().exclude(status__in=_ACTIVE)
     if everything:
         return int(finished.delete()[0])
-    removed = finished.filter(updated_at__lt=now - datetime.timedelta(days=7)).delete()[0]
-    dead = _rows().filter(status__in=_ACTIVE, updated_at__lt=now - datetime.timedelta(days=30))
-    return int(removed + dead.delete()[0])
+
+    if retention_days is None:
+        retention_days = _retention_setting("live_task_retention_days", 7)
+    if stale_active_days is None:
+        stale_active_days = _retention_setting("live_task_stale_active_days", 30)
+
+    removed = 0
+    if retention_days is not None and not isinstance(retention_days, bool) and retention_days >= 0:
+        cutoff = now - datetime.timedelta(days=float(retention_days))
+        removed += int(finished.filter(updated_at__lt=cutoff).delete()[0])
+    if (
+        stale_active_days is not None
+        and not isinstance(stale_active_days, bool)
+        and stale_active_days >= 0
+    ):
+        dead_cutoff = now - datetime.timedelta(days=float(stale_active_days))
+        removed += int(_rows().filter(status__in=_ACTIVE, updated_at__lt=dead_cutoff).delete()[0])
+    return removed
+
+
+def _maybe_auto_prune(scope: Optional[str] = None, *, force: bool = False) -> int:
+    """Best-effort throttled retention pruning run during task lifecycle hooks."""
+    global _last_auto_prune_at
+    if not force and not _retention_setting("live_task_auto_prune", True):
+        return 0
+    from django.db import DatabaseError
+
+    removed = 0
+    try:
+        max_per_scope = _retention_setting("live_task_max_per_scope", None)
+        if scope and isinstance(max_per_scope, int) and not isinstance(max_per_scope, bool):
+            removed += prune_scope_tasks(scope, max_per_scope)
+
+        interval = _retention_setting("live_task_prune_interval", 3600)
+        now_mono = time.monotonic()
+        if (
+            force
+            or not _last_auto_prune_at
+            or not isinstance(interval, (int, float))
+            or interval <= 0
+            or now_mono - _last_auto_prune_at >= float(interval)
+        ):
+            _last_auto_prune_at = now_mono
+            removed += clear_live_tasks()
+    except DatabaseError as exc:
+        log_failure(logger, exc, "Could not auto-prune live tasks: %s", exc, level="warning")
+    return removed
+
+
+LIVE_TASK_TRAY_PROVIDER = ProviderContract(
+    "djust.live_task_tray",
+    rendered=frozenset({"has_live_tasks", "active_task_count", "finished_task_count"}),
+)
+
+from .live_view import StickyLiveView  # noqa: E402
+
+
+class LiveTaskTrayView(LiveTaskMixin, StickyLiveView):
+    """Sticky global background-task tray preserved across ``live_redirect`` navigation.
+
+    Embed once in your shared base layout with::
+
+        {% live_render "djust.live_tasks.LiveTaskTrayView" sticky=True %}
+
+    Any page view that also sets ``live_task_scope = "global"`` (or subclasses
+    this tray with a shared ``live_task_scope``) publishes tasks into the tray.
+    Each task remains isolated per authenticated user (or session) and tenant.
+    Subclass and set ``login_required = True`` when your tray should require
+    authentication.
+    """
+
+    exposure_policy = "explicit"
+    login_required = False
+    sticky_id = "djust-live-task-tray"
+    live_task_scope = "global"
+    template_name = "djust/live_task_tray.html"
+    _djust_context_providers = (LIVE_TASK_TRAY_PROVIDER,)
+
+    def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        tasks = self.live_tasks
+        active = sum(1 for task in tasks.values() if task.active)
+        finished = len(tasks) - active
+        provide_context(self, context, LIVE_TASK_TRAY_PROVIDER.name, "has_live_tasks", bool(tasks))
+        provide_context(self, context, LIVE_TASK_TRAY_PROVIDER.name, "active_task_count", active)
+        provide_context(
+            self, context, LIVE_TASK_TRAY_PROVIDER.name, "finished_task_count", finished
+        )
+        return context

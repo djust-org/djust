@@ -162,15 +162,36 @@ class PushWork(ServerWork):
     def __init__(self, events: Any) -> None:
         super().__init__()
         self.events = list(events)
+        self.child_renders: List[Tuple[str, Any]] = []
 
     def hooks(self, view: Any) -> List[Any]:
         names = [event.get("handler") for event in self.events]
         return [getattr(view, name, None) for name in names if isinstance(name, str)]
 
+    def _matching_task_children(self, view: Any, event: Dict[str, Any]) -> List[Tuple[str, Any]]:
+        if event.get("handler") != "_on_live_tasks_changed":
+            return []
+        getter = getattr(view, "_get_all_child_views", None)
+        if not callable(getter):
+            return []
+        children = getter() or {}
+        if not isinstance(children, dict):
+            return []
+        target_group = event.get("group")
+        matched: List[Tuple[str, Any]] = []
+        for child_id, child in list(children.items()):
+            if getattr(type(child), "_djust_live_tasks", False) is not True:
+                continue
+            if target_group is not None and child._live_task_group() != target_group:
+                continue
+            matched.append((child_id, child))
+        return matched
+
     def calls(self, port: Any, view: Any) -> HookCalls:
         from .push import push_tenant_matches
         from .websocket import LiveViewConsumer
 
+        seen_children: set[str] = set()
         for event in self.events:
             # A hook can navigate or close the page: check before each push.
             if port.view_instance is not view:
@@ -183,13 +204,25 @@ class PushWork(ServerWork):
                 hook = LiveViewConsumer._prepare_server_push(view, event)
                 if hook is not None:
                     yield HookCall(hook[0], kwargs=hook[1])
+                    self.ran = True
+                    if _wants_render(view):
+                        self.render = True
+                for child_id, child in self._matching_task_children(view, event):
+                    child_hook = getattr(child, "_on_live_tasks_changed", None)
+                    if not callable(child_hook):
+                        continue
+                    yield HookCall(child_hook)
+                    self.ran = True
+                    if _wants_render(child) and child_id not in seen_children:
+                        seen_children.add(child_id)
+                        self.child_renders.append((child_id, child))
             except Exception as exc:  # noqa: BLE001 - logged; the next push still runs
                 self.failures.append(exc)
                 continue
-            self.ran = True
-            # Per push: each may ask to skip, and one that does not is enough.
-            if _wants_render(view):
-                self.render = True
+            if hook is None and event.get("handler") != "_on_live_tasks_changed":
+                self.ran = True
+                if _wants_render(view):
+                    self.render = True
 
 
 class NotifyWork(ServerWork):
@@ -284,6 +317,49 @@ class UploadWork(ServerWork):
         return ("Upload hook %s raised on %s: %s", self.hook, type(view).__name__, exc)
 
 
+async def _send_child_renders(port: Any, view: Any, work: ServerWork) -> bool:
+    """Render and emit updated HTML frames for sticky/embedded children changed by a push."""
+    renders = getattr(work, "child_renders", None)
+    if not renders:
+        return False
+    from asgiref.sync import sync_to_async
+
+    from ._render_frame import render_frame
+    from .sync_turn import sync_step
+    from .websocket import render_embedded_child_html
+
+    sent_any = False
+    children = getattr(view, "_get_all_child_views", lambda: {})() or {}
+    for child_id, child in renders:
+        if children.get(child_id) is not child:
+            continue
+        try:
+            html = await sync_to_async(sync_step(child, "render", render_embedded_child_html))(
+                child
+            )
+        except Exception as exc:  # noqa: BLE001 - never break the turn over one child
+            from ._exposure_diagnostics import log_failure_for
+
+            log_failure_for(
+                logger,
+                (child, view),
+                exc,
+                "Embedded child %s render after server push failed",
+                child_id,
+                traceback=True,
+            )
+            continue
+        frame = render_frame(source="broadcast", view_id=child_id, html=html)
+        transport = getattr(port, "transport", None)
+        if transport is not None and callable(getattr(transport, "send", None)):
+            await transport.send(frame)
+            sent_any = True
+        elif callable(getattr(port, "send_json", None)):
+            await port.send_json(frame)
+            sent_any = True
+    return sent_any
+
+
 async def run_server_turn(port: ServerTurnPort, view: Any, work: ServerWork) -> bool:
     """Run ``work`` on ``view`` as described above. Whether a frame was sent.
 
@@ -305,15 +381,16 @@ async def run_server_turn(port: ServerTurnPort, view: Any, work: ServerWork) -> 
     await port._sync_server_turn_groups(view)
     if port.view_instance is not view:
         return False
+    sent_children = await _send_child_renders(port, view, work)
     if not work.render:
         # No frame of its own (#3034): there is no ``ref`` to acknowledge, and
         # a bare noop would end the loading state of an event in flight. With
         # no commit either, the hooks' session writes are stored here (#4168).
         await store_turn_session_writes(view, work.source)
         await port._flush_all_pending(work.flush_source)
-        return False
+        return sent_children
     if not await port._send_server_turn(view, work):
-        return False
+        return sent_children
     await port._release_activity_events(view)
     return True
 

@@ -3029,6 +3029,10 @@ impl ChildFragments {
         self.parent_len == parent.len() && self.parent_hash == fragment_hash(parent)
     }
 
+    pub(crate) fn fingerprinted_pub(self, parent: &str) -> Self {
+        self.fingerprinted(parent)
+    }
+
     /// Heap bytes this entry holds, for the retained-memory report (#3998).
     pub fn retained_bytes(&self) -> usize {
         self.fragments.capacity() * std::mem::size_of::<Option<String>>()
@@ -3425,6 +3429,54 @@ pub fn render_nodes_partial_with_children<L: TemplateLoader>(
     }
     rendered.children = drop_empty(rendered.children);
     Ok(rendered)
+}
+
+/// Render one top-level node for split-aware collecting render (#4527).
+pub(crate) fn render_one_collecting_node<L: TemplateLoader>(
+    node: &Node,
+    deps: Option<&crate::parser::WrapperChildDeps>,
+    context: &mut Context,
+    loader: Option<&L>,
+    children_out: &mut Option<ChildFragments>,
+) -> Result<String> {
+    match collecting_plan(node, deps) {
+        Some(plan) => render_wrapper_children::<L>(node, context, loader, &plan, children_out),
+        None => render_effectful_node_output::<L, String>(node, context, loader),
+    }
+}
+
+/// Render one dynamic top-level node for split-aware partial render (#4527).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_one_partial_node<L: TemplateLoader>(
+    node: &Node,
+    deps: Option<&crate::parser::WrapperChildDeps>,
+    changed_keys: &HashSet<String>,
+    previous: Option<&ChildFragments>,
+    latch_before: bool,
+    context: &mut Context,
+    loader: Option<&L>,
+) -> Result<(String, Option<ChildFragments>)> {
+    if is_child_cached_wrapper(node) {
+        let plan = ChildPlan {
+            deps,
+            changed_keys: Some(changed_keys),
+            cached: previous,
+            latch: latch_before,
+        };
+        let mut entry = None;
+        let out = render_wrapper_children::<L>(node, context, loader, &plan, &mut entry)?;
+        let entry = entry.map(|entry| entry.fingerprinted(&out));
+        Ok((out, entry))
+    } else {
+        Ok((
+            render_effectful_node_output::<L, String>(node, context, loader)?,
+            None,
+        ))
+    }
+}
+
+pub(crate) fn node_may_bind_names_pub(node: &Node) -> bool {
+    node_may_bind_names(node)
 }
 
 /// No-op loader for when no loader is provided

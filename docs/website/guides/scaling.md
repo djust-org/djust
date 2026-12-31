@@ -140,39 +140,39 @@ The model below is measured, not estimated. `python/djust/tests/test_view_memory
 **The formula** (djust 2.0 on CPython 3.12, bytes one connected view holds after an event):
 
 ```text
-view ≈ 48 KB + P × page_bytes + S × state_bytes
+view ≈ 50 KB + P × page_bytes + S × state_bytes
 ```
 
 - `page_bytes` is the HTML of the view's `dj-root`.
-- `P` is **8.3** for ordinary page markup (about 25 DOM nodes per KB) and **15.5** for a dense table (about 60 nodes per KB). The tree costs per node, not per byte, so markup made of many small elements costs more per KB.
+- `P` is **1.25** for ordinary static page markup (immutable static HTML chunks, strings, and static VDOM subtrees live once per template in `Arc<StaticVdomTable>` / `StaticTemplateSplit` and are shared across every socket, #4527) and **5.8** for a dense dynamic table (flat 32-byte `ArenaNode` slabs with interned tags/attrs and flat `TextNodeIndex`).
 - `state_bytes` is the size of the plain data the view holds and renders (lists and dicts of strings and numbers). `S` is **3.1**: the data itself and the Rust copy the template reads (about 2× the Python data). Change detection adds a 16-byte digest per attribute, whatever the data's size. A row of five small fields is about 0.4 KB of state.
 
 Two shortcuts that follow from it:
 
-- a page of static markup with a few values: **48 KB + 8.3 × page_bytes**. A 50 KB page is about 0.49 MB per view;
-- a table whose rows are all in state: **about 2.9 KB per row**. 500 rows (a 56 KB page) is about 1.5 MB per view, 1,000 rows about 3.0 MB.
+- a page of static markup with a few values: **50 KB + 1.25 × page_bytes**. A 50 KB page is about 0.12 MB per view (0.49 MB before #4527);
+- a table whose rows are all in state: **about 1.8 KB per row**. 500 rows (a 56 KB page) is about 0.97 MB per view, 1,000 rows about 1.89 MB (3.00 MB before #4527).
 
-<!-- view-memory: base_kb=48 static_page=8.3 table_page=15.5 state=3.1 row_kb=2.9 static_total=8.3 -->
+<!-- view-memory: base_kb=50 static_page=1.25 table_page=5.8 state=3.1 row_kb=1.8 static_total=1.25 -->
 
 **By page size** (bytes one view holds after one event, all owners; KB and MB are 1,000 and 1,000,000 bytes here, as in the rest of this section):
 
-| Page | Page size | Per view, before #3998 | Before #4319 | Now | Of which Python, now |
-|---|---:|---:|---:|---:|---:|
-| Static markup | 11 KB | 0.19 MB | 0.19 MB | 0.13 MB | 0.04 MB |
-| Static markup | 26 KB | 0.41 MB | 0.41 MB | 0.27 MB | 0.04 MB |
-| Static markup | 53 KB | 0.77 MB | 0.77 MB | 0.49 MB | 0.04 MB |
-| Static markup | 106 KB | 1.49 MB | 1.49 MB | 0.93 MB | 0.04 MB |
-| Table, 500 rows in state | 56 KB | 2.62 MB | 2.44 MB | 1.52 MB | 0.24 MB |
-| Table, 880 rows in state | 99 KB | 4.47 MB | 4.19 MB | 2.59 MB | 0.39 MB |
-| Table, 1,000 rows in state | 113 KB | 5.20 MB | 4.80 MB | 3.00 MB | 0.44 MB |
+| Page | Page size | Per view, before #3998 | Before #4319 | Before #4527 | Now | Of which Python, now |
+|---|---:|---:|---:|---:|---:|---:|
+| Static markup | 11 KB | 0.19 MB | 0.19 MB | 0.13 MB | 0.06 MB | 0.04 MB |
+| Static markup | 26 KB | 0.41 MB | 0.41 MB | 0.27 MB | 0.08 MB | 0.04 MB |
+| Static markup | 53 KB | 0.77 MB | 0.77 MB | 0.49 MB | 0.12 MB | 0.04 MB |
+| Static markup | 106 KB | 1.49 MB | 1.49 MB | 0.93 MB | 0.18 MB | 0.04 MB |
+| Table, 500 rows in state | 56 KB | 2.62 MB | 2.44 MB | 1.52 MB | 0.97 MB | 0.24 MB |
+| Table, 880 rows in state | 99 KB | 4.47 MB | 4.19 MB | 2.59 MB | 1.68 MB | 0.39 MB |
+| Table, 1,000 rows in state | 113 KB | 5.20 MB | 4.80 MB | 3.00 MB | 1.89 MB | 0.44 MB |
 
-#3998 changed what Python keeps; #4319 changed what Rust keeps. Since 2.0.0rc7 a WebSocket event turn that sends patches no longer keeps a copy of the page as recovery HTML: the page is serialized from the committed tree only when a client asks for it after a failed patch, which takes one page's size off every view (0.05 MB of a 50 KB page, 0.11 MB of a 1,000-row table) and the serialization off every patch turn. A table's rows used to be held a fourth and fifth time, as the two fingerprint trees change detection kept (the dirty-tracking baseline and the last render's); both are now a 16-byte digest per attribute, which takes 0.18 MB off a 500-row view and 0.37 MB off a 1,000-row one. #4319 then took about 30% off every page with markup and 35% off a table, with nothing sent to the browser changed: an element's attributes are a sorted vector rather than a hash table (a hash table for one to three attributes was about 210 bytes of buckets), a node's text, key, id and cached HTML are boxed strings rather than `String`s (8 bytes smaller each, and no spare capacity), a value and a dict key in the Rust copy of the state are 40 and 32 bytes rather than 80 and 48 (the large, rare variants are boxed), and the text-node index keeps positions only, reading each node's text from the tree. The Rust copy of the state is kept on purpose: rebuilding it from the Python rows on each turn would cost about 3.7 ms for 1,000 rows (`RustLiveView.update_state` alone), against the one row a list-item delta converts now.
+#3998 changed what Python keeps; #4319 tightened the Rust `VNode` and `Value` structs; #4527 replaced long-lived recursive `VNode` trees with a flat arena (`VdomArena`: 32-byte `ArenaNode`s, 12-byte `ArenaAttr`s with `dj-id` elided into the node flags, deduplicated UTF-8 string pool, and flat `TextNodeIndex`) and added Phoenix-style static/dynamic template splitting (`StaticTemplateSplit` / `Arc<StaticVdomTable>`) so immutable static HTML chunks, strings, and static VDOM subtrees live once per template rather than once per socket. Since 2.0.0rc7 a WebSocket event turn that sends patches no longer keeps a copy of the page as recovery HTML: the page is serialized from the committed tree only when a client asks for it after a failed patch, which takes one page's size off every view (0.05 MB of a 50 KB page, 0.11 MB of a 1,000-row table) and the serialization off every patch turn. A table's rows used to be held a fourth and fifth time, as the two fingerprint trees change detection kept (the dirty-tracking baseline and the last render's); both are now a 16-byte digest per attribute, which takes 0.18 MB off a 500-row view and 0.37 MB off a 1,000-row one. The Rust copy of the state is kept on purpose: rebuilding it from the Python rows on each turn would cost about 3.7 ms for 1,000 rows (`RustLiveView.update_state` alone), against the one row a list-item delta converts now.
 
 **The ceilings** (`test_view_memory.py`, counted as above, and part of the 2.0 acceptance matrix):
 
-- a view of a ~100 KB page of markup holds **under 2 MB** (measured: 0.93 MB);
-- a view of a ~100 KB table whose rows are all in state holds **under 3.0 MB** (measured: 2.59 MB; 4.19 MB before #4319, when the ceiling was 4.5 MB). The 2 MB first proposed for every 100 KB page was revised to this ceiling in #4319: the Rust tree (about 1.13 MB, 6,165 nodes of 136 bytes plus their attributes) and the Rust copy of the rows (about 0.7 MB) are most of it. Keeping that copy is deliberate (see above: rebuilding it per turn costs more than the turn), and going lower would take a different representation of the tree itself. Because the rows' own Python dicts are sized by the interpreter, the test asserts the total on CPython 3.12 and 3.13 and, on every interpreter, its two framework parts: the Rust side under 2.45 MB (measured 2.20 MB, the same everywhere) and the Python side less the state under 0.25 MB (measured 0.04 MB; 0.14 MB while it kept the recovery HTML);
-- what change detection keeps is **under 4 KB** per view, whatever the size of the state (measured: 1.6 KB for 125 rows and for 1,000).
+- a view of a ~100 KB page of static markup holds **under 0.5 MB** (measured: 0.18 MB; 0.93 MB before #4527);
+- a view of a ~100 KB table whose rows are all in state holds **under 2.0 MB** (measured: 1.68 MB; 2.59 MB before #4527, 4.19 MB before #4319). The flat arena VDOM (#4527) cuts the 7,005-node Rust tree from 1.28 MB down to 0.29 MB (~41 B/node all-in), bringing even the dense 100 KB table back under the original 2.0 MB ceiling proposed in #3998. Because the rows' own Python dicts are sized by the interpreter, the test asserts the total on CPython 3.12 and 3.13 and, on every interpreter, its two framework parts: the Rust side under 1.50 MB (measured 1.29 MB, the same everywhere) and the Python side less the state under 0.25 MB (measured 0.04 MB; 0.14 MB while it kept the recovery HTML);
+- what change detection keeps is **under 4 KB** per view, whatever the size of the state (measured: 1.7 KB for 125 rows and for 1,000).
 
 What it costs in time: one digest per container attribute the sync compares, so one per turn for the table. For the 1,000 rows of this section's table it takes **0.47 ms**, against 1.6 ms for the fingerprint walk it follows (median of five `timeit` runs of `fingerprint_digest` on the rows' fingerprint, best of 5 × 20 calls each; CPython 3.12.3 on a 2.3 GHz Xeon, 4 vCPU). The comparisons it replaced (a tree equality and a rebuild of the changed rows from the baseline's) are gone, so a turn pays about 0.5 ms more per 1,000 rows. Reading `is_dirty` / `changed_fields` takes one more walk and digest.
 
@@ -182,30 +182,30 @@ The same change measured on the Python heap alone (`tracemalloc`, five open page
 
 | Owner | Counter | 50 KB static page | 1,000-row table (113 KB page) | 20 components | Form |
 |---|---:|---:|---:|---:|---:|
-| Rust: last rendered tree | 924 | 319,606 | 1,281,964 | 19,372 | 1,874 |
+| Rust: last rendered tree | 412 | 2,012 | 287,790 | 3,874 | 669 |
 | Rust: copy of the state | 1,170 | 1,170 | 797,914 | 5,689 | 3,127 |
-| Rust: text-node index | 80 | 21,880 | 156,040 | 1,840 | 88 |
-| Rust: last HTML, per-node HTML cache, loop cache, fragment map | 464 | 100,464 | 316,744 | 3,232 | 1,030 |
-| Python: the view's state | 13,162 | 13,162 | 399,988 | 34,410 | 21,364 |
-| Python: change-detection fingerprints | 1,298 | 1,298 | 1,563 | 7,489 | 3,350 |
+| Rust: text-node index | 96 | 14,696 | 108,072 | 1,248 | 104 |
+| Rust: last HTML, per-node HTML cache, loop cache, fragment map | 424 | 50,424 | 254,300 | 3,204 | 904 |
+| Python: the view's state | 13,225 | 13,225 | 400,051 | 34,473 | 21,427 |
+| Python: change-detection fingerprints | 1,361 | 1,361 | 1,661 | 7,544 | 3,417 |
 | Python: recovery HTML | 0 | 0 | 0 | 1,992 | 0 |
-| Python: view and consumer, everything else | 28,763 | 28,795 | 38,865 | 30,592 | 27,264 |
-| Rust: everything else | 3,522 | 3,522 | 3,522 | 5,760 | 3,522 |
-| **Total** | **49 KB** | **0.49 MB** | **3.00 MB** | **110 KB** | **62 KB** |
+| Python: view and consumer, everything else | 29,281 | 29,313 | 39,383 | 31,104 | 27,776 |
+| Rust: everything else | 3,961 | 3,961 | 3,961 | 6,199 | 3,961 |
+| **Total** | **50 KB** | **0.12 MB** | **1.89 MB** | **95 KB** | **61 KB** |
 
-The table's rows each hold a nested `{% for %}` over their tags. Since #4325 the per-item loop store keeps such a row's HTML whole, and the loop nested in it no longer fills the content cache with one entry per tag, so the loop cache of the 1,000-row table is about 60 KB smaller than before (377,033 bytes then).
+The table's rows each hold a nested `{% for %}` over their tags. Since #4325 the per-item loop store keeps such a row's HTML whole, and the loop nested in it no longer fills the content cache with one entry per tag. Since #4527 dynamic fragment strings also trim excess capacity, cutting the per-node HTML cache of the 1,000-row table from 131 KB to 69 KB.
 
 Read it this way:
 
-- **The rendered tree is the largest owner on every page with real markup**: 6 bytes of memory per byte of static HTML, 11 for a table. Each node is a 136-byte struct plus its attributes, 48 bytes each (192 bytes and a hash table of about 210 bytes before #4319).
-- **The page's text is held two more times** as text: the last HTML and the per-node HTML cache. The recovery HTML is serialized only when a client asks for it; the 20-component page still holds one, because its event re-renders a component (a scoped update) rather than sending the page's patches.
-- **State is held about three times over**: once in Python and twice that in the Rust copy. Change detection keeps a 16-byte digest per attribute, not a copy of it.
+- **Static markup is shared once per template (#4527)**: on the 50 KB static page, `StaticTemplateSplit` shares the static HTML fragments (`node_html_cache` drops from 50 KB to 122 B) and `Arc<StaticVdomTable>` shares the static VDOM subtrees and string pool (`Rust: last rendered tree` drops from 319,606 B to 2,012 B — 159× smaller).
+- **Dynamic trees cost ~41 bytes per node all-in (#4527)**: on the 1,000-row table (7,005 nodes), the flat `VdomArena` (`32 B` `ArenaNode`, `12 B` `ArenaAttr`, elided `dj-id`, deduplicated string pool) holds the entire tree in 288 KB instead of 1.28 MB (136 B/node before #4527, 192 B + hash table before #4319).
+- **State is held about three times over**: once in Python and twice that in the Rust copy — now the single largest owner on a 1,000-row table. Change detection keeps a 16-byte digest per attribute, not a copy of it.
 - **What a refused change goes back to** is in the "view and consumer" row: one encoding of the view's saved state, kept compressed when it is over 2 KB (about 10 KB for the 1,000-row table), and a 16-byte digest per attribute. It is what lets an event whose state is over the size limit be refused whole.
-- **Not per view**: the parsed template and the template's source text are one copy per template in the process, shared by every socket.
+- **Not per view**: the parsed template, template source text, static HTML chunks (`StaticTemplateSplit`), and immutable static VDOM subtrees (`Arc<StaticVdomTable>`) live once per template in the process and are shared by every socket.
 
 These are counted bytes. What the allocator takes for them is higher: block rounding and free lists added about 15% for the Rust side in the one comparison made (`malloc` statistics on macOS arm64), and the Python heap matched `tracemalloc` within 1% plus about 17 KB per socket of event-loop and channel objects the walk does not attribute. Resident size also carries the per-thread heaps described above. Plan with the formula, then confirm with one load step on your own page.
 
-**What changed in 2.0.** Until 2.0 a view held two whole fingerprint trees of its containers (the dirty-tracking baseline and the last render's), each about three times the size of the rows, and its own copy of the template source. The 1,000-row table above was 7.3 MB, of which 2.5 MB was those two trees; a 50 KB static page was 0.81 MB. Each fingerprint is now a 16-byte digest (#3998), which took the 1,000-row table to 4.8 MB, and the source text is shared. The smaller Rust tree and state copy of #4319 took it to 3.1 MB.
+**What changed in 2.0.** Until 2.0 a view held two whole fingerprint trees of its containers (the dirty-tracking baseline and the last render's), each about three times the size of the rows, and its own copy of the template source. The 1,000-row table above was 7.3 MB, of which 2.5 MB was those two trees; a 50 KB static page was 0.81 MB. Each fingerprint is now a 16-byte digest (#3998), which took the 1,000-row table to 4.8 MB, and the source text is shared. The smaller Rust tree and state copy of #4319 took it to 3.0 MB. The flat arena VDOM and static/dynamic template splitting of #4527 took the 1,000-row table to **1.89 MB** and the 50 KB static page to **0.12 MB**.
 
 ### Idle pages
 

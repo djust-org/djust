@@ -459,6 +459,7 @@ def _dispatch_api_authenticated(
             details={
                 "expected": validation.get("expected", []),
                 "missing": validation.get("missing", []),
+                "field_errors": validation.get("field_errors", {}),
                 "provided": validation.get("provided", []),
                 "type_errors": validation.get("type_errors") or [],
             },
@@ -713,6 +714,7 @@ def _dispatch_server_function_checked(
             details={
                 "expected": validation.get("expected", []),
                 "missing": validation.get("missing", []),
+                "field_errors": validation.get("field_errors", {}),
                 "provided": validation.get("provided", []),
                 "type_errors": validation.get("type_errors") or [],
             },
