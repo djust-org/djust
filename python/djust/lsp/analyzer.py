@@ -114,9 +114,7 @@ _ALL_DIRECTIVE_NAMES: Tuple[str, ...] = tuple(
 )
 
 # Regex patterns for scanning HTML tags and attributes with exact character offsets.
-_OPEN_TAG_RE = re.compile(
-    r"<([a-zA-Z][\w:-]*)((?:\s+[^<>\"']*(?:\"[^\"]*\"|'[^']*'))*\s*)/?>", re.S
-)
+_TAG_START_RE = re.compile(r"<([a-zA-Z][\w:-]*)(?=[\s/>])")
 _ATTR_RE = re.compile(
     r"""([@:a-zA-Z_][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""",
     re.S,
@@ -129,7 +127,6 @@ _TYPECHECK_NOQA_RE = re.compile(r"djust_typecheck:\s*noqa")
 _IF_KEYWORDS = frozenset(
     {"and", "or", "not", "in", "is", "True", "False", "None", "==", "!=", "<", ">", "<=", ">="}
 )
-_MIXIN_DEFAULTS = frozenset({"view", "form", "object", "object_list", "ui"})
 
 # Scalar type compatibility helpers matching ADR-036 / 08-event-parsing.js.
 _TYPE_ALIASES: Dict[str, str] = {
@@ -192,12 +189,40 @@ class _OffsetIndex:
 
 
 def _scan_tags(html_text: str) -> List[ParsedTag]:
-    """Extract HTML start tags and their attributes with exact character offsets."""
+    """Extract HTML start tags and their attributes in linear O(n) time."""
     tags: List[ParsedTag] = []
-    for m in _OPEN_TAG_RE.finditer(html_text):
+    n = len(html_text)
+    pos = 0
+    while pos < n:
+        m = _TAG_START_RE.search(html_text, pos)
+        if m is None:
+            break
+        tag_start = m.start()
         tag_name = m.group(1).lower()
-        attrs_raw = m.group(2)
-        attrs_base = m.start(2)
+        attrs_base = m.end()
+        # Scan linearly to the matching '>' while respecting quoted attribute values.
+        i = attrs_base
+        quote: Optional[str] = None
+        while i < n:
+            ch = html_text[i]
+            if quote is not None:
+                if ch == quote:
+                    quote = None
+            elif ch in ('"', "'"):
+                quote = ch
+            elif ch == ">":
+                break
+            elif ch == "<":
+                # Unclosed start tag before another '<': abandon this match.
+                i = n
+                break
+            i += 1
+        if i >= n or html_text[i] != ">":
+            pos = attrs_base
+            continue
+        tag_end = i + 1
+        attrs_end = i - 1 if i > attrs_base and html_text[i - 1] == "/" else i
+        attrs_raw = html_text[attrs_base:attrs_end]
         parsed_attrs: List[ParsedAttr] = []
         for am in _ATTR_RE.finditer(attrs_raw):
             name = am.group(1)
@@ -232,11 +257,12 @@ def _scan_tags(html_text: str) -> List[ParsedTag]:
         tags.append(
             ParsedTag(
                 tag_name=tag_name,
-                start=m.start(),
-                end=m.end(),
+                start=tag_start,
+                end=tag_end,
                 attrs=tuple(parsed_attrs),
             )
         )
+        pos = tag_end
     return tags
 
 
