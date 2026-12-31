@@ -571,6 +571,30 @@ describe('core bundle: the slice-3 chunks (#4519)', () => {
         expect(modal.classList.contains('open')).toBe(true);
     });
 
+    it('an optimistic chain on dj-submit preloads what it runs on (#4524)', async () => {
+        const chain = JSON.stringify([['optimistic_append', { to: '#list', from_input: '#t' }], ['push', { event: 'add' }]]);
+        const { window, loader } = page(`<div dj-view="app.V"><ul id="list"></ul><form dj-submit='${chain}'><input id="t" name="title"></form></div>`);
+        await until(() => window.djustInitialized, 'init');
+        expect(chunkRequests(loader).sort()).toEqual([
+            '/static/djust/chunks/js-commands.js', '/static/djust/chunks/local-bindings.js']);
+        expect(typeof window.djust._localBindings.optimisticInsert).toBe('function');
+    });
+
+    it('an optimistic chain built in code loads both chunks and keeps the form values (#4524)', async () => {
+        const { window, loader } = page('<div dj-view="app.V"><ul id="list"></ul><input id="t" value="Milk"></div>');
+        await until(() => window.djustInitialized, 'init');
+        expect(chunkRequests(loader)).toEqual([]);
+        const sent = [];
+        window.djust.handleEvent = (event, params) => { sent.push([event, params.title]); };
+        const ops = window.djust.js.optimisticAppend('#list', { from_input: '#t' }).push('add').ops;
+        const run = window.djust.js._tryExecuteAttribute(JSON.stringify(ops), window.document.body, { formFields: { title: 'Milk' } });
+        await until(() => window.document.querySelector('#list li'), 'optimistic row');
+        expect(window.document.querySelector('#list li').textContent).toBe('Milk');
+        await run;
+        expect(chunkRequests(loader).sort()).toEqual([
+            '/static/djust/chunks/js-commands.js', '/static/djust/chunks/local-bindings.js']);
+    });
+
     it('djust:exec push event loads js-commands and executes held ops', async () => {
         const { window, loader } = page('<div dj-view="app.V"><div id="box"></div></div>');
         await until(() => window.djustInitialized, 'init');

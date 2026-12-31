@@ -273,7 +273,8 @@ function _resolveParameterContract(element: HTMLElement, eventName: string, page
 // Declared types each wire hint may produce (ADR-036 D3); a conflicting
 // explicit hint is rejected rather than converted twice. `json` fits any type.
 const _WIRE_HINT_TYPES: Params = {int: 'int float Decimal', integer: 'int float Decimal',
-    float: 'float', number: 'float', bool: 'bool', boolean: 'bool', array: 'list', list: 'list'};
+    float: 'float', number: 'float', bool: 'bool', boolean: 'bool',
+    array: 'list', list: 'list', object: 'dict'};
 
 // ADR-036 binder entry point, called before any lock, confirmation,
 // disable-with, optimistic or loading effect. Returns the application payload,
@@ -295,6 +296,16 @@ function _strictBinding(element: HTMLElement, eventName: string, generated: Para
             if (p.kind === 'var_keyword') open = p;
             else if (p.kind === 'positional_or_keyword' || p.kind === 'keyword_only') named.set(p.name, p);
         }
+        // Single structured payload parameter (@dataclass / TypedDict / Django Form):
+        // pack matching flat generated form fields into that payload object (#4524).
+        const structuredParams = !open
+            ? Array.from(named.values()).filter(p => Array.isArray(p.fields))
+            : [];
+        const singleStructured = structuredParams.length === 1 && !Object.hasOwn(generated, structuredParams[0].name)
+            ? structuredParams[0] : null;
+        const structuredFieldSet = singleStructured ? new Set(singleStructured.fields) : null;
+        const packed = singleStructured ? Object.create(null) : null;
+        let packedCount = 0;
         const sent = Object.create(null);
         for (const key of Object.keys(generated)) {
             // eslint-disable-next-line security/detect-object-injection
@@ -303,6 +314,14 @@ function _strictBinding(element: HTMLElement, eventName: string, generated: Para
             if (value === UNTICKED_BOX) { if (open && !named.has(key)) sent[key] = ''; }
             // eslint-disable-next-line security/detect-object-injection
             else if (named.has(key) || open) sent[key] = value;
+            else if (structuredFieldSet && structuredFieldSet.has(key)) {
+                // eslint-disable-next-line security/detect-object-injection
+                packed[key] = value;
+                packedCount += 1;
+            }
+        }
+        if (singleStructured && packedCount > 0) {
+            sent[singleStructured.name] = packed;
         }
         // #4285: keys the framework stamped (a component's identity `name`) are
         // sent only when the handler declares them, like generated values.
@@ -310,7 +329,9 @@ function _strictBinding(element: HTMLElement, eventName: string, generated: Para
         const values = _collectStrictEventParams(element, sent, positional, (key: string, hint: any) => {
             if (optional.has(key) && !named.has(key) && !open) return null;
             const type = (named.get(key) || open || {type: 'Any'}).type
-                .replace(/^Optional\[(.*)\]$/, '$1').replace(/^list\[.*/, 'list');
+                .replace(/^Optional\[(.*)\]$/, '$1')
+                .replace(/^list\[.*/, 'list')
+                .replace(/^(?:dict|dataclass|TypedDict|Form)\[.*/, 'dict');
             // A dj-value-* name may not reuse any generated name, sent or not.
             return !Object.hasOwn(generated, key) && (!hint || hint === 'json' || type === 'Any' ||
                 // eslint-disable-next-line security/detect-object-injection
@@ -782,7 +803,9 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
         // when it names `view_id`, #3104), then the effects. This request
         // settles here, by name, not by `ref`. An embedded child's answer
         // resolves to whether it was applied (an HTTP lazy fill reads it).
-        const applied = await applyRenderFrame(_localEventTransport, data, {eventName, trigger: triggerElement});
+        const applied = await applyRenderFrame(_localEventTransport, data, {
+            eventName, trigger: triggerElement, ref: httpRequest?.ref,
+        });
         // `ok` only once the answer is in the page (#4322); a failed apply
         // settles as an error below.
         httpOutcome = {status: 'ok', reply: data};

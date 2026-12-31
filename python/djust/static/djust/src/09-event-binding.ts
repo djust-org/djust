@@ -1091,12 +1091,19 @@ function _submitParams(form: HTMLFormElement, submitter: FormField | null) {
 async function _handleDjSubmit(element: HTMLElement, e: SubmitEvent) {
     e.preventDefault();
 
+    // Read attribute at fire time so morphElement attribute updates take effect.
+    const submitHandler = element.getAttribute('dj-submit');
+    const isJsChain = !!(window.djust.js && window.djust.js._parseCommandValue &&
+        window.djust.js._parseCommandValue(submitHandler));
+    // Capture form fields BEFORE any optimistic command (e.g. clear_input=True) mutates inputs (#4524).
+    const formFields = _submitParams(element as HTMLFormElement, e.submitter);
+
     // ADR-036: form fields are generated values; a handler receives only the
     // fields it declares (all of them with **form_data), no 1.x target key. The
-    // pressed button is one of them (#3958).
-    const strictParams = _strictBinding(element, element.getAttribute('dj-submit')!,
-        _submitParams(element as HTMLFormElement, e.submitter), []);
-    if (strictParams === false) return;
+    // pressed button is one of them (#3958). For JS command chains, each push
+    // op runs _strictBinding against its own target event name.
+    const strictParams = isJsChain ? null : _strictBinding(element, submitHandler!, formFields, []);
+    if (!isJsChain && strictParams === false) return;
 
     // dj-lock / dj-confirm: skip if already locked or if the user cancels
     if (!_confirmAndLock(element)) return;
@@ -1112,9 +1119,6 @@ async function _handleDjSubmit(element: HTMLElement, e: SubmitEvent) {
     // in this form (a dialog's note beside its confirm form).
     _flushPendingEdits();
 
-    // Read attribute at fire time so morphElement attribute updates take effect
-    const submitHandler = element.getAttribute('dj-submit');
-
     // dj-disable-with: disable submit buttons within the form
     const submitBtns = element.querySelectorAll('button[type="submit"][dj-disable-with]');
     submitBtns.forEach(btn => _applyDisableWith(btn));
@@ -1129,6 +1133,15 @@ async function _handleDjSubmit(element: HTMLElement, e: SubmitEvent) {
     // round-trip so the loading UI flips immediately; cleared in `finally`
     // so it always resolves regardless of error.
     _setFormPending(element as HTMLFormElement, true);
+
+    if (isJsChain) {
+        try {
+            await window.djust.js._tryExecuteAttribute(submitHandler, element, { formFields });
+        } finally {
+            _setFormPending(element as HTMLFormElement, false);
+        }
+        return;
+    }
 
     const params = strictParams;
 

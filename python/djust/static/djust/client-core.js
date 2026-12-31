@@ -1172,18 +1172,23 @@ async function applyRenderDom(transport, data, event) {
     // A frame with no DOM part that answers no request (a deferred or pushed
     // effect) leaves the page's pending-event state alone.
     if (event || data.reset_form || Array.isArray(data.patches) || typeof data.html === 'string') {
+        // Temporarily detach in-flight optimistic list inserts so VDOM patch
+        // child indices match the server's baseline DOM (#4524).
+        window.djust._localBindings?.detachListGuesses?.();
         await handleServerResponse(data, event?.eventName, event?.trigger, transport);
     }
 }
 
 /** After the DOM part: the effects, then what the WebSocket held back. */
-async function finishRenderFrame(transport, data) {
+async function finishRenderFrame(transport, data, event) {
     // A refused or redirecting page mount navigates away: page actions held
     // for that mount must not then go out over HTTP (#4434).
     if (Array.isArray(data.effects) && data.effects.some((e) => e && e.kind === 'navigate')) {
         transport?._finishPageMount?.(false);
     }
-    window.djust._localBindings?.answered(data, _pendingAsyncBatches.has(data.async_batch));
+    window.djust._localBindings?.answered(data, _pendingAsyncBatches.has(data.async_batch), event?.ref);
+    // Re-attach optimistic list inserts belonging to OTHER still-in-flight events.
+    window.djust._localBindings?.reattachListGuesses?.();
     applyEffects(data.effects);
     if (!hasPendingEventRequests(transport) && _tickBuffer.length > 0) {
         if (globalThis.djustDebug) djLog('[LiveView] Flushing %d buffered frames', _tickBuffer.length);
@@ -1193,9 +1198,13 @@ async function finishRenderFrame(transport, data) {
 
 /** Apply one `render` frame: the DOM part, then the effects. */
 async function applyRenderFrame(transport, data, event) {
-    const applied = await applyRenderDom(transport, data, event);
-    await finishRenderFrame(transport, data);
-    return applied;
+    try {
+        const applied = await applyRenderDom(transport, data, event);
+        await finishRenderFrame(transport, data, event);
+        return applied;
+    } finally {
+        window.djust._localBindings?.reattachListGuesses?.();
+    }
 }
 
 /**
@@ -5246,9 +5255,17 @@ function _installParameterContracts(transport, manifest, viewPath, resetPrimary 
             if (!parameter || typeof parameter.name !== 'string' || seen.has(parameter.name) || typeof parameter.type !== 'string' ||
                 !['positional_only', 'positional_or_keyword', 'keyword_only', 'var_positional', 'var_keyword'].includes(parameter.kind) ||
                 typeof parameter.required !== 'boolean' || typeof parameter.reduced_checking !== 'boolean') reject();
+            let fields;
+            if (parameter.fields !== undefined) {
+                if (!Array.isArray(parameter.fields) || parameter.fields.length > 1024 ||
+                    !parameter.fields.every((f) => typeof f === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(f))) reject();
+                fields = Object.freeze(parameter.fields.slice());
+            }
             seen.add(parameter.name);
-            return Object.freeze({name: parameter.name, type: parameter.type, kind: parameter.kind,
-                required: parameter.required, reduced_checking: parameter.reduced_checking});
+            const entry = {name: parameter.name, type: parameter.type, kind: parameter.kind,
+                required: parameter.required, reduced_checking: parameter.reduced_checking};
+            if (fields !== undefined) entry.fields = fields;
+            return Object.freeze(entry);
         });
         return Object.freeze({coerce_types: contract.coerce_types, parameters: Object.freeze(parameters)});
     });
@@ -6599,12 +6616,19 @@ function _submitParams(form, submitter) {
 async function _handleDjSubmit(element, e) {
     e.preventDefault();
 
+    // Read attribute at fire time so morphElement attribute updates take effect.
+    const submitHandler = element.getAttribute('dj-submit');
+    const isJsChain = !!(window.djust.js && window.djust.js._parseCommandValue &&
+        window.djust.js._parseCommandValue(submitHandler));
+    // Capture form fields BEFORE any optimistic command (e.g. clear_input=True) mutates inputs (#4524).
+    const formFields = _submitParams(element, e.submitter);
+
     // ADR-036: form fields are generated values; a handler receives only the
     // fields it declares (all of them with **form_data), no 1.x target key. The
-    // pressed button is one of them (#3958).
-    const strictParams = _strictBinding(element, element.getAttribute('dj-submit'),
-        _submitParams(element, e.submitter), []);
-    if (strictParams === false) return;
+    // pressed button is one of them (#3958). For JS command chains, each push
+    // op runs _strictBinding against its own target event name.
+    const strictParams = isJsChain ? null : _strictBinding(element, submitHandler, formFields, []);
+    if (!isJsChain && strictParams === false) return;
 
     // dj-lock / dj-confirm: skip if already locked or if the user cancels
     if (!_confirmAndLock(element)) return;
@@ -6620,9 +6644,6 @@ async function _handleDjSubmit(element, e) {
     // in this form (a dialog's note beside its confirm form).
     _flushPendingEdits();
 
-    // Read attribute at fire time so morphElement attribute updates take effect
-    const submitHandler = element.getAttribute('dj-submit');
-
     // dj-disable-with: disable submit buttons within the form
     const submitBtns = element.querySelectorAll('button[type="submit"][dj-disable-with]');
     submitBtns.forEach(btn => _applyDisableWith(btn));
@@ -6637,6 +6658,15 @@ async function _handleDjSubmit(element, e) {
     // round-trip so the loading UI flips immediately; cleared in `finally`
     // so it always resolves regardless of error.
     _setFormPending(element, true);
+
+    if (isJsChain) {
+        try {
+            await window.djust.js._tryExecuteAttribute(submitHandler, element, { formFields });
+        } finally {
+            _setFormPending(element, false);
+        }
+        return;
+    }
 
     const params = strictParams;
 
@@ -8820,7 +8850,8 @@ function _resolveParameterContract(element, eventName, pageOwner = false) {
 // Declared types each wire hint may produce (ADR-036 D3); a conflicting
 // explicit hint is rejected rather than converted twice. `json` fits any type.
 const _WIRE_HINT_TYPES = {int: 'int float Decimal', integer: 'int float Decimal',
-    float: 'float', number: 'float', bool: 'bool', boolean: 'bool', array: 'list', list: 'list'};
+    float: 'float', number: 'float', bool: 'bool', boolean: 'bool',
+    array: 'list', list: 'list', object: 'dict'};
 
 // ADR-036 binder entry point, called before any lock, confirmation,
 // disable-with, optimistic or loading effect. Returns the application payload,
@@ -8842,6 +8873,16 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
             if (p.kind === 'var_keyword') open = p;
             else if (p.kind === 'positional_or_keyword' || p.kind === 'keyword_only') named.set(p.name, p);
         }
+        // Single structured payload parameter (@dataclass / TypedDict / Django Form):
+        // pack matching flat generated form fields into that payload object (#4524).
+        const structuredParams = !open
+            ? Array.from(named.values()).filter(p => Array.isArray(p.fields))
+            : [];
+        const singleStructured = structuredParams.length === 1 && !Object.hasOwn(generated, structuredParams[0].name)
+            ? structuredParams[0] : null;
+        const structuredFieldSet = singleStructured ? new Set(singleStructured.fields) : null;
+        const packed = singleStructured ? Object.create(null) : null;
+        let packedCount = 0;
         const sent = Object.create(null);
         for (const key of Object.keys(generated)) {
             // eslint-disable-next-line security/detect-object-injection
@@ -8850,6 +8891,14 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
             if (value === UNTICKED_BOX) { if (open && !named.has(key)) sent[key] = ''; }
             // eslint-disable-next-line security/detect-object-injection
             else if (named.has(key) || open) sent[key] = value;
+            else if (structuredFieldSet && structuredFieldSet.has(key)) {
+                // eslint-disable-next-line security/detect-object-injection
+                packed[key] = value;
+                packedCount += 1;
+            }
+        }
+        if (singleStructured && packedCount > 0) {
+            sent[singleStructured.name] = packed;
         }
         // #4285: keys the framework stamped (a component's identity `name`) are
         // sent only when the handler declares them, like generated values.
@@ -8857,7 +8906,9 @@ function _strictBinding(element, eventName, generated = {}, positional = [], con
         const values = _collectStrictEventParams(element, sent, positional, (key, hint) => {
             if (optional.has(key) && !named.has(key) && !open) return null;
             const type = (named.get(key) || open || {type: 'Any'}).type
-                .replace(/^Optional\[(.*)\]$/, '$1').replace(/^list\[.*/, 'list');
+                .replace(/^Optional\[(.*)\]$/, '$1')
+                .replace(/^list\[.*/, 'list')
+                .replace(/^(?:dict|dataclass|TypedDict|Form)\[.*/, 'dict');
             // A dj-value-* name may not reuse any generated name, sent or not.
             return !Object.hasOwn(generated, key) && (!hint || hint === 'json' || type === 'Any' ||
                 // eslint-disable-next-line security/detect-object-injection
@@ -9329,7 +9380,9 @@ async function _handleEvent(eventName, params, _rateBypass) {
         // when it names `view_id`, #3104), then the effects. This request
         // settles here, by name, not by `ref`. An embedded child's answer
         // resolves to whether it was applied (an HTTP lazy fill reads it).
-        const applied = await applyRenderFrame(_localEventTransport, data, {eventName, trigger: triggerElement});
+        const applied = await applyRenderFrame(_localEventTransport, data, {
+            eventName, trigger: triggerElement, ref: httpRequest?.ref,
+        });
         // `ok` only once the answer is in the page (#4322); a failed apply
         // settles as an error below.
         httpOutcome = {status: 'ok', reply: data};
@@ -11266,6 +11319,8 @@ function _shapeChildren(hash, node, keep) {
         } else if (child.nodeType === Node.TEXT_NODE) {
             hash.put('"' + _shapeText(child.textContent) + '\0');
         } else {
+            const pending = child.getAttribute && child.getAttribute('data-dj-optimistic-pending');
+            if (pending === 'append' || pending === 'prepend') continue;
             hash.add(_shapePiece(child, keep));
         }
     }
@@ -13552,9 +13607,10 @@ window.djust.viewSlots = {
 //   prefetch             a[dj-prefetch], or a service worker controls the page
 //   track-static         [dj-track-static]
 //   dialog               dialog[dj-dialog]
-//   js-commands          [dj-click^="[["], djust.js.* chain, djust.commands,
+//   js-commands          [dj-click^="[["], [dj-submit^="[["], djust.js.* chain, djust.commands,
 //                        or a server-pushed djust:exec event
-//   local-bindings       [data-dj-local], [data-dj-local-bind]
+//   local-bindings       [data-dj-local], [data-dj-local-bind], or a command
+//                        chain with an optimistic_* op
 //   lazy-hydration       [dj-view][dj-lazy] (or htmx:load of a lazy view)
 //   drafts               [data-draft-enabled], [data-draft="true"],
 //                        [data-draft-clear], or djust:draft-clear push event
@@ -13612,8 +13668,9 @@ const _DJUST_CHUNK_SELECTORS = {
     'track-static': '[dj-track-static]',
     'dialog': 'dialog[dj-dialog]',
     // #4519: remaining optional feature modules trimmed from client-core.
-    'js-commands': '[dj-click^="[["]',
-    'local-bindings': '[data-dj-local],[data-dj-local-bind]',
+    'js-commands': '[dj-click^="[["],[dj-submit^="[["]',
+    'local-bindings': '[data-dj-local],[data-dj-local-bind],' +
+        '[dj-click^="[["][dj-click*="optimistic_"],[dj-submit^="[["][dj-submit*="optimistic_"]',
     'lazy-hydration': '[dj-view][dj-lazy]',
     'drafts': '[data-draft-enabled],[data-draft="true"],[data-draft-clear]',
     'widgets': '[dj-hook="DjustWidget"]',
@@ -14034,6 +14091,9 @@ if (!window.djust.js) {
             push: function (ev, o) { return add('push', Object.assign({ event: ev }, o || {})); },
             ext: function (n, o) { return add('ext.' + n, Object.assign({}, o || {})); },
             setLocal: function (k, v, o) { return add('set_local', Object.assign({ key: k, value: v }, o || {})); },
+            optimisticAppend: function (s, o) { return target('optimistic_append', s, o); },
+            optimisticPrepend: function (s, o) { return target('optimistic_prepend', s, o); },
+            optimisticRemove: function (s, o) { return target('optimistic_remove', s, o); },
             toggleLocal: function (k, o) { return add('toggle_local', Object.assign({ key: k }, o || {})); },
             exec: function (el) {
                 return loadClientChunk('js-commands').then(function () {
@@ -14050,9 +14110,9 @@ if (!window.djust.js) {
         chain: function () { return mkChain([]); },
         _parseCommandValue: _djustParseCommandValue,
         _executeOps: runOps,
-        _tryExecuteAttribute: function (val, el) {
+        _tryExecuteAttribute: function (val, el, ctx) {
             const ops = _djustParseCommandValue(val);
-            return ops ? runOps(ops, el).then(function () { return true; }) : Promise.resolve(false);
+            return ops ? runOps(ops, el, ctx).then(function () { return true; }) : Promise.resolve(false);
         },
     }, empty);
     delete window.djust.js.ops;
