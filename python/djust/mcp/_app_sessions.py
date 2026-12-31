@@ -83,7 +83,7 @@ class AppRecord:
         return salted_hmac(salt, connection, algorithm="sha256").hexdigest()[:40]
 
     @classmethod
-    def create(cls, app: str, connection: str, data: Dict[str, Any]) -> "AppRecord":
+    def create_record(cls, app: str, connection: str, data: Dict[str, Any]) -> "AppRecord":
         from ..utils import get_session_store_class
 
         session = get_session_store_class()()
@@ -93,7 +93,7 @@ class AppRecord:
         return cls(session, data)
 
     @classmethod
-    def load(cls, app: str, connection: str) -> "Optional[AppRecord]":
+    def load_record(cls, app: str, connection: str) -> "Optional[AppRecord]":
         """The record as stored now, or None for a view that is not open."""
         from ..utils import get_session_store_class
 
@@ -111,7 +111,7 @@ class AppRecord:
         return get_session_store_class()(cls._key(app + ":view-id", view_id))
 
     @classmethod
-    def name(cls, app: str, view_id: str, connection: str, owner: Optional[str]) -> None:
+    def name_view(cls, app: str, view_id: str, connection: str, owner: Optional[str]) -> None:
         """Let ``view_id`` mean this view: the page that shows it opened it anew."""
         names = cls._names(app, view_id)
         data = names.get(_FIELD)
@@ -122,7 +122,7 @@ class AppRecord:
         names.save(must_create=not data)
 
     @classmethod
-    def named(cls, app: str, view_id: str, owner: Optional[str]) -> Optional[str]:
+    def view_named(cls, app: str, view_id: str, owner: Optional[str]) -> Optional[str]:
         """The connection id of ``owner``'s view, or None."""
         data = cls._names(app, view_id).get(_FIELD)
         return str(data["connection"]) if data and data["owner"] == owner else None
@@ -133,7 +133,7 @@ class AppRecord:
         if (names.get(_FIELD) or {}).get("connection") == connection:
             names.delete()
 
-    def update(self, **fields: Any) -> bool:
+    def update_record(self, **fields: Any) -> bool:
         """Store ``fields``; False when the view was closed meanwhile."""
         from django.contrib.sessions.backends.base import UpdateError
 
