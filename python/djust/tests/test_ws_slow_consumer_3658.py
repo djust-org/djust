@@ -29,7 +29,7 @@ from django.test import override_settings
 import djust.websocket as ws_module
 from djust import LiveView, event_handler
 from djust import state as djust_state
-from djust._outbound_buffer import OutboundBuffer, outbound_buffer_limit
+from djust._internal.transport.outbound_buffer import OutboundBuffer, outbound_buffer_limit
 from djust.config import DEFAULT_MAX_OUTBOUND_BUFFER_BYTES
 from djust.config import config as djust_config
 from djust.tests._frames import legacy_type

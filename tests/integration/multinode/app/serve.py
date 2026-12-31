@@ -119,7 +119,7 @@ def _instrument() -> None:
     connection_created.connect(_on_connect, weak=False)
 
     # The save gate: hold the next explicit save until this process dies.
-    from djust import _exposure_sessions
+    from djust._internal.exposure import sessions as _exposure_sessions
 
     original_save = _exposure_sessions.ServerStateSession.save
 

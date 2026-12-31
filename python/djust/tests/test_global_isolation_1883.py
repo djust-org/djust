@@ -89,14 +89,14 @@ def test_reset_resets_view_id_counter():
 
 
 def test_reset_resets_tooltip_id_counter():
-    """``djust_components._tooltip_id_counter`` is reset to a fresh ``count(1)``."""
-    from djust.components.templatetags import djust_components
+    """``_overlays._tooltip_id_counter`` is reset to a fresh ``count(1)``."""
+    from djust.components.templatetags import _overlays
     from djust.test_isolation import reset_djust_globals
 
-    next(djust_components._tooltip_id_counter)
-    next(djust_components._tooltip_id_counter)
+    next(_overlays._tooltip_id_counter)
+    next(_overlays._tooltip_id_counter)
     reset_djust_globals()
-    assert next(djust_components._tooltip_id_counter) == 1, (
+    assert next(_overlays._tooltip_id_counter) == 1, (
         "reset_djust_globals must rewind the tooltip id counter to 1"
     )
 

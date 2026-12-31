@@ -211,15 +211,16 @@ class TestBothCallSitesValidate:
 
         import djust.runtime as rt_mod
         import djust.websocket as ws_mod
+        from djust._internal.transport import ws_slots
 
-        ws_src = inspect.getsource(ws_mod)
+        ws_src = inspect.getsource(ws_mod) + inspect.getsource(ws_slots)
         rt_src = inspect.getsource(rt_mod)
         # No RequestFactory mount site may read the raw client url unvalidated.
         assert 'page_url = data.get("url"' not in ws_src, (
             "A WS RequestFactory mount site still reads the raw client url without "
             "_validate_mount_url — parallel-path drift (#1819/#1646)."
         )
-        # websocket.py: exactly ONE validated site post-flip (the live_redirect
+        # websocket.py and its ws_slots.py: exactly ONE validated site post-flip (the live_redirect
         # request rebuild). The _mount_page site moved to the runtime.
         assert ws_src.count('_validate_mount_url(data.get("url"') == 1, (
             "Expected exactly 1 validated mount-url site in websocket.py post-#1919 "

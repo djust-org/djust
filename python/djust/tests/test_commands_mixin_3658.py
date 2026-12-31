@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from djust import LiveView
-from djust._surviving_work import SURVIVING_OWNER, ViewDisposedError
+from djust._internal.transport.surviving_work import SURVIVING_OWNER, ViewDisposedError
 from djust.mixins.commands import EFFECT_RANKS, CommandsMixin
 from djust.mixins.flash import FlashMixin
 from djust.runtime import _discard_turn_effects

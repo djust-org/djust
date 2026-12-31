@@ -8,7 +8,7 @@ the wizard author skip `field_html` generation for the unused fields. Default
 
 import django
 from django.conf import settings
-from djust._exposure_providers import new_render_context
+from djust._internal.exposure.providers import new_render_context
 
 if not settings.configured:
     settings.configure(

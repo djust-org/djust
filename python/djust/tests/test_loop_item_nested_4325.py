@@ -1,7 +1,7 @@
 """Mutate-before-and-after tests for nested loops in the per-item store (#4325).
 
 ``RustLiveView`` keeps each row of a ``{% for %}`` whose body holds a nested
-loop (``djust._per_turn`` ``loop_item_nested``) and serves it again when the
+loop (``djust._internal.state.per_turn`` ``loop_item_nested``) and serves it again when the
 row hashes the same. A row's inner list is part of its value, so a change to
 it must re-render the row whether it is made in place by the handler (before
 the post-event snapshot) or by ``get_context_data`` (after it). Each test checks that the frame carries the new

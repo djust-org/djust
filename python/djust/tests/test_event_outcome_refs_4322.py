@@ -170,7 +170,7 @@ def test_float_ref_is_echoed_as_int():
 
 @pytest.mark.asyncio
 async def test_turn_rate_limit_refusal_carries_the_ref():
-    from djust._turn_ports import RuntimeTurnPort
+    from djust._internal.transport.turn_ports import RuntimeTurnPort
     from djust.turns import Refusal, Turn
 
     transport = _Transport()

@@ -1,7 +1,7 @@
 """``validate_field`` must accept the key the client actually sends (#2137).
 
-The client sends the field name under ``field`` — ``09-event-binding.js`` at
-all three of its send sites, and ``20-model-binding.js`` for ``dj-model`` —
+The client sends the field name under ``field`` — ``09-event-binding.ts`` at
+all three of its send sites, and ``20-model-binding.ts`` for ``dj-model`` —
 because djust maps ``data-*`` attributes to handler parameters.
 ``FormMixin.validate_field`` took ``field_name`` exclusively.
 
@@ -44,7 +44,7 @@ class _View(FormMixin):
 
 
 def test_the_key_the_client_sends_validates():
-    # Exactly the payload 09-event-binding.js builds: {value, field}.
+    # Exactly the payload 09-event-binding.ts builds: {value, field}.
     v = _View()
 
     v.validate_field(field="email", value="not-an-email")

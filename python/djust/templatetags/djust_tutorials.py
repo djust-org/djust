@@ -3,7 +3,7 @@ Django template tags for djust guided tours.
 
 ADR-002 Phase 1c. Provides the ``{% tutorial_bubble %}`` tag that renders
 a container element for tour narration — the client-side listener in
-``src/28-tutorial-bubble.js`` catches ``tour:narrate`` CustomEvents
+``src/28-tutorial-bubble.ts`` catches ``tour:narrate`` CustomEvents
 (dispatched by :class:`djust.tutorials.TutorialMixin` via
 ``push_commands(JS.dispatch(...))``) and updates the bubble's content.
 
@@ -54,7 +54,7 @@ def tutorial_bubble(
 
     The element is a floating ``<div>`` that starts hidden and becomes
     visible when the tutorial dispatches a ``tour:narrate`` (or custom)
-    CustomEvent. The client-side listener in ``src/28-tutorial-bubble.js``
+    CustomEvent. The client-side listener in ``src/28-tutorial-bubble.ts``
     reads ``detail.text``, ``detail.target``, ``detail.position``,
     ``detail.step``, and ``detail.total`` from the event and updates
     the bubble's text content, positions it next to the target, and

@@ -25,8 +25,8 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory, override_settings
 
 from djust import LiveView, state
-from djust._exposure import ExposureConfigurationError, ExposureError
-from djust._exposure_sessions import SUPPORTED_SESSION_ENGINES, UnsupportedSessionEngine
+from djust._internal.exposure.core import ExposureConfigurationError, ExposureError
+from djust._internal.exposure.sessions import SUPPORTED_SESSION_ENGINES, UnsupportedSessionEngine
 from djust.decorators import event_handler
 
 COOKIE_ENGINE = "django.contrib.sessions.backends.signed_cookies"
@@ -75,7 +75,7 @@ def _c030(engine):
 
 
 def test_the_check_reports_server_state_under_signed_cookies():
-    from djust._exposure import ExposureContract
+    from djust._internal.exposure.core import ExposureContract
     from djust.checks.configuration import _views_declaring_server_state
 
     (error,) = _c030(COOKIE_ENGINE)
@@ -125,7 +125,7 @@ def test_a_subclass_of_a_supported_store_is_supported_as_the_runtime_accepts_it(
     had its declared state refused and nothing else saved."""
     from django.contrib.sessions.backends.db import SessionStore as DBStore
 
-    from djust._exposure_sessions import session_store_supported
+    from djust._internal.exposure.sessions import session_store_supported
 
     class Custom(DBStore):
         pass
@@ -138,7 +138,7 @@ def test_only_classes_built_on_a_server_side_store_count():
     from django.contrib.sessions.backends.base import SessionBase
     from django.contrib.sessions.backends.signed_cookies import SessionStore as CookieStore
 
-    from djust._exposure_sessions import session_store_supported
+    from djust._internal.exposure.sessions import session_store_supported
 
     class Own(SessionBase):
         pass
@@ -159,7 +159,7 @@ def test_an_engine_that_does_not_import_is_left_to_django():
 
 
 def test_the_engine_list_is_the_runtime_list():
-    from djust._exposure_sessions import _SERVER_SESSION_TYPES
+    from djust._internal.exposure.sessions import _SERVER_SESSION_TYPES
 
     assert SUPPORTED_SESSION_ENGINES == tuple(t.__module__ for t in _SERVER_SESSION_TYPES)
     assert DB_ENGINE in SUPPORTED_SESSION_ENGINES and COOKIE_ENGINE not in SUPPORTED_SESSION_ENGINES
@@ -190,7 +190,7 @@ def test_the_db_engine_still_serves_the_view():
 def test_a_protected_log_line_carries_a_configuration_reason(caplog):
     """The socket transports log through ``log_failure``: a configuration error
     keeps its framework-authored reason when details are not allowed."""
-    from djust._exposure_diagnostics import PROTECTED_FAILURE, log_failure_for
+    from djust._internal.exposure.diagnostics import PROTECTED_FAILURE, log_failure_for
 
     log = logging.getLogger("djust.tests.c030")
     view = ServerCounter()
@@ -210,7 +210,7 @@ def test_the_socket_mount_is_refused_with_the_reason_logged(caplog):
     from channels.testing import WebsocketCommunicator
     from django.contrib.sessions.backends.signed_cookies import SessionStore
 
-    from djust._exposure_diagnostics import PROTECTED_FAILURE
+    from djust._internal.exposure.diagnostics import PROTECTED_FAILURE
     from djust.websocket import LiveViewConsumer
 
     async def run():

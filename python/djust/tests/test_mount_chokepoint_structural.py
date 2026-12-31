@@ -455,7 +455,7 @@ class TestFactoryGetChokepoint:
         """
         # (filename, the function those .get(non-literal) calls live in)
         expected = {
-            "websocket.py": 1,  # handle_live_redirect_mount (_build_live_redirect_request)
+            "_internal/transport/ws_slots.py": 1,  # handle_live_redirect_mount (_build_live_redirect_request)
             "runtime.py": 1,  # _build_request
         }
         for label, count in expected.items():

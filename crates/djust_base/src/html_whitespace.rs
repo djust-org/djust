@@ -13,7 +13,7 @@
 //! The client does NOT need this list: the server encodes its decision in the
 //! node itself (a kept inter-inline space is always exactly one U+0020), so the
 //! client's significant-child predicate stays context-free. See
-//! `isSignificantChild` in `python/djust/static/djust/src/12-vdom-patch.js`.
+//! `isSignificantChild` in `python/djust/static/djust/src/12-vdom-patch.ts`.
 
 use std::borrow::Cow;
 

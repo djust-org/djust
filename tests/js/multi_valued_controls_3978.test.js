@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { anyArgs, setup, toggle } from './_form_events_harness.js';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const source = readFileSync('./python/djust/static/djust/client.js', 'utf8');
 
@@ -114,7 +115,7 @@ describe('draft manager keeps a group as a list (#3978)', () => {
 });
 
 describe('_collectFormData / _restoreFormData (#3978)', () => {
-    const FORM_SRC = readFileSync('./python/djust/static/djust/src/07-form-data.js', 'utf8');
+    const FORM_SRC = readClientSource('./python/djust/static/djust/src/07-form-data.ts');
     // eslint-disable-next-line no-new-func -- evaluates the real bundle module (test-only)
     const { collect, restore } = new Function('djLog', 'UNSAFE_KEYS',
         FORM_SRC + '\nreturn { collect: _collectFormData, restore: _restoreFormData };'

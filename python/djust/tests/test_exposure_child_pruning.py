@@ -7,9 +7,9 @@ import pytest
 from django.contrib.sessions.backends.db import SessionStore
 
 from djust import LiveView, event_handler
-from djust._exposure import ExposureError
-from djust._exposure_child_persistence import save_child_states
-from djust._exposure_children import child_state_key
+from djust._internal.exposure.core import ExposureError
+from djust._internal.exposure.child_persistence import save_child_states
+from djust._internal.exposure.children import child_state_key
 from djust.decorators import state
 from djust.tests._frames import legacy_type
 from djust.tests.test_exposure_child_mount import MountChild, make_request
@@ -139,7 +139,7 @@ def test_an_inheritance_failure_raises_instead_of_rendering_a_fragment(rf, monke
 
     monkeypatch.setattr(_rust, "resolve_template_inheritance", unsupported)
     # The mount above kept this class's get_template() result (#4299).
-    from djust._render_caches import clear_render_caches
+    from djust._internal.render.render_caches import clear_render_caches
 
     clear_render_caches()
     request = make_request(rf, SessionStore(original.session.session_key))
@@ -211,7 +211,7 @@ def test_unregistered_markup_wrapper_cannot_hide_a_real_child(rf):
 def test_inert_markup_does_not_keep_a_rendered_child_alive(rf, container):
     from django.template import Context, Template
 
-    from djust._child_rendering import reconcile_child_render
+    from djust._internal.render.child_rendering import reconcile_child_render
 
     page, request = mounted(rf)
     root = page._get_child_view("root")
@@ -291,7 +291,7 @@ def test_late_parent_render_error_leaves_pending_nested_removal_uncommitted(rf, 
     ],
 )
 def test_invalid_index_does_not_delete_session_entries(rf, malformed):
-    from djust._child_state_index import _index_key
+    from djust._internal.state.child_state_index import _index_key
 
     page, request = mounted(rf)
     request.session[_index_key(request.path)] = malformed
@@ -305,7 +305,7 @@ def test_invalid_index_does_not_delete_session_entries(rf, malformed):
 
 
 def test_index_cannot_supply_an_arbitrary_deletion_key(rf):
-    from djust._child_state_index import _index_key
+    from djust._internal.state.child_state_index import _index_key
 
     page, request = mounted(rf)
     unrelated = child_state_key("/other/", ("root",))
@@ -419,7 +419,7 @@ async def test_child_routed_event_prunes_nested_storage_before_success(rf, monke
 
 def test_a_late_pool_save_of_the_child_tree_after_a_logout_is_dropped(rf):
     """#3247: the child-tree write re-checks its session on the save pool."""
-    from djust._late_save import LateSaveDropped, detached
+    from djust._internal.state.late_save import LateSaveDropped, detached
 
     page, request = mounted(rf)
     key = request.session.session_key
@@ -485,7 +485,7 @@ def test_ignored_root_dom_retains_its_registered_child(rf, tmp_path):
 def test_lost_owned_diff_proof_does_not_advance_baseline(rf, monkeypatch):
     import msgpack
 
-    from djust._child_rendering import render_view_with_diff
+    from djust._internal.render.child_rendering import render_view_with_diff
 
     page, request = mounted(rf)
     before = msgpack.unpackb(page._rust_view.serialize_msgpack(), raw=False)[2:4]
@@ -506,7 +506,7 @@ def test_lost_owned_diff_proof_does_not_advance_baseline(rf, monkeypatch):
 def test_an_unrendered_replacement_cannot_receive_a_child_event(rf):
     from django.template import Context
 
-    from djust._exposure_children import child_event_adapter
+    from djust._internal.exposure.children import child_event_adapter
     from djust.templatetags.live_tags import live_render
 
     page, request = mounted(rf)
@@ -563,7 +563,7 @@ def test_unauthored_ignore_cannot_retain_child_handlers(rf, tmp_path, monkeypatc
 def test_preserved_sticky_slot_keeps_its_issued_child_binding(rf):
     from types import SimpleNamespace
 
-    from djust._exposure_children import child_event_adapter
+    from djust._internal.exposure.children import child_event_adapter
 
     old, request = mounted(rf)
     child = old._get_child_view("root")

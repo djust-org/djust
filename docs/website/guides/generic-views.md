@@ -94,6 +94,10 @@ keystroke. The rows are queried on every render, so each render shows current da
 | `ordering` | The order when the URL names none. |
 | `paginate_by` | Rows per page, 25 by default. `None` shows every row. |
 | `object_url`, `create_url` | URL names for a row's link and the "Add" link. |
+| `actions` | Declarative bulk actions (method names, `@bulk_action`, or `BulkAction`). |
+| `list_editable` | Columns in `list_display` editable inline per row. |
+| `modal_fields`, `modal_form_class` | Fields or `ModelForm` for an in-page create/update modal or drawer. |
+| `modal_mode`, `modal_param` | `"modal"` (default) or `"drawer"`; URL parameter name (`"modal"`). |
 | `context_object_name` | A second name for `object_list`. |
 | `search_param`, `sort_param`, `page_param` | The URL's names: `q`, `sort`, `page`. |
 
@@ -132,6 +136,109 @@ For a filter that is not one lookup, override `filter_queryset(queryset, filters
 holds the cleaned values that were set. `search_queryset(queryset, query)` replaces the
 search, for example with PostgreSQL full-text search. `get_cell(obj, name)` returns what a cell
 shows.
+
+### Bulk actions
+
+Declare `actions` on `LiveListView` using method names, `@bulk_action`, or `BulkAction`.
+Each selected record is re-queried through `get_queryset()` and authorized via
+`has_object_permission()` (or `authorize_bulk_object(action_name, obj)`) before the action
+runs:
+
+```python
+from djust.generic import LiveListView, bulk_action
+
+from .models import Project
+
+
+class ProjectList(LiveListView):
+    model = Project
+    list_display = ["name", "status", "owner"]
+    actions = ["mark_done", "delete_selected"]
+    login_required = True
+
+    def get_queryset(self):
+        return super().get_queryset().filter(team__members=self.request.user)
+
+    def has_object_permission(self, request, obj):
+        return obj.owner_id == request.user.pk
+
+    @bulk_action(label="Mark finished")
+    def mark_done(self, queryset):
+        updated = queryset.update(status="done")
+        return f"Marked {updated} project(s) finished."
+
+    @bulk_action(
+        label="Delete selected",
+        confirm="Delete the selected projects?",
+        permission="projects.delete_project",
+    )
+    def delete_selected(self, queryset):
+        count, _ = queryset.delete()
+        return f"Deleted {count} project(s)."
+```
+
+Unauthorized records are never passed to the action handler: if some selected records fail
+`has_object_permission()`, only the authorized subset is updated and the skipped count is
+reported; if none are authorized, `PermissionDenied` is raised.
+
+### Inline row editing
+
+Declare `list_editable` with fields from `list_display` to edit individual rows in place.
+Clicking **Edit** (or **Quick edit** when modal editing is also enabled) switches that row to
+inline controls validated by a Django `ModelForm` restricted strictly to `list_editable`:
+
+```python
+from djust.generic import LiveListView
+
+from .models import Project
+
+
+class ProjectList(LiveListView):
+    model = Project
+    list_display = ["name", "status", "urgent"]
+    list_editable = ["status", "urgent"]
+    login_required = True
+
+    def save_inline_row(self, form):
+        form.instance.updated_by = self.request.user
+        return super().save_inline_row(form)
+```
+
+Both `start_inline_edit` and `save_inline_edit` re-fetch the record from `get_queryset()` and
+check `has_object_permission()`. Override `get_inline_form_class()` to customize widgets or
+validators.
+
+### Modal and drawer create/update
+
+Declare `modal_fields` (or `modal_form_class`) on `LiveListView` to create and edit records in
+a native `<dialog>` modal (`modal_mode = "modal"`, the default) or slide-over drawer
+(`modal_mode = "drawer"`):
+
+```python
+from djust.generic import LiveListView
+
+from .models import Project
+
+
+class ProjectList(LiveListView):
+    model = Project
+    live_queries = True
+    list_display = ["name", "status"]
+    modal_fields = ["name", "status"]
+    modal_mode = "drawer"
+    login_required = True
+
+    def modal_form_valid(self, form, *, mode):
+        if mode == "create":
+            form.instance.owner = self.request.user
+        return super().modal_form_valid(form, mode=mode)
+```
+
+The open state stays synced in the URL (`?modal=new` or `?modal=edit:<pk>`) alongside your
+active search, filters, sort, and page, so dialogs can be bookmarked and closed with the
+browser's Back button. With `live_queries = True`, saves immediately refresh other connected
+viewers without closing another viewer's open dialog. Override `get_modal_form_class(mode)`,
+`get_modal_title(mode, obj)`, or `can_create_modal()` to customize behavior.
 
 Search matches with `icontains`, which reads every row the other filters leave, and uses the
 first ten different words. For a large table, override `search_queryset()` to use an index. A

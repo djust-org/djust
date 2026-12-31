@@ -263,7 +263,7 @@ dynamic includes selected by a loop variable or a `{% with %}` binding that
 is absent from the planning context; source/render context mismatches (for
 example a conditional comment opener); and containers beyond 20 includes.
 Top-level context selectors such as `{% include chosen %}` are supported.
-The `djust._lazy_containers` logger emits a debug message when lazy markup
+The `djust._internal.state.lazy_containers` logger emits a debug message when lazy markup
 remains unregistered, with context, selector, depth and authority checks to try.
 This diagnostic also covers permission refusals and inert/untrusted markup;
 it does not grant authority or expose interpolated values.

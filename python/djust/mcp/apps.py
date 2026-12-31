@@ -58,8 +58,8 @@ from typing import (
 
 from asgiref.sync import sync_to_async
 
-from .._exposure_diagnostics import log_failure
-from .._protocol import PROTOCOL_VERSION
+from djust._internal.exposure.diagnostics import log_failure
+from djust._internal.transport.protocol import PROTOCOL_VERSION
 from ._app_sessions import AppRecord, Call, answer, ask_holder
 
 logger = logging.getLogger(__name__)

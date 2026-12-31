@@ -20,8 +20,8 @@ from django.test import Client, override_settings
 from django.urls import path
 
 from djust import LiveView
-from djust._automatic_state import TAB_HEADER
-from djust._exposure_sessions import CLOCK_SKEW_TOLERANCE, written_in_the_future
+from djust._internal.state.automatic_state import TAB_HEADER
+from djust._internal.exposure.sessions import CLOCK_SKEW_TOLERANCE, written_in_the_future
 from djust.decorators import event_handler, state
 from djust.tests.http_fallback_matrix import PAGE
 

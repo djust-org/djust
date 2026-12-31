@@ -20,8 +20,8 @@ from django.test import RequestFactory, override_settings
 from django.urls import path
 
 from djust import LiveView
-from djust import _page_shell
-from djust._page_shell import _CACHE, _CONTENT_CACHE, page_shell, shell_fingerprint
+from djust._internal.render import page_shell as _page_shell
+from djust._internal.render.page_shell import _CACHE, _CONTENT_CACHE, page_shell, shell_fingerprint
 from djust.websocket import LiveViewConsumer
 
 from ._ws_frames import drain_extra, receive_until, types_of

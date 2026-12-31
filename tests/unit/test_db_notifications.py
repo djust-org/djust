@@ -548,7 +548,7 @@ class TestConsumerWithoutNotificationMixin:
                 "type": "db_notify",
                 "channel": "orders",
                 "payload": {"pk": 1, "event": "save"},
-                "share_id": ANY,  # one NOTIFY, one render (djust._shared_render)
+                "share_id": ANY,  # one NOTIFY, one render (djust._internal.render.shared_render)
             },
         )
 

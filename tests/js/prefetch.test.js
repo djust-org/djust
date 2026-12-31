@@ -1,5 +1,5 @@
 /**
- * Tests for prefetch-on-hover (src/22-prefetch.js)
+ * Tests for prefetch-on-hover (src/22-prefetch.ts)
  * and clear-on-SPA-navigation behaviour.
  */
 

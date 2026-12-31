@@ -77,7 +77,7 @@ def mount_frame_metadata(view: Any, request: Any, snapshot_token: Any) -> dict[s
     ``sw_cache`` is present only for pages that are not eligible. The identity and max age never carry a
     state value.
     """
-    from .._exposure import service_worker_cache_eligible
+    from djust._internal.exposure.core import service_worker_cache_eligible
 
     meta: dict[str, Any] = {}
     if not service_worker_cache_eligible(view):
@@ -88,7 +88,7 @@ def mount_frame_metadata(view: Any, request: Any, snapshot_token: Any) -> dict[s
     if marker is not None:
         meta["sw_identity"] = marker
     if isinstance(snapshot_token, str) and snapshot_token:
-        from .._exposure_snapshots import get_max_age
+        from djust._internal.exposure.snapshots import get_max_age
 
         meta["state_snapshot_max_age"] = get_max_age()
     return meta

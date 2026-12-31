@@ -17,7 +17,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure_sessions import server_state_adapter
+from djust._internal.exposure.sessions import server_state_adapter
 from djust.decorators import state
 from djust.tests._frames import legacy_type
 from djust.websocket import LiveViewConsumer
@@ -95,7 +95,7 @@ def test_explicit_http_binding_resolves_tenancy_without_middleware(rf, db, heade
     """Tenancy configured without ``TenantMiddleware`` (views resolve their own
     tenant through ``TenantMixin``) is a supported setup: explicit binding
     resolves the tenant on demand instead of refusing every request."""
-    from djust._exposure_sessions import request_binding
+    from djust._internal.exposure.sessions import request_binding
 
     extra = {"HTTP_X_TENANT_ID": header} if header else {}
     request = rf.get("/t/", **extra)
@@ -108,8 +108,8 @@ def test_explicit_http_binding_resolves_tenancy_without_middleware(rf, db, heade
 
 
 def test_explicit_http_binding_fails_closed_when_the_resolver_fails(rf, db, monkeypatch):
-    from djust._exposure import ExposureError
-    from djust._exposure_sessions import request_binding
+    from djust._internal.exposure.core import ExposureError
+    from djust._internal.exposure.sessions import request_binding
 
     def broken():
         raise RuntimeError("RESOLVER_SENTINEL")

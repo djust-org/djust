@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 
 from djust import LiveView, state
-from djust import _exposure_unsupplied
-from djust._exposure_unsupplied import UnsuppliedTemplateNameError
+from djust._internal.exposure import unsupplied as _exposure_unsupplied
+from djust._internal.exposure.unsupplied import UnsuppliedTemplateNameError
 from djust.testing import LiveViewTestClient
 
 LOGGER = "djust.exposure"

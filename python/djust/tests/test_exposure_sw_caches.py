@@ -15,7 +15,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory, override_settings
 
 from djust import LiveView
-from djust._exposure import service_worker_cache_eligible
+from djust._internal.exposure.core import service_worker_cache_eligible
 from djust.decorators import state
 from djust.runtime import ViewRuntime
 from djust.security.service_worker import SW_CACHE_HEADER, identity_marker

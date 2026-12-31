@@ -167,6 +167,12 @@ bootstrapping whole projects and apps:
 # Use the latest published CLI, even if an older tool is installed
 uvx djust@latest new myapp
 
+# Curated 2.0 starter kits (minimal-wsgi, saas, ai-chat, crud-generic)
+uvx djust@latest new myapp --template minimal-wsgi
+uvx djust@latest new myapp --template saas
+uvx djust@latest new myapp --template ai-chat
+uvx djust@latest new myapp --template crud-generic
+
 # Pre-canned feature combos
 uvx djust@latest new myapp --with-auth --with-db --with-presence --with-streaming
 

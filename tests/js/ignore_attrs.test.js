@@ -155,7 +155,7 @@ describe('dj-ignore-attrs', () => {
         // a `desired` clone with `open` NOT set. Without the morph-path
         // guard, the remove loop would strip `open`. With the guard, `open`
         // stays because it's listed in dj-ignore-attrs. Exercises the
-        // equivalent of morphElement's remove loop at 12-vdom-patch.js:746.
+        // equivalent of morphElement's remove loop at 12-vdom-patch.ts:746.
         const doc = dom.window.document;
         const existing = doc.createElement('dialog');
         existing.setAttribute('dj-ignore-attrs', 'open');
@@ -184,7 +184,7 @@ describe('dj-ignore-attrs', () => {
         // Existing has open=""; desired has open="true". Without the guard,
         // the set loop would overwrite. With the guard, existing keeps "".
         // Exercises the equivalent of morphElement's set loop at
-        // 12-vdom-patch.js:754.
+        // 12-vdom-patch.ts:754.
         const doc = dom.window.document;
         const existing = doc.createElement('dialog');
         existing.setAttribute('dj-ignore-attrs', 'open');

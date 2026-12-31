@@ -132,6 +132,61 @@ rendered again with `failed` set, so it can say so and offer another try:
 
 A later load that fails keeps the last good markup.
 
+### Load with the page: `stream=True`
+
+A lazy island starts to load once the page has connected and the island is in
+view. With `stream=True` it starts when the page is requested. The page is sent
+at once with the placeholder, and the island follows at the end of the same
+response:
+
+```python
+from djust import LiveView, state
+from djust.islands import island
+
+
+class StreamingDashboardView(LiveView):
+    template_name = "shop/dashboard.html"
+    login_required = True
+
+    period = state("week")
+
+    @island(
+        "shop/_revenue.html",
+        lazy=True,
+        stream=True,
+        stream_timeout=3,
+        placeholder="shop/_revenue_wait.html",
+    )
+    def revenue(self):
+        return {"rows": Order.objects.revenue_by_day(self.period)}
+```
+
+The islands of a page load at the same time and appear in the order they finish,
+under ASGI and WSGI.
+
+**Keep these loads short.** The browser starts djust when the whole response has
+arrived, so the page shows its islands early but answers no click until the last
+one is in. `stream_timeout` (5 seconds unless you set it) limits that wait: an
+island that takes longer keeps its placeholder, and the connection loads it as any
+lazy island. For a load that often takes seconds, leave `stream` off.
+
+When the page connects, it keeps what it was sent: the island is not loaded again.
+Its markup waits up to a minute in Django's default cache for that. With several
+server processes, use a cache they share (Redis, Memcached or the database). With
+the per-process default the connection may reach another process, which shows the
+placeholder again and loads the island a second time.
+
+Things to know about the method of such an island:
+
+- It runs on a thread of its own, with its own database connections. Return the
+  data; do not set state on `self` in it, as the connected page would not have it.
+- A [`sync_turn_wrapper`](turn-middleware.md) is entered for it with the step
+  `"render"` and no turn, because the request's transaction has ended by then.
+- If it raises, the placeholder is rendered with `failed` set, as above.
+
+A proxy that collects responses before it passes them on (nginx does unless
+`proxy_buffering` is off) holds the page back until the last island is in.
+
 An island that is not lazy loads with the page, and an exception in it is the
 page's error.
 
@@ -140,6 +195,46 @@ thread. A slow query in an island then does not delay the page or the answer,
 but it does delay the events after it. Turn on
 [`worker_threads`](deployment.md#more-than-one-core-per-process-worker_threads)
 if your islands are slow.
+
+## Shared islands (`shared=True`)
+
+Whole-page [`shared_render = True`](shared-render.md) cannot share an
+authenticated page whose outer shell displays `{{ user.username }}` or
+`{% csrf_token %}`. Set `shared=True` on an individual `@island` to share its
+render across viewers while keeping the outer page personalized:
+
+```python
+class DashboardView(LiveView):
+    template_name = "shop/dashboard.html"
+    login_required = True
+    live_queries = [Order]
+    live_queries_scope = ("tenant_id",)
+    period = state("week")
+
+    @island("shop/_leaderboard.html", shared=True)
+    def leaderboard(self):
+        return {"rows": Order.objects.top_products(self.period)}
+```
+
+- **Rendered once per process:** viewers with the same view class, address, view
+  attributes, tenant, and locale reuse the cached island markup instead of
+  re-running queries and template rendering.
+- **Every attribute counts, not only those the method reads:** djust cannot see
+  all that a method reaches through a helper function, so two views that differ in
+  any attribute never share. Keep what belongs to one person off `self`
+  (`{{ user }}` in the page's template is fine): with `self.owner_id =
+  request.user.id` in `mount()`, the island is rendered for each viewer. An
+  attribute djust cannot compare, such as a component, has the same effect, and
+  logs a warning once.
+- **Per-user authorization stays enforced:** every viewer still runs
+  `login_required` and `check_permissions` on mount, events, and live-query
+  refreshes.
+- **Immediate invalidation:** any committed write to a table the island read
+  invalidates the cached offer immediately; uncommitted `transaction.atomic()`
+  reads are never published to other viewers.
+- **Fail-closed safety:** if a `shared=True` island reads private request state
+  (`request.user`, `request.session`, cookies, headers), reads another island,
+  emits a CSRF token, or mutates view attributes, djust logs a warning once and renders it per viewer.
 
 ## Good to know
 

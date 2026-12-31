@@ -142,7 +142,11 @@ def _has_authentication_middleware(middleware: Any) -> bool:
 def check_routed_exposure(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     """Validate concrete HTTP views using the same exposure contract as a request."""
     from django.conf import settings
-    from djust._exposure import ExposureContract, ExposureError, InheritedExposureError
+    from djust._internal.exposure.core import (
+        ExposureContract,
+        ExposureError,
+        InheritedExposureError,
+    )
 
     messages: list[CheckMessage] = []
     check_grants = not _is_check_suppressed("djust.V038")
@@ -501,7 +505,7 @@ def check_liveviews(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
         return errors
 
     from django.conf import settings
-    from djust._component_subscriptions import is_component_subscription
+    from djust._internal.state.component_subscriptions import is_component_subscription
     from djust.decorators import is_event_handler, is_push_only
 
     # Discover LiveViews from BOTH __subclasses__() (imported classes) AND the
@@ -981,7 +985,7 @@ def check_sticky_child_own_dj_view(app_configs: Any, **kwargs: Any) -> list[Chec
         <div dj-view dj-sticky-view="<id>" dj-sticky-root
              data-djust-embedded="<id>">…child HTML…</div>
 
-    (see ``static/djust/src/45-child-view.js``). If the child's OWN template
+    (see ``static/djust/src/45-child-view.ts``). If the child's OWN template
     root ALSO carries a ``dj-view`` attribute, the rendered page ends up with a
     nested/duplicate ``dj-view`` inside the wrapper. The child's client-side
     mount breaks and its ``dj-click`` / ``dj-input`` events silently don't bind.
@@ -1860,7 +1864,7 @@ def check_params_form_declarations(app_configs: Any, **kwargs: Any) -> list[Chec
     """V023 (Error): a ``params_form`` the request path cannot use (#3706, #3874).
 
     The framework binds the URL's parameters with ``form_class(data=...)`` and
-    nothing else (``djust._params_form.bind_params``). A ``params_form`` that is
+    nothing else (``djust._internal.transport.params_form.bind_params``). A ``params_form`` that is
     not a form class raises ``ImproperlyConfigured``, and a form whose
     ``__init__`` needs another argument raises ``TypeError``, both on the first
     request of the view. The verdicts are the runtime's own
@@ -1879,7 +1883,7 @@ def check_params_form_declarations(app_configs: Any, **kwargs: Any) -> list[Chec
     if _is_check_suppressed("djust.V023"):
         return messages
     try:
-        from djust._params_form import (
+        from djust._internal.transport.params_form import (
             FALLBACK_INITIAL,
             construction_problem,
             fallback_problem,
@@ -1955,7 +1959,7 @@ def check_query_budget_declarations(app_configs: Any, **kwargs: Any) -> list[Che
     The smoke test raises ``ValueError`` on it, the run-time meter logs it and
     measures nothing, and ``djust_audit`` lists it as invalid; this reports it at
     ``manage.py check``, before any of those run. The verdict is
-    ``djust._query_budget.declared_budget``, the one reader of the attribute: an
+    ``djust._internal.transport.query_budget.declared_budget``, the one reader of the attribute: an
     unknown key, a bool or negative number, a handler named in ``events`` that the
     view does not have, or one a budget cannot be enforced on (``async def``,
     ``@background``). No view is constructed.
@@ -1964,7 +1968,7 @@ def check_query_budget_declarations(app_configs: Any, **kwargs: Any) -> list[Che
     if _is_check_suppressed("djust.V024"):
         return messages
     try:
-        from djust._query_budget import declared_budget, is_declared
+        from djust._internal.transport.query_budget import declared_budget, is_declared
         from djust.live_view import LiveView
     except Exception:  # noqa: BLE001 — djust not importable/configured: nothing to check
         return messages
@@ -2069,13 +2073,13 @@ def check_declared_authorization_names(app_configs: Any, **kwargs: Any) -> list[
     in every template the view renders, including base templates that test it
     for authorization. Legal, but almost never meant. A field declared with
     ``render=False`` is not reported. The names are
-    ``djust._exposure_unsupplied.AUTHORIZATION_CONTEXT_NAMES``.
+    ``djust._internal.exposure.unsupplied.AUTHORIZATION_CONTEXT_NAMES``.
     """
     messages: list[CheckMessage] = []
     if _is_check_suppressed("djust.V027"):
         return messages
     try:
-        from djust._exposure_unsupplied import AUTHORIZATION_CONTEXT_NAMES
+        from djust._internal.exposure.unsupplied import AUTHORIZATION_CONTEXT_NAMES
         from djust.live_view import LiveView
         from djust.mixins.context import rendered_state_names
     except Exception:  # noqa: BLE001 — djust not importable/configured: nothing to check
@@ -2323,8 +2327,8 @@ def check_undeclared_handler_state(app_configs: Any, **kwargs: Any) -> list[Chec
     if _is_check_suppressed("djust.V029"):
         return messages
     try:
-        from djust._exposure import reserved_state_names
-        from djust._state import StateProperty
+        from djust._internal.exposure.core import reserved_state_names
+        from djust._internal.state.state import StateProperty
         from djust.decorators import is_action, is_event_handler
         from djust.live_view import LiveView
 
@@ -2472,7 +2476,11 @@ def _sw_template_reason(cls: type) -> Optional[str]:
     """
     sources: list[str] = []
     try:
-        from djust._template_bindings import TemplateScan, django_engine, scan_class_template
+        from djust._internal.render.template_bindings import (
+            TemplateScan,
+            django_engine,
+            scan_class_template,
+        )
 
         engine = django_engine()
         if engine is not None:
@@ -2502,7 +2510,7 @@ def check_sw_cacheable_views(app_configs: Any, **kwargs: Any) -> list[CheckMessa
     if _is_check_suppressed("djust.V037"):
         return messages
     try:
-        from djust._exposure import ExposureContract
+        from djust._internal.exposure.core import ExposureContract
         from djust.live_view import LiveView
     except Exception:  # noqa: BLE001 — djust not importable/configured: nothing to check
         return messages

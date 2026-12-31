@@ -29,10 +29,14 @@ from django.http import Http404
 from django.utils.safestring import SafeString
 
 from ._class_snapshot import namespace
-from . import _form_data_bounds
-from ._exposure import ExposureConfigurationError, ExposureError, ProviderContract
-from ._exposure_providers import provide_context_items
-from ._state import StateProperty
+from djust._internal.transport import form_data_bounds as _form_data_bounds
+from djust._internal.exposure.core import (
+    ExposureConfigurationError,
+    ExposureError,
+    ProviderContract,
+)
+from djust._internal.exposure.providers import provide_context_items
+from djust._internal.state.state import StateProperty
 from .decorators import event_handler
 
 logger = logging.getLogger(__name__)
@@ -76,7 +80,7 @@ def is_sensitive_form_field(name: str, field: forms.Field) -> bool:
 
 
 #: ``autocomplete`` tokens that mark a control's value as a secret: the
-#: client's rule (``_isSecretControl`` in ``07-form-data.js``, #4078:
+#: client's rule (``_isSecretControl`` in ``07-form-data.ts``, #4078:
 #: ``new-password`` / ``current-password``) and the one-time-code and payment
 #: card tokens, which must not rest in a session either.
 _SECRET_AUTOCOMPLETE = frozenset(
@@ -734,7 +738,7 @@ class FormMixin:
         This is called when a field changes (dj-change / dj-input event).
 
         The client sends the field name under the key ``field``, because
-        the client's form-event binder (``09-event-binding.js``) HARDCODES that
+        the client's form-event binder (``09-event-binding.ts``) HARDCODES that
         key, sourcing the value from ``getFieldName`` — ``data-field``, then
         the element's ``name``, then its ``id``. It merges only ``dj-value-*``;
         it does NOT collect ``data-*``, which no client path sends. (An earlier version of this

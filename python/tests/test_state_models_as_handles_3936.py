@@ -254,7 +254,7 @@ def test_tag_arguments_stay_floored_json(people, monkeypatch):
         row.pop("username", None)
         return row
 
-    monkeypatch.setattr(serialization, "_smp_serialize", without_username)
+    monkeypatch.setattr("djust._internal.state.sidecar._smp_serialize", without_username)
     assert "u0" not in _render(src, ctx)
     assert "u0" in _render(src, ctx, flag=False)
 

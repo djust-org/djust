@@ -240,7 +240,8 @@ async def test_an_over_limit_turns_session_write_is_bounded_by_the_save_deadline
         time.sleep(0.6)
         real(view)
 
-    monkeypatch.setattr(runtime, "_save_session_writes", slow)
+    for module in ("djust._internal.transport.save_executor", "djust.runtime"):
+        monkeypatch.setattr(f"{module}._save_session_writes", slow)
     with (
         _settings(DJUST_STATE_SAVE_INTERVAL=60),
         override_settings(DJUST_EXPLICIT_STATE_SAVE_TIMEOUT=0.2),
@@ -368,7 +369,7 @@ async def test_a_reconnect_behind_the_page_is_told_its_changes_were_not_restored
     """The holder is gone without saving (a killed process: nothing answers
     the flush request): the reconnect restores the last save and the page is
     told, once, with a transient notice."""
-    from djust import _state_flush_request
+    from djust._internal.state import state_flush_request as _state_flush_request
 
     with _settings(DJUST_STATE_SAVE_INTERVAL=60):
         key = await sync_to_async(sf.page_get)(Counter)
@@ -465,7 +466,7 @@ async def test_a_holder_in_this_process_is_asked_without_a_channel_layer(runtime
     asked directly, and the reconnect restores every change."""
     import channels.layers
 
-    from djust import _state_flush_request
+    from djust._internal.state import state_flush_request as _state_flush_request
 
     sent: List[Any] = []
 
@@ -531,7 +532,7 @@ async def test_one_refusal_of_a_flush_request_keeps_the_change_owed(runtimes, mo
 
 
 def _state_flush_request_wait() -> float:
-    from djust import _state_flush_request
+    from djust._internal.state import state_flush_request as _state_flush_request
 
     return _state_flush_request.WAIT_S
 
@@ -547,7 +548,7 @@ async def test_what_a_reconnect_does_for_each_stored_serial(
     """Storage caught up: the mount's session is read again (it may predate the
     save). One behind: the holder is asked. A serial more than one past the
     store was never shown by this server: nothing is asked."""
-    from djust import _state_flush_request as fr
+    from djust._internal.state import state_flush_request as fr
 
     asked: List[str] = []
     reloaded: List[Any] = []

@@ -141,7 +141,7 @@ async def test_revoked_session_drops_the_background_result():
 
 
 async def test_failed_background_save_withholds_the_success_frame(monkeypatch, caplog):
-    import djust._exposure_sessions as sessions
+    import djust._internal.exposure.sessions as sessions
 
     request = await sync_to_async(make_request)()
     runtime, transport = await mount(request, BackgroundView)
@@ -168,7 +168,7 @@ async def test_failed_background_save_withholds_the_success_frame(monkeypatch, c
 
 
 async def test_failed_foreground_save_withholds_the_success_frame(monkeypatch, caplog):
-    import djust._exposure_sessions as sessions
+    import djust._internal.exposure.sessions as sessions
 
     request = await sync_to_async(make_request)()
     runtime, transport = await mount(request, BackgroundView)

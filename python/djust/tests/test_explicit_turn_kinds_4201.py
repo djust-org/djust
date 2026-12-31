@@ -45,7 +45,7 @@ pytestmark = [pytest.mark.django_db(transaction=True)]
 def _session_read_every_event(monkeypatch):
     """These tests pin the revocation of the very next event: the socket's
     session is read on every event (``session_recheck_interval`` 0, #4399)."""
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
 
 
 RAN: list = []
@@ -346,7 +346,8 @@ async def test_a_presence_turn_is_authorized_at_most_once_per_interval(monkeypat
     """A presence frame within ``PRESENCE_AUTH_INTERVAL_S`` of an authorized one
     does not re-read the session; the first one after the window does."""
     now = [1000.0]
-    monkeypatch.setattr(websocket, "_presence_clock", lambda: now[0])
+    for module in ("djust._internal.transport.ws_uploads", "djust.websocket"):
+        monkeypatch.setattr(f"{module}._presence_clock", lambda: now[0])
     page = await _page("/deferred/")
     async with await page.connect() as socket:
         await _arm(socket)

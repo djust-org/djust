@@ -400,11 +400,11 @@ class Search extends Component
 
 **Analysis:**
 
-- **djust**: Automatic client-side caching with `@cache()`
+- **djust**: Automatic server-side caching per mounted view with `@cache()`
 - **LiveView**: Manual server-side caching (Cachex)
 - **Livewire**: Manual server-side caching (Cache facade)
 
-**Winner**: djust - Client-side caching reduces server load
+**Winner**: djust - One decorator, no cache keys to manage
 
 ---
 

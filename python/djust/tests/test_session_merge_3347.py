@@ -5,7 +5,7 @@ session once at mount and reuses it for every event. A save therefore rolled
 back what another tab, request, middleware or handler stored since, and wrote
 back keys deleted since.
 
-The unit cases drive :func:`djust._session_merge.save_merged` against the real
+The unit cases drive :func:`djust._internal.state.session_merge.save_merged` against the real
 ``db``, ``cache``, ``cached_db`` and ``file`` backends. The end-to-end cases
 are the issue's table: a real ``LiveViewConsumer`` through
 ``WebsocketCommunicator`` and the SSE stream/event views, with a second
@@ -33,8 +33,13 @@ from django.urls import path
 from django.utils.functional import SimpleLazyObject
 
 from djust import LiveView
-from djust._late_save import LateSaveDropped, detached
-from djust._session_merge import TrackedSessionData, is_tracked, save_merged, track_session
+from djust._internal.state.late_save import LateSaveDropped, detached
+from djust._internal.state.session_merge import (
+    TrackedSessionData,
+    is_tracked,
+    save_merged,
+    track_session,
+)
 from djust.decorators import event_handler, state
 from djust.sse import DjustSSEMessageView, DjustSSEStreamView, _sse_sessions
 from djust.tests._frames import legacy_type
@@ -331,7 +336,7 @@ def test_a_session_that_now_names_another_user_is_still_dropped_on_the_pool(engi
 
 @pytest.mark.parametrize("engine", ALL_BACKENDS)
 def test_an_unreadable_store_logs_and_saves_the_whole_session(engine, monkeypatch, caplog):
-    from djust import _session_merge
+    from djust._internal.state import session_merge as _session_merge
 
     save = _tracked(engine)
     key = save.session_key
@@ -342,7 +347,7 @@ def test_an_unreadable_store_logs_and_saves_the_whole_session(engine, monkeypatc
 
     monkeypatch.setattr(_session_merge, "_read_stored", broken)
     save["liveview_/x/"] = {"count": 1}
-    with caplog.at_level(logging.WARNING, logger="djust._session_merge"):
+    with caplog.at_level(logging.WARNING, logger="djust._internal.state.session_merge"):
         save_merged(save, key)
 
     assert any("could not be read" in r.getMessage() for r in caplog.records)
@@ -378,7 +383,7 @@ def test_where_the_database_can_lock_a_row_the_read_and_write_share_a_transactio
     ``transaction.atomic``."""
     from django.db.models.query import QuerySet
 
-    from djust import _session_merge
+    from djust._internal.state import session_merge as _session_merge
 
     monkeypatch.setattr(_session_merge, "_supports_row_lock", lambda backend: True)
     locked = []
@@ -712,7 +717,7 @@ def test_cached_dbs_cache_write_runs_after_the_transaction(monkeypatch):
     from django.contrib.sessions.backends.cached_db import SessionStore as CachedStore
     from django.core.cache import caches
 
-    from djust import _session_merge
+    from djust._internal.state import session_merge as _session_merge
 
     monkeypatch.setattr(_session_merge, "_supports_row_lock", lambda backend: True)
     cache = caches[settings.SESSION_CACHE_ALIAS]
@@ -746,7 +751,7 @@ def test_a_late_cached_db_cache_step_cannot_leave_an_older_copy(monkeypatch):
     from django.contrib.sessions.backends.cached_db import SessionStore as CachedStore
     from django.core.cache import caches
 
-    from djust import _session_merge
+    from djust._internal.state import session_merge as _session_merge
 
     cache = caches[settings.SESSION_CACHE_ALIAS]
     cache_step = _session_merge._cache_write

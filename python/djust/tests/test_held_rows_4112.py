@@ -33,7 +33,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import path
 from django.utils.functional import cached_property
 
-from djust import LiveView, _held_rows
+from djust import LiveView
+from djust._internal.state import held_rows as _held_rows
 from djust.components.descriptors.base import LiveComponent, TypedState
 from djust.decorators import background, event_handler, state
 from djust.testing import live_session
@@ -49,7 +50,7 @@ TEMPLATE = (
 def _session_read_every_event(monkeypatch):
     """These budgets count the socket's per-event session read: it happens on
     every event here (``session_recheck_interval`` 0, #4399)."""
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
 
 
 def _rows():
@@ -1561,7 +1562,7 @@ async def test_a_large_container_before_the_queryset_does_not_switch_the_fix_off
     client = _WS()
     await client.open(BigListFirst, owner)
     try:
-        with caplog.at_level("WARNING", logger="djust._held_rows"):
+        with caplog.at_level("WARNING", logger="djust._internal.state.held_rows"):
             (frame,) = await client.event("update")
         assert _change(frame) == {"bob"}, frame
     finally:
@@ -1759,7 +1760,7 @@ async def test_a_write_whose_table_cannot_be_read_refreshes_everything(sql, capl
     before = sum(_held_rows.fallback_counts.values())
     try:
         sql.clear()
-        with caplog.at_level("DEBUG", logger="djust._held_rows"):
+        with caplog.at_level("DEBUG", logger="djust._internal.state.held_rows"):
             (frame,) = await client.event("unreadable_write")
         assert legacy_type(frame) == "patch", frame
         assert _row_selects(sql) == 1, sql
@@ -2591,7 +2592,7 @@ def test_djusts_restores_make_r_unknown(restore):
     view._rows = _rows()
     view._show = lambda: [g.name for g in view._rows]
     view.render_with_diff()
-    from djust._state_restore import restore_public_state
+    from djust._internal.state.state_restore import restore_public_state
 
     restore_public_state(view, {})
     _held_rows.mark_tree(view, frozenset({"auth_permission"}))

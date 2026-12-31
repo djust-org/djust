@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from djust import LiveView
-from djust._template_bindings import django_engine
+from djust._internal.render.template_bindings import django_engine
 from djust.checks.bindings import scan_owner
 from djust.decorators import event_handler
 

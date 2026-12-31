@@ -12,7 +12,7 @@ save: ``login()`` in a handler calls ``cycle_key()`` on the very object
 the save writes, and the store then holds the pre-login copy (no user) under
 the new key. That save must land, or the login is never persisted.
 
-The unit cases drive :func:`djust._late_save.check_session` against the real
+The unit cases drive :func:`djust._internal.state.late_save.check_session` against the real
 ``db`` and ``cache`` backends. The end-to-end cases drive the SSE event POST
 as Django serves it (inside a ``ThreadSensitiveContext``, so the save goes to
 the pool), hold the save on its pool thread, log out through
@@ -36,7 +36,7 @@ from django.urls import path
 from django.utils.functional import SimpleLazyObject
 
 from djust import LiveView
-from djust._late_save import LateSaveDropped, check_session, detached
+from djust._internal.state.late_save import LateSaveDropped, check_session, detached
 from djust.decorators import event_handler, state
 from djust.sse import DjustSSEMessageView, DjustSSEStreamView, _sse_sessions
 from djust.tests._frames import legacy_type
@@ -257,7 +257,7 @@ PAGES = {
 
 @pytest.fixture
 def staged(monkeypatch):
-    from djust._exposure_sessions import ServerStateSession
+    from djust._internal.exposure.sessions import ServerStateSession
 
     original_capture = ServerStateSession._capture
 

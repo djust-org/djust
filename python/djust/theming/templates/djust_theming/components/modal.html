@@ -10,7 +10,7 @@ guard with `!important` (#3290 for `components.css`, #4139 for `scaffold.css`):
 the dialog stays hidden for a page that links either, or neither.
 
 Escape-to-close now works through the framework rather than `components.js`:
-`51-keyboard-nav.js:_closeModal` dispatches the dialog's explicit close control,
+`51-keyboard-nav.ts:_closeModal` dispatches the dialog's explicit close control,
 the `[dj-click]` element marked `data-dj-close` (or `.dj-modal__close`), which
 this button carries. A `slot_close` replacement must carry `data-dj-close` and a
 `dj-click` too, or Escape no longer reaches the server. Focus trapping and

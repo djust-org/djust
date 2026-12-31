@@ -25,9 +25,9 @@ from django.test import Client, RequestFactory
 from django.urls import path
 
 from djust import LiveView, state
-from djust import _parameter_metadata as pm
-from djust._parameter_contract import ContractError
-from djust._parameter_metadata import (
+from djust._internal.transport import parameter_metadata as pm
+from djust._internal.transport.parameter_contract import ContractError
+from djust._internal.transport.parameter_metadata import (
     _handlers,
     elide_sent_manifest,
     expand_parameter_manifest,

@@ -60,7 +60,7 @@
  *     never flagged, and a name locally re-bound in the referring module is
  *     excluded.
  *   - A PROGRAM-SCOPE function declaration (declared OUTSIDE any IIFE and
- *     outside the guard block — e.g. `maybeDeferRemoval` in 42-dj-remove.js)
+ *     outside the guard block — e.g. `maybeDeferRemoval` in 42-dj-remove.ts)
  *     is a true global, visible everywhere even minified, so it has no
  *     barrier and a bare reference to it is NOT flagged.
  *
@@ -79,6 +79,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'acorn';
+import { clientModules, readClientSource } from './client-source.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_DIR = path.resolve(SCRIPT_DIR, '..');
@@ -99,10 +100,7 @@ function buildBundle() {
         console.error(`ERROR: source dir not found: ${SRC_DIR}`);
         process.exit(2);
     }
-    const files = fs
-        .readdirSync(SRC_DIR)
-        .filter((f) => /^[0-9].*\.js$/.test(f))
-        .sort();
+    const files = clientModules(SRC_DIR);
     if (files.length === 0) {
         console.error(`ERROR: no source files in ${SRC_DIR}`);
         process.exit(2);
@@ -113,7 +111,7 @@ function buildBundle() {
     let bundle = '';
     for (let i = 0; i < files.length; i++) {
         const filePath = path.join(SRC_DIR, files[i]);
-        const content = fs.readFileSync(filePath, 'utf8');
+        const content = readClientSource(filePath);
         offsets.push({
             file: filePath,
             relPath: path.relative(PROJECT_DIR, filePath),
@@ -216,18 +214,19 @@ function collectPatternNames(pattern, out) {
 //       inside module 22's IIFE is NOT visible as a bare name inside module
 //       23's IIFE — each IIFE is a separate function scope. (#1716)
 //
-//   (b) The double-load-guard `else {}` block. 00-namespace.js opens
-//       `if (window._djustClientLoaded) { … } else { … }` and
-//       21-guard-close.js closes the `else {}`. Modules 00–20 sit INSIDE
-//       that block (block scope); modules 22–51 sit at the program's true
-//       top level, OUTSIDE it. `function foo() {}` declared in the `else {}`
+//   (b) A double-load-guard `else {}` block. Until #4526 the guard was
+//       `if (window._djustClientLoaded) { … } else { … }` with modules 00–20
+//       INSIDE the `else` (block scope) and modules 22–51 OUTSIDE it. It is
+//       now an early `return` (00-double-load-guard.js) and all modules share
+//       one function scope; the check still models the block, so bringing it
+//       back is caught. `function foo() {}` declared in the `else {}`
 //       block is block-scoped and NOT visible at program top level. (#1706)
 //
 // THE BARRIER of a declaration is the INNERMOST enclosing scope span that is
 // narrower than the program — the nearest enclosing function/IIFE body if
 // any, else the guard `else {}` block if the declaration sits directly in
 // it, else NONE (program scope). A program-scope declaration (e.g.
-// `maybeDeferRemoval` in 42-dj-remove.js, declared OUTSIDE any IIFE) is a
+// `maybeDeferRemoval` in 42-dj-remove.ts, declared OUTSIDE any IIFE) is a
 // true global: visible everywhere, even terser-minified — so it has no
 // barrier and is never flagged.
 //
@@ -504,7 +503,7 @@ function findBareCrossIifeRefs({ ast, offsets, published, bindings }) {
         //   - decl + ref in the SAME barrier span (shared scope): in scope —
         //     NOT flagged (the bulk of legit cross-module calls).
         //   - decl at PROGRAM scope (no barrier, e.g. maybeDeferRemoval in
-        //     42-dj-remove.js): a true global, visible everywhere even
+        //     42-dj-remove.ts): a true global, visible everywhere even
         //     minified — NOT flagged.
         const refLine = lineOf(node);
         if (!decl.barrierSpan) return;                 // program-scope decl

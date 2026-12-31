@@ -320,7 +320,7 @@ def _held(frames):
 
 
 async def _stored(key, route, slots):
-    from djust._exposure_children import child_state_key
+    from djust._internal.exposure.children import child_state_key
 
     stored = await sync_to_async(SessionStore(key).load)()
     return stored.get(child_state_key(route, slots), {}).get("state", {}).get("values")
@@ -484,7 +484,7 @@ async def test_failed_state_move_rolls_the_carry_back(monkeypatch):
     """The carried child is registered before its state is moved; if storing
     it fails, the child is unregistered and disposed, not left on a parent
     whose mount failed."""
-    from djust import _exposure_children
+    from djust._internal.exposure import children as _exposure_children
 
     original = _exposure_children.rebind_child_state
 
@@ -522,7 +522,8 @@ async def test_subtree_state_moves_all_or_nothing(monkeypatch, failure):
     of three moves (or on the one write) stores none, the destination answers
     with an error frame, and a later fresh mount of it restores no torn
     subtree."""
-    from djust import _exposure_children, _session_merge
+    from djust._internal.exposure import children as _exposure_children
+    from djust._internal.state import session_merge as _session_merge
 
     if failure == "prepare":
         original = _exposure_children.rebind_child_state
@@ -567,7 +568,7 @@ async def test_subtree_state_moves_all_or_nothing(monkeypatch, failure):
 async def test_subtree_state_moves_in_one_write(monkeypatch):
     """The three moves of a carried subtree are stored by one session write,
     so a store failing part-way cannot leave part of them behind."""
-    from djust import _session_merge
+    from djust._internal.state import session_merge as _session_merge
 
     original_save = _session_merge.save_merged
     moves = []

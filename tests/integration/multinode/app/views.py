@@ -18,7 +18,7 @@ from django.http import HttpResponse, JsonResponse
 
 from djust import LiveView
 from djust.components.base import LiveComponent
-from djust._component_state import wire_id
+from djust._internal.state.component_state import wire_id
 from djust.components.interactive import DropdownMenu
 from djust.components.mixins.base import TypedState
 from djust.decorators import event_handler, state

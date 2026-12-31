@@ -23,14 +23,14 @@ from asgiref.sync import sync_to_async
 from django.test import override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure import ExposureConfigurationError
+from djust._internal.exposure.core import ExposureConfigurationError
 from djust.components._interactive import DropdownMenu
 from djust.components.descriptors.base import LiveComponent, TypedState
 from djust.decorators import state
 from djust.runtime import ViewRuntime
 from djust.tests.test_exposure_runtime import make_request
 from djust.tests.test_runtime_state_save_tt_1894 import MockTransport
-from djust._component_state import wire_id
+from djust._internal.state.component_state import wire_id
 
 pytestmark = [pytest.mark.django_db(transaction=True)]
 
@@ -224,7 +224,7 @@ async def test_interactive_binding_renders_and_dispatches_under_explicit(staged)
 
 
 def test_interactive_declaration_joins_the_component_manifest():
-    from djust._exposure_providers import components_provider
+    from djust._internal.exposure.providers import components_provider
 
     class Page(LiveView):
         exposure_policy = "explicit"
@@ -255,7 +255,7 @@ def test_interactive_declaration_joins_the_component_manifest():
 
     shadowed = object.__new__(Shadowed)
     shadowed._components, shadowed._component_bindings, shadowed._streams = {}, {}, {}
-    from djust._exposure import ExposureError
+    from djust._internal.exposure.core import ExposureError
 
     with pytest.raises(ExposureError, match="declaration"):
         shadowed.get_context_data()
@@ -390,7 +390,7 @@ def test_private_or_registered_attributes_are_not_instance_assigned_components()
 
 @pytest.mark.asyncio
 async def test_component_state_is_transient_under_explicit(staged, monkeypatch):
-    from djust._exposure_sessions import server_state_adapter
+    from djust._internal.exposure.sessions import server_state_adapter
 
     monkeypatch.setattr(ComponentPage, "exposure_policy", "explicit")
     runtime, transport, request = await mount(ComponentPage)

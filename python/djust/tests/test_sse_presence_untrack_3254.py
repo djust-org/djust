@@ -254,7 +254,7 @@ async def test_shutdown_outside_a_running_loop_untracks_synchronously():
 @pytest.mark.parametrize("tracked", [False, True])
 async def test_only_a_presence_tracking_view_schedules_an_untrack(monkeypatch, tracked):
     calls = []
-    import djust._child_lifecycle as lifecycle
+    import djust._internal.transport.child_lifecycle as lifecycle
 
     monkeypatch.setattr(lifecycle, "untrack_view_presence", calls.append)
     page = PresentPage if tracked else PlainPage

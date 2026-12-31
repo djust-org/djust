@@ -1,5 +1,5 @@
 /**
- * Optimistic writes to browser-local state (55-local-bindings.js): a guess
+ * Optimistic writes to browser-local state (55-local-bindings.ts): a guess
  * lasts until its event is answered, then shows the server's declaration, or
  * goes back to the value before it when the event fails or gets no answer.
  */
@@ -293,19 +293,6 @@ describe('optimistic local writes over the socket', () => {
         await p.ws.handleMessage({ type: 'mount', view: VIEW, version: 1, html: body(), has_ids: true, protocol: p.djust.PROTOCOL });
         await tick();
         expect(p.liked()).toBe('false');
-    });
-
-    it('a cached answer settles the guess to its declaration', async () => {
-        const p = await page();
-        p.djust.setCacheConfig({ toggle_like: { ttl: 60 } });
-        await p.like();
-        const { ref, params } = p.events()[0];
-        await p.reply(ref, { patches: declares(true), cache_request_id: params._cacheRequestId });
-        await p.djust.js.setLocal('liked', false).exec(p.get('like'));
-        await (await p.like()).done;
-        expect(p.events()).toHaveLength(1);
-        expect(p.liked()).toBe('true');
-        expect(p.rollbacks).toEqual([]);
     });
 
     it('reserves no payload key', async () => {

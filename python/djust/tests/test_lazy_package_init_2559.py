@@ -85,6 +85,11 @@ ALLOWLIST_BACKEND = ALLOWLIST_PACKAGE | frozenset(
         "djust.optimization.codegen",
         "djust.optimization.fingerprint",
         "djust.optimization.query_optimizer",
+        "djust._internal",
+        "djust._internal.state",
+        "djust._internal.state.json_encoder",
+        "djust._internal.state.normalizer",
+        "djust._internal.state.sidecar",
         "djust.serialization",
         "djust.session_utils",
         "djust.template",
@@ -94,7 +99,7 @@ ALLOWLIST_BACKEND = ALLOWLIST_PACKAGE | frozenset(
         "djust.template.serialization",
     }
 )
-assert len(ALLOWLIST_BACKEND) == 36 + HAS_CSP_NONCE_TAG
+assert len(ALLOWLIST_BACKEND) == 41 + HAS_CSP_NONCE_TAG
 
 
 # After ``django.setup()`` on a templates-only project: ``DjustConfig.ready()``
@@ -105,10 +110,10 @@ ALLOWLIST_SETUP = (
     ALLOWLIST_BACKEND
     | frozenset(
         {
-            "djust._component_ids",  # per-render default component ids (#4114), imported by _held_rows; stdlib only at import
+            "djust._internal.state.component_ids",  # per-render default component ids (#4114), imported by _held_rows; stdlib only at import
             "djust._framework_code",  # which modules are djust's own, for the checks (#4094); stdlib only
-            "djust._held_rows",  # the #4112 write recorder, installed on every connection by ready(); stdlib only
-            "djust._live_queries",  # told of each write by _held_rows; stdlib only at import
+            "djust._internal.state.held_rows",  # the #4112 write recorder, installed on every connection by ready(); stdlib only
+            "djust._internal.state.live_queries",  # told of each write by _held_rows; stdlib only at import
             "djust._removed_settings",  # 2.0 removed-settings startup guard (#3500)
             "djust.apps",
             "djust.assets",  # ADR-040 asset registry (setting_changed receiver)
@@ -150,7 +155,7 @@ ALLOWLIST_SETUP = (
         }
     )
 )
-assert len(ALLOWLIST_SETUP) == 75 + HAS_CSP_NONCE_TAG
+assert len(ALLOWLIST_SETUP) == 80 + HAS_CSP_NONCE_TAG
 
 # ``DEBUG=True`` additionally auto-enables hot reload: the file watcher only.
 # ``djust.websocket`` (and ``channels``) are deferred to a change event (#2566).

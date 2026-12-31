@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-// Replicate the filter logic from 03-tab-events.js
+// Replicate the filter logic from 03-tab-events.ts
 function filterEvents(events, nameFilter, statusFilter) {
     const name = (nameFilter || '').toLowerCase();
     const status = statusFilter || 'all';

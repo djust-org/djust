@@ -3,7 +3,7 @@
  * OFF-WINDOW item held by a [dj-virtual] list.
  *
  * A virtual list keeps off-window items DETACHED, held only in `state.items`
- * (`29-virtual-list.js`: "Off-window items stay detached, held only in
+ * (`29-virtual-list.ts`: "Off-window items stay detached, held only in
  * state.items"). A server patch targeting such an item therefore resolves to
  * null in `getNodeByPath`, and the existing miss warning says only "node not
  * found", listing generic suggested causes — third-party JS, a changed
@@ -139,7 +139,7 @@ describe('#2017 item 5: dj-virtual patch-miss diagnostic', () => {
     });
 
     it('is scoped to the patch root — no cross-root dj-id false positive', () => {
-        // dj-id namespaces are PER-VIEW (12-vdom-patch.js resolves against
+        // dj-id namespaces are PER-VIEW (12-vdom-patch.ts resolves against
         // rootEl for sticky/child patches). A child root holding a detached
         // item must not be blamed for a miss in the parent's namespace.
         let rows = '';

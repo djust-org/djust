@@ -21,8 +21,9 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
-const clientSource = readFileSync('./python/djust/static/djust/src/03-websocket.js', 'utf-8');
+const clientSource = readClientSource('./python/djust/static/djust/src/03-websocket.ts');
 
 /**
  * Extract the post-mount block source for direct inspection. We run

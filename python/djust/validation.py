@@ -16,7 +16,10 @@ import weakref
 from typing import Any, Callable, Dict, Optional, Union, get_type_hints, get_origin, get_args
 
 from djust.security import sanitize_for_log
-from ._parameter_contract import ROUTED_COMPONENT_PARAMETER, ParameterContract
+from djust._internal.transport.parameter_contract import (
+    ROUTED_COMPONENT_PARAMETER,
+    ParameterContract,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +105,7 @@ def bind_declared_component_name(handler: Callable, params: Any) -> tuple[Any, D
 
     Returns the remaining payload and ``{"component_id": <checked name>}``.
     """
-    from ._parameter_contract import ParameterError
+    from djust._internal.transport.parameter_contract import ParameterError
 
     if type(params) is not dict:
         return params, {ROUTED_COMPONENT_PARAMETER: ""}
@@ -139,7 +142,7 @@ def _flat_arguments(bound: Any) -> Dict[str, Any]:
 def _validate_strict_handler_params(
     handler: Callable, params: Dict[str, Any], coerce: bool, positional_args: Any
 ) -> Dict[str, Any]:
-    from ._parameter_contract import (
+    from djust._internal.transport.parameter_contract import (
         FRAMEWORK_ARGUMENT_NAMES,
         TRANSPORT_METADATA_KEYS,
         ParameterError,
@@ -183,6 +186,7 @@ def _validate_strict_handler_params(
             "expected": expected,
             "provided": [],
             "missing": list(exc.missing),
+            "field_errors": dict(exc.field_errors),
             "type_errors": None,
             "coerced_params": {},
         }
@@ -191,6 +195,7 @@ def _validate_strict_handler_params(
         "error": None,
         "expected": expected,
         "provided": list(_flat_arguments(bound)),
+        "field_errors": {},
         "type_errors": None,
         "coerced_params": _flat_arguments(bound),
         "bound_arguments": bound,
@@ -239,6 +244,33 @@ def validate_handler_params(
     if coerce is None:
         coerce = get_handler_coercion(handler)
     return _validate_strict_handler_params(handler, params, coerce, positional_args)
+
+
+async def avalidate_handler_params(
+    handler: Callable,
+    params: Dict[str, Any],
+    event_name: str,
+    coerce: Optional[bool] = None,
+    positional_args: Any = _MISSING_POSITIONAL,
+) -> Dict[str, Any]:
+    """:func:`validate_handler_params` for async callers.
+
+    A Django form or a dataclass runs its own code, which may query the database
+    (a ``ModelChoiceField`` does), so it is validated in a worker thread, as an
+    ``"event"`` step of the handler's view (``sync_turn_wrapper``).
+    """
+    contract = get_strict_handler_contract(handler)
+    threaded = any(spec.runs_app_code for _name, spec in contract.types)
+    if threaded:
+        from asgiref.sync import sync_to_async
+
+        from .sync_turn import sync_step
+
+        view = getattr(handler, "__self__", None)
+        return await sync_to_async(sync_step(view, "event", validate_handler_params))(
+            handler, params, event_name, coerce, positional_args
+        )
+    return validate_handler_params(handler, params, event_name, coerce, positional_args)
 
 
 def _type_display_name(hint: Any) -> str:

@@ -320,7 +320,7 @@ def test_the_stale_inert_arm_does_not_fire_on_correct_prose(tmp_path: Path) -> N
                         "- Complete reference (@debounce, @throttle, @cache, and the "
                         "inert @optimistic / @client_state — see #2699)\n"
                         "- `@debounce(wait=0.5)` collapses a burst into one send "
-                        "(`05-handler-rate-limit.js`).\n"
+                        "(`05-handler-rate-limit.ts`).\n"
                         "- `@throttle(interval=0.1)` caps sends at one per interval.\n"
                         "- `@optimistic` is a no-op today (#2699).\n"
                     )
@@ -344,7 +344,7 @@ def test_the_stale_inert_arm_does_not_fire_on_correct_prose(tmp_path: Path) -> N
 
 #: The decorators that stamped metadata nothing in the shipped client read, until
 #: djust 2.0 removed them (#4006). `@debounce` / `@throttle` left this set in
-#: #2656 — the client gate is `static/djust/src/05-handler-rate-limit.js` — and
+#: #2656 — the client gate is `static/djust/src/05-handler-rate-limit.ts` — and
 #: `test_wired_decorators_are_not_marked_inert` holds that line.
 REMOVED = {"@optimistic": "#2699", "@client_state": "#2680"}
 
@@ -352,9 +352,9 @@ REMOVED = {"@optimistic": "#2699", "@client_state": "#2680"}
 #: implements it. A stale INERT marker on one of these is the mirror-image
 #: failure: an agent avoids a working feature because a doc says not to.
 NOW_WIRED = {
-    "@debounce": "05-handler-rate-limit.js",
-    "@throttle": "05-handler-rate-limit.js",
-    "@cache": "04-cache.js",
+    "@debounce": "05-handler-rate-limit.ts",
+    "@throttle": "05-handler-rate-limit.ts",
+    "@cache": "_internal/transport/handler_cache.py",
 }
 
 
@@ -393,7 +393,7 @@ def test_wired_decorators_are_not_marked_inert() -> None:
         )
 
     for name in ("@debounce", "@throttle"):
-        assert "05-handler-rate-limit.js" in _entry(name)["description"], (
+        assert "05-handler-rate-limit.ts" in _entry(name)["description"], (
             f"{name}'s schema.py description should name the module that implements "
             "it, so the claim is checkable rather than merely asserted"
         )
@@ -405,7 +405,7 @@ def test_wired_decorators_are_not_marked_inert() -> None:
 # e.preventDefault() and e.target.reset()". It does not reset anything: the
 # client never calls `e.target.reset()` in the submit handler (an unreferenced
 # `client.js.backup` that did was deleted in #3308). The live client clears a form only when the server's response frame carries
-# `reset_form` (02-response-handler.js), which `FormMixin.reset_form()` — or a
+# `reset_form` (02-response-handler.ts), which `FormMixin.reset_form()` — or a
 # handler setting `_should_reset_form` — arranges. An AI assistant that trusts
 # the old sentence will wait for a reset that never comes.
 
@@ -434,7 +434,7 @@ def test_dj_submit_description_does_not_claim_an_automatic_form_reset() -> None:
     assert "e.target.reset()" not in description, (
         "dj-submit's schema.py description says the client calls e.target.reset(). "
         "It does not: the client resets a form only when the server response carries "
-        "`reset_form` (02-response-handler.js). Say who asks for the reset instead."
+        "`reset_form` (02-response-handler.ts). Say who asks for the reset instead."
     )
     assert "_should_reset_form" in description and "FormMixin.reset_form()" in description, (
         "dj-submit's description should name the server-side mechanism that resets the "
@@ -462,7 +462,7 @@ def test_the_client_does_not_reset_a_form_on_submit_itself() -> None:
     description has to change with it — rather than the two silently drifting
     apart again.
     """
-    binding = (CLIENT_SRC / "09-event-binding.js").read_text(encoding="utf-8")
+    binding = (CLIENT_SRC / "09-event-binding.ts").read_text(encoding="utf-8")
     start = binding.index("async function _handleDjSubmit(")
     submit_handler = binding[start : binding.index("\n}\n", start)]
     assert ".reset(" not in submit_handler, (
@@ -472,28 +472,28 @@ def test_the_client_does_not_reset_a_form_on_submit_itself() -> None:
 
     # Since #4129 the reset lives in one helper, applyFormReset, called for every
     # answer to an event (an ack included) on the socket, SSE and fallback paths.
-    response = (CLIENT_SRC / "02-response-handler.js").read_text(encoding="utf-8")
+    response = (CLIENT_SRC / "02-response-handler.ts").read_text(encoding="utf-8")
     start = response.index("function applyFormReset(")
     helper = response[start : response.index("\n}\n", start)]
     assert "if (!data || !data.reset_form) return;" in helper and "form.reset()" in helper, (
         "the server-requested reset path moved; re-check dj-submit's schema.py description"
     )
     # Since #3658 both transports apply every ``render`` frame through
-    # 02c-frame-dispatch.js: applyRenderFrame -> applyRenderDom, which hands an
+    # 02c-frame-dispatch.ts: applyRenderFrame -> applyRenderDom, which hands an
     # answer (an ack included) or a ``reset_form`` frame to handleServerResponse,
     # and that calls applyFormReset.
     assert (
         "applyFormReset(data, triggerElement)"
         in response.split("async function handleServerResponse(", 1)[1]
     ), "handleServerResponse no longer calls applyFormReset; re-check dj-submit's description"
-    dispatch = (CLIENT_SRC / "02c-frame-dispatch.js").read_text(encoding="utf-8")
+    dispatch = (CLIENT_SRC / "02c-frame-dispatch.ts").read_text(encoding="utf-8")
     start = dispatch.index("async function applyRenderDom(")
     apply_dom = dispatch[start : dispatch.index("\n}\n", start)]
     assert "data.reset_form" in apply_dom and "await handleServerResponse(" in apply_dom, (
         "applyRenderDom no longer hands a reset_form frame to handleServerResponse; "
         "re-check dj-submit's schema.py description"
     )
-    for transport in ("03-websocket.js", "03b-sse.js"):
+    for transport in ("03-websocket.ts", "03b-sse.ts"):
         source = (CLIENT_SRC / transport).read_text(encoding="utf-8")
         assert "await applyRenderFrame(this, data)" in source, (
             "%s no longer applies render frames through applyRenderFrame; re-check "
@@ -507,7 +507,7 @@ def test_the_client_does_not_reset_a_form_on_submit_itself() -> None:
 def test_dj_target_is_documented_as_inert_where_agents_read_it() -> None:
     """`dj-target` is read, then dropped before the event is sent.
 
-    `_djTargetSelector` is stripped in 11-event-handler.js, so nothing scopes
+    `_djTargetSelector` is stripped in 11-event-handler.ts, so nothing scopes
     the server re-render to the named element. Both the generated schema and the
     template cheat sheet have to say so.
     """
@@ -533,28 +533,28 @@ def test_dj_target_is_documented_as_inert_where_agents_read_it() -> None:
     # claim "dropped before the event is sent" needs re-checking.
     census = {
         path.name: len(re.findall(r"_djTargetSelector", _js_code(path)))
-        for path in sorted(CLIENT_SRC.glob("*.js"))
+        for path in sorted(CLIENT_SRC.glob("*.[jt]s"))
     }
     census = {name: n for name, n in census.items() if n}
-    assert census == {"09-event-binding.js": 3, "11-event-handler.js": 1}, (
+    assert census == {"09-event-binding.ts": 3, "11-event-handler.ts": 1}, (
         "`_djTargetSelector` moved. Expected exactly the three writers in "
-        "09-event-binding.js (click, change, keyboard) and the one strip site in "
-        "11-event-handler.js; re-check that the selector is still dropped before the "
+        "09-event-binding.ts (click, change, keyboard) and the one strip site in "
+        "11-event-handler.ts; re-check that the selector is still dropped before the "
         f"event is sent, then update dj-target's description. Found: {census}"
     )
     # Second census, on the attribute itself: a new reader of `dj-target` that
     # does not go through `_djTargetSelector` would be invisible to the first.
     readers = {
         path.name: len(re.findall(r"""['"]dj-target['"]""", _js_code(path)))
-        for path in sorted(CLIENT_SRC.glob("*.js"))
+        for path in sorted(CLIENT_SRC.glob("*.[jt]s"))
     }
     readers = {name: n for name, n in readers.items() if n}
-    assert readers == {"09-event-binding.js": 3}, (
+    assert readers == {"09-event-binding.ts": 3}, (
         "a new reader of the `dj-target` attribute appeared (or a binder stopped reading it). "
-        "Expected exactly the click, change and keyboard binders in 09-event-binding.js; "
+        "Expected exactly the click, change and keyboard binders in 09-event-binding.ts; "
         f"re-check that the selector is still inert. Found: {readers}"
     )
-    binding = _js_code(CLIENT_SRC / "09-event-binding.js")
+    binding = _js_code(CLIENT_SRC / "09-event-binding.ts")
     assert len(re.findall(r"params\._djTargetSelector\s*=", binding)) == 3, (
         "dj-target's three writers (click, change, keyboard) changed shape"
     )

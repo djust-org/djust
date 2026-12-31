@@ -86,7 +86,7 @@ def _record(view, template_source, rendered_bindings=None):
     the template-text bindings the render executed. A template without tags
     renders all of its text, so ``rendered_bindings`` defaults to the text's
     own bindings."""
-    from djust._dj_model_bindings import scan_dj_model_bindings
+    from djust._internal.render.dj_model_bindings import scan_dj_model_bindings
 
     if rendered_bindings is None:
         rendered_bindings = set(scan_dj_model_bindings(template_source))
