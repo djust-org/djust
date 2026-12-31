@@ -182,6 +182,28 @@ def test_no_head_no_preload():
         ('<a href="/x" dj-prefetch>x</a>', "prefetch"),
         ('<link dj-track-static rel="stylesheet" href="/a.css">', "track-static"),
         ('<dialog dj-dialog="open"></dialog>', "dialog"),
+        # #4519
+        ('<button dj-click=\'[["show",{"to":"#m"}]]\'>open</button>', "js-commands"),
+        ('<button dj-click="[[&quot;show&quot;,{}]]">open</button>', "js-commands"),
+        ("<div data-dj-local='{\"open\":false}'></div>", "local-bindings"),
+        ('<span data-dj-local-bind=\'{"hidden":"open"}\'></span>', "local-bindings"),
+        ('<div dj-view="app.Widget" dj-lazy="click"></div>', "lazy-hydration"),
+        ('<form data-draft-enabled="true" data-draft-key="k"></form>', "drafts"),
+        ('<input name="x" data-draft="true">', "drafts"),
+        ("<div data-draft-clear></div>", "drafts"),
+        ('<div dj-hook="DjustWidget"></div>', "widgets"),
+        ('<div dj-stream="feed"></div>', "streaming"),
+        ('<div dj-view="app.C" data-djust-embedded="c1"></div>', "child-view"),
+        ('<div dj-sticky-view="s1"></div>', "child-view"),
+        ('<div dj-sticky-slot="s1"></div>', "child-view"),
+        ('<div dj-mutation="on_change"></div>', "dj-mutation"),
+        ('<form dj-no-submit="enter"></form>', "form-polish"),
+        ("<form dj-trigger-action></form>", "form-polish"),
+        ('<div data-djust-activity="tab1"></div>', "activity"),
+        ('<dj-lazy-slot data-id="x"></dj-lazy-slot>', "lazy-fill"),
+        ('<div dj-audio="{}"></div>', "audio"),
+        ("<div dj-sticky-scroll></div>", "sticky-scroll"),
+        ('<div id="dj-flash-container"></div>', "flash"),
     ],
 )
 def test_each_element_marker_names_its_chunk(markup, chunk):
@@ -197,10 +219,27 @@ def test_each_element_marker_names_its_chunk(markup, chunk):
         '<button dj-prefetch="x">x</button>',  # dj-prefetch serves <a> only
         '<div title="dj-flip"></div>',  # an attribute value
         '<div role="button"></div>',
+        '<button dj-click="save">Save</button>',  # plain handler, not JS command list
+        '<div dj-lazy="click"></div>',  # dj-lazy without dj-view
+        '<div dj-no-submit="enter"></div>',  # form-polish serves <form> only
+        '<input data-draft="false">',  # only data-draft="true"
     ],
 )
 def test_near_misses_are_not_markers(markup):
     assert chunks_in_markup(_mask_document_text(markup)) == frozenset()
+
+
+@override_settings(DEBUG=False)
+def test_colocated_hook_script_tag_preloads_colocated_hooks():
+    out = _render(
+        '<div dj-view="a.V"><script type="djust/hook" data-hook="H">hook.mounted=function(){}</script></div>'
+    )
+    assert _preloads(out) == [f"/static/djust/chunks/colocated-hooks.min.js{V}"]
+
+    commented = _render(
+        '<div dj-view="a.V"><!-- <script type="djust/hook" data-hook="H"></script> --></div>'
+    )
+    assert _preloads(commented) == []
 
 
 def test_page_triggers_and_order():
@@ -213,19 +252,20 @@ def test_page_triggers_and_order():
 
 
 def test_python_markers_cover_every_loader_trigger():
-    """Every chunk the loader can need from the page has a server-side rule, or is browser-only."""
+    """Every chunk the loader can need from the page has a server-side rule, or is browser/runtime-only."""
     loader = (ROOT / "python/djust/static/djust/src/13c-chunk-loader.js").read_text()
     sel = loader[loader.index("const _DJUST_CHUNK_SELECTORS = {") :]
     sel = sel[: sel.index("\n};")]
     page = loader[loader.index("const _DJUST_CHUNK_PAGE_TRIGGERS = {") :]
     page = page[: page.index("\n};")]
+    runtime_only = {"server-functions", "dj-layout"}  # loaded on API call or server frame
     names = set(re.findall(r"^    '([\w-]+)':", sel + "\n" + page, re.MULTILINE))
-    assert names == set(CLIENT_CHUNKS)
+    assert names | runtime_only == set(CLIENT_CHUNKS)
     from djust._client_chunks import _MARKERS
 
     browser_only = {"service-worker"}  # a worker's control of the page
-    page_level = {"error-overlay", "dj-style"}  # settings, not markup
-    assert set(_MARKERS) | browser_only | page_level == set(CLIENT_CHUNKS)
+    page_level = {"error-overlay", "dj-style", "colocated-hooks"}  # settings or raw <script> scan
+    assert set(_MARKERS) | browser_only | page_level | runtime_only == set(CLIENT_CHUNKS)
 
 
 # ---------------------------------------------------------------------------

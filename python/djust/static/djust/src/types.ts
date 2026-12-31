@@ -28,7 +28,24 @@ export type DjustChunkName =
     | 'infinite-scroll'
     | 'prefetch'
     | 'track-static'
-    | 'dialog';
+    | 'dialog'
+    | 'js-commands'
+    | 'local-bindings'
+    | 'lazy-hydration'
+    | 'drafts'
+    | 'widgets'
+    | 'streaming'
+    | 'child-view'
+    | 'dj-mutation'
+    | 'form-polish'
+    | 'activity'
+    | 'lazy-fill'
+    | 'colocated-hooks'
+    | 'audio'
+    | 'sticky-scroll'
+    | 'flash'
+    | 'server-functions'
+    | 'dj-layout';
 
 /**
  * Exact contract of `window.djust._chunkScope` exposed by `13c-chunk-loader.js`
@@ -44,6 +61,21 @@ export interface DjustChunkScope {
     readonly slotFrameFields: (slotId: string | null) => Record<string, unknown>;
     readonly _djustOutsideFocus: Element | null;
     readonly _destroyDetachedHooks: (node: Node) => void;
+    readonly djLog: (...args: unknown[]) => void;
+    readonly LiveViewWebSocket: unknown;
+    readonly _scanSet: unknown;
+    readonly _startHttpOnlyTransport: unknown;
+    readonly djustQueryParams: unknown;
+    readonly findPageViewContainer: unknown;
+    readonly handleEvent: unknown;
+    readonly installSlotListeners: unknown;
+    readonly registerSlot: unknown;
+    readonly reinitAfterDOMUpdate: unknown;
+    readonly UNSAFE_KEYS: unknown;
+    readonly _readControls: unknown;
+    readonly _writeControl: unknown;
+    readonly _warnDeadScripts: unknown;
+    readonly teardownPollsIn: unknown;
 }
 
 export type DjustChunkScopeKey = keyof DjustChunkScope;

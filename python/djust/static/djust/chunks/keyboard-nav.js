@@ -2,6 +2,7 @@
 // Loaded by the core bundle (client-core.js) when the page needs it.
 ;(function () {
 if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !window.djust._chunkShouldRun('keyboard-nav')) return;
+const __djScope = window.djust._chunkScope;
 // ============================================================================
 // keyboard-nav — keyboard interaction for djust-native components (#1522)
 // ============================================================================

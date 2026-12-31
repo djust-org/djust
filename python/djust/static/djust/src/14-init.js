@@ -137,7 +137,7 @@ function _djustInitNow() {
     if (globalThis.djustDebug) console.log('[LiveView] Initializing...');
 
     // Initialize lazy hydration manager
-    lazyHydrationManager.init();
+    window.djust.lazyHydration?.init();
 
     // Auto-stamp root attributes on all [dj-view] elements
     const allContainers = autoStampRootAttributes();
@@ -159,7 +159,7 @@ function _djustInitNow() {
 
     // Register lazy containers with the lazy hydration manager
     lazyContainers.forEach(container => {
-        lazyHydrationManager.register(container);
+        window.djust.lazyHydration?.register(container);
     });
 
     if (!_startPageTransport(eagerContainers) && lazyContainers.length > 0) {
@@ -186,7 +186,7 @@ function _djustInitNow() {
     bindModelElements();
 
     // Initialize Draft Mode
-    initDraftMode();
+    window.djust._drafts?.init();
 
     // Scan and register dj-loading attributes
     globalLoadingManager.scanAndRegister();
@@ -203,7 +203,11 @@ function _djustInitNow() {
     if (pendingTurboReinit) {
         if (globalThis.djustDebug) console.log('[LiveView] Processing pending turbo:load reinit');
         pendingTurboReinit = false;
-        _djustWithChunks(document, reinitLiveViewForTurboNav);
+        _djustTurboSwapping = true;
+        _djustWithChunks(document, function () {
+            _djustTurboSwapping = false;
+            reinitLiveViewForTurboNav();
+        });
     }
 }
 

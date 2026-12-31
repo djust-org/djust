@@ -15,10 +15,10 @@ djust injects its client runtime into every LiveView page; you never add a
 | `virtual-list` | `dj-virtual` |
 | `cursor-overlay` | `dj-hook="CursorOverlay"` |
 | `tutorial` | the `{% tutorial_bubble %}` element (`#dj-tutorial-bubble`) |
-| `service-worker` | a service worker controls the page, or your code calls `djust.registerServiceWorker()` |
+| `service-worker` | a service worker controls the page, or your code calls `djust.registerServiceWorker()` (also carries state snapshots) |
 | `component-behaviors` | a `djust.components` widget that needs client behaviour: `.rich-select`, `.combobox`, `.dj-theme-toggle`, `.popover-wrapper`, `.dj-popconfirm-wrapper`, `.collapsible`, `.ctx-wrapper`, `.code-block-copy`, `.dropzone`, `.kanban`, `.rte`, `.multi-select`, `.split-pane` |
 | `keyboard-nav` | `role="dialog"`, `role="tablist"`, `.dj-modal`, `.dj-accordion`, `.dj-dropdown` or `.dj-dropdown-menu` |
-| `error-overlay` | Django `DEBUG` (`window.DEBUG_MODE`); never loaded in production |
+| `error-overlay` | Django `DEBUG` (`window.DEBUG_MODE`); never loaded in production (also carries the HVR dev toast) |
 | `dj-style` | strict CSP styles (`csp_strict`: the `<meta name="djust-styles" content="attrs">` in the head) |
 | `flip` | `dj-flip` |
 | `transitions` | `dj-transition`, `dj-remove` or `dj-transition-group` |
@@ -26,6 +26,23 @@ djust injects its client runtime into every LiveView page; you never add a
 | `prefetch` | `<a dj-prefetch>`, or a service worker controls the page |
 | `track-static` | `dj-track-static` (usually on a `<script>` or `<link>` in the head) |
 | `dialog` | `<dialog dj-dialog>` |
+| `js-commands` | `dj-click="[[…]]"`, `djust.js.*`, `djust.commands.register()`, or a server-pushed `djust:exec` event |
+| `local-bindings` | `data-dj-local` or `data-dj-local-bind` |
+| `lazy-hydration` | `[dj-view][dj-lazy]` (or `htmx:load` inserting a lazy/hydrated view) |
+| `drafts` | `data-draft-enabled`, `data-draft="true"`, `data-draft-clear`, or a `djust:draft-clear` push event |
+| `widgets` | `dj-hook="DjustWidget"` or `djust.widgets.register()` |
+| `streaming` | `dj-stream`, or a server `stream` frame |
+| `child-view` | `data-djust-embedded`, `dj-sticky-view`, `dj-sticky-slot`, or a `child_update` / `sticky_update` frame |
+| `dj-mutation` | `dj-mutation` |
+| `form-polish` | `<form dj-no-submit>`, `<form dj-trigger-action>`, or a `djust:trigger-submit` push event |
+| `activity` | `data-djust-activity` |
+| `lazy-fill` | `<dj-lazy-slot>`, `<template id="djl-fill-…">`, or `djust.lazyFill()` |
+| `colocated-hooks` | `<script type="djust/hook">` |
+| `audio` | `dj-audio` |
+| `sticky-scroll` | `dj-sticky-scroll` |
+| `flash` | `#dj-flash-container` |
+| `server-functions` | `djust.call()` (loaded on first call) |
+| `dj-layout` | a server `layout` frame from `LayoutMixin.set_layout()` (loaded on demand) |
 
 `client-sizes.json` (next to the bundles) lists the current gzipped size of the
 core, the full bundle and every chunk; `make sizes` prints them.

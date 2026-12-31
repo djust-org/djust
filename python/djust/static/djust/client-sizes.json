@@ -3,15 +3,15 @@
   "pipeline": "typescript+esbuild",
   "shipped": {
     "artifact": "client.min.js.gz",
-    "bytes": 97430,
-    "kb": 95.1,
+    "bytes": 99375,
+    "kb": 97,
     "note": "The FULL bundle: every module, no chunk loading. What client.min.js serves and what DJUST_CONFIG['client_bundle'] = 'full' injects. A claim about it may carry <!-- size-claim: full --> (the default marker)."
   },
   "core": {
     "artifact": "client-core.min.js.gz",
-    "bytes": 72905,
-    "kb": 71.2,
-    "minified_raw_bytes": 253770,
+    "bytes": 61400,
+    "kb": 60,
+    "minified_raw_bytes": 211450,
     "note": "The default injected bundle (#4007): every module except the chunks below. A page downloads this plus only the chunks it uses. Claims about it need <!-- size-claim: core --> on the line."
   },
   "chunks": {
@@ -41,9 +41,9 @@
     },
     "service-worker": {
       "artifact": "chunks/service-worker.min.js.gz",
-      "modules": "33-sw-registration.js",
-      "bytes": 2429,
-      "kb": 2.4
+      "modules": "33-sw-registration.js 46-state-snapshot.js",
+      "bytes": 2921,
+      "kb": 2.9
     },
     "component-behaviors": {
       "artifact": "chunks/component-behaviors.min.js.gz",
@@ -54,14 +54,14 @@
     "keyboard-nav": {
       "artifact": "chunks/keyboard-nav.min.js.gz",
       "modules": "51-keyboard-nav.js",
-      "bytes": 2518,
+      "bytes": 2520,
       "kb": 2.5
     },
     "error-overlay": {
       "artifact": "chunks/error-overlay.min.js.gz",
-      "modules": "36-error-overlay.js",
-      "bytes": 1846,
-      "kb": 1.8
+      "modules": "36-error-overlay.js 47-hvr.ts",
+      "bytes": 2161,
+      "kb": 2.1
     },
     "dj-style": {
       "artifact": "chunks/dj-style.min.js.gz",
@@ -104,18 +104,120 @@
       "modules": "35-dj-dialog.ts",
       "bytes": 881,
       "kb": 0.9
+    },
+    "js-commands": {
+      "artifact": "chunks/js-commands.min.js.gz",
+      "modules": "26-js-commands.js 27-exec-listener.js",
+      "bytes": 2721,
+      "kb": 2.7
+    },
+    "local-bindings": {
+      "artifact": "chunks/local-bindings.min.js.gz",
+      "modules": "55-local-bindings.js",
+      "bytes": 2296,
+      "kb": 2.2
+    },
+    "lazy-hydration": {
+      "artifact": "chunks/lazy-hydration.min.js.gz",
+      "modules": "13-lazy-hydration.js",
+      "bytes": 2110,
+      "kb": 2.1
+    },
+    "drafts": {
+      "artifact": "chunks/drafts.min.js.gz",
+      "modules": "06-draft-manager.js",
+      "bytes": 1664,
+      "kb": 1.6
+    },
+    "widgets": {
+      "artifact": "chunks/widgets.min.js.gz",
+      "modules": "55-widgets.js",
+      "bytes": 1198,
+      "kb": 1.2
+    },
+    "streaming": {
+      "artifact": "chunks/streaming.min.js.gz",
+      "modules": "17-streaming.js",
+      "bytes": 1338,
+      "kb": 1.3
+    },
+    "child-view": {
+      "artifact": "chunks/child-view.min.js.gz",
+      "modules": "45-child-view.js",
+      "bytes": 1166,
+      "kb": 1.1
+    },
+    "dj-mutation": {
+      "artifact": "chunks/dj-mutation.min.js.gz",
+      "modules": "37-dj-mutation.js",
+      "bytes": 1008,
+      "kb": 1
+    },
+    "form-polish": {
+      "artifact": "chunks/form-polish.min.js.gz",
+      "modules": "34-form-polish.js",
+      "bytes": 873,
+      "kb": 0.9
+    },
+    "activity": {
+      "artifact": "chunks/activity.min.js.gz",
+      "modules": "49-activity.js",
+      "bytes": 849,
+      "kb": 0.8
+    },
+    "lazy-fill": {
+      "artifact": "chunks/lazy-fill.min.js.gz",
+      "modules": "50-lazy-fill.ts",
+      "bytes": 754,
+      "kb": 0.7
+    },
+    "colocated-hooks": {
+      "artifact": "chunks/colocated-hooks.min.js.gz",
+      "modules": "32-colocated-hooks.js",
+      "bytes": 699,
+      "kb": 0.7
+    },
+    "audio": {
+      "artifact": "chunks/audio.min.js.gz",
+      "modules": "51-audio-loader.js",
+      "bytes": 712,
+      "kb": 0.7
+    },
+    "sticky-scroll": {
+      "artifact": "chunks/sticky-scroll.min.js.gz",
+      "modules": "38-dj-sticky-scroll.ts",
+      "bytes": 734,
+      "kb": 0.7
+    },
+    "flash": {
+      "artifact": "chunks/flash.min.js.gz",
+      "modules": "23-flash.ts",
+      "bytes": 615,
+      "kb": 0.6
+    },
+    "server-functions": {
+      "artifact": "chunks/server-functions.min.js.gz",
+      "modules": "48-server-functions.ts",
+      "bytes": 473,
+      "kb": 0.5
+    },
+    "dj-layout": {
+      "artifact": "chunks/dj-layout.min.js.gz",
+      "modules": "40-dj-layout.ts",
+      "bytes": 556,
+      "kb": 0.5
     }
   },
-  "chunks_total_kb": 30.9,
+  "chunks_total_kb": 51,
   "minified_raw": {
     "artifact": "client.min.js",
-    "bytes": 341772
+    "bytes": 348753
   },
   "unminified": {
     "artifact": "client.js",
-    "bytes": 1188230,
-    "gz_bytes": 319956,
-    "gz_kb": 312.5,
+    "bytes": 1201421,
+    "gz_bytes": 322916,
+    "gz_kb": 315.3,
     "modules": 65,
     "ts_modules": 13,
     "js_modules": 52,

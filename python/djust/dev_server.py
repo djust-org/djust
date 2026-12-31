@@ -72,6 +72,7 @@ class DjustFileChangeHandler(FileSystemEventHandler):
         self._debouncing = False
         self._reload_lock = threading.Lock()
         self._debounce_thread: Optional[threading.Thread] = None
+        self._stopped = threading.Event()
 
     def should_reload_for_path(self, path: str) -> bool:
         """Check if file should trigger a reload."""
@@ -96,6 +97,8 @@ class DjustFileChangeHandler(FileSystemEventHandler):
         reloaded view), not only the first one.
         """
         with self._reload_lock:
+            if self._stopped.is_set():
+                return
             self._last_change_time = time.time()
             self._pending_reload = True
             self._pending_paths[path] = None
@@ -116,7 +119,8 @@ class DjustFileChangeHandler(FileSystemEventHandler):
     def _debounced_reload(self, path: str) -> None:
         """Wait for debounce period then trigger reload for every saved path."""
         while True:
-            time.sleep(self.DEBOUNCE_SECONDS)
+            if self._stopped.wait(self.DEBOUNCE_SECONDS):
+                return
 
             with self._reload_lock:
                 # Check if enough time has passed since last change
@@ -129,8 +133,26 @@ class DjustFileChangeHandler(FileSystemEventHandler):
                 break
         paths.sort(key=lambda p: not p.lower().endswith(".py"))
         for changed in paths:
+            if self._stopped.is_set():
+                return
             logger.info("[HotReload] File changed: %s", changed)
             self.on_change_callback(changed)
+
+    def stop(self, timeout: float = 2) -> None:
+        """Report nothing more: drop the pending paths and end the debounce thread.
+
+        Stopping the observer alone left that thread running, so a save made
+        just before the stop was still reported after it. Waits up to
+        ``timeout`` seconds for a callback that is already running.
+        """
+        with self._reload_lock:
+            self._stopped.set()
+            self._pending_reload = False
+            self._pending_paths = {}
+            thread = self._debounce_thread
+        # A callback may stop the server itself: a thread cannot join itself.
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
 
     def on_modified(self, event: FileSystemEvent) -> None:
         """Handle file modification events."""
@@ -174,6 +196,7 @@ class HotReloadServer:
         # ``watchdog.observers.Observer`` is a runtime factory alias, not a
         # static class, so it can't be used as a type annotation; ``Any``.
         self.observer: Optional[Any] = None
+        self._event_handler: Optional[DjustFileChangeHandler] = None
         self.watch_dirs: Set[Path] = set()
         self.on_change_callback: Optional[Callable[[str], None]] = None
         self._started = False
@@ -221,6 +244,7 @@ class HotReloadServer:
 
         # Set up file change handler
         event_handler = DjustFileChangeHandler(on_change_callback=on_change)
+        self._event_handler = event_handler
 
         # Schedule observers for each watch directory
         for watch_dir in watch_dirs:
@@ -240,10 +264,13 @@ class HotReloadServer:
         logger.info("[HotReload] Hot reload server started")
 
     def stop(self) -> None:
-        """Stop watching for file changes."""
+        """Stop watching for file changes and drop the ones not reported yet."""
         if self.observer and self._started:
             self.observer.stop()
             self.observer.join(timeout=2)
+            if self._event_handler is not None:
+                self._event_handler.stop()
+                self._event_handler = None
             self._started = False
             logger.info("[HotReload] Hot reload server stopped")
 

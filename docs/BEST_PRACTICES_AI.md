@@ -363,7 +363,7 @@ def like_post(self, post_id: int):
     post.likes += 1
     post.save()
 
-# Client-side caching
+# Reuse the result of a repeated call (kept on the server, per view)
 @event_handler()
 @cache(ttl=300, key_params=["query"])  # 5 min cache
 def autocomplete(self, query: str = ""):

@@ -6,7 +6,7 @@ unchanged. To add it to a client, run it over stdio, for example::
 
     claude mcp add djust-counter -- python examples/demo_project/mcp_app.py
 
-It needs ``pip install 'mcp[cli]'`` and the demo's database
+It needs ``pip install 'mcp[cli]>=2'`` and the demo's database
 (``python manage.py migrate``).
 """
 
@@ -21,11 +21,11 @@ import django  # noqa: E402
 
 django.setup()
 
-from mcp.server.fastmcp import FastMCP  # noqa: E402
+from mcp.server.mcpserver import MCPServer  # noqa: E402
 
 from djust.mcp.apps import add_live_view  # noqa: E402
 
-server = FastMCP("djust-demo")
+server = MCPServer("djust-demo")
 add_live_view(
     server,
     "demo_app.views.CounterView",

@@ -104,9 +104,9 @@ djust/
   `python/djust/static/djust/client-sizes.json` by `scripts/build-client.sh`
   and enforced by `scripts/check-doc-snippets.py` against the artifact each
   line names — run `make sizes` to print the current values (#2138).
-  - **Shipped**: `client.min.js.gz` is **~95 KB** gz — what a user downloads,
+  - **Shipped**: `client.min.js.gz` is **~97 KB** gz — what a user downloads,
     and the only figure that constrains anything.
-  - **Build input**: unminified `client.js` is ~312 KB gz <!-- size-claim: unminified -->
+  - **Build input**: unminified `client.js` is ~315 KB gz <!-- size-claim: unminified -->
     across 65 modules in `static/djust/src/` (built via TypeScript + esbuild). Not a deliverable; do not quote
     it as "the client size".
   - Until #2138 these read ~87 KB gz / 388 KB raw / 35 modules <!-- size-claim: historical -->
