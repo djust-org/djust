@@ -2,7 +2,7 @@
 
 ``_snapshot_assigns()`` fingerprints containers structurally through
 ``djust.change_detection.deep_fingerprint`` under a node budget
-(``DEFAULT_BUDGET``, or ``NATIVE_BUDGET`` for plain data). Past the budget the
+(``NATIVE_BUDGET`` in Rust, ``DEFAULT_BUDGET`` in Python). Past the budget the
 remainder of a value collapses to ``id()`` and in-place mutations inside it are missed, so a one-shot
 ``logger.warning`` per view class names the attribute (#1285's contract,
 re-based on the budget instead of the old 100-item / 50-key thresholds).

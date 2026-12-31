@@ -41,6 +41,7 @@ from ..change_detection import (
     fingerprints_by_content,
     native_digest,
     retained_fingerprint,
+    structural_digest,
     warn_fingerprint_truncated,
 )
 from ..serialization import holds_form, normalize_django_value
@@ -621,6 +622,60 @@ def _plain_by_snapshot(walks: Optional[Dict[int, SnapshotEntry]], key: str, valu
 
 #: A list shorter than this is sent whole: the delta saves nothing there.
 _ITEM_DELTA_MIN_LEN = 16
+
+
+def _list_structural_delta(
+    key: str, value: Any, post: Any, pre: Any, previous: Any
+) -> Optional[Tuple[str, Any]]:
+    """Classify a single-slice insert/remove or rich-row replace delta for *value* (#4528).
+
+    Returns ``("replace", (indices, rows))``, ``("ops", rust_ops)`` for
+    ``RustLiveView.apply_list_deltas``, or ``None`` to send the list whole.
+    """
+    if (
+        post is None
+        or pre is None
+        or post[0] is not value
+        or pre[0] is not value
+        or not (post[2] and pre[2])
+    ):
+        return None
+    post_rows, pre_rows = post[4], pre[4]
+    if post[3] is None or pre[3] is None or post_rows is None or pre_rows is None:
+        return None
+    if len(post_rows) != 16 * len(value) or previous != pre[3]:
+        return None
+    if max(len(value), len(pre_rows) // 16) < _ITEM_DELTA_MIN_LEN:
+        return None
+    from .._rust import digest_rows_diff
+
+    diff = digest_rows_diff(pre_rows, post_rows)
+    if diff is None:
+        return None
+    kind, idx, count, indices = diff
+    if kind == "replace":
+        if not indices or 4 * len(indices) > len(value):
+            return None
+        rows: List[Any] = []
+        for i in indices:
+            converted = convert_for_render(value[i], "%s.%d" % (key, i))
+            if converted is None or converted[0]:
+                return None
+            rows.append(converted[1])
+        return "replace", (indices, rows)
+    if kind == "insert":
+        rust_ops: List[Tuple[Any, ...]] = []
+        for offset in range(count):
+            pos = idx + offset
+            converted = convert_for_render(value[pos], "%s.%d" % (key, pos))
+            if converted is None or converted[0]:
+                return None
+            rust_ops.append(("insert", pos, converted[1]))
+        return "ops", rust_ops
+    if kind == "remove":
+        # Remove `count` consecutive items starting at `idx` (each removes at `idx`).
+        return "ops", [("remove", idx) for _ in range(count)]
+    return None
 
 
 def _list_item_delta(
@@ -1874,6 +1929,15 @@ class RustBridgeMixin:
                             if converted_walk is not None:
                                 converted_by_fp[key] = converted_walk
                         return fp
+                    struct = structural_digest(value)
+                    if struct is not None:
+                        fp = struct[0]
+                        new_fps[key] = fp
+                        if convert:
+                            converted_walk = convert_for_render(value, key)
+                            if converted_walk is not None:
+                                converted_by_fp[key] = converted_walk
+                        return fp
                     if convert:
                         fp, truncated, converted = fingerprint_and_convert(value, key)
                         if converted is not None:
@@ -2135,20 +2199,33 @@ class RustBridgeMixin:
                 and hasattr(self._rust_view, "update_state_items")
             ):
                 pre_walks = getattr(turn_changed_keys, "pre_fingerprints", None) or {}
+                can_apply_ops = hasattr(self._rust_view, "apply_list_deltas")
                 for key, value in context.items():
                     if type(value) is not list or key in _request_scoped_keys:
                         continue
-                    delta = _list_item_delta(
-                        key,
-                        value,
-                        _snapshot_walk(key, value),
-                        pre_walks.get(id(value)),
-                        prev_fps.get(key, _MISSING),
-                    )
+                    post_entry = _snapshot_walk(key, value)
+                    pre_entry = pre_walks.get(id(value))
+                    prev_key_fp = prev_fps.get(key, _MISSING)
+                    delta = _list_item_delta(key, value, post_entry, pre_entry, prev_key_fp)
                     if delta is not None and self._rust_view.update_state_items(
                         key, delta[0], delta[1]
                     ):
                         item_deltas[key] = delta
+                        continue
+                    if can_apply_ops:
+                        sdelta = _list_structural_delta(
+                            key, value, post_entry, pre_entry, prev_key_fp
+                        )
+                        if sdelta is not None:
+                            skind, spayload = sdelta
+                            if skind == "replace" and self._rust_view.update_state_items(
+                                key, spayload[0], spayload[1]
+                            ):
+                                item_deltas[key] = spayload
+                            elif skind == "ops" and self._rust_view.apply_list_deltas(
+                                key, spayload
+                            ):
+                                item_deltas[key] = ([], [])
 
             # A key already known to be sent (first render, a new key, a
             # changed name, ...) has not been fingerprinted yet: take the
