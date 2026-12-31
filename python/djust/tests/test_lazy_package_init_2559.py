@@ -85,6 +85,11 @@ ALLOWLIST_BACKEND = ALLOWLIST_PACKAGE | frozenset(
         "djust.optimization.codegen",
         "djust.optimization.fingerprint",
         "djust.optimization.query_optimizer",
+        "djust._internal",
+        "djust._internal.state",
+        "djust._internal.state.json_encoder",
+        "djust._internal.state.normalizer",
+        "djust._internal.state.sidecar",
         "djust.serialization",
         "djust.session_utils",
         "djust.template",
@@ -94,7 +99,7 @@ ALLOWLIST_BACKEND = ALLOWLIST_PACKAGE | frozenset(
         "djust.template.serialization",
     }
 )
-assert len(ALLOWLIST_BACKEND) == 36 + HAS_CSP_NONCE_TAG
+assert len(ALLOWLIST_BACKEND) == 41 + HAS_CSP_NONCE_TAG
 
 
 # After ``django.setup()`` on a templates-only project: ``DjustConfig.ready()``
@@ -150,7 +155,7 @@ ALLOWLIST_SETUP = (
         }
     )
 )
-assert len(ALLOWLIST_SETUP) == 75 + HAS_CSP_NONCE_TAG
+assert len(ALLOWLIST_SETUP) == 80 + HAS_CSP_NONCE_TAG
 
 # ``DEBUG=True`` additionally auto-enables hot reload: the file watcher only.
 # ``djust.websocket`` (and ``channels``) are deferred to a change event (#2566).

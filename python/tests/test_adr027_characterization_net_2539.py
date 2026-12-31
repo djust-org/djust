@@ -1480,7 +1480,10 @@ class TestTheHandleNeverReachesTheWire2539:
         clear nothing calls protects nothing, and the suite would have stayed
         green if routing never reached it (#1859)."""
         consumer = (PYTHON_DIR / "djust" / "websocket.py").read_text(encoding="utf-8")
-        assert consumer.count("_clear_live_handles(") == 1, (
+        helpers = (PYTHON_DIR / "djust/_internal/transport/ws_helpers.py").read_text(
+            encoding="utf-8"
+        )
+        assert (consumer + helpers).count("_clear_live_handles(") == 1, (
             "expected the definition only: the teardown calls it via release_root_view"
         )
         # Since #3244 the call is in the one view teardown every transport

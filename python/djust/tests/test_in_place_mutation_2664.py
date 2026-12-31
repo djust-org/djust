@@ -310,7 +310,7 @@ def test_all_change_detection_paths_share_one_fingerprint():
         for name in (
             "djust.live_view",
             "djust.decorators",
-            "djust.websocket",
+            "djust._internal.transport.ws_helpers",
             "djust.mixins.rust_bridge",
         )
     ]

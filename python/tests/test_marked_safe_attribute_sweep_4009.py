@@ -168,7 +168,7 @@ class TestEveryTag:
 
         from djust.components import utils
 
-        import djust.components.templatetags.djust_components as dc
+        import djust.components.templatetags._data_display as dc
 
         for module in (
             "djust.components.templatetags._advanced",

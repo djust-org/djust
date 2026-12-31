@@ -609,8 +609,8 @@ EXPECTED_TEMPLATE_BOUND_MODULES = {
     "mixins/template.py",
     # #3036: ``navigation_title`` normalises the values a page's <title>
     # reads and renders them with the Rust template engine — template-bound.
-    "runtime.py",
-    "serialization.py",
+    "_internal/transport/save_executor.py",
+    "_internal/state/sidecar.py",
     "template/rendering.py",
 }
 
@@ -763,4 +763,4 @@ class TestBoundaryInventory:
         """A recursive call that drops the flag would apply it to the top level
         and silently not to nested values."""
         forwarded = {m for m, _f, flag in _normalizer_calls() if flag == "forwarded"}
-        assert forwarded == {"serialization.py"}
+        assert forwarded == {"_internal/state/normalizer.py"}

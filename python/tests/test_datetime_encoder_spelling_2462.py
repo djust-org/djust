@@ -98,7 +98,9 @@ from djust.serialization import DjangoJSONEncoder as DjustEncoder
 from djust.serialization import django_json_datetime, normalize_django_value
 from djust.template.serialization import serialize_value
 
-SER_PY = pathlib.Path(__file__).resolve().parents[2] / "python" / "djust" / "serialization.py"
+STATE = pathlib.Path(__file__).resolve().parents[2] / "python" / "djust" / "_internal" / "state"
+#: ``djust.serialization`` is written in these files.
+SER_FILES = tuple(STATE / name for name in ("json_encoder.py", "normalizer.py", "sidecar.py"))
 TSER_PY = (
     pathlib.Path(__file__).resolve().parents[2]
     / "python"
@@ -417,13 +419,17 @@ class TestTheSinkSetIsPinned:
         return source[:start] + source[end:], source[start:end]
 
     def _sources(self) -> str:
-        client, _codec = self._split_state_codec(SER_PY.read_text(encoding="utf-8"))
+        client, _codec = self._split_state_codec(
+            "\n".join(p.read_text(encoding="utf-8") for p in SER_FILES)
+        )
         return self._production(client) + self._production(TSER_PY.read_text(encoding="utf-8"))
 
     def test_the_saved_state_codec_keeps_its_exact_spellings(self) -> None:
         """The codec's own set: one ``isoformat()`` each for datetime, date and
         time, and none of the client helper."""
-        _client, codec = self._split_state_codec(SER_PY.read_text(encoding="utf-8"))
+        _client, codec = self._split_state_codec(
+            "\n".join(p.read_text(encoding="utf-8") for p in SER_FILES)
+        )
         codec = self._production(codec)
         assert self._count(codec, ".isoformat()") == 3, [
             line for line in codec.splitlines() if ".isoformat()" in line

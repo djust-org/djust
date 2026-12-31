@@ -184,6 +184,7 @@ class TestTheDecimalStateTagSibling:
             "djust._internal.state.json_encoder",
             "djust._internal.state.normalizer",
             "djust._internal.state.sidecar",
+            "djust.serialization",
         ):
             monkeypatch.setattr(f"{module}.Decimal", _pydecimal.Decimal)
         monkeypatch.setattr(

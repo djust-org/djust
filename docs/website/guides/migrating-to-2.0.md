@@ -1682,4 +1682,4 @@ removed setting at startup, and `exposure_policy = "legacy"`,
 module that states it is imported. `djust_exposure_inventory` lists any view
 still on `[policy: legacy]`; run `--fix` on it.
 
-<!-- generated-doc prose-sha256: 167e99955b7c -->
+<!-- generated-doc prose-sha256: a5ea638e3789 -->

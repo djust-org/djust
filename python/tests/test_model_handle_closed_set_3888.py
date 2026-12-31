@@ -368,12 +368,7 @@ class TestTheFlooredDictIsBuiltOnce:
             calls.append(type(value).__name__)
             return real(value, *a, **kw)
 
-        for module in (
-            "djust._internal.state.json_encoder",
-            "djust._internal.state.normalizer",
-            "djust._internal.state.sidecar",
-            "djust.serialization",
-        ):
+        for module in ("djust._internal.state.normalizer", "djust.serialization"):
             monkeypatch.setattr(f"{module}.normalize_django_value", counting)
         _backend(
             "{% twice3888 rows=rows %}{% twice3888 rows=rows %}{% for u in rows %}{% twice3888 user=u %}{% twice3888 user=u %}{% endfor %}",
@@ -387,12 +382,7 @@ class TestTheFlooredDictIsBuiltOnce:
 
         calls = []
         real = serialization.normalize_django_value
-        for module in (
-            "djust._internal.state.json_encoder",
-            "djust._internal.state.normalizer",
-            "djust._internal.state.sidecar",
-            "djust.serialization",
-        ):
+        for module in ("djust._internal.state.normalizer", "djust.serialization"):
             monkeypatch.setattr(
                 f"{module}.normalize_django_value",
                 lambda v, *a, **k: (calls.append(1), real(v, *a, **k))[1],

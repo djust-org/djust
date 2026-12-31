@@ -985,6 +985,28 @@ PINNED = {
     **MIXIN_TABLES,
 }
 
+#: A module that is split over several files is pinned as one: its sites are the sites of all of them.
+PARTS = {
+    "runtime.py": (
+        "_internal/transport/adapters.py",
+        "_internal/transport/component_scope.py",
+        "_internal/transport/runtime_async.py",
+        "_internal/transport/runtime_children.py",
+        "_internal/transport/save_executor.py",
+    ),
+    "websocket.py": (
+        "_internal/transport/ws_helpers.py",
+        "_internal/transport/ws_push.py",
+        "_internal/transport/ws_slots.py",
+        "_internal/transport/ws_uploads.py",
+    ),
+    "serialization.py": (
+        "_internal/state/json_encoder.py",
+        "_internal/state/normalizer.py",
+        "_internal/state/sidecar.py",
+    ),
+}
+
 _LEVELS = {"debug", "info", "warning", "error", "exception", "critical"}
 
 
@@ -1061,7 +1083,11 @@ def test_classification_tables_do_not_overlap(module):
 
 @pytest.mark.parametrize("module", sorted(PINNED))
 def test_every_exception_carrying_log_call_is_classified(module):
-    found = _exception_carrying_log_sites((PACKAGE / module).read_text())
+    found: set = set()
+    for part in (module, *PARTS.get(module, ())):
+        sites = _exception_carrying_log_sites((PACKAGE / part).read_text())
+        assert not (found & sites), f"{part}: the same function and message in another part"
+        found |= sites
     declared: set = set().union(set(), *(table.keys() for table in PINNED[module]))
     unclassified = sorted(found - declared, key=str)
     stale = sorted(declared - found, key=str)
@@ -1423,7 +1449,7 @@ def test_package_wide_ratchet_every_site_is_pinned_or_baselined():
     new, stale = [], []
     seen = set()
     for rel, path in _package_modules():
-        if rel in PINNED:
+        if rel in PINNED or any(rel in parts for parts in PARTS.values()):
             continue
         seen.add(rel)
         found = _exception_carrying_log_sites(path.read_text())
