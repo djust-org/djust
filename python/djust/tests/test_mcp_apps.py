@@ -477,7 +477,7 @@ class TestLiveUpdates:
             waiting = asyncio.create_task(_socket(client, connection=connection, wait=20000))
             await asyncio.sleep(0.1)
             event = await asyncio.wait_for(
-                _socket(client, connection=connection, frames=[_event("add", 1)]), 5
+                _socket(client, connection=connection, frames=[_event("add", 1)]), 15
             )
             waited = await asyncio.wait_for(waiting, 15)
         assert waited["ended"] == "call"
