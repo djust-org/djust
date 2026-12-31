@@ -64,6 +64,7 @@
     function onNotification(message) {
         const params = message.params || {};
         if (message.method === 'ui/notifications/tool-input') resolveArguments(params.arguments || {});
+        else if (message.method === 'ui/notifications/tool-result') onToolResult(params);
         else if (message.method === 'ui/notifications/host-context-changed') applyHostContext(params);
     }
 
@@ -334,6 +335,7 @@
             if (this.readyState === CONNECTING && reply.connection) {
                 this._connection = reply.connection;
                 this.readyState = OPEN;
+                if (viewId) this._outgoing.push(JSON.stringify({ type: 'view_id', id: viewId }));
                 if (this.onopen) this.onopen({ type: 'open' });
             }
             if (reply.epoch > this._epoch) {
@@ -397,6 +399,7 @@
 
         _closed(code, wasClean) {
             sockets.delete(this);
+            closeRequest();
             clearTimeout(this._pollTimer);
             this.readyState = CLOSED;
             const handler = this.onclose;
@@ -431,18 +434,26 @@
     // its view sees, works out where a link leads, and says what to do.
     const BRIDGE_MESSAGE = /^\{"type": ?"mcp_app"/;
 
-    function navigate(how, to, params) {
+    function tellServer(message) {
         for (const socket of sockets) {
             if (socket.readyState === OPEN) {
-                socket.send(JSON.stringify({ type: 'navigate', how: how, to: to, params: params }));
+                socket.send(JSON.stringify(message));
                 return;
             }
         }
     }
 
+    function navigate(how, to, params) {
+        tellServer({ type: 'navigate', how: how, to: to, params: params });
+    }
+
     function onBridgeMessage(message) {
         if (message.do === 'open') {
             request('ui/open-link', { url: message.url }).catch(function () {});
+        } else if (message.do === 'ask') {
+            showRequest(message);
+        } else if (message.do === 'settled') {
+            onSettled(message);
         } else if (message.do === 'mount') {
             // What the client's own live_redirect does once it knows the view.
             window.scrollTo(0, 0);
@@ -483,6 +494,104 @@
         navigate('patch', element.getAttribute('dj-patch').replace(/\{value\}/g, encodeURIComponent(element.value)));
     }, true);
 
+    // ------------------------------------------------------------------
+    // What the model asks for: the user of this page decides
+    // ------------------------------------------------------------------
+    // How long the buttons do nothing at first: a click or key meant for the
+    // page must not land on a request that has just appeared under it.
+    const SETTLE_MS = 700;
+    const MAX_TEXT = 4000;
+    let viewId = '';        // the id the model knows this view by
+    let shownRequest = null;    // the request on the screen: {id, dialog}
+    let canUpdateContext = false;
+
+    /** The first line of the tool's text, which the server wrote, names the view. */
+    function onToolResult(result) {
+        const text = result.content && result.content[0] && result.content[0].text;
+        const found = config.actions && /^View id: ([\w-]{22})\n/.exec(text || '');
+        if (!found) return;
+        viewId = found[1];
+        tellServer({ type: 'view_id', id: viewId });
+    }
+
+    function closeRequest() {
+        if (!shownRequest) return;
+        shownRequest.dialog.remove();
+        document.documentElement.style.minHeight = '';
+        shownRequest = null;
+    }
+
+    function element(tag, style, text) {
+        const made = document.createElement(tag);
+        made.style.cssText = style;
+        if (text !== undefined) made.textContent = text; // the model's words: never as HTML
+        return made;
+    }
+
+    /** Beside the view's own HTML, which updates replace, and above it. */
+    function showRequest(message) {
+        closeRequest();
+        // It scrolls with the page and hides nothing: the buttons come after all
+        // that is asked, however long the model made it.
+        const dialog = element('dialog', 'box-sizing:border-box;width:min(32rem,calc(100% - 24px));max-height:none;'
+            + 'position:absolute;inset:0 0 auto 0;margin:12px auto;padding:16px;border:1px solid #888;border-radius:8px;font:14px/1.4 system-ui;'
+            + 'background:Canvas;color:CanvasText');
+        const title = element('h2', 'margin:0 0 4px;font-size:16px', message.title);
+        title.id = 'djust-mcp-request';
+        dialog.setAttribute('aria-labelledby', title.id);
+        dialog.append(title, element('p', 'margin:0 0 12px', 'The assistant asks to do this. Nothing happens unless you approve.'));
+        if (message.params.length) {
+            const list = element('dl', 'margin:0 0 12px');
+            for (const [name, value] of message.params) {
+                // On its own, whatever direction or line breaks the value has.
+                list.append(element('dt', 'font-weight:600', name),
+                    element('dd', 'margin:0 0 6px;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:isolate', value));
+            }
+            dialog.append(list);
+        }
+        const shownAt = Date.now();
+        const button = (text, approved) => {
+            const made = element('button', 'font:inherit;padding:6px 14px;margin-right:8px;cursor:pointer', text);
+            made.type = 'button';
+            made.addEventListener('click', function (event) {
+                event.stopPropagation(); // not the page's
+                if (Date.now() - shownAt < SETTLE_MS) return;
+                closeRequest();
+                tellServer({ type: 'action_answer', id: message.id, approved: approved });
+            });
+            return made;
+        };
+        const decline = button('Decline', false);
+        dialog.append(decline, button('Approve', true));
+        dialog.addEventListener('cancel', function (event) { // the Escape key
+            event.preventDefault();
+            decline.click();
+        });
+        document.body.append(dialog);
+        shownRequest = { id: message.id, dialog: dialog };
+        if (dialog.showModal) dialog.showModal();
+        window.scrollTo(0, 0);
+        decline.focus({ preventScroll: true });
+        // The chat client sizes the frame by the page: make room for all of it.
+        document.documentElement.style.minHeight = dialog.offsetHeight + 24 + 'px';
+    }
+
+    function onSettled(message) {
+        if (shownRequest && shownRequest.id === message.id) closeRequest();
+        setTimeout(function () { // once the page shows what it did
+            let told = message.text;
+            if (message.ran) { // a user who declined shares nothing
+                const root = document.querySelector('[dj-root], [dj-view]') || document.body;
+                const text = (root.innerText || root.textContent || '').trim().slice(0, MAX_TEXT);
+                tellServer({ type: 'action_shown', id: message.id, text: text });
+                told += '\n\nThe page now shows:\n' + text;
+            }
+            if (message.late && canUpdateContext) {
+                request('ui/update-model-context', { content: [{ type: 'text', text: told }] }).catch(function () {});
+            }
+        }, 50);
+    }
+
     // Plain links.
     document.addEventListener('click', function (event) {
         const link = closest(event, 'a[href]');
@@ -516,6 +625,7 @@
         appCapabilities: {},
     }).then(function (result) {
         applyHostContext(result && result.hostContext);
+        canUpdateContext = !!(result && result.hostCapabilities && result.hostCapabilities.updateModelContext);
         post({ method: 'ui/notifications/initialized' });
         if (typeof ResizeObserver === 'undefined') return;
         let last = '';

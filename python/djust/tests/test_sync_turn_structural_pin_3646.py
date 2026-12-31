@@ -624,8 +624,10 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     ("mcp/apps.py", "_App._open", "AppRecord.create_record"): plumbing(_SESSION),
     ("mcp/apps.py", "_App._take_over", "record.update_record"): plumbing(_SESSION),
     ("mcp/apps.py", "_App._run", "record.update_record"): plumbing(_SESSION),
-    ("mcp/apps.py", "_App.socket", "self._forget"): plumbing(_SESSION),
+    ("mcp/apps.py", "_App._call", "self._forget"): plumbing(_SESSION),
     ("mcp/apps.py", "_App.assets", "data_uris"): plumbing(_SESSION),
+    ("mcp/apps.py", "_App._run", "AppRecord.name_view"): plumbing(_SESSION),
+    ("mcp/apps.py", "_App.act", "AppRecord.view_named"): plumbing(_SESSION),
     ("mixins/request.py", "_start_background_run", "body"): entry(_HTTP_BACKGROUND),
     ("mixins/request.py", "RequestMixin._aget_turn_body", "self.get"): entry(_HTTP_ENTRY),
     ("multiloop.py", "_Runner.__init__", "self._run"): outside(

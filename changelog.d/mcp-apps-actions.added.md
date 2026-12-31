@@ -1,0 +1,1 @@
+- **Actions in MCP Apps.** `add_live_view(..., actions=["mark_shipped"])` (`djust.mcp.apps`) lets the model ask for an event handler of the view it shows in the chat. The page shows its user the request with all arguments, and the handler runs only when they approve.

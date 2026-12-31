@@ -11,6 +11,7 @@ iframe with ``sandbox="allow-scripts"``, so an opaque origin) and forwards its
   ``dj-model`` field, a form submit and background work patch the page;
 * the page makes no network request and violates no policy;
 * the host's theme reaches the page, and its size and links reach the host;
+* what the model asks for runs only once the page's user approves it;
 * files arrive whole, in calls of limited size;
 * links and ``live_redirect`` move between the app's views;
 * a lost tool call makes the client reconnect and mount again;
@@ -35,6 +36,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -219,6 +221,11 @@ PROJECT = {
             @event_handler()
             def click(self):
                 self.clicks += 1
+
+            @event_handler()
+            def set_clicks(self, to: int, why: str = ""):
+                """Set the number of clicks."""
+                self.clicks = to
     ''',
     "serve.py": """
         import os, sys
@@ -246,6 +253,8 @@ PROJECT = {
                       url="/orders/", views=["mcpapp.views.Order", "mcpapp.views.Staff"])
 
         add_live_view(server, "mcpapp.views.Files", name="show_files", description="Show files.")
+        add_live_view(server, "mcpapp.views.Clock", name="show_ask", description="Show a clock.",
+                      actions=["set_clicks"])
 
         @server.custom_route("/{name}", methods=["GET"])
         async def page(request):
@@ -301,17 +310,21 @@ async function startHost(sandbox, tool, args) {
       post({method: 'ui/notifications/sandbox-resource-ready', params: {html: page.text}});
     } else if (method === 'ui/initialize') {
       post({id, result: {protocolVersion: '2026-01-26', hostInfo: {name: 'test', version: '1'},
-        hostCapabilities: {serverTools: {}, openLinks: {}},
+        hostCapabilities: {serverTools: {}, openLinks: {}, updateModelContext: {}},
         hostContext: {theme: 'dark', styles: {variables: {'--color-text-primary': 'red'}}}}});
     } else if (method === 'ui/notifications/initialized') {
       post({method: 'ui/notifications/tool-input', params: {arguments: args}});
-      post({method: 'ui/notifications/tool-result', params: await rpc('tools/call', {name: tool, arguments: args})});
+      window.toolResult = await rpc('tools/call', {name: tool, arguments: args});
+      post({method: 'ui/notifications/tool-result', params: window.toolResult});
     } else if (method === 'tools/call') {
       seen.calls.push(params);
       const target = tools.find(t => t.name === params.name);
       if (!(target._meta.ui.visibility || ['app']).includes('app')) throw new Error('not callable by the app');
       try { post({id, result: await rpc(method, params)}); }
       catch (error) { post({id, error: {code: -32000, message: error.message}}); }
+    } else if (method === 'ui/update-model-context') {
+      window.context = params.content[0].text;
+      post({id, result: {}});
     } else if (method === 'ui/open-link') {
       seen.links.push(params.url);
       post({id, result: {}});
@@ -641,6 +654,74 @@ def main():
                 )
                 expect("the next one does", "li", "small.png")
 
+            # What the model asks for, in both kinds of host.
+            for label, queued in (("", False), (" (host queues calls)", True)):
+                page = browser.new_page()
+                page.set_default_timeout(8000)
+                page.on("pageerror", lambda e: console.append(str(e)))
+                page.goto(base + "/host.html")
+                page.evaluate(
+                    "([url, queued]) => { window.oneAtATime = queued;"
+                    " return startHost(url, 'show_ask', {}); }",
+                    [f"http://127.0.0.1:{sandbox.server_port}/", queued],
+                )
+                app = page.frame_locator("iframe").frame_locator("iframe")
+                app.locator("#click").click()
+                expect("the page works" + label, "#clicks", "1")
+                page.wait_for_timeout(2500)
+
+                def act(to, why="<b>because</b>"):
+                    page.evaluate(
+                        """([to, why]) => {
+                          const view_id = toolResult.content[0].text.split('\\n')[0].slice(9);
+                          window.answer = null;
+                          rpc('tools/call', {name: 'show_ask_set_clicks', arguments: {
+                            view_id, to, why}}).then(r => { window.answer = r.content[0].text; });
+                        }""",
+                        [to, why],
+                    )
+                    app.locator("dialog").wait_for()
+
+                def answered():
+                    page.wait_for_function("() => window.answer", timeout=10000)
+                    return page.evaluate("() => window.answer")
+
+                act(40)
+                asked = app.locator("dialog").inner_text()
+                check("the request is shown whole" + label, "<b>because</b>" in asked, asked)
+                focus = page.frames[-1].evaluate("() => document.activeElement.textContent")
+                check("the safe answer has the focus" + label, focus == "Decline", focus)
+                shot("mcp-app-request" + ("-queued" if queued else ""))
+                check("nothing ran yet" + label, app.locator("#clicks").inner_text() == "1")
+                page.wait_for_timeout(800)
+                app.get_by_role("button", name="Approve").click()
+                expect("an approved action runs" + label, "#clicks", "40")
+                text = answered()
+                if queued:
+                    check("the model is not kept waiting", "not answered yet" in text, text)
+                    page.wait_for_function("() => window.context")
+                    text = page.evaluate("() => window.context")
+                check("the model learns it" + label, "it was done" in text and "40" in text, text)
+                app.locator("#click").click()
+                expect("the page goes on" + label, "#clicks", "41")
+                act(50, "\n".join(["line"] * 60) + "\nthe end")
+                page.wait_for_timeout(800)
+                approve = app.get_by_role("button", name="Approve")
+                approve.scroll_into_view_if_needed()
+                end = app.locator("dd").last.bounding_box()
+                below = approve.bounding_box()["y"] >= end["y"] + end["height"]
+                check(
+                    "a long request pushes the buttons down" + label, below and end["height"] > 800
+                )
+                app.get_by_role("button", name="Decline").click()
+                page.wait_for_timeout(500)
+                check(
+                    "a declined one does not run" + label,
+                    app.locator("#clicks").inner_text() == "41",
+                )
+                if not queued:
+                    check("the model learns that too", "declined" in answered())
+
             # Updates nobody clicked for, in a host that runs calls side by side
             # and in one that runs them one at a time.
             for label, queued in (("", False), (" (host queues calls)", True)):
@@ -662,6 +743,7 @@ def main():
                     done.wait_for(timeout=8000)
                     clicks.append(time.time() - start)
                     page.wait_for_timeout(700)
+                app.locator("#ticks").get_by_text(re.compile("[2-9]")).wait_for(timeout=5000)
                 ticks = int(app.locator("#ticks").inner_text())
                 calls = page.evaluate("() => seen.calls")
                 waits = sum(1 for call in calls if call["arguments"].get("wait"))

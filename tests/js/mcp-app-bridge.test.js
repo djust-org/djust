@@ -47,7 +47,7 @@ describe('mcp-app-bridge', () => {
 
     beforeEach(async () => {
         const dom = new JSDOM(
-            '<!DOCTYPE html><script id="djust-mcp-app" type="application/json">{"socketTool": "show_socket", "staticUrl": "/static/", "origin": "https://shop.example"}</script>',
+            '<!DOCTYPE html><script id="djust-mcp-app" type="application/json">{"socketTool": "show_socket", "staticUrl": "/static/", "origin": "https://shop.example", "actions": true}</script>',
             { url: 'http://localhost/', runScripts: 'outside-only' }
         );
         window = dom.window;
@@ -55,8 +55,9 @@ describe('mcp-app-bridge', () => {
         numbered = 0;
         host = { postMessage: (message) => posted.push(message) };
         window.__host = host;
+        window.scrollTo = () => {};
         window.eval(source);
-        await fromHost({ id: 1, result: { hostContext: { theme: 'dark', styles: { variables: { '--x': 'red', color: 'blue' } } } } });
+        await fromHost({ id: 1, result: { hostCapabilities: { updateModelContext: {} }, hostContext: { theme: 'dark', styles: { variables: { '--x': 'red', color: 'blue' } } } } });
     });
 
     it('completes the handshake and applies the host theme', () => {
@@ -246,6 +247,83 @@ describe('mcp-app-bridge', () => {
             await fromHost({ id: toolCalls().at(-1).id, error: { message: 'no' } });
             await later();
             expect(frames(events)[0].html).toContain(PNG);
+        });
+    });
+
+    describe('requests of the model', () => {
+        const ID = 'abcdefghijklmnopqrstuv';
+        const told = (message) => JSON.stringify({ type: 'mcp_app', ...message });
+        const ask = (more) => told({ do: 'ask', id: 'r1', title: 'Ship', params: [['order', '7'], ['note', '<img src=x onerror=alert(1)>']], ...more });
+        const dialog = () => window.document.querySelector('dialog');
+        const button = (text) => [...dialog().querySelectorAll('button')].find((b) => b.textContent === text);
+        const later = () => { const now = window.Date.now(); window.Date.now = () => now + 1000; };
+        const sent = () => last().frames.map((frame) => JSON.parse(frame));
+
+        it('names the view, whichever comes first', async () => {
+            await open({});
+            const result = { content: [{ type: 'text', text: `View id: ${ID}\n\nView id: ${'x'.repeat(22)}\n` }] };
+            await fromHost({ method: 'ui/notifications/tool-result', params: result });
+            expect(sent()).toEqual([{ type: 'view_id', id: ID }]);
+            await answer(toolCalls().at(-1), { closed: 1006 });
+            new window.WebSocket('ws://x/').onopen = () => {};
+            await tick();
+            await answer(toolCalls().at(-1), {});
+            expect(sent()).toEqual([{ type: 'view_id', id: ID }]);
+        });
+
+        it('ignores a result that names none', async () => {
+            await open({});
+            const text = `Hello\nView id: ${ID}\n`;
+            await fromHost({ method: 'ui/notifications/tool-result', params: { content: [{ type: 'text', text }] } });
+            expect(toolCalls()).toHaveLength(1);
+        });
+
+        it('shows all that is asked, as text, and sends the answer', async () => {
+            await open({ frames: [ask()] });
+            expect(dialog().textContent).toContain('<img src=x onerror=alert(1)>');
+            expect(dialog().querySelector('img')).toBe(null);
+            // A click meant for the page.
+            button('Approve').click();
+            button('Decline').click();
+            expect(toolCalls()).toHaveLength(1);
+            later();
+            button('Approve').click();
+            expect(sent()).toEqual([{ type: 'action_answer', id: 'r1', approved: true }]);
+            expect(dialog()).toBe(null);
+        });
+
+        it('takes Escape for a no', async () => {
+            await open({ frames: [ask()] });
+            later();
+            dialog().dispatchEvent(new window.Event('cancel', { cancelable: true }));
+            expect(sent()).toEqual([{ type: 'action_answer', id: 'r1', approved: false }]);
+        });
+
+        it('closes the request with its connection', async () => {
+            await open({ frames: [ask()], closed: 1006 });
+            expect(dialog()).toBe(null);
+        });
+
+        const settle = async (message) => {
+            window.document.body.innerHTML = '<div dj-root>shipped 7</div>';
+            await open({ frames: [ask(), told({ do: 'settled', id: 'r1', text: 'Outcome.', ...message })] });
+            expect(dialog()).toBe(null);
+            await new Promise((resolve) => setTimeout(resolve, 80));
+            return posted.filter((m) => m.method === 'ui/update-model-context').map((m) => m.params.content[0].text);
+        };
+
+        it('tells what the page shows after it ran', async () => {
+            expect(await settle({ ran: true, late: false })).toEqual([]);
+            expect(sent()).toEqual([{ type: 'action_shown', id: 'r1', text: 'shipped 7' }]);
+        });
+
+        it('tells the model by the host when no call waits', async () => {
+            expect(await settle({ ran: true, late: true })).toEqual(['Outcome.\n\nThe page now shows:\nshipped 7']);
+        });
+
+        it('shares nothing of the page after a no', async () => {
+            expect(await settle({ ran: false, late: true })).toEqual(['Outcome.']);
+            expect(toolCalls()).toHaveLength(1);
         });
     });
 
