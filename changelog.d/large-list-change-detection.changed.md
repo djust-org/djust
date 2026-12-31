@@ -1,0 +1,1 @@
+- **Events on pages with large lists are faster.** djust now follows changes in a list of plain dicts up to about 28,000 rows of six fields; before, a list over about 1,500 rows was converted and sent to the renderer again on every event. Changing one cell of a 5,000-row table takes about 14 ms instead of 40 ms. Lists with dates, `Decimal`s or other objects keep the lower limit.

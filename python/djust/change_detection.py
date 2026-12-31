@@ -89,6 +89,7 @@ __all__ = [
     "DIGEST_SIZE",
     "warn_fingerprint_truncated",
     "DEFAULT_BUDGET",
+    "NATIVE_BUDGET",
     "FINGERPRINT_FIELDS",
     "CHANGE_DETECTION_IGNORED",
 ]
@@ -96,6 +97,12 @@ __all__ = [
 #: Maximum container nodes + leaves visited per top-level value before the
 #: walk degrades to identity for whatever remains.
 DEFAULT_BUDGET = 20_000
+
+#: The same limit for the Rust walk of plain data (:func:`native_digest`),
+#: which is about 28,000 rows of six fields. It is larger because that walk
+#: costs far less than what follows an overrun: with no digest, the whole
+#: value is converted and sent to the renderer again on every turn.
+NATIVE_BUDGET = 400_000
 
 #: Mirrored by ``MAX_DEPTH`` in ``crates/djust_live/src/fingerprint.rs`` (#4325).
 _MAX_DEPTH = 32
@@ -131,7 +138,7 @@ def warn_fingerprint_truncated(cls: type, name: str, value: Any) -> None:
         cls,
         "fingerprint_truncated_%s" % name,
         "[djust] %s: %s '%s' has %d items and exceeds the change-detection "
-        "budget (%d nodes) — content fingerprint truncated; change detection will "
+        "budget (%d nodes; %d for plain dicts, lists, tuples and scalars) — content fingerprint truncated; change detection will "
         "conservatively treat it as changed. Narrow the state or use "
         "self.set_changed_keys({'%s'}) or assign a new %s reference.",
         cls.__qualname__,
@@ -139,6 +146,7 @@ def warn_fingerprint_truncated(cls: type, name: str, value: Any) -> None:
         name,
         len(value) if hasattr(value, "__len__") else 0,
         DEFAULT_BUDGET,
+        NATIVE_BUDGET,
         name,
         type(value).__name__,
     )
@@ -389,7 +397,7 @@ _NATIVE_TYPES = (dict, list, tuple)
 
 
 def native_digest(
-    value: Any, budget: int = DEFAULT_BUDGET, rows: bool = False
+    value: Any, budget: int = NATIVE_BUDGET, rows: bool = False
 ) -> Optional[Tuple[bytes, Optional[bytes]]]:
     """``(digest, row_digests)`` of a plain-data container, natively, or None (#4325).
 
@@ -419,24 +427,27 @@ def native_digest(
     return out[0], out[2]
 
 
-def content_digest(value: Any, budget: int = DEFAULT_BUDGET) -> Tuple[Any, bool]:
+def content_digest(value: Any, budget: Optional[int] = None) -> Tuple[Any, bool]:
     """``(retained fingerprint, truncated)`` of *value*: THE producer (#4325).
 
     The native digest when :func:`native_digest` accepts *value*, else the
     digest of its tree (:func:`retained_fingerprint`). On a truncated walk
     the first item is a fresh ``object()``: an incomplete fingerprint proves
     nothing, so it is equal to nothing.
+
+    Each walk has its own limit (:data:`NATIVE_BUDGET`, :data:`DEFAULT_BUDGET`)
+    unless *budget* sets one for both.
     """
-    native = native_digest(value, budget)
+    native = native_digest(value, NATIVE_BUDGET if budget is None else budget)
     if native is not None:
         return native[0], False
-    fp, truncated = deep_fingerprint(value, budget)
+    fp, truncated = deep_fingerprint(value, DEFAULT_BUDGET if budget is None else budget)
     if truncated:
         return object(), True
     return retained_fingerprint(fp), False
 
 
-def deep_digest(value: Any, budget: int = DEFAULT_BUDGET) -> Tuple[Any, bool]:
+def deep_digest(value: Any, budget: Optional[int] = None) -> Tuple[Any, bool]:
     """``(retained fingerprint, truncated)`` of *value*: :func:`content_digest`."""
     return content_digest(value, budget)
 

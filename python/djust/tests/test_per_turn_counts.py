@@ -26,6 +26,7 @@ from typing import Any, Dict, List
 import pytest
 from django.test import RequestFactory
 
+from djust.change_detection import DEFAULT_BUDGET
 from djust import LiveView, _per_turn, event_handler
 from djust.decorators import state
 from djust.tests import _per_turn_harness as harness
@@ -125,6 +126,14 @@ class Table(LiveView):
 
 class SmallTable(Table):
     rows_wanted = ROWS // 4
+    title = state("")
+    items = state(default_factory=list)
+
+
+class LargeTable(Table):
+    """Over ``DEFAULT_BUDGET``, which the Python walk stops at."""
+
+    rows_wanted = 2_500
     title = state("")
     items = state(default_factory=list)
 
@@ -386,6 +395,18 @@ async def test_list_item_deltas_gate_off(monkeypatch):
     sent_now = now["update_state.bytes"] + now["update_state_items.bytes"]
     assert 50 * sent_now < off["update_state.bytes"]
     assert now["changed_keys"] == off["changed_keys"] == [["items"]]
+
+
+async def test_a_large_table_sends_one_row_too(monkeypatch):
+    """A plain list over ``DEFAULT_BUDGET`` is still followed row by row
+    (``NATIVE_BUDGET``), and an unrelated change sends none of it."""
+    assert harness.nodes(make_rows(LargeTable.rows_wanted)) > DEFAULT_BUDGET
+    cell = await turn(monkeypatch, LargeTable, "cell")
+    assert cell["update_state_items.calls"] == 1 and cell["update_state_items.rows"] == 1
+    assert cell.get("convert_for_render.nodes", 0) < 100
+    title = await turn(monkeypatch, LargeTable, "retitle")
+    assert title["changed_keys"] == title["sent_keys"] == [["title"]]
+    assert title.get("update_state_items.calls", 0) == 0
 
 
 async def test_plain_model_scans_gate_off(monkeypatch):

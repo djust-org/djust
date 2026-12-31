@@ -2,8 +2,8 @@
 
 ``_snapshot_assigns()`` fingerprints containers structurally through
 ``djust.change_detection.deep_fingerprint`` under a node budget
-(``DEFAULT_BUDGET``). Past the budget the remainder of a value collapses to
-``id()`` and in-place mutations inside it are missed, so a one-shot
+(``DEFAULT_BUDGET``, or ``NATIVE_BUDGET`` for plain data). Past the budget the
+remainder of a value collapses to ``id()`` and in-place mutations inside it are missed, so a one-shot
 ``logger.warning`` per view class names the attribute (#1285's contract,
 re-based on the budget instead of the old 100-item / 50-key thresholds).
 """
@@ -11,7 +11,7 @@ re-based on the budget instead of the old 100-item / 50-key thresholds).
 import logging
 
 from djust import LiveView
-from djust.change_detection import DEFAULT_BUDGET, deep_fingerprint
+from djust.change_detection import NATIVE_BUDGET, deep_fingerprint
 from djust.websocket import _snapshot_assigns
 
 
@@ -32,11 +32,11 @@ def _reset_truncation_sentinels(*classes):
 
 
 def _huge_list():
-    return list(range(DEFAULT_BUDGET + 10))
+    return list(range(NATIVE_BUDGET + 10))
 
 
 def _huge_dict():
-    return {str(i): i for i in range(DEFAULT_BUDGET // 2 + 10)}
+    return {str(i): i for i in range(NATIVE_BUDGET // 2 + 10)}
 
 
 class TestSnapshotTruncationWarning:
