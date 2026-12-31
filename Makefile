@@ -882,6 +882,12 @@ endif
 	@# Update __version__ in Python source files
 	@sed 's/^__version__ = ".*"/__version__ = "$(VERSION)"/' python/djust/__init__.py > python/djust/__init__.py.tmp && mv python/djust/__init__.py.tmp python/djust/__init__.py
 	@sed 's/^__version__ = ".*"/__version__ = "$(VERSION)"/' python/djust/components/__init__.py > python/djust/components/__init__.py.tmp && mv python/djust/components/__init__.py.tmp python/djust/components/__init__.py
+	@# Keep docs/website/releases/2.0.md's current-RC stamp in sync on 2.0.0 pre-releases (#4517)
+	@case "$(VERSION)" in 2.0.0a*|2.0.0b*|2.0.0rc*) \
+		if [ -f docs/website/releases/2.0.md ]; then \
+			sed -E 's/2\.0\.0(a|b|rc)[0-9]+/$(VERSION)/g' docs/website/releases/2.0.md > docs/website/releases/2.0.md.tmp && mv docs/website/releases/2.0.md.tmp docs/website/releases/2.0.md; \
+		fi ;; \
+	esac
 	@echo "$(GREEN)Updated versions:$(NC)"
 	@echo "  pyproject.toml: $(VERSION)"
 	@grep 'version = ' Cargo.toml | head -1
