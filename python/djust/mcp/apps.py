@@ -62,7 +62,9 @@ from asgiref.sync import sync_to_async
 
 from .._exposure_diagnostics import log_failure
 from .._protocol import PROTOCOL_VERSION
+from . import _app_actions
 from ._app_assets import data_uris, inline_css_images, read_static, static_prefix
+from ._app_actions import Action, Request, arguments_model, tool_parameters
 from ._app_navigation import Page, target, view_at
 from ._app_sessions import AppRecord, Call, answer, ask_holder
 
@@ -148,6 +150,11 @@ def _upload_chunk(frame: Dict[str, Any]) -> Optional[bytes]:
     return data if data[0] in (FRAME_CHUNK, FRAME_COMPLETE, FRAME_CANCEL) else None
 
 
+def _shown(value: Any) -> str:
+    """An action's argument as its user reads it."""
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
 class _Gone(Exception):
     """The view was closed, or its session ended, while a call was for it."""
 
@@ -186,6 +193,12 @@ class _Connection:
         self.epoch = 0
         #: The one call that waits for updates.
         self._listener: Any = None
+        #: Whether another call came while one was open. A chat client that runs
+        #: one call at a time would keep the page's answer behind the model's call.
+        self.concurrent = False
+        #: What the model asked for last, and the id it names this view by.
+        self.request: Optional[Request] = None
+        self.view_id = ""
         #: What each unanswered frame waits for, and since when; oldest first.
         self._awaiting: Dict[Any, float] = {}
         self._batches: Set[str] = set()
@@ -247,6 +260,7 @@ class _Connection:
                 frame["effects"] = [e for e in frame["effects"] if e not in leave]
                 text = json.dumps(frame)
             self._outbox.append(text)
+            self._settle(frame)
             for effect in leave:
                 found = target(self.page, self._host, str(effect.get("to", "")))
                 if found is not None:
@@ -282,6 +296,97 @@ class _Connection:
                 self._moving = False
         elif kind == "html_recovery":
             self._awaiting.pop("request_html", None)
+
+    # -- what the model asks for -----------------------------------------------
+
+    def ask(self, action: Action, params: Dict[str, Any]) -> Request:
+        """Show the user a request, unless they see it already."""
+        self.concurrent = self.concurrent or self._listener is not None
+        last = self.request
+        if last is not None and last.matches(action.name, params):
+            if last.open or last.running or (last.result is not None and not last.told):
+                return last
+        if last is not None and (last.open or last.running):
+            return Request(action.name, params, result=_app_actions.BUSY, shown="")
+        request = self.request = Request(action.name, params)
+        self.push(
+            [
+                _to_bridge(
+                    "ask",
+                    id=request.id,
+                    title=action.title,
+                    params=[[name, _shown(value)] for name, value in params.items()],
+                )
+            ]
+        )
+        self._changed.set()
+        return request
+
+    def decide(self, answer: Mapping[str, Any], *, here: bool) -> Optional[Dict[str, Any]]:
+        """Note the user's answer. Returns the event to run when they approved.
+
+        ``here``: whether the page still shows the view that was asked for.
+        """
+        request = self.request
+        if request is None or request.id != answer.get("id") or not request.open:
+            # Too late, or asked by a process that is gone.
+            if request is None or request.id != answer.get("id") or request.expired:
+                self.push([_to_bridge("settled", id=answer.get("id"), text=_app_actions.EXPIRED)])
+            return None
+        if not here:
+            self._finish(request, _app_actions.MOVED)
+            return None
+        # An audit line, without the arguments: they are application data.
+        approved = answer.get("approved") is True
+        logger.info("MCP App action %s %s", request.action, "approved" if approved else "declined")
+        if not approved:
+            self._finish(request, _app_actions.DECLINED)
+            return None
+        request.running = True
+        return {
+            "type": "event",
+            "event": request.action,
+            "params": dict(request.params),
+            "ref": request.ref,
+        }
+
+    def _settle(self, frame: Dict[str, Any]) -> None:
+        """Note what came of the action that runs, if ``frame`` says so."""
+        request = self.request
+        if request is None or not request.running or ("event", request.ref) in self._awaiting:
+            return
+        if frame.get("ref") == request.ref and frame.get("type") in ("render", "noop"):
+            self._finish(request, _app_actions.APPROVED)
+        else:
+            reason = str(frame.get("error") or frame.get("message") or "it was refused")
+            self._finish(request, _app_actions.FAILED % reason)
+
+    def _finish(self, request: Request, result: str) -> None:
+        request.ran, request.running = request.running, False
+        request.result = result
+        self.push(
+            [
+                _to_bridge(
+                    "settled", id=request.id, text=result, ran=request.ran, late=not request.waiting
+                )
+            ]
+        )
+        self._changed.set()
+
+    async def outcome(self, request: Request) -> str:
+        """What the model is told about ``request``, once there is something to tell."""
+        request.waiting += 1
+        try:
+            if self.concurrent:
+                await self._wait(lambda: request.result is not None, _app_actions.ANSWER_WAIT_S)
+            if request.result == _app_actions.APPROVED:
+                await self._wait(lambda: request.shown is not None, _app_actions.SHOWN_WAIT_S)
+        finally:
+            request.waiting -= 1
+        request.told = request.told or request.result is not None
+        if self.closed is not None and request.result is None:
+            return _app_actions.CUT_OFF if request.running else _app_actions.CLOSED
+        return request.answer()
 
     @property
     def _host(self) -> str:
@@ -381,6 +486,7 @@ class _Connection:
         self.last_used = time.monotonic()
         if self._listener is not listener:
             return "call"
+        self._listener = None
         if not self.pending:
             return "timeout"
         await asyncio.sleep(_GATHER_S)
@@ -388,6 +494,7 @@ class _Connection:
 
     def interrupt(self) -> None:
         """Let the waiting call answer: there is a newer one."""
+        self.concurrent = self.concurrent or self._listener is not None
         self._listener = None
         self._changed.set()
 
@@ -558,6 +665,7 @@ class _App:
         max_connections: int,
         live_updates: bool = False,
         views: Optional[Mapping[type, str]] = None,
+        actions: Sequence[Action] = (),
     ) -> None:
         #: The views this app may show, and the path each is mounted by.
         self.views = {**(views or {}), view_class: view_path}
@@ -573,8 +681,9 @@ class _App:
         if live_updates and self.poll_ms is None:
             self.poll_ms = _LIVE_POLL_MS
         self.max_connections = max_connections
-        self.parameters = self._mount_parameters(view_class)
-        self._arguments = self._arguments_model()
+        self.parameters = tool_parameters(getattr(view_class, "mount"), skip=2)  # self, request
+        self._arguments = arguments_model("MountArguments", self.parameters)
+        self.actions = {action.name: action for action in actions}
         self._connections: Dict[str, _Connection] = {}
         self._opening = 0
         #: One call at a time for each connection, whichever process it came to.
@@ -585,38 +694,6 @@ class _App:
         self._record_scope = "%s:%s" % (self.socket_tool, view_path)
 
     # -- the tool's arguments, taken from the view's mount() ----------------
-
-    @staticmethod
-    def _mount_parameters(view_class: type) -> List[inspect.Parameter]:
-        """``mount()``'s named parameters: the arguments the model may pass."""
-        mount = inspect.unwrap(getattr(view_class, "mount"))
-        named = [
-            parameter.replace(kind=inspect.Parameter.KEYWORD_ONLY)
-            for parameter in inspect.signature(mount).parameters.values()
-            if parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
-        ][2:]  # self, request
-        # Evaluated one by one: ``request: HttpRequest`` often names an import
-        # that exists for the type checker only.
-        return [
-            parameter.replace(
-                annotation=eval(parameter.annotation, mount.__globals__)  # noqa: S307  # nosec B307 - the project's own source
-            )
-            if isinstance(parameter.annotation, str)
-            else parameter
-            for parameter in named
-        ]
-
-    def _arguments_model(self) -> Any:
-        from pydantic import create_model
-
-        fields: Dict[str, Any] = {
-            parameter.name: (
-                Any if parameter.annotation is parameter.empty else parameter.annotation,
-                ... if parameter.default is parameter.empty else parameter.default,
-            )
-            for parameter in self.parameters
-        }
-        return create_model("MountArguments", **fields)
 
     def mount_params(self, arguments: Mapping[str, Any]) -> Dict[str, Any]:
         """Validated mount parameters, shaped like a page's query parameters.
@@ -715,6 +792,8 @@ class _App:
                     return  # moved to another process, which uses the session
                 if record is not None:
                     record.delete()
+                if connection.view_id:
+                    AppRecord.unname(self._record_scope, connection.view_id, key)
             connection.scope["session"].delete()
 
         async def disconnect() -> None:
@@ -845,6 +924,17 @@ class _App:
         kind = frame.get("type")
         if kind == "navigate":
             return self._navigate(frame, connection, tell)
+        if kind == "action_answer" and self.actions:
+            return connection.decide(frame, here=connection.page.view == self.view_path)
+        if kind == "action_shown" and self.actions:
+            if connection.request is not None and connection.request.id == frame.get("id"):
+                connection.request.note_page(frame.get("text"))
+            return None
+        if kind == "view_id" and self.actions:
+            # One for each connection: each is a row in the session store.
+            if not connection.view_id and _app_actions.is_view_id(frame.get("id")):
+                connection.view_id = frame["id"]
+            return None
         if kind == "upload_frame":
             data = _upload_chunk(frame)
             if data is not None:
@@ -908,6 +998,10 @@ class _App:
         call.wait = max(0, min(call.wait, int(_MAX_WAIT_S * 1000)))
         if not connection:
             connection = await self._open(context, arguments)
+        return await self._call(context, connection, call)
+
+    async def _call(self, context: Any, connection: str, call: Call) -> Dict[str, Any]:
+        """Have a call answered by the process that holds the view."""
         # Read on every call: a view closed in any process is closed here.
         record = await self._record(connection)
         if record is None:
@@ -976,6 +1070,8 @@ class _App:
     ) -> Optional[Dict[str, Any]]:
         """Deliver a call's frames, in the process that holds the view. Returns
         the reply when the call closed it."""
+        if call.action:
+            return self._ask(current, call.action)
         current.interrupt()
         if call.close:
             dropped = self._drop(key)
@@ -983,7 +1079,12 @@ class _App:
                 await asyncio.shield(dropped)
             return dict(_LOST, closed=1000)
         current.seen(call.seen, call.resend)
+        view_id = current.view_id
         checked, tell = self._checked(call.frames, current)
+        if current.view_id != view_id:
+            await sync_to_async(AppRecord.name)(
+                self._record_scope, current.view_id, key, current.owner
+            )
         await current.exchange(checked)
         current.push(tell)
         await current.save()
@@ -999,6 +1100,9 @@ class _App:
     async def _reply(self, key: str, current: _Connection, call: Call) -> Dict[str, Any]:
         """The reply to a call, once there is one: outside the connection's
         lock, so that the page's next call does not wait for this one."""
+        if call.action:
+            assert current.request is not None  # nosec B101 - _run made it
+            return {"answer": await current.outcome(current.request)}
         ended = ""
         if call.wait:
             ended = await current.listen(call.wait / 1000)
@@ -1019,6 +1123,39 @@ class _App:
             if dropped is not None:  # its record is gone before the page calls again
                 await asyncio.shield(dropped)
         return result
+
+    # -- what the model asks for -----------------------------------------------
+
+    def _ask(self, current: _Connection, asked: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+        """Ask the page's user. Returns the answer when there is nothing to wait for."""
+        if current.page.view != self.view_path:
+            return {"answer": _app_actions.MOVED}
+        request = current.ask(self.actions[asked["name"]], dict(asked["params"]))
+        return None if request is current.request else {"answer": request.answer()}
+
+    async def act(self, context: Any, view_id: str, name: str, arguments: Mapping[str, Any]) -> str:
+        """The model's call of an action: ask the user of the open view."""
+        params = self.actions[name].params(arguments)
+        owner = _owner_of(await self._user(context))
+        connection = None
+        if _app_actions.is_view_id(view_id):
+            connection = await sync_to_async(AppRecord.named)(self._record_scope, view_id, owner)
+        # One message for a view that is closed and one that is someone else's.
+        if connection is None:
+            raise _Refused(_app_actions.NOT_OPEN)
+        call = Call(
+            wait=int((_app_actions.ANSWER_WAIT_S + _app_actions.SHOWN_WAIT_S) * 1000),
+            action={"name": name, "params": params},
+        )
+        try:
+            reply = await self._call(context, connection, call)
+        except RuntimeError:
+            raise _Refused(
+                "the server process of that view stopped; look at the page before asking again"
+            ) from None
+        if "answer" not in reply:
+            raise _Refused(_app_actions.NOT_OPEN)
+        return str(reply["answer"])
 
     async def text(self, context: Any, arguments: Mapping[str, Any]) -> str:
         """The view's first render as text: what the model reads, and all a
@@ -1052,6 +1189,7 @@ class _App:
             "socketTool": self.socket_tool,
             "staticUrl": static_prefix(),
             "origin": "https://" + self.host,
+            "actions": bool(self.actions),
         }
         return "".join(
             [
@@ -1103,6 +1241,7 @@ def add_live_view(
     max_connections: int = 32,
     live_updates: Optional[bool] = None,
     views: Sequence[Union[str, type]] = (),
+    actions: Sequence[str] = (),
 ) -> None:
     """Publish ``view`` on ``server`` as a tool that shows it in the chat.
 
@@ -1146,12 +1285,18 @@ def add_live_view(
         views: Other LiveViews the page may move to, by a link or
             ``live_redirect``, each at its URL in the project. A link to
             anything else opens outside the chat.
+        actions: Names of ``view``'s event handlers that the model may ask for.
+            Each becomes a tool. The page shows its user what is asked, with
+            the arguments, and the handler runs only when they approve. Turns
+            ``live_updates`` on.
     """
     from django.utils.module_loading import import_string
 
     from ..live_view import LiveView
     from ..security.mount import resolve_view_class
     from ._sdk import load_sdk
+
+    from mcp.types import ToolAnnotations
 
     sdk = load_sdk()
     Context = sdk.Context
@@ -1175,6 +1320,11 @@ def add_live_view(
 
     view_class, view_path = mountable(view)
     shown_views = dict(mountable(shown) for shown in (view, *views))
+    offered = [Action(view_class, action) for action in actions]
+    if offered and live_updates is None:
+        live_updates = True
+    elif offered and not live_updates and not poll_interval:
+        raise ValueError("actions need live_updates or a poll_interval: the page must be asked")
     app = _App(
         view_class,
         view_path,
@@ -1190,6 +1340,7 @@ def add_live_view(
         if live_updates is None
         else live_updates,
         views=shown_views,
+        actions=offered,
     )
 
     ui_resource: Dict[str, Any] = {"prefersBorder": True}
@@ -1199,9 +1350,12 @@ def add_live_view(
 
     async def show(mcp_context: Any, **arguments: Any) -> str:
         try:
-            return await app.text(mcp_context, arguments)
+            text = await app.text(mcp_context, arguments)
         except _Refused as exc:
             raise sdk.ToolError(str(exc)) from None
+        if app.actions:  # the page reads the first line too, and answers to that id
+            text = "%s\n\n%s" % (_app_actions.VIEW_ID_LINE % _app_actions.new_view_id(), text)
+        return text
 
     context_parameter = inspect.Parameter(
         "mcp_context", inspect.Parameter.KEYWORD_ONLY, annotation=Context
@@ -1248,6 +1402,34 @@ def add_live_view(
         "return": str,
     }
 
+    def tool_for(action: Action) -> Any:
+        async def act(mcp_context: Any, view_id: str, **arguments: Any) -> str:
+            try:
+                return await app.act(mcp_context, view_id, action.name, arguments)
+            except _Refused as exc:
+                raise sdk.ToolError(str(exc)) from None
+
+        named = inspect.Parameter("view_id", inspect.Parameter.KEYWORD_ONLY, annotation=str)
+        parameters = [context_parameter, named, *action.parameters]
+        setattr(act, "__signature__", inspect.Signature(parameters, return_annotation=str))
+        act.__annotations__ = {"mcp_context": Context, "view_id": str, "return": str}
+        return act
+
+    for action in offered:
+        server.add_tool(
+            tool_for(action),
+            name="%s_%s" % (name, action.name),
+            title=action.title,
+            description=(
+                "%s\n\nAsks the user in the page that %s shows, and runs only if they approve "
+                "there. view_id: the id in the first line of that tool's result."
+                % (action.description or action.title + ".", name)
+            ).strip(),
+            annotations=ToolAnnotations.model_validate(
+                {"readOnlyHint": False, "destructiveHint": True}
+            ),
+            structured_output=False,
+        )
     server.add_tool(
         show,
         name=name,

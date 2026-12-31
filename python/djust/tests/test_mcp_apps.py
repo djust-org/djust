@@ -19,8 +19,8 @@ from django.urls import clear_url_caches, path  # noqa: E402
 
 from djust import LiveView, state  # noqa: E402
 from djust._protocol import PROTOCOL_VERSION  # noqa: E402
-from djust.decorators import event_handler  # noqa: E402
-from djust.mcp import _app_assets, _app_sessions, apps  # noqa: E402
+from djust.decorators import event_handler, permission_required  # noqa: E402
+from djust.mcp import _app_actions, _app_assets, _app_sessions, apps  # noqa: E402
 from djust.mcp._sdk import load_sdk  # noqa: E402
 from djust.mcp.apps import add_live_view  # noqa: E402
 from djust.push import apush_to_view  # noqa: E402
@@ -70,6 +70,42 @@ class CounterApp(LiveView):
 
     def disconnected(self):
         DISCONNECTED.append(self.who)
+
+
+class OrdersApp(LiveView):
+    template = "<div dj-root><p>{{ who }}</p><p>shipped {{ shipped }}</p></div>"
+
+    who = state("")
+    shipped = state("")
+
+    def mount(self, request, who: str = "", **kwargs):
+        self.who = who
+
+    @event_handler()
+    def ship(self, order: int, note: str = ""):
+        """Mark an order shipped."""
+        self.shipped += "%d%s " % (order, note)
+
+    @event_handler()
+    def fail(self):
+        raise RuntimeError("secret detail")
+
+    @permission_required("auth.add_user")
+    @event_handler()
+    def staff_only(self):
+        self.shipped = "by staff"
+
+    @event_handler()
+    def slow(self):
+        time.sleep(0.5)
+        self.shipped = "slowly"
+
+    @event_handler()
+    def not_offered(self):
+        self.shipped = "never"
+
+    def no_handler(self):
+        self.shipped = "never"
 
 
 class FilesApp(UploadMixin, LiveView):
@@ -637,6 +673,236 @@ class TestNavigation:
         assert self._told(reply) == [{"do": "open", "url": "https://shop.example/accounts/login/"}]
         assert "navigate" not in json.dumps(reply["frames"])
         assert reply["closed"] == 1006
+
+
+class TestActions:
+    ACTIONS = ("ship", "fail", "staff_only", "slow")
+
+    @pytest.fixture(autouse=True)
+    def quick(self, monkeypatch):
+        monkeypatch.setattr(_app_actions, "ANSWER_WAIT_S", 3.0)
+        monkeypatch.setattr(_app_actions, "SHOWN_WAIT_S", 0.3)
+
+    def _app(self, view=OrdersApp, **options):
+        return _server(view, actions=self.ACTIONS, **options)
+
+    @staticmethod
+    async def _show(client, **arguments):
+        """The model shows the view, and its page opens. Returns the view's two ids."""
+        result = await client.call_tool("show", arguments)
+        view_id = result.content[0].text.split("\n")[0].removeprefix("View id: ")
+        connection, _ = await _open(client, **arguments)
+        frame = json.dumps({"type": "view_id", "id": view_id})
+        await _socket(client, connection=connection, frames=[frame])
+        return view_id, connection
+
+    @staticmethod
+    async def _act(client, action, view_id, **arguments):
+        result = await client.call_tool("show_" + action, {"view_id": view_id, **arguments})
+        return result.content[0].text
+
+    @staticmethod
+    async def _told(client, connection, do):
+        for _ in range(40):
+            reply = await _socket(client, connection=connection, wait=100)
+            for frame in reply["frames"]:
+                if frame["type"] == "mcp_app" and frame["do"] == do:
+                    return frame
+        raise AssertionError("the page was not told: " + do)
+
+    @staticmethod
+    async def _answer(client, connection, request_id, approved, **fields):
+        frame = {"type": "action_answer", "id": request_id, "approved": approved, **fields}
+        return await _socket(client, connection=connection, frames=[json.dumps(frame)])
+
+    async def _asked(self, client, connection, action, view_id, **arguments):
+        """The model's call in progress, and the request its page got."""
+        waiting = asyncio.create_task(_socket(client, connection=connection, wait=2000))
+        await asyncio.sleep(0.1)
+        call = asyncio.create_task(self._act(client, action, view_id, **arguments))
+        frames = (await waiting)["frames"]
+        return call, next(f for f in frames if f.get("do") == "ask")
+
+    async def test_the_tools(self):
+        async with _client(self._app()) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        assert set(tools) == {"show", "show_socket", *("show_" + a for a in self.ACTIONS)}
+        ship = json.loads(tools["show_ship"].model_dump_json(by_alias=True))
+        assert ship["description"].startswith("Mark an order shipped.")
+        assert set(ship["inputSchema"]["required"]) == {"view_id", "order"}
+        assert ship["inputSchema"]["properties"]["order"]["type"] == "integer"
+        assert ship["annotations"]["destructiveHint"] is True
+
+    async def test_it_runs_once_the_user_approves(self, caplog):
+        caplog.set_level("INFO", "djust.mcp.apps")
+        async with _client(self._app()) as client:
+            view_id, connection = await self._show(client, who="Ada")
+            call, asked = await self._asked(
+                client, connection, "ship", view_id, order=7, note="<b>x</b>"
+            )
+            assert asked["title"] == "Mark an order shipped"
+            assert asked["params"] == [["order", "7"], ["note", "<b>x</b>"]]
+            assert not call.done()
+            # What the page adds to its answer does not count.
+            reply = await self._answer(
+                client, connection, asked["id"], True, params={"order": 8}, event="not_offered"
+            )
+            assert "shipped 7" in json.dumps(reply["frames"])
+            settled = next(f for f in reply["frames"] if f.get("do") == "settled")
+            assert settled["ran"] and not settled["late"]
+            shown = {"type": "action_shown", "id": asked["id"], "text": "Ada shipped 7"}
+            await _socket(client, connection=connection, frames=[json.dumps(shown)])
+            text = await call
+            assert "approved it, and it was done" in text and text.endswith("Ada shipped 7")
+            # The same answer again does not run it again.
+            again = await self._answer(client, connection, asked["id"], True)
+            assert not [frame for frame in again["frames"] if frame["type"] == "render"]
+        assert "MCP App action ship approved" in caplog.text and "<b>" not in caplog.text
+
+    @pytest.mark.parametrize("approved", [False, None, "true", 1])
+    async def test_anything_but_a_yes_runs_nothing(self, approved):
+        async with _client(self._app()) as client:
+            view_id, connection = await self._show(client)
+            call, asked = await self._asked(client, connection, "ship", view_id, order=7)
+            reply = await self._answer(client, connection, asked["id"], approved)
+            assert "declined" in await call
+            assert not [frame for frame in reply["frames"] if frame["type"] == "render"]
+
+    async def test_a_client_that_runs_one_call_at_a_time(self, monkeypatch):
+        monkeypatch.setattr(_app_actions, "ANSWER_WAIT_S", 1000.0)  # none may wait for it
+        async with _client(self._app()) as client:
+            view_id, connection = await self._show(client)
+            first = await self._act(client, "ship", view_id, order=7)
+            second = await self._act(client, "ship", view_id, order=7)
+            other = await self._act(client, "ship", view_id, order=8)
+            assert "not answered yet" in first and first == second
+            assert "Another request waits" in other
+            reply = await _socket(client, connection=connection, frames=[])
+            (asked,) = [f for f in reply["frames"] if f.get("do") == "ask"]
+            reply = await self._answer(client, connection, asked["id"], True)
+            assert next(f for f in reply["frames"] if f.get("do") == "settled")["late"]
+            assert "it was done" in await self._act(client, "ship", view_id, order=7)
+            # Told once; from then on it is a new request.
+            assert "not answered yet" in await self._act(client, "ship", view_id, order=7)
+
+    async def test_failures_reach_the_model_without_details(self):
+        async with _client(self._app()) as client:
+            view_id, connection = await self._show(client)
+            for action in ("fail", "staff_only"):
+                call, asked = await self._asked(client, connection, action, view_id)
+                reply = await self._answer(client, connection, asked["id"], True)
+                text = await call
+                assert "approved it, but it failed" in text, action
+                assert "secret detail" not in text
+                assert "by staff" not in json.dumps(reply["frames"])
+
+    async def test_a_slow_action(self):
+        async with _client(self._app()) as client:
+            view_id, connection = await self._show(client)
+            call, asked = await self._asked(client, connection, "slow", view_id)
+            await self._answer(client, connection, asked["id"], True)
+            assert "it was done" in await call
+
+    async def test_arguments_are_validated_before_the_user_is_asked(self):
+        async with _client(self._app()) as client:
+            view_id, connection = await self._show(client)
+            result = await client.call_tool("show_ship", {"view_id": view_id, "order": "many"})
+            assert _is_error(result)
+            assert not (await _socket(client, connection=connection, frames=[]))["frames"]
+
+    async def test_only_the_view_s_own_user_is_asked(self):
+        users = {"now": None}
+        for name in ("ada", "bob"):
+            users[name] = await sync_to_async(get_user_model().objects.create_user)(name)
+        users["now"] = users["ada"]
+        app = self._app(get_user=lambda context: users["now"])
+        async with _client(app) as client:
+            view_id, connection = await self._show(client)
+            users["now"] = users["bob"]
+            assert "not open" in await self._act(client, "ship", view_id, order=7)
+            # Nor can Bob's page take the id over.
+            await self._relink(client, view_id)
+            assert "not open" in await self._act(client, "ship", view_id, order=7)
+            users["now"] = users["ada"]
+            assert "not answered" in await self._act(client, "ship", view_id, order=7)
+            for wrong in (connection, "", "x" * 22, "../" + view_id):
+                assert "not open" in await self._act(client, "ship", wrong, order=7)
+
+    @staticmethod
+    async def _relink(client, view_id):
+        connection, _ = await _open(client)
+        frame = json.dumps({"type": "view_id", "id": view_id})
+        await _socket(client, connection=connection, frames=[frame])
+        return connection
+
+    async def test_a_page_that_opens_again_keeps_the_id(self):
+        async with _client(self._app()) as client:
+            view_id, old = await self._show(client)
+            new = await self._relink(client, view_id)
+            await _socket(client, connection=old, close=True)
+            await self._act(client, "ship", view_id, order=7)
+            assert await self._told(client, new, "ask")
+            await _socket(client, connection=new, close=True)
+            assert "not open" in await self._act(client, "ship", view_id, order=7)
+
+    async def test_a_page_closed_meanwhile(self):
+        async with _client(self._app()) as client:
+            view_id, connection = await self._show(client)
+            call, _ = await self._asked(client, connection, "ship", view_id, order=7)
+            await _socket(client, connection=connection, close=True)
+            assert "Nothing was done" in await call
+
+    async def test_too_late(self, monkeypatch):
+        async with _client(self._app()) as client:
+            view_id, connection = await self._show(client)
+            await self._act(client, "ship", view_id, order=7)
+            asked = await self._told(client, connection, "ask")
+            monkeypatch.setattr(_app_actions, "REQUEST_TTL_S", 0)
+            reply = await self._answer(client, connection, asked["id"], True)
+            assert "in time" in next(f for f in reply["frames"] if f.get("do") == "settled")["text"]
+            assert not [frame for frame in reply["frames"] if frame["type"] == "render"]
+
+    async def test_not_after_the_page_moved_to_another_view(self, settings):
+        settings.ROOT_URLCONF = __name__
+        async with _client(self._app(views=[DetailApp])) as client:
+            view_id, connection = await self._show(client)
+            await self._act(client, "ship", view_id, order=7)
+            asked = await self._told(client, connection, "ask")
+            go = json.dumps({"type": "navigate", "how": "link", "to": "/orders/7/"})
+            await _socket(client, connection=connection, frames=[go])
+            await _socket(
+                client, connection=connection, frames=[_mount(type="live_redirect_mount")]
+            )
+            await self._answer(client, connection, asked["id"], True)
+            assert "another view" in await self._act(client, "ship", view_id, order=7)
+
+    async def test_a_view_held_by_another_process(self):
+        async with _client(self._app()) as one, _client(self._app()) as two:
+            view_id, connection = await self._show(one)
+            # No shared channel layer here: the view moves to the caller.
+            assert "not answered" in await self._act(two, "ship", view_id, order=7)
+            asked = await self._told(two, connection, "ask")
+            # Asked in a process that is gone: nothing runs.
+            reply = await self._answer(one, connection, asked["id"], True)
+            assert "shipped 7" not in json.dumps(reply["frames"])
+            assert next(f for f in reply["frames"] if f.get("do") == "settled")
+
+    async def test_wrong_options(self):
+        for name in ("no_handler", "missing", "__init__"):
+            with pytest.raises(ValueError, match="no @event_handler"):
+                _server(OrdersApp, actions=[name])
+        with pytest.raises(ValueError, match="live_updates"):
+            _server(OrdersApp, actions=["ship"], live_updates=False)
+
+    async def test_without_actions_nothing_changes(self):
+        async with _client(_server(OrdersApp)) as client:
+            result = await client.call_tool("show", {})
+            assert "View id" not in result.content[0].text
+            connection, _ = await _open(client)
+            for kind in ("action_answer", "view_id", "action_shown"):
+                frame = json.dumps({"type": kind, "id": "x" * 22})
+                reply = await _socket(client, connection=connection, frames=[frame])
+                assert reply["frames"][-1]["code"] == "mcp_app_unavailable"
 
 
 class TestUploads:

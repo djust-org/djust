@@ -54,6 +54,8 @@ class Call:
     resend: bool = False
     #: Milliseconds the call may stay open until there is something to say.
     wait: int = 0
+    #: What the model asks for, instead of all the above: ``name`` and ``params``.
+    action: Optional[Dict[str, Any]] = None
 
 
 class AppRecord:
@@ -98,6 +100,38 @@ class AppRecord:
         session = get_session_store_class()(cls._key(app, connection))
         data = session.get(_FIELD)
         return cls(session, data) if data else None
+
+    # -- the id the model knows the view by -----------------------------------
+    # Not the connection id: whoever has that one can send the view's events.
+
+    @classmethod
+    def _names(cls, app: str, view_id: str) -> Any:
+        from ..utils import get_session_store_class
+
+        return get_session_store_class()(cls._key(app + ":view-id", view_id))
+
+    @classmethod
+    def name(cls, app: str, view_id: str, connection: str, owner: Optional[str]) -> None:
+        """Let ``view_id`` mean this view: the page that shows it opened it anew."""
+        names = cls._names(app, view_id)
+        data = names.get(_FIELD)
+        if data and data["owner"] != owner:
+            return
+        names[_FIELD] = {"connection": connection, "owner": owner}
+        names._session_key = cls._key(app + ":view-id", view_id)
+        names.save(must_create=not data)
+
+    @classmethod
+    def named(cls, app: str, view_id: str, owner: Optional[str]) -> Optional[str]:
+        """The connection id of ``owner``'s view, or None."""
+        data = cls._names(app, view_id).get(_FIELD)
+        return str(data["connection"]) if data and data["owner"] == owner else None
+
+    @classmethod
+    def unname(cls, app: str, view_id: str, connection: str) -> None:
+        names = cls._names(app, view_id)
+        if (names.get(_FIELD) or {}).get("connection") == connection:
+            names.delete()
 
     def update(self, **fields: Any) -> bool:
         """Store ``fields``; False when the view was closed meanwhile."""

@@ -179,6 +179,52 @@ The page has no address bar, so djust keeps the view's URL on the server.
 Set `url` to the view's real URL if it has links. There is no history: a view
 that needs a way back has to show a link.
 
+## Actions the model may ask for
+
+Name the event handlers of the view that the model may ask to run:
+
+```python
+class OrderBoard(LiveView):
+    ...
+
+    @event_handler()
+    def mark_shipped(self, order: int, note: str = ""):
+        """Mark an order shipped."""
+        ...
+
+add_live_view(
+    server,
+    "shop.views.OrderBoard",
+    name="show_orders",
+    actions=["mark_shipped"],
+)
+```
+
+The model gets a tool for each, here `show_orders_mark_shipped`, with the
+handler's named parameters and docstring. Calling it runs nothing. The page
+shows the user what is asked: the first line of the docstring and every
+argument. The handler runs when they press Approve, with the arguments they saw,
+as the event the page would send: permissions, parameter checks and rate limits
+apply. There is no way to skip the question.
+
+The model is told whether the user approved, declined or did not answer. After
+an approved action it also gets the text the page then shows. In a chat client
+that runs one call at a time the model first hears that the user was asked, and
+learns the answer when it calls again, or from the page's context update.
+
+- A request can be approved for five minutes. A view shows one at a time.
+- Make the arguments say what is acted on (`order=7`, not "the selected one"):
+  the page can change between the question and the answer.
+- Actions turn `live_updates` on, so that the page hears of a request.
+- The model names the view by the id in the first line of the tool's result. The
+  page must be open, and the tool call must come from the user who opened it.
+- Each answer is logged by `djust.mcp.apps` at `INFO`, without the arguments.
+
+The question protects the user only in a chat client that keeps `<name>_socket`
+from the model, as the MCP Apps specification requires of tools with the
+visibility `app`. A client that offers that tool to the model lets it send any
+event of the view, with or without `actions`.
+
 ## Live updates
 
 Updates that nobody clicked for (`tick_every`, `push_to_view`, presence, live
@@ -232,6 +278,7 @@ because its event may already have run.
 | `title` | The page's title. Defaults to `name`. |
 | `url`, `host` | What the view sees as `request.path` and the request's host. URL kwargs come from `url`. |
 | `views` | Other LiveViews the page may move to. See [Links and navigation](#links-and-navigation). |
+| `actions` | Event handlers the model may ask for. See [Actions the model may ask for](#actions-the-model-may-ask-for). |
 | `stylesheets` | Static files to inline. The sandbox does not load your `<link>` tags. |
 | `get_user` | Returns the Django user for a tool call. See [Users](#users). |
 | `live_updates` | Show updates nobody clicked for as they happen. See [Live updates](#live-updates). |
