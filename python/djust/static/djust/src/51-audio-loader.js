@@ -4,9 +4,14 @@
     let styled = false;
     const ownerDocument = document;
     // Capture the executing framework script, never a selector-controlled URL.
+    // When loaded as a lazy chunk (chunks/audio[.min].js), resolve sibling
+    // audio.js / audio.css against the core client directory (one level up).
     const clientSource = document.currentScript && document.currentScript.src;
-    const audioSource = clientSource ? new URL('audio.js', clientSource).href : null;
-    const audioStyle = clientSource ? new URL('audio.css', clientSource).href : null;
+    const baseDir = clientSource
+        ? (/\/chunks\/[^/]+$/.test(new URL(clientSource).pathname) ? '../' : '')
+        : '';
+    const audioSource = clientSource ? new URL(baseDir + 'audio.js', clientSource).href : null;
+    const audioStyle = clientSource ? new URL(baseDir + 'audio.css', clientSource).href : null;
     function syncAudio() {
         if (!window.document || !ownerDocument.body || !ownerDocument.defaultView) return;
         const marker = document.querySelector('[dj-audio]');

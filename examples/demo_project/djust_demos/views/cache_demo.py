@@ -35,7 +35,7 @@ class CacheDemoView(BaseViewWithNavbar):
     Features:
     - Combines @debounce (500ms) with @cache (5 min TTL)
     - Shows cache hits vs server calls
-    - Demonstrates client-side caching for repeat searches
+    - Demonstrates reusing the result of a repeated search
     - Uses key_params to cache based on search query only
     """
 
@@ -87,14 +87,14 @@ class CacheDemoView(LiveView):
         # Presentation components: built per render, never part of the view's state.
         context['hero'] = HeroSection(
             title="Cache Demo",
-            subtitle="Search products - repeat searches are cached client-side for 5 minutes",
+            subtitle="Search products - repeat searches reuse their result for 5 minutes",
             icon="💾",
         )
         context['code'] = CodeBlock(code=self.PYTHON_EXAMPLE, language="python", filename="views.py")
         context['features'] = FeatureGrid(features=[
             FeatureCard(icon="⏱️", title="500ms Debounce", description="Waits for user to stop typing before searching"),
-            FeatureCard(icon="💾", title="5min TTL Cache", description="Caches responses client-side for 5 minutes"),
-            FeatureCard(icon="⚡", title="<1ms Cache Hits", description="Repeat searches return instantly from cache"),
+            FeatureCard(icon="💾", title="5min TTL Cache", description="Reuses the result of a repeated search for 5 minutes"),
+            FeatureCard(icon="⚡", title="No Repeated Work", description="A repeated search does not run the handler"),
             FeatureCard(icon="📉", title="87% Reduction", description="Typical usage reduces server calls by 87%"),
         ])
         context['back_btn'] = BackButton(href="/demos/")
@@ -108,10 +108,10 @@ class CacheDemoView(LiveView):
         Search products with debouncing and caching.
 
         - Debouncing: Waits 500ms after user stops typing
-        - Caching: Client caches response for 5 minutes
+        - Caching: The server keeps the result for 5 minutes
         - Key params: Only 'query' is used for cache key
 
-        Cache hits are instant (<1ms), cache misses query the "database".
+        A repeated search does not run this method.
         """
         self.query = query
         self.total_searches += 1
