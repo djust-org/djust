@@ -28,7 +28,7 @@ from django.db import connection
 from django.test import Client, override_settings
 from django.urls import path
 
-from djust import _live_queries
+from djust._internal.state import live_queries as _live_queries
 from djust.generic import BulkAction, LiveListView, bulk_action
 from djust.testing import LiveViewTestClient, open_live_page
 from djust.tests.test_generic_views import GenericProject

@@ -26,8 +26,12 @@ from django.test import RequestFactory, override_settings
 from django.utils.functional import SimpleLazyObject
 
 from djust import LiveView, state
-from djust._exposure import StateLimits
-from djust._exposure_sessions import StateLimitExceeded, load_server_state, save_server_state
+from djust._internal.exposure.core import StateLimits
+from djust._internal.exposure.sessions import (
+    StateLimitExceeded,
+    load_server_state,
+    save_server_state,
+)
 from djust.decorators import event_handler
 from djust.tests._frames import frame_matches, legacy_type
 

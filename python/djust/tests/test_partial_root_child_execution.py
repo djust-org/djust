@@ -170,12 +170,12 @@ def test_bindings_after_a_deferred_child_keep_their_source_proof(tmp_path):
 @pytest.mark.parametrize("change", ["duplicate", "rewrite", "consume"])
 def test_changed_occurrences_are_rejected_before_any_mount(monkeypatch, change):
     from django.template import Context
-    from djust._deferred_children import (
+    from djust._internal.render.deferred_children import (
         defer_root_children,
         defer_child_render,
         materialize_deferred_children,
     )
-    from djust._exposure import ExposureError
+    from djust._internal.exposure.core import ExposureError
     from djust.templatetags import live_tags
 
     calls = []
@@ -200,7 +200,7 @@ def test_changed_occurrences_are_rejected_before_any_mount(monkeypatch, change):
 
 
 def test_native_scope_is_restored_on_nested_error():
-    from djust._deferred_children import defer_root_children
+    from djust._internal.render.deferred_children import defer_root_children
     from djust._rust import set_deferred_child_scope
 
     previous = set_deferred_child_scope(False)

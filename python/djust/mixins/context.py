@@ -11,9 +11,13 @@ from django.db import models
 from django.test.signals import setting_changed
 from django.utils.datastructures import MultiValueDict
 
-from .. import _per_turn
+from djust._internal.state import per_turn as _per_turn
 from .._mapping import mapping_items, mapping_values
-from .._exposure_providers import STREAMS_PROVIDER, actions_provider, components_provider
+from djust._internal.exposure.providers import (
+    STREAMS_PROVIDER,
+    actions_provider,
+    components_provider,
+)
 from ..serialization import _crosses_as_encoded, normalize_django_value
 from ..utils import is_model_list
 
@@ -374,7 +378,7 @@ def _request_scoped_keys(view: Any) -> set:
     POST fallback injected as attributes. A key the view supplied itself is
     in neither set, since processors only add missing keys.
     """
-    from .._exposure_providers import PROCESSOR_KEYS_ATTR
+    from djust._internal.exposure.providers import PROCESSOR_KEYS_ATTR
 
     keys = set(getattr(view, "_context_processor_keys", ()) or ())
     # The HTTP POST fallback injects processor output as view attributes for
@@ -432,7 +436,7 @@ def rendered_state_names(view_class: type) -> tuple:
         return cast(tuple, cached)
     from inspect import getattr_static
 
-    from .._exposure import _NAME, provider_owners, reserved_state_names
+    from djust._internal.exposure.core import _NAME, provider_owners, reserved_state_names
     from ..live_view import _descriptor_fields
 
     # The same list the exposure contract refuses (#4070), plus ``streams``,
@@ -520,7 +524,7 @@ class ContextMixin:
         context = self._settled_render_context(preloaded_context)
         # DEBUG only: say which names the template reads that the view holds
         # but an explicit context lacks (they render empty, silently).
-        from .._exposure_unsupplied import warn_unsupplied_template_names
+        from djust._internal.exposure.unsupplied import warn_unsupplied_template_names
 
         warn_unsupplied_template_names(self, context)
         return context
@@ -583,8 +587,8 @@ class ContextMixin:
         """
         from inspect import getattr_static
 
-        from .._exposure import ExposureError
-        from .._exposure_providers import (
+        from djust._internal.exposure.core import ExposureError
+        from djust._internal.exposure.providers import (
             STREAMS_PROVIDER,
             UPLOADS_PROVIDER,
             instance_assigned_component_error,
@@ -880,7 +884,7 @@ class ContextMixin:
 
                 content = _jit_template_content(self)
             except Exception as exc:  # noqa: BLE001 - fall back to the flat serializer
-                from .._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 log_failure_for(
                     logger,
@@ -1019,8 +1023,8 @@ class ContextMixin:
         ``SimpleLazyObject`` via the raw-value sidecar), so templates keep
         rendering ``{{ user }}`` / ``{{ perms }}`` / ``{{ messages }}``.
         """
-        from .._exposure import ExposureError
-        from .._exposure_unsupplied import (
+        from djust._internal.exposure.core import ExposureError
+        from djust._internal.exposure.unsupplied import (
             AUTHORIZATION_CONTEXT_NAMES,
             warn_shadowed_authorization_names,
         )

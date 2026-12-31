@@ -19,7 +19,8 @@ from django.db import connection
 from django.test import Client, override_settings
 from django.urls import include, path
 
-from djust import LiveView, _held_rows, state, turns
+from djust import LiveView, state, turns
+from djust._internal.state import held_rows as _held_rows
 from djust.api.registry import register_api_view, reset_registry
 from djust.decorators import event_handler, permission_required
 from djust.observability import timings, tracing

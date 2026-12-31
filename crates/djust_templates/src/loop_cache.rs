@@ -1309,12 +1309,12 @@ pub fn with_active_cache<R>(f: impl FnOnce(&mut LoopRenderCache) -> R) -> Option
 //   loop variable only inside the loop that binds it). While an item that
 //   will be stored renders, the store is `storing` and a nested loop does not
 //   use the content cache (#1967/#1970), so no parse-cache placeholder can
-//   be stored with the item. `djust._per_turn` `loop_item_nested` switches
+//   be stored with the item. `djust._internal.state.per_turn` `loop_item_nested` switches
 //   it (`RustLiveView.set_loop_item_store_nested`);
 // * Python: an item whose render made a live read is never stored.
 //
 // The store is on by default and switched by
-// `RustLiveView.set_loop_item_store_enabled` (`djust._per_turn`
+// `RustLiveView.set_loop_item_store_enabled` (`djust._internal.state.per_turn`
 // `loop_item_render`).
 // ---------------------------------------------------------------------------
 

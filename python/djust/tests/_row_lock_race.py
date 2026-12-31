@@ -63,8 +63,8 @@ def _round() -> Dict[str, Any]:
 
     SessionStore = import_module(settings.SESSION_ENGINE).SessionStore
 
-    from djust import _session_merge
-    from djust._session_merge import save_merged, track_session
+    from djust._internal.state import session_merge as _session_merge
+    from djust._internal.state.session_merge import save_merged, track_session
 
     first = SessionStore()
     first.create()
@@ -170,7 +170,7 @@ def main(argv: list) -> int:
     from django.conf import settings
     from django.db import connection
 
-    from djust._session_merge import _supports_row_lock
+    from djust._internal.state.session_merge import _supports_row_lock
 
     SessionStore = import_module(settings.SESSION_ENGINE).SessionStore
 

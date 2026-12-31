@@ -26,7 +26,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import override_settings
 
 from djust import runtime as runtime_module
-from djust._exposure_sessions import server_state_adapter
+from djust._internal.exposure.sessions import server_state_adapter
 from djust.tests._frames import legacy_type
 from djust.tests.test_exposure_runtime import RuntimeView, make_request, mount
 
@@ -270,7 +270,7 @@ async def test_a_deferred_child_save_at_mount_is_terminal(staged, monkeypatch):
             release.wait(timeout=30)
         return original(self, *args, **kwargs)
 
-    monkeypatch.setattr(runtime_module, "EVENT_STATE_SAVE_TIMEOUT_S", 0.05)
+    monkeypatch.setattr("djust._internal.transport.save_executor.EVENT_STATE_SAVE_TIMEOUT_S", 0.05)
     SessionStore.save = slow
     try:
         with override_settings(LIVEVIEW_ALLOWED_MODULES=["djust"]):
@@ -499,7 +499,7 @@ async def test_a_save_running_past_the_cap_escalates_at_once(staged):
     storage is not recovering, so the next deferral is already terminal."""
     from asgiref.sync import SyncToAsync, ThreadSensitiveContext
 
-    import djust._exposure_sessions as sessions
+    import djust._internal.exposure.sessions as sessions
 
     request = await sync_to_async(make_request)()
     runtime, transport = await mount(request)

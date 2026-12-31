@@ -151,7 +151,7 @@ def _adapter_supplies_client_ip() -> bool:
 def _a102(spec: Any) -> list[CheckMessage]:
     if not _is_allauth(spec):
         return []
-    from djust._client_ip import _trusted_proxy_count
+    from djust._internal.transport.client_ip import _trusted_proxy_count
 
     behind_proxy = bool(getattr(settings, "USE_X_FORWARDED_HOST", False)) or bool(
         getattr(settings, "SECURE_PROXY_SSL_HEADER", None)

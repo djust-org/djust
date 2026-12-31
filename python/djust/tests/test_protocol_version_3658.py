@@ -31,7 +31,7 @@ from django.test import RequestFactory, override_settings
 
 import djust
 from djust import LiveView, event_handler, state
-from djust._protocol import (
+from djust._internal.transport.protocol import (
     PROTOCOL_CLOSE_CODE,
     PROTOCOL_HEADER,
     PROTOCOL_VERSION,
@@ -106,7 +106,7 @@ class TestProtocolModule:
 
     async def test_only_legacy_ws_trips_handshake_cooldown_for_its_session(self, strict):
         from types import SimpleNamespace
-        from djust._protocol import legacy_ws_cooldown
+        from djust._internal.transport.protocol import legacy_ws_cooldown
 
         scope = {"session": SimpleNamespace(session_key="one")}
         for _ in range(3):
@@ -513,7 +513,7 @@ class TestHTTP:
 
 class TestBundleUrl:
     def test_versioned_url(self):
-        from djust._client_chunks import versioned_url as _versioned_url
+        from djust._internal.transport.client_chunks import versioned_url as _versioned_url
 
         v = djust.__version__
         assert _versioned_url("/static/djust/client-core.min.js") == (
@@ -523,7 +523,7 @@ class TestBundleUrl:
 
     @pytest.mark.django_db
     def test_script_and_chunk_urls_carry_the_version(self, settings, monkeypatch):
-        from djust._client_chunks import CLIENT_CHUNKS
+        from djust._internal.transport.client_chunks import CLIENT_CHUNKS
 
         monkeypatch.setattr(LiveView, "_validate_exposure_configuration", lambda self: None)
         settings.LIVEVIEW_ALLOWED_MODULES = ["djust", MOD]

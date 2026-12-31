@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from djust import LiveView
-from djust._template_bindings import (
+from djust._internal.render.template_bindings import (
     DIRECTIVES,
     _MUTATION_ATTRIBUTES,
     _MUTATION_CHILDREN,

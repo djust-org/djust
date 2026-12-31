@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Set, Tuple
 
 import pytest
 
-from djust import _per_turn
+from djust._internal.state import per_turn as _per_turn
 from djust.tests import _per_turn_harness as harness
 from djust.tests import _view_memory as vm
 from djust.tests import _view_memory_scenarios as scenarios

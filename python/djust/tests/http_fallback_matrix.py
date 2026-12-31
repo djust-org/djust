@@ -321,13 +321,13 @@ class RenderLog:
     """Records the root HTML of every diff render (``render_view_with_diff``)."""
 
     def __init__(self, monkeypatch: Any) -> None:
-        from djust import _child_rendering
+        from djust._internal.render import child_rendering as _child_rendering
 
         self.htmls: list[str] = []
         original = _child_rendering.render_view_with_diff
 
         def recording(view: Any, *args: Any, **kwargs: Any) -> Any:
-            from djust._deferred_html import materialize
+            from djust._internal.render.deferred_html import materialize
 
             result = original(view, *args, **kwargs)
             # A socket patch turn leaves the page unserialized (``_deferred_html``).

@@ -169,8 +169,8 @@ def engine():
 
 @pytest.fixture(autouse=True)
 def _floor(monkeypatch):
-    monkeypatch.setattr(serialization, "_REFUSED_READ_WARNED", set())
-    monkeypatch.setattr(serialization, "_EDITABLE_FLOOR_WARNED", set())
+    monkeypatch.setattr("djust._internal.state.sidecar._REFUSED_READ_WARNED", set())
+    monkeypatch.setattr("djust._internal.state.sidecar._EDITABLE_FLOOR_WARNED", set())
     with override_settings(DJUST_SENSITIVE_FIELDS=FLOOR_SETTING):
         yield
 
@@ -351,7 +351,7 @@ class TestMadeReadOnlyIsNotSilent:
 
     @pytest.fixture(autouse=True)
     def _fresh(self, monkeypatch):
-        monkeypatch.setattr(serialization, "_READ_ONLY_WARNED", set())
+        monkeypatch.setattr("djust._internal.state.sidecar._READ_ONLY_WARNED", set())
 
     def said(self, caplog):
         return [r.getMessage() for r in caplog.records if "made it read-only" in r.getMessage()]
@@ -419,11 +419,13 @@ class TestMadeReadOnlyIsNotSilent:
         assert len(self.said(caplog)) == 1
 
     def test_the_dedupe_set_is_bounded(self, monkeypatch, caplog):
-        monkeypatch.setattr(serialization, "_READ_ONLY_WARNED_CAP", 3)
+        from djust._internal.state import sidecar
+
+        monkeypatch.setattr(sidecar, "_READ_ONLY_WARNED_CAP", 3)
         with caplog.at_level("WARNING", logger="djust.serialization"):
             for i in range(10):
                 serialization._warn_field_made_read_only(User, "secret_%d" % i)
-        assert len(serialization._READ_ONLY_WARNED) == 3
+        assert len(sidecar._READ_ONLY_WARNED) == 3
         assert len(self.said(caplog)) == 3
 
 

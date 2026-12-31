@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from djust import LiveView
-from djust._parameter_metadata import (
+from djust._internal.transport.parameter_metadata import (
     _event_methods,
     component_stop,
     declared_handlers,
@@ -217,7 +217,7 @@ def test_audit_lists_the_shared_discovery_minus_framework_surface(collect):
 
 def _dir_walk_metadata(view):
     """The retired runtime walk (ADR-037 row 9), kept as the test oracle."""
-    from djust._parameter_metadata import handler_metadata
+    from djust._internal.transport.parameter_metadata import handler_metadata
     from djust.decorators import is_push_only
 
     metadata = {}
@@ -238,7 +238,7 @@ def _dir_walk_metadata(view):
 
 
 def test_published_metadata_equals_the_dir_walk_on_framework_and_demo_views():
-    from djust._parameter_metadata import handler_metadata, published_handlers
+    from djust._internal.transport.parameter_metadata import handler_metadata, published_handlers
     from djust.checks.components import _routed_liveview_classes
     from djust.checks.utils import _walk_subclasses
 

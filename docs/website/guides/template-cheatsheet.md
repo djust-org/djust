@@ -725,7 +725,7 @@ resolved): `validate_at_parse(args)` raises to refuse the template, and
 the second when a handler must tell a positional argument from a keyword one: after
 resolution they are both just text, so `{% hello name %}` with `name = "k=v"` would look
 like the keyword `k`. djust's own components use it to name positional arguments after the
-Python tag's parameters (`djust/_positional_args.py`).
+Python tag's parameters (`djust/_internal/render/positional_args.py`).
 
 Overhead is ~100–500 ns per call (PyO3 boundary). Built-in tags
 (`if`, `for`, `block`, …) stay in pure Rust with zero overhead. See

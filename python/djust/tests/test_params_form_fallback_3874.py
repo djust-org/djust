@@ -1220,14 +1220,14 @@ class TestTheDeclaration:
         assert "params_form_fallback" in _FRAMEWORK_INTERNAL_ATTRS
 
     def test_an_explicit_state_field_cannot_use_the_name(self):
-        from djust._exposure import ExposureContract, ExposureError, FieldExposure
+        from djust._internal.exposure.core import ExposureContract, ExposureError, FieldExposure
 
         with pytest.raises(ExposureError, match="reserved"):
             ExposureContract("app.View", {"params_form_fallback": FieldExposure()})
 
     def test_an_override_that_never_calls_super_never_uses_the_mode_but_a_bad_one_is_refused(self):
         """The docs say "never uses", not "never reads": the eager check runs before the hook."""
-        from djust._params_form import run_handle_params_sync
+        from djust._internal.transport.params_form import run_handle_params_sync
 
         class Overrides(LiveView):
             exposure_policy = "explicit"
@@ -1267,7 +1267,7 @@ class TestTheDeclaration:
 
     def test_an_instance_attribute_does_not_change_the_declaration(self):
         """Read from the class, like ``params_form``: ``self.params_form_fallback = ...`` is inert."""
-        from djust._params_form import declared_fallback
+        from djust._internal.transport.params_form import declared_fallback
 
         view = DefaultView()
         view.params_form_fallback = "fields"
@@ -1289,7 +1289,7 @@ class TestTheDeclaration:
 class TestFallbackProblem:
     @pytest.mark.parametrize("declared", ["initial", "fields"])
     def test_a_known_mode_has_no_problem(self, declared):
-        from djust._params_form import fallback_problem
+        from djust._internal.transport.params_form import fallback_problem
 
         assert fallback_problem(declared) is None
 
@@ -1297,7 +1297,7 @@ class TestFallbackProblem:
         "declared", ["field", "Fields", "", None, True, 1, ["fields"], b"fields"]
     )
     def test_anything_else_does(self, declared):
-        from djust._params_form import fallback_problem
+        from djust._internal.transport.params_form import fallback_problem
 
         assert "must be one of 'initial', 'fields'" in fallback_problem(declared)
 
@@ -1338,14 +1338,14 @@ class TestFallbackValues:
     def _bound(self, form_class, params):
         from types import SimpleNamespace
 
-        from djust._params_form import bind_params
+        from djust._internal.transport.params_form import bind_params
 
         view = SimpleNamespace()
         form, values = bind_params(view, form_class, params)
         return form, values, view
 
     def test_a_field_clean_removed_without_an_error_is_not_trusted(self):
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         form, values, _ = self._bound(DeletesParams, {"page": "abc", "sort": "name", "q": "drop"})
         assert values is None
@@ -1354,7 +1354,7 @@ class TestFallbackValues:
 
     def test_a_field_with_an_error_is_replaced_even_when_it_is_still_in_cleaned_data(self):
         """``add_error`` removes a failed field from ``cleaned_data``; writing ``_errors`` does not."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         form, values, _ = self._bound(LegacyErrorParams, {"page": "2", "sort": "name"})
         assert values is None
@@ -1362,7 +1362,7 @@ class TestFallbackValues:
         assert fallback_values(form, "fields") == {"page": 2, "sort": "date"}
 
     def test_a_field_the_recheck_clean_removes_takes_its_initial_value(self):
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class Removes(forms.Form):
             lo = forms.IntegerField(required=False, initial=0)
@@ -1379,7 +1379,7 @@ class TestFallbackValues:
         assert fallback_values(form, "fields") == {"lo": 2, "hi": 3, "n": 1}
 
     def test_the_keys_are_the_declared_fields_in_order_and_nothing_else(self):
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         form, values, _ = self._bound(FilterParams, {"page": "abc", "sort": "name", "extra": "z"})
         assert list(fallback_values(form, "fields")) == ["page", "sort", "q"]
@@ -1388,7 +1388,7 @@ class TestFallbackValues:
 
     def test_a_value_clean_added_is_not_carried_into_the_fallback(self):
         """The valid path keeps a key ``clean()`` derived; the fallback hands over declared fields only."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class Derives(FilterParams):
             def clean(self):
@@ -1409,7 +1409,7 @@ class TestFallbackValues:
     )
     def test_the_form_the_caller_holds_is_not_touched_by_the_recheck(self, params, expected):
         """``clean()`` runs on a copy: the form's errors and cleaned_data stay what the bind made."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         form, values, _ = self._bound(SpanFields.params_form, params)
         errors = {name: list(messages) for name, messages in form.errors.items()}
@@ -1420,8 +1420,8 @@ class TestFallbackValues:
 
     def test_the_default_hook_hands_the_view_to_the_failure_log(self, monkeypatch):
         """A failing clean() is logged for the view's exposure policy (ADR-038), not for nobody."""
-        import djust._exposure_diagnostics as diagnostics
-        from djust._params_form import bind_params
+        import djust._internal.exposure.diagnostics as diagnostics
+        from djust._internal.transport.params_form import bind_params
 
         owners = []
         monkeypatch.setattr(
@@ -1451,15 +1451,15 @@ class TestFallbackValues:
     ):
         import logging
 
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         form, _, _ = self._bound(CrashesOnNoneParams, {"lo": "-1", "hi": "zzz"})
-        with caplog.at_level(logging.WARNING, logger="djust._params_form"):
+        with caplog.at_level(logging.WARNING, logger="djust._internal.transport.params_form"):
             assert fallback_values(form, "fields", DefaultView()) == {"lo": 0, "hi": None}
         assert any("clean() failed on the merged fields" in r.getMessage() for r in caplog.records)
 
     def test_a_form_with_nothing_kept_does_not_run_clean_again(self):
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         calls = []
 
@@ -1474,7 +1474,7 @@ class TestFallbackValues:
         assert len(calls) == before
 
     def test_clean_runs_once_more_and_only_on_the_failing_path_in_fields_mode(self):
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         calls = []
 
@@ -1491,7 +1491,7 @@ class TestFallbackValues:
         assert len(calls) == 2
 
     def test_a_callable_initial_is_evaluated_only_where_it_is_needed_and_at_most_once(self):
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         counts = {"supplied": 0, "omitted": 0, "replaced": 0}
 
@@ -1514,7 +1514,7 @@ class TestFallbackValues:
 
     def test_a_callable_initial_is_evaluated_once_even_when_the_recheck_rejects(self):
         """The fall back to the plain initials reuses the value already evaluated for the merge."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         calls = {"hi": 0}
 
@@ -1533,7 +1533,7 @@ class TestFallbackValues:
     @pytest.mark.parametrize("form_class", [RepairParams, RepairReturnsParams])
     def test_what_clean_repairs_is_what_the_valid_path_hands_over(self, form_class):
         """In place or returned, the repair is read the way BaseForm._clean_form reads it."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         _, valid, _ = self._bound(form_class, {"lo": "9", "hi": "3"})
         assert valid == {"lo": 3, "hi": 3}
@@ -1547,7 +1547,7 @@ class TestFallbackValues:
         through that field, exactly as on the valid path (an unsupplied one takes its initial value
         after clean() on both paths, #3891). ``"initial"`` is the mode that never hands over a raw
         value."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class Copies(forms.Form):
             a = forms.CharField(required=False, initial="da")
@@ -1571,7 +1571,7 @@ class TestFallbackValues:
         self,
     ):
         """#3891: ``a`` is not in the URL; the valid path gives its initial and so must the fallback."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         _, valid, _ = self._bound(CopiesParams, {"q": "ok"})
         assert valid == {"a": "da", "q": "ok"}
@@ -1584,7 +1584,7 @@ class TestFallbackValues:
         """The design (#3891, reversed in review): the re-check is given the combination that would be
         handed over (the unsupplied kept field already filled with its initial), and the fill is then
         applied again to its OUTPUT, so a ``clean()`` write to that field cannot survive."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         seen: list = []
 
@@ -1613,7 +1613,7 @@ class TestFallbackValues:
 
     def test_the_recheck_is_given_what_the_first_pass_wrote_to_a_supplied_field(self):
         """A kept field the URL supplied is re-run on the first pass's OUTPUT, not on its input."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         seen: list = []
 
@@ -1638,7 +1638,7 @@ class TestFallbackValues:
         self,
     ):
         """The guarantee: the result is a combination clean() accepts, or the plain initials."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         form, values, _ = self._bound(SpanDefaultParams, {"page": "abc", "end": "2"})
         assert values is None
@@ -1653,7 +1653,7 @@ class TestFallbackValues:
         self,
     ):
         """A behaviour change of #3891, now as on the valid path: the initial wins over clean()'s default."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class Defaults(forms.Form):
             mode = forms.CharField(required=False)
@@ -1678,7 +1678,7 @@ class TestFallbackValues:
         ``Field.__deepcopy__`` copies the field but not its ``initial``, so handing over the stored
         object would let one request's ``handle_params()`` change every later request's default.
         """
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class MI(forms.Form):
             j = forms.JSONField(required=False, initial=[])
@@ -1695,7 +1695,7 @@ class TestFallbackValues:
 
     def test_a_clean_that_mutates_a_filled_initial_in_place_never_reaches_the_class(self):
         """The check runs on a copy of the filled combination: ``clean()`` may append to it."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class Appends(forms.Form):
             j = forms.JSONField(required=False, initial=[])
@@ -1716,7 +1716,7 @@ class TestFallbackValues:
 
     def test_an_initial_that_cannot_be_copied_is_handed_over_as_it_is(self):
         """The copy is a courtesy, never a new way to fail: an uncopyable initial is not copied."""
-        from djust._params_form import _copied
+        from djust._internal.transport.params_form import _copied
 
         class Uncopyable:
             def __deepcopy__(self, memo):
@@ -1733,7 +1733,7 @@ class TestFallbackValues:
         the URL's ``"x"``, but the re-check pairs ``q`` with its initial ``""`` and blanks ``a``, so
         it takes its initial value (the fill reads the output it fills, not ``cleaned_data``).
         """
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class Derives(forms.Form):
             a = forms.CharField(required=False, initial="da")
@@ -1773,7 +1773,11 @@ class TestFallbackValues:
         """
         import random
 
-        from djust._params_form import _cleaned_values, fallback_values, initial_values
+        from djust._internal.transport.params_form import (
+            _cleaned_values,
+            fallback_values,
+            initial_values,
+        )
 
         rng = random.Random(3891)
         invalid_binds = kept_unsupplied = 0
@@ -1807,7 +1811,7 @@ class TestFallbackValues:
         assert invalid_binds > 50 and kept_unsupplied > 20  # exercised, not vacuous
 
     def test_the_initial_mode_is_unaffected_and_never_runs_clean_again(self):
-        from djust._params_form import fallback_values, initial_values
+        from djust._internal.transport.params_form import fallback_values, initial_values
 
         calls = []
 
@@ -1825,7 +1829,7 @@ class TestFallbackValues:
             assert len(calls) == 1  # "initial" never re-checks
 
     def test_a_callable_initial_over_clean_is_evaluated_once_and_only_when_needed(self):
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         count = {"a": 0}
 
@@ -1847,7 +1851,7 @@ class TestFallbackValues:
 
     def test_a_clean_that_raises_on_the_recheck_gives_the_plain_initials(self):
         """A clean() that accepts the first pass and refuses the second keeps nothing."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         calls = []
 
@@ -1868,7 +1872,7 @@ class TestFallbackValues:
 
     def test_a_repair_of_a_replaced_field_is_not_adopted(self):
         """clean() adopted for kept fields only: a write to the failed ``hi`` is its initial still."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         _, valid, _ = self._bound(RepairHiParams, {"lo": "9", "hi": "3"})
         assert valid == {"lo": 9, "hi": 9}
@@ -1883,7 +1887,7 @@ class TestFallbackValues:
         cleaned once (documented: it must be idempotent). Without the copy the SAME list would
         be the held form's, the merged dict's and the result's.
         """
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class Tags(forms.Form):
             tags = forms.MultipleChoiceField(
@@ -1913,7 +1917,7 @@ class TestFallbackValues:
     def test_values_that_cannot_be_copied_give_the_plain_initials_and_a_warning(self, caplog):
         import logging
 
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class Uncopyable:
             def __deepcopy__(self, memo):
@@ -1929,7 +1933,7 @@ class TestFallbackValues:
 
         form, values, _ = self._bound(OddForm, {"odd": "x", "n": "zzz"})
         assert values is None
-        with caplog.at_level(logging.WARNING, logger="djust._params_form"):
+        with caplog.at_level(logging.WARNING, logger="djust._internal.transport.params_form"):
             result = fallback_values(form, "fields", DefaultView())
         assert result == {"odd": None, "n": 1}
         assert any("failed on the merged fields" in r.getMessage() for r in caplog.records)
@@ -1946,7 +1950,7 @@ class TestFallbackValues:
         from django.core.exceptions import PermissionDenied
         from django.http import Http404
 
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         raised = {"PermissionDenied": PermissionDenied, "Http404": Http404}[exc]
         calls = []
@@ -1960,13 +1964,13 @@ class TestFallbackValues:
 
         form, values, _ = self._bound(Second, {"lo": "2", "hi": "zzz"})
         assert values is None
-        with caplog.at_level(logging.WARNING, logger="djust._params_form"):
+        with caplog.at_level(logging.WARNING, logger="djust._internal.transport.params_form"):
             assert fallback_values(form, "fields", DefaultView()) == {"lo": 0, "hi": 3}
         assert any("failed on the merged fields" in r.getMessage() for r in caplog.records)
 
     def test_a_callable_initial_on_a_kept_field_is_evaluated_once_when_the_recheck_rejects(self):
         """N15: kept-unsupplied field's initial is evaluated for the merge and reused for the fallback."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         calls = {"q": 0}
 
@@ -1984,7 +1988,7 @@ class TestFallbackValues:
 
     def test_a_non_idempotent_clean_gives_a_different_value_than_the_valid_path(self):
         """The documented contract: clean() is re-run on its own output, so it must be idempotent."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         _, valid, _ = self._bound(PriceParams, {"price": "5", "page": "1"})
         assert valid["price"] == 500
@@ -1994,7 +1998,7 @@ class TestFallbackValues:
 
     def test_a_clean_that_returns_an_empty_dict_leaves_no_field_so_all_take_their_initial(self):
         """BaseForm._clean_form adopts a returned ``{}`` (it is not None); so does the re-check."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class EmptiesOnSecond(forms.Form):
             lo = forms.IntegerField(required=False, initial=0)
@@ -2015,24 +2019,26 @@ class TestFallbackValues:
     def test_an_ordinary_rejection_logs_nothing_and_a_crash_logs_a_warning(self, caplog):
         import logging
 
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         form, _, _ = self._bound(SpanParams, {"lo": "9", "hi": "2"})  # add_error rejection
         raising, _, _ = self._bound(SpanRaisesParams, {"lo": "9", "hi": "zzz"})  # ValidationError
-        with caplog.at_level(logging.DEBUG, logger="djust._params_form"):
+        with caplog.at_level(logging.DEBUG, logger="djust._internal.transport.params_form"):
             assert fallback_values(form, "fields", DefaultView()) == {"lo": 0, "hi": 3}
             assert fallback_values(raising, "fields", DefaultView()) == {"lo": 0, "hi": 3}
-        assert [r for r in caplog.records if r.name == "djust._params_form"] == []
+        assert [
+            r for r in caplog.records if r.name == "djust._internal.transport.params_form"
+        ] == []
 
         crashing, _, _ = self._bound(CrashesOnNoneParams, {"lo": "-1", "hi": "zzz"})
-        with caplog.at_level(logging.DEBUG, logger="djust._params_form"):
+        with caplog.at_level(logging.DEBUG, logger="djust._internal.transport.params_form"):
             fallback_values(crashing, "fields", DefaultView())
-        (record,) = [r for r in caplog.records if r.name == "djust._params_form"]
+        (record,) = [r for r in caplog.records if r.name == "djust._internal.transport.params_form"]
         assert record.levelname == "WARNING"
 
     def test_a_failed_field_is_its_initial_value_whatever_clean_wrote(self):
         """clean()'s output is adopted for KEPT fields only (a clean() that re-reads self.data)."""
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         form, values, _ = self._bound(RereadParams, {"q": "<script>alert(1)</script>", "page": "5"})
         assert values is None
@@ -2043,7 +2049,7 @@ class TestFallbackValues:
         """Random invalid binds over forms whose clean() normalises or re-reads the raw data."""
         import random
 
-        from djust._params_form import fallback_values
+        from djust._internal.transport.params_form import fallback_values
 
         class Normalises(forms.Form):
             q = forms.CharField(max_length=4, required=False, initial="dq")
@@ -2198,7 +2204,7 @@ class TestV023Fallback:
 
     @pytest.mark.parametrize("declared", ["fields", "initial", "field", "", None, ["fields"], 3])
     def test_the_check_judges_a_mode_as_the_runtime_does(self, declared):
-        from djust._params_form import fallback_problem, run_handle_params_sync
+        from djust._internal.transport.params_form import fallback_problem, run_handle_params_sync
 
         class Probe(LiveView):
             exposure_policy = "explicit"
@@ -2242,7 +2248,7 @@ class TestAsyncOverrideRunsTheRecheckOnTheLoop:
     async def test_an_async_override_gets_the_plain_initials_and_a_warning_over_the_socket(
         self, caplog
     ):
-        with caplog.at_level("WARNING", logger="djust._params_form"):
+        with caplog.at_level("WARNING", logger="djust._internal.transport.params_form"):
             communicator, frame = await _connect("OrmAsync", self.QUERY)
         try:
             assert frame["type"] == "mount", frame
@@ -2259,7 +2265,7 @@ class TestAsyncOverrideRunsTheRecheckOnTheLoop:
     # The subject is the failure's message, which explicit views show only under DEBUG.
     @override_settings(DEBUG=True)
     async def test_an_async_override_gets_the_plain_initials_and_a_warning_over_http(self, caplog):
-        with caplog.at_level("WARNING", logger="djust._params_form"):
+        with caplog.at_level("WARNING", logger="djust._internal.transport.params_form"):
             response = await sync_to_async(Client().get)(_url("OrmAsync", self.QUERY))
         assert response.status_code == 200
         assert CALLS[-1][0] == {"a": 1, "b": 2}

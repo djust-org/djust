@@ -364,7 +364,7 @@ def test_guidance_says_what_submit_actually_sends():
     import json
     import pathlib
 
-    from djust._template_bindings import DIRECTIVES
+    from djust._internal.render.template_bindings import DIRECTIVES
     from djust.schema import BEST_PRACTICES
 
     submit = DIRECTIVES["dj-submit"]

@@ -650,7 +650,7 @@ def test_an_auth_step_inside_another_step_does_not_enter_the_wrapper_again(probe
 
 
 def test_the_wrapper_is_not_paid_for_when_unset():
-    from djust._child_lifecycle import begin_live_connection
+    from djust._internal.transport.child_lifecycle import begin_live_connection
     from djust.auth.core import check_object_permission
     from djust.sync_turn import guarded_step, sync_step
 
@@ -667,7 +667,7 @@ def test_the_wrapper_is_not_paid_for_when_unset():
     assert view._object is not None
     hook = begin_live_connection(view)
     # No wrapper: the hook itself, only with its statements attributed to the view
-    # (#4112, djust._held_rows), so a write in connected() refreshes held rows.
+    # (#4112, djust._internal.state.held_rows), so a write in connected() refreshes held rows.
     assert hook is not None
     inner = getattr(hook, "__wrapped__", hook)
     assert getattr(inner, "__func__", None) is AuthProbeView.connected
@@ -676,7 +676,7 @@ def test_the_wrapper_is_not_paid_for_when_unset():
 def test_the_http_fallbacks_result_hook_is_an_async_step_not_a_generic_hook(probe):
     """#3630 runs ``handle_async_result`` through ``call_hook_sync``; it must enter
     the ``async`` step like every other owner, not ``hook``."""
-    from djust._view_hooks import call_hook_sync
+    from djust._internal.transport.view_hooks import call_hook_sync
 
     class V(LiveView):
         exposure_policy = "explicit"

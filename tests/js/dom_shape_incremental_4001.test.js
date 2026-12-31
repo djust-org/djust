@@ -4,7 +4,7 @@
  * domShape keeps each element's piece of the shape text with its CRC-32 and
  * Adler-32 and combines them, so after an edit it rehashes only what the edit
  * touched; a MutationObserver forgets the pieces an edit makes stale. The
- * value must stay the server's (`dom_shape`, python/djust/_render_digest.py),
+ * value must stay the server's (`dom_shape`, python/djust/_internal/render/render_digest.py),
  * byte for byte.
  *
  * `fixtures/dom_shape_random_4001.json` (written and checked against the

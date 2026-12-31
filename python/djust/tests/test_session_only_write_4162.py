@@ -35,7 +35,8 @@ from django.http import JsonResponse
 from django.test import Client, RequestFactory
 from django.urls import path as _path
 
-from djust import LiveView, _automatic_state, state_store
+from djust import LiveView, state_store
+from djust._internal.state import automatic_state as _automatic_state
 from djust.components.descriptors.base import LiveComponent
 from djust.components.mixins.base import TypedState
 from djust.decorators import event_handler
@@ -50,7 +51,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def _session_read_every_event(monkeypatch):
     """These tests pin the revocation of the very next event: the socket's
     session is read on every event (``session_recheck_interval`` 0, #4399)."""
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
 
 
 MODULE = __name__
@@ -1090,7 +1091,7 @@ def _held_save_start() -> Iterator[None]:
         HOLD["save"] = asyncio.ensure_future(held())
         return HOLD["save"]
 
-    with mock.patch.object(runtime, "_spawn_save", spawn):
+    with mock.patch("djust._internal.transport.save_executor._spawn_save", spawn):
         yield
 
 

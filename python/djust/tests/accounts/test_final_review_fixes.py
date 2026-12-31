@@ -268,7 +268,7 @@ def test_project_account_forms_are_merged_not_replaced():
 
 @pytest.mark.parametrize("value", ["inf", float("inf"), "-inf", "nan"])
 def test_infinite_proxy_count_fails_safe(settings, value):
-    from djust._client_ip import _trusted_proxy_count
+    from djust._internal.transport.client_ip import _trusted_proxy_count
 
     settings.DJUST_TRUSTED_PROXY_COUNT = value
     assert _trusted_proxy_count() == 0

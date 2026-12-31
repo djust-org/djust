@@ -139,7 +139,7 @@ def test_the_wrapper_is_entered_once_per_render(user):
 
 
 def test_a_render_budget_counts_the_jit_queries(user):
-    from djust._query_budget import QueryBudgetExceeded
+    from djust._internal.transport.query_budget import QueryBudgetExceeded
 
     with override_settings(DJUST_CONFIG={"query_budget": "error"}):
         client = LiveViewTestClient(BudgetedRows)
@@ -152,7 +152,8 @@ def test_a_marked_view_is_refreshed_once_and_unmarked_after_the_render(user):
     """A view written to since it last rendered is refreshed once, by the outermost
     render step (the nested ones just run), unmarked when the render returns, and
     its read set completed after that (``recorded_render`` stays outermost, #4112)."""
-    from djust import _held_rows, sync_turn
+    from djust import sync_turn
+    from djust._internal.state import held_rows as _held_rows
 
     refreshed: List[Any] = []
     completed: List[Any] = []
@@ -251,7 +252,7 @@ def test_a_background_render_enters_the_wrapper_once(user):
     state and renders as one ``"render"`` step: one wrapper entry, every query in it."""
     from types import SimpleNamespace
 
-    from djust._background_render import render_background_sync
+    from djust._internal.render.background_render import render_background_sync
 
     seen: List[bool] = []
 

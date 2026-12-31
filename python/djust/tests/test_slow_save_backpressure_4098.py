@@ -32,7 +32,7 @@ from django.test import override_settings
 
 from djust import LiveView, event_handler
 from djust import runtime as runtime_module
-from djust._exposure_sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
+from djust._internal.exposure.sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
 from djust.decorators import state
 from djust.tests import test_rapid_events_persisted_4098 as rapid
 from djust.tests._frames import legacy_type
@@ -352,8 +352,8 @@ async def test_a_request_scoped_save_queued_past_the_start_bound_is_deferred_the
     """
     assert runtime_module._SAVE_START_TIMEOUT_S == 5.0
     one = runtime_module._SaveExecutor(max_workers=1, thread_name_prefix="test-4098-pool")
-    monkeypatch.setattr(runtime_module, "_save_executor", one)
-    monkeypatch.setattr(runtime_module, "_SAVE_START_TIMEOUT_S", 0.05)
+    monkeypatch.setattr("djust._internal.transport.save_executor._save_executor", one)
+    monkeypatch.setattr("djust._internal.transport.save_executor._SAVE_START_TIMEOUT_S", 0.05)
     runtime, transport, request = await _mount_runtime()
     busy = threading.Event()
     one.submit(busy.wait, 60)

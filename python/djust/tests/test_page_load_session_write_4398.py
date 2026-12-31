@@ -18,7 +18,7 @@ from django.test import RequestFactory, override_settings
 from django.test.utils import CaptureQueriesContext
 
 from djust import LiveView
-from djust._session_merge import skip_unchanged_response_save, track_session
+from djust._internal.state.session_merge import skip_unchanged_response_save, track_session
 from djust.decorators import state
 
 pytestmark = pytest.mark.django_db(transaction=True)

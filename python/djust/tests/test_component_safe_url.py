@@ -87,7 +87,7 @@ def test_no_inline_navigation_sink_uses_bare_conditional_escape():
     import djust.components.templatetags.djust_components as dc
 
     base = Path(dc.__file__).parent
-    files = ["djust_components.py", "_advanced.py", "_forms.py"]
+    files = [path.name for path in sorted(base.glob("*.py"))]
     # An inline f-string href=/action=/formaction= whose value is
     # conditional_escape(...) is exactly the vulnerable shape.
     bad = re.compile(r'(?:href|action|formaction)="\{conditional_escape\(')
@@ -118,10 +118,10 @@ def test_safe_url_sink_count_pinned():
     base = Path(dc.__file__).parent
     counts = {
         f: (base / f).read_text().count("safe_url(")
-        for f in ["djust_components.py", "_advanced.py", "_forms.py"]
+        for f in (path.name for path in sorted(base.glob("*.py")))
     }
     total = sum(counts.values())
-    # 4 (djust_components: breadcrumb, citation, cookie-consent, kanban card link)
+    # 4 (_inputs, _overlays, _data_display, _workflows: breadcrumb, citation, cookie-consent, kanban card link)
     # + 3 (_advanced: error-page, 2×breadcrumb) + 1 (_forms: form action) = 8.
     # dj_nav's sinks left this file in #4331: nav and sidebar draw through their native
     # handlers, whose hrefs go through ``data_url_attr`` (pinned below).

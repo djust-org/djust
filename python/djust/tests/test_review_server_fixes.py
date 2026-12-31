@@ -306,8 +306,8 @@ def test_extract_element_html(html, selector, expected):
 
 
 def test_recovery_refreshes_a_page_that_names_its_tables(monkeypatch):
-    from djust import _live_queries
-    from djust._live_queries import Change, _matches
+    from djust._internal.state import live_queries as _live_queries
+    from djust._internal.state.live_queries import Change, _matches
 
     monkeypatch.setattr(_live_queries, "live_tables", lambda view: (True, frozenset({"b", "a"})))
     view = object()

@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional, Set, Tuple, Type
 
 try:
-    from .._exposure_providers import UPLOADS_PROVIDER
+    from djust._internal.exposure.providers import UPLOADS_PROVIDER
 except ImportError:  # pragma: no cover - loaded standalone, outside the djust package
     # python/tests/test_uploads.py loads this module without djust/__init__.py
     # (no Django/channels). Provider registration only matters for LiveViews,

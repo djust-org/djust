@@ -101,12 +101,12 @@ class TestKeyDerivationHasOneHome:
         found = {rel for rel, src in self._sources() if 'f"liveview_{' in src}
         # (``mixins/rust_bridge.py`` built the legacy render cache's key until
         # 2.0 removed that cache.)
-        assert found == {"_tenant_state.py"}, found  # session_view_key
+        assert found == {"_internal/state/tenant_state.py"}, found  # session_view_key
 
 
 class TestScopeHelpers:
     def test_scopes(self):
-        from djust._tenant_state import scoped_path, session_view_key, state_scope
+        from djust._internal.state.tenant_state import scoped_path, session_view_key, state_scope
         from djust.tenants.resolvers import TenantInfo
 
         plain = _PlainView()

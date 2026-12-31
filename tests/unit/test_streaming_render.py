@@ -164,7 +164,7 @@ class TestStreamingRenderEnabled:
         """
         # Each page load mints its own tab id (#4106): one id for both here,
         # so the bodies are comparable byte for byte.
-        from djust import _automatic_state
+        from djust._internal.state import automatic_state as _automatic_state
 
         monkeypatch.setattr(_automatic_state, "new_tab_id", lambda: "tab-streaming-1")
         # The page's head carries the CSRF token meta (#2987), and Django masks the token anew on

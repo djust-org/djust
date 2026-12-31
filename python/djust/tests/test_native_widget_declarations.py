@@ -6,7 +6,7 @@ from html.parser import HTMLParser
 import pytest
 from django.template import Engine, TemplateSyntaxError
 
-from djust._template_bindings import scan_source
+from djust._internal.render.template_bindings import scan_source
 from djust._widget_checks import widget_inventory
 from djust.checks.bindings import OwnerReport, _widget_messages
 from djust.templatetags.djust_widgets import djust_widget

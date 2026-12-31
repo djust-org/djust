@@ -11,7 +11,7 @@ Legacy sessions keep their previous frame shape.
 import pytest
 
 from djust import LiveView, state
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 from djust.decorators import event_handler
 from djust.tests._frames import legacy_type
 from djust.tests.test_ws_send_version_1788 import _receive_until
@@ -119,7 +119,7 @@ async def test_hotreload_with_undiscoverable_contracts_reloads_the_page(monkeypa
     from channels.layers import get_channel_layer
     from django.test import override_settings
 
-    from djust import _parameter_metadata
+    from djust._internal.transport import parameter_metadata as _parameter_metadata
 
     _BODY[0] = "Count: {{ count }}"
     with override_settings(LIVEVIEW_ALLOWED_MODULES=[__name__], DEBUG=True):

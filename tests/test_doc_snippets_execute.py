@@ -534,7 +534,11 @@ def _check_2_0_declarations(classes: list[type]) -> None:
       define). Handlers the class inherits from djust are checked too, and
       djust's own pass.
     """
-    from djust._parameter_metadata import component_stop, declared_handlers, view_stop
+    from djust._internal.transport.parameter_metadata import (
+        component_stop,
+        declared_handlers,
+        view_stop,
+    )
     from djust.checks.parameters import _handler_messages
     from djust.live_view import LiveView
 

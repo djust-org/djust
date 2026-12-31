@@ -26,7 +26,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.utils.safestring import mark_safe
 
-from djust import _per_turn, _rust
+from djust import _rust
+from djust._internal.state import per_turn as _per_turn
 from djust.change_detection import (
     NATIVE_BUDGET,
     content_digest,

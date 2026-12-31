@@ -290,7 +290,7 @@ def test_a_1_3_plain_component_is_created_under_the_permit_and_refused_on_mount(
     from django.contrib.auth.models import AnonymousUser
     from django.contrib.sessions.backends.db import SessionStore
 
-    from djust._exposure import ExposureConfigurationError
+    from djust._internal.exposure.core import ExposureConfigurationError
     from djust.components.components.badge import Badge
 
     with pytest.raises(ExposureConfigurationError, match="badge"):

@@ -14,7 +14,8 @@ from asgiref.sync import sync_to_async
 from django.template import engines
 from django.urls import include, path
 
-from djust import LiveView, _idle_sleep, event_handler, sse, state
+from djust import LiveView, event_handler, sse, state
+from djust._internal.transport import idle_sleep as _idle_sleep
 from djust.config import config
 from djust.islands import island
 from djust.push import apush_to_view

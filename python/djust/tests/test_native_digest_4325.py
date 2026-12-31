@@ -28,7 +28,8 @@ from typing import Any, List
 
 import pytest
 
-from djust import _per_turn, _rust, change_detection
+from djust import _rust, change_detection
+from djust._internal.state import per_turn as _per_turn
 from djust.change_detection import (
     DEFAULT_BUDGET,
     NATIVE_BUDGET,

@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from asgiref.sync import sync_to_async
 
-from djust import _save_policy
+from djust._internal.state import save_policy as _save_policy
 from djust.tests import _per_turn_harness as harness
 from djust.tests import _save_frequency as sf
 from djust.tests.test_holder_fence import (  # noqa: F401 — the module's fixtures and URLconf

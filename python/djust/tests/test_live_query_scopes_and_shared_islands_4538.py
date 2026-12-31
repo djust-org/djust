@@ -20,7 +20,9 @@ from django.db import connection, models, transaction
 from django.test import Client
 from django.urls import path
 
-from djust import LiveView, _live_queries, _shared_render, state
+from djust import LiveView, state
+from djust._internal.state import live_queries as _live_queries
+from djust._internal.render import shared_render as _shared_render
 from djust.islands import island
 from djust.testing import open_live_page
 from djust.tests import test_live_queries_ga6_4520 as base

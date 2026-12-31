@@ -17,7 +17,11 @@ from asgiref.sync import sync_to_async
 from django.test import override_settings
 
 from djust import LiveView
-from djust._exposure_diagnostics import diagnostic_scope, diagnostics_allowed, restrict_diagnostics
+from djust._internal.exposure.diagnostics import (
+    diagnostic_scope,
+    diagnostics_allowed,
+    restrict_diagnostics,
+)
 from djust.observability import tracebacks
 from djust.runtime import ViewRuntime
 from djust.security import handle_exception

@@ -1755,7 +1755,7 @@ export function getSignificantChildren(node: Node) {
 // all of that, in which case their order makes no difference. The children of
 // a dj-update="ignore" element are the client's and are left out (#4283). The server
 // computes the same value from its render (`dom_shape`,
-// python/djust/_render_digest.py); the page-POST fallback applies a patch
+// python/djust/_internal/render/render_digest.py); the page-POST fallback applies a patch
 // answer, which is addressed by path, only while the DOM has the shape of the
 // render the patches were computed from.
 const _SHAPE_CRC = (() => {

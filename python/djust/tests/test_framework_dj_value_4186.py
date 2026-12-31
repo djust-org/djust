@@ -38,7 +38,7 @@ from asgiref.sync import sync_to_async
 from django.template import engines
 
 from djust import LiveView
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 from djust.decorators import event_handler
 from djust.tests._frames import legacy_type
 from djust.validation import validate_handler_params, validated_call_arguments

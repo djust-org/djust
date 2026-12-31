@@ -31,7 +31,7 @@ from django.test import Client
 from django.urls import path
 from djust_rentals.models import Property
 
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 from djust.admin_ext import DjustAdminSite, DjustModelAdmin
 from djust.tests._frames import effects_of, frame_matches, payloads_of
 from djust.tests.test_admin_page_render import _session_cookie, _Socket

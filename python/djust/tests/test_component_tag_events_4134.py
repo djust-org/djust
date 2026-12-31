@@ -759,9 +759,7 @@ _COLS = [{"id": "todo", "title": "To do", "cards": [{"id": "c1", "title": "A"}]}
 def test_add_col_event_warns_once_and_still_draws_nothing(monkeypatch):
     import warnings
 
-    from djust.components.templatetags import djust_components as tags
-
-    monkeypatch.setattr(tags, "_ADD_COL_EVENT_WARNED", False)
+    monkeypatch.setattr("djust.components.templatetags._inputs._ADD_COL_EVENT_WARNED", False)
     plain = _django("{% kanban_board columns=c %}", {"c": _COLS})
     with pytest.warns(DeprecationWarning, match="add_col_event .*never drawn a control") as got:
         first = _django('{% kanban_board columns=c add_col_event="add_col" %}', {"c": _COLS})
@@ -775,9 +773,7 @@ def test_add_col_event_warns_once_and_still_draws_nothing(monkeypatch):
 def test_leaving_add_col_event_out_does_not_warn(monkeypatch):
     import warnings
 
-    from djust.components.templatetags import djust_components as tags
-
-    monkeypatch.setattr(tags, "_ADD_COL_EVENT_WARNED", False)
+    monkeypatch.setattr("djust.components.templatetags._inputs._ADD_COL_EVENT_WARNED", False)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         _django("{% kanban_board columns=c %}", {"c": _COLS})

@@ -338,7 +338,7 @@ async def test_the_shutdown_flush_is_bounded_as_a_whole(runtimes_registry, monke
             assert len(runtime._UNSAVED_RUNTIMES) == 3
             # Each flush's own cap is longer than the stall: without the one
             # deadline the stalled saves would end, and all three be written.
-            from djust import _exposure_sessions
+            from djust._internal.exposure import sessions as _exposure_sessions
 
             monkeypatch.setattr(_exposure_sessions, "MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S", 60.0)
             monkeypatch.setattr(SessionStore, "save", save)

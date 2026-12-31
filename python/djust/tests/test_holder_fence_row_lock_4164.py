@@ -29,7 +29,7 @@ from typing import Any, Dict
 
 import pytest
 
-from djust import _session_merge
+from djust._internal.state import session_merge as _session_merge
 
 _PYTHON_ROOT = str(Path(__file__).resolve().parents[2])
 

@@ -462,7 +462,7 @@ def install_query_timer(connection: Any, **_kwargs: Any) -> None:
     wrappers = getattr(connection, "execute_wrappers", None)
     if not isinstance(wrappers, list) or _time_query in wrappers:
         return
-    from .._held_rows import _recorder
+    from djust._internal.state.held_rows import _recorder
 
     wrappers.insert(1 if wrappers and wrappers[0] is _recorder else 0, _time_query)
 

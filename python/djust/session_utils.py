@@ -328,7 +328,7 @@ class Stream:
             except Exception as exc:
                 if not allow_factory_fallback:
                     raise
-                from ._exposure_diagnostics import log_failure
+                from djust._internal.exposure.diagnostics import log_failure
 
                 # Never swallowed — logged with the traceback, then handled.
                 # The line quotes the row itself, so it is value-free inside a

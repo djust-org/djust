@@ -19,7 +19,7 @@ from typing import Any, Dict, Iterator, List
 
 from asgiref.sync import sync_to_async
 
-from djust._exposure_sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
+from djust._internal.exposure.sessions import MAX_EXPLICIT_STATE_SAVE_TIMEOUT_S
 
 PATH = "/per-turn/"
 
@@ -115,7 +115,11 @@ def counting(monkeypatch: Any) -> Counts:
     """Install the spies and return the counters they feed."""
     import django.contrib.sessions.backends.db as session_db
 
-    from djust import _exposure, _exposure_sessions, _exposure_snapshots, runtime, websocket
+    from djust import websocket
+    from djust._internal.transport import save_executor, ws_helpers
+    from djust._internal.exposure import core as _exposure
+    from djust._internal.exposure import sessions as _exposure_sessions
+    from djust._internal.exposure import snapshots as _exposure_snapshots
     from djust import change_detection, state_pass
     from djust.mixins import context as context_module
     from djust.mixins import rust_bridge
@@ -135,17 +139,23 @@ def counting(monkeypatch: Any) -> Counts:
         monkeypatch.setattr(owner, name, wrapper)
 
     # Whole-state snapshots (each walks every container on the view).
-    spy(websocket, "_snapshot_assigns", "snapshot_assigns")
-    counted_snapshot = websocket._snapshot_assigns
+    counted_snapshots = {}
+    for owner in (websocket, ws_helpers):
+        spy(owner, "_snapshot_assigns", "snapshot_assigns")
+        counted_snapshots[owner] = owner._snapshot_assigns
 
-    def snapshot_of(view: Any, *args: Any, **kwargs: Any) -> Any:
-        counts.view = view
-        return counted_snapshot(view, *args, **kwargs)
+    def snapshot_of(counted_snapshot: Any) -> Any:
+        def wrapper(view: Any, *args: Any, **kwargs: Any) -> Any:
+            counts.view = view
+            return counted_snapshot(view, *args, **kwargs)
 
-    monkeypatch.setattr(websocket, "_snapshot_assigns", snapshot_of)
+        return wrapper
+
+    for owner, counted_snapshot in counted_snapshots.items():
+        monkeypatch.setattr(owner, "_snapshot_assigns", snapshot_of(counted_snapshot))
     # The structural fingerprint, wherever it is taken.
     spy(change_detection, "deep_fingerprint", "fingerprint.other", walked=True)
-    spy(websocket, "deep_fingerprint", "fingerprint.snapshot", walked=True)
+    spy(ws_helpers, "deep_fingerprint", "fingerprint.snapshot", walked=True)
     spy(rust_bridge, "deep_fingerprint", "fingerprint.sync", walked=True)
 
     # The native digest (#4325) is the same walk, done in Rust. One the
@@ -184,9 +194,9 @@ def counting(monkeypatch: Any) -> Counts:
         wrapper.__wrapped__ = original  # type: ignore[attr-defined]
         monkeypatch.setattr(owner, "structural_digest", wrapper)
 
-    native_spy(websocket, ("fingerprint.snapshot", "native.snapshot"))
+    native_spy(ws_helpers, ("fingerprint.snapshot", "native.snapshot"))
     native_spy(rust_bridge, ("native.sync",))
-    structural_spy(websocket, ("fingerprint.snapshot", "native.snapshot"))
+    structural_spy(ws_helpers, ("fingerprint.snapshot", "native.snapshot"))
     structural_spy(rust_bridge, ("native.sync",))
     spy(change_detection, "fingerprint_digest", "fingerprint_digest")
     spy(rust_bridge, "fingerprint_and_convert", "fingerprint_and_convert", walked=True)
@@ -246,15 +256,22 @@ def counting(monkeypatch: Any) -> Counts:
     spy(_exposure_sessions.ServerStateSession, "save", "server_state.save")
     spy(session_db.SessionStore, "load", "session.load")
     spy(session_db.SessionStore, "save", "session.save")
-    spy(runtime, "_spawn_save", "explicit_save.hops")
+    spy(save_executor, "_spawn_save", "explicit_save.hops")
 
-    original_sync_to_async = runtime.sync_to_async
+    original_sync_to_async = sync_to_async
 
     def counted_sync_to_async(*args: Any, **kwargs: Any) -> Any:
         counts["runtime.sync_to_async.hops"] += 1
         return original_sync_to_async(*args, **kwargs)
 
-    monkeypatch.setattr(runtime, "sync_to_async", counted_sync_to_async)
+    for module in (
+        "djust._internal.transport.adapters",
+        "djust._internal.transport.runtime_async",
+        "djust._internal.transport.runtime_children",
+        "djust._internal.transport.save_executor",
+        "djust.runtime",
+    ):
+        monkeypatch.setattr(f"{module}.sync_to_async", counted_sync_to_async)
 
     real_rust_view = rust_bridge.RustLiveView
 
@@ -393,7 +410,7 @@ def fingerprint_bytes(view: Any) -> int:
 @contextmanager
 def shortcuts(monkeypatch: Any, *off: str) -> Iterator[None]:
     """Run a block with the named per-turn shortcuts turned OFF."""
-    from djust import _per_turn
+    from djust._internal.state import per_turn as _per_turn
 
     unknown = set(off) - _per_turn.ALL
     assert not unknown, unknown

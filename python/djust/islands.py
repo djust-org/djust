@@ -16,7 +16,7 @@ The markup of an island is kept. A render of the page writes it again without
 calling the method, until the island is *stale*:
 
 * a value of the view the method reads has changed (:meth:`Island._names`);
-* a table the method or its template read was written (:mod:`djust._held_rows`,
+* a table the method or its template read was written (:mod:`djust._internal.state.held_rows`,
   which keeps one read set per island beside the view's own);
 * ``self.revenue.refresh()``, a ``poll`` or a ``refresh_island`` event asked.
 
@@ -49,9 +49,9 @@ from django.template.loader import get_template
 from django.utils.html import format_html
 from django.utils.safestring import SafeString, mark_safe
 
-from . import _held_rows
+from djust._internal.state import held_rows as _held_rows
 from ._class_snapshot import namespace
-from ._exposure import RESERVED_STATE_NAMES, ProviderContract
+from djust._internal.exposure.core import RESERVED_STATE_NAMES, ProviderContract
 from .change_detection import deep_digest, fingerprints_by_content, object_leaf
 from .turns import Turn, current_turn
 
@@ -116,7 +116,7 @@ def island(
             private request state (user, session, cookies, headers) or emits a
             CSRF token.
         stream: Load it while the page is being sent, and send it at the end of
-            the same response (:mod:`djust._island_stream`). Needs ``lazy=True``.
+            the same response (:mod:`djust._internal.render.island_stream`). Needs ``lazy=True``.
         stream_timeout: Seconds the response is held open for this island. One
             that takes longer loads over the connection, as any lazy one does.
     """
@@ -168,7 +168,7 @@ class Island:
         stream: bool = False,
         stream_timeout: float = 5.0,
     ) -> None:
-        from ._view_hooks import is_async_hook
+        from djust._internal.transport.view_hooks import is_async_hook
 
         if not isinstance(loader, types.FunctionType):
             raise TypeError("@island decorates a method of a LiveView")
@@ -370,7 +370,7 @@ class BoundIsland:
         written = _held_rows.mark_generation(self)
         try:
             if self.declaration.shared:
-                from . import _shared_render
+                from djust._internal.render import shared_render as _shared_render
 
                 html = _shared_render.run_island(self, self._call, explicit_at=explicit_at)
             else:
@@ -438,7 +438,7 @@ class BoundIsland:
         try:
             self._load(once=True)
         except Exception as exc:  # noqa: BLE001 - shown in the island, not as a page error
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             self._failed = True
             log_failure_for(
@@ -471,7 +471,7 @@ class BoundIsland:
         markup = self._plain_markup()
         if not self._is_streaming_initial_get():
             return markup
-        from ._island_stream import register
+        from djust._internal.render.island_stream import register
 
         return register(self, markup)
 
@@ -551,7 +551,7 @@ def _provider(owner: type, view_class: type) -> ProviderContract:
 
 def provide(view: Any, context: Any) -> None:
     """Write the view's islands into its render context, loading the stale ones."""
-    from . import _island_stream
+    from djust._internal.render import island_stream as _island_stream
 
     if not _has_islands(type(view)):
         return
@@ -615,7 +615,7 @@ def queue_stale(view: Any) -> None:
     """Queue the loads that are due in the background, before a turn's work is captured.
 
     An event's answer names the background work it started
-    (:class:`djust._async_batch.AsyncBatch`), so its islands are looked at
+    (:class:`djust._internal.transport.async_batch.AsyncBatch`), so its islands are looked at
     before that and not by the render after it.
     """
     islands = getattr(view, "__dict__", {}).get(ISLANDS_ATTR)

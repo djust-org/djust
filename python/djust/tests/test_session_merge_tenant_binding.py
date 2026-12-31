@@ -1,6 +1,6 @@
 """The merging session save (#3347) and the tenant-scoped session keys (#2973, #3328).
 
-``djust._session_merge`` recognises djust's own session keys by prefix
+``djust._internal.state.session_merge`` recognises djust's own session keys by prefix
 (``_OWN_PREFIXES``): a value under such a key is written explicitly by a save
 and never compared for in-place changes, and the early return of
 ``refresh_other_views_state`` for a tracked session relies on the merge writing
@@ -16,8 +16,14 @@ import pytest
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import override_settings
 
-from djust._session_merge import _OWN_PREFIXES, _watches, is_tracked, save_merged, track_session
-from djust._tenant_state import (
+from djust._internal.state.session_merge import (
+    _OWN_PREFIXES,
+    _watches,
+    is_tracked,
+    save_merged,
+    track_session,
+)
+from djust._internal.state.tenant_state import (
     refresh_other_views_state,
     scoped_path,
     session_view_key,

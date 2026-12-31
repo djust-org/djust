@@ -83,7 +83,7 @@ from django.template import Template as DjangoTemplate  # noqa: E402
 from django.utils.safestring import mark_safe  # noqa: E402
 
 from djust import _rust  # noqa: E402
-from djust._template_guards import ALTERS_DATA_COMPONENT_METHODS  # noqa: E402
+from djust._internal.render.template_guards import ALTERS_DATA_COMPONENT_METHODS  # noqa: E402
 from djust.components.base import Component, LiveComponent  # noqa: E402
 from djust.live_view import LiveView  # noqa: E402
 from djust.mixins.rust_bridge import RustBridgeMixin  # noqa: E402
@@ -1480,12 +1480,17 @@ class TestTheHandleNeverReachesTheWire2539:
         clear nothing calls protects nothing, and the suite would have stayed
         green if routing never reached it (#1859)."""
         consumer = (PYTHON_DIR / "djust" / "websocket.py").read_text(encoding="utf-8")
-        assert consumer.count("_clear_live_handles(") == 1, (
+        helpers = (PYTHON_DIR / "djust/_internal/transport/ws_helpers.py").read_text(
+            encoding="utf-8"
+        )
+        assert (consumer + helpers).count("_clear_live_handles(") == 1, (
             "expected the definition only: the teardown calls it via release_root_view"
         )
         # Since #3244 the call is in the one view teardown every transport
         # shares, ``release_root_view``, as its last step...
-        lifecycle = (PYTHON_DIR / "djust" / "_child_lifecycle.py").read_text(encoding="utf-8")
+        lifecycle = (PYTHON_DIR / "djust" / "_internal/transport/child_lifecycle.py").read_text(
+            encoding="utf-8"
+        )
         release = lifecycle.split("def release_root_view", 1)[1].split("\nasync def ", 1)[0]
         assert release.rstrip().endswith("_clear_live_handles(view)"), (
             "the clear is not the last step of the shared view teardown"

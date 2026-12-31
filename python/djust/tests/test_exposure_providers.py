@@ -17,8 +17,8 @@ from django import forms
 from django.test import override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure import ExposureContract, ExposureError, ProviderContract
-from djust._exposure_sessions import server_state_adapter
+from djust._internal.exposure.core import ExposureContract, ExposureError, ProviderContract
+from djust._internal.exposure.sessions import server_state_adapter
 from djust.audio import AudioMixin, Sound, SoundBank
 from djust.decorators import action, state
 from djust.drafts import DraftModeMixin
@@ -259,7 +259,7 @@ def test_schema_digest_changes_when_a_provider_contract_changes(monkeypatch, cha
 
 
 def test_contract_without_providers_keeps_its_digest():
-    from djust._exposure import FieldExposure
+    from djust._internal.exposure.core import FieldExposure
 
     plain = ExposureContract("app.View", {"a": FieldExposure()})
     assert plain.providers == ()
@@ -288,7 +288,7 @@ class BadgeMixin:
     _djust_context_providers = (ProviderContract("app.badge", rendered={"badge"}),)
 
     def get_context_data(self, **kwargs):
-        from djust._exposure_providers import provide_context
+        from djust._internal.exposure.providers import provide_context
 
         context = super().get_context_data(**kwargs)
         provide_context(self, context, "app.badge", "badge", "BADGE")
@@ -437,8 +437,8 @@ def _stored(request):
 @pytest.mark.parametrize("mixin", sorted(MIXIN_VIEWS) + ["rust_render"])
 @pytest.mark.usefixtures("close_provider_worker_connections")
 async def test_explicit_provider_values_never_reach_state_destinations(staged, mixin, rf):
-    from djust._exposure import explicit_debug_projection
-    from djust._exposure_snapshots import snapshot_codec
+    from djust._internal.exposure.core import explicit_debug_projection
+    from djust._internal.exposure.snapshots import snapshot_codec
     from djust.observability.registry import register_view, unregister_view
     from djust.observability.views import view_assigns
 

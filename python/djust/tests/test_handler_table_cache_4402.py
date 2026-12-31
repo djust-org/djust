@@ -9,8 +9,11 @@ owner's table while the class plan, the declaration and the instance values
 from __future__ import annotations
 
 from djust import LiveView, event_handler, state
-from djust import _parameter_metadata as pm
-from djust._parameter_metadata import expand_parameter_manifest, parameter_contract_manifest
+from djust._internal.transport import parameter_metadata as pm
+from djust._internal.transport.parameter_metadata import (
+    expand_parameter_manifest,
+    parameter_contract_manifest,
+)
 
 
 class _View(LiveView):

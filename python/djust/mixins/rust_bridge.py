@@ -20,18 +20,18 @@ from typing import (
 from django.utils.datastructures import MultiValueDict
 from django.utils.safestring import SafeData
 
-from .._held_rows import recorded_render
+from djust._internal.state.held_rows import recorded_render
 from .._rust import RustLiveView
 from .._mapping import mapping_values
-from .._plain_columns import column_rows, plain_column_loops
-from .._exposure_providers import (
+from djust._internal.render.plain_columns import column_rows, plain_column_loops
+from djust._internal.exposure.providers import (
     RUST_RENDER_PROVIDER,
     ExplicitRenderContext,
     registered_components,
     require_no_provider_keys,
 )
-from .._accumulating_containers import view_accumulating_container_ids
-from .. import _shared_render
+from djust._internal.state.accumulating_containers import view_accumulating_container_ids
+from djust._internal.render import shared_render as _shared_render
 from ..decorators import push_handler
 from ..change_detection import (
     ChangedKeys,
@@ -50,7 +50,7 @@ from ..template_filters import _ensure_custom_filters_bridged
 from ..utils import get_template_dirs
 from ..render_env import apply_render_env
 from ..request_scoped import is_request_scoped_data
-from .. import _per_turn
+from djust._internal.state import per_turn as _per_turn
 from .context import PROCESSOR_RECORD_ATTR, PROCESSOR_REPLAY_ATTR, _keeps_out_of_state
 from .context import _holds_db_value, _state_model_values
 from .context import _request_scoped_keys as request_scoped_keys
@@ -307,7 +307,7 @@ def _render_handles(
 
     Rows the ``view``'s template reads only plain columns off are bound as those
     columns, read through the same floor once, instead of as one proxy per row
-    (:mod:`djust._plain_columns`).
+    (:mod:`djust._internal.render.plain_columns`).
     """
     if not raw:
         return {}
@@ -1125,7 +1125,7 @@ class RustBridgeMixin:
     def _initialize_rust_view(self, request: Any = None) -> None:
         """Initialize the Rust LiveView backend"""
 
-        from .._exposure import ExposureError
+        from djust._internal.exposure.core import ExposureError
 
         try:
             policy = getattr(self, "exposure_policy", None)
@@ -1311,15 +1311,15 @@ class RustBridgeMixin:
             def order_shipped(self, **payload):
                 self.rows_changed(Order)   # another process wrote the orders
         """
-        from .._held_rows import mark_tree, named_tables
+        from djust._internal.state.held_rows import mark_tree, named_tables
 
         mark_tree(self, named_tables(tables))
 
     @push_handler
     def _on_live_change(self, tables: Any = None, **_kwargs: Any) -> None:
-        """A table this ``live_queries`` view reads was written (:mod:`djust._live_queries`)."""
-        from .._live_queries import live_nodes
-        from .._view_hooks import call_hook_sync
+        """A table this ``live_queries`` view reads was written (:mod:`djust._internal.state.live_queries`)."""
+        from djust._internal.state.live_queries import live_nodes
+        from djust._internal.transport.view_hooks import call_hook_sync
 
         self.rows_changed(*(tables or ()))
         for view in live_nodes(self):
@@ -1466,7 +1466,7 @@ class RustBridgeMixin:
                 except Exception as exc:  # noqa: BLE001 - the normalize pass serializes it
                     if "djust:recursive-partial" in template_content:
                         raise
-                    from .._exposure_diagnostics import log_failure_for
+                    from djust._internal.exposure.diagnostics import log_failure_for
 
                     log_failure_for(
                         logger,
@@ -1490,7 +1490,7 @@ class RustBridgeMixin:
         except Exception as exc:  # noqa: BLE001 - the normalize pass serializes what is left
             if template_content and "djust:recursive-partial" in template_content:
                 raise
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             # Value-free on an explicit owner: the exception text can carry row data.
             log_failure_for(

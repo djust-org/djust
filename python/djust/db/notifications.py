@@ -447,7 +447,7 @@ class PostgresNotifyListener:
                 for ch in list(self._channels):
                     await self._listen_on(conn, ch)
                 if was_connected:
-                    from .. import _live_queries
+                    from djust._internal.state import live_queries as _live_queries
 
                     if _live_queries.has_pg_notify_bridge():
                         _live_queries.deliver(
@@ -480,7 +480,7 @@ class PostgresNotifyListener:
         # Optional live_queries bridge (DJUST_CONFIG["live_queries_pg_notify"]):
         # delivers external/trigger/CASCADE notifications into local live views
         # even when no external Channels layer is configured.
-        from .. import _live_queries
+        from djust._internal.state import live_queries as _live_queries
 
         if _live_queries.is_pg_notify_channel(channel):
             _live_queries.receive_pg_notify(channel, payload)

@@ -187,7 +187,7 @@ class TestTaggedForm:
 
 class TestSnapshotPaths:
     def test_a_captured_component_is_rebuilt_by_the_public_state_restore(self):
-        from djust._state_restore import restore_public_state
+        from djust._internal.state.state_restore import restore_public_state
 
         view = RatingView()
         view.mount(None)

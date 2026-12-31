@@ -31,7 +31,8 @@ from django.contrib.sessions.models import Session
 from django.test import RequestFactory
 from django.urls import path
 
-from djust import LiveView, _automatic_state, event_handler, state_store
+from djust import LiveView, event_handler, state_store
+from djust._internal.state import automatic_state as _automatic_state
 from djust.decorators import state
 from djust.state_store import StateKey, ViewStateStore
 from djust.tests import _per_turn_harness as harness
@@ -882,7 +883,7 @@ def test_the_tab_cap_evicts_from_the_index_and_deletes_from_the_store(settings, 
     clock = [1_700_000_000]
     monkeypatch.setattr(_automatic_state.time, "time", lambda: clock[0])
     monkeypatch.setattr(
-        "djust._exposure_sessions.written_in_the_future", lambda created, now, what: False
+        "djust._internal.exposure.sessions.written_in_the_future", lambda created, now, what: False
     )
     for tab in tabs:
         clock[0] += 1
@@ -1193,7 +1194,7 @@ urlpatterns += [path("plain/", Plain.as_view())]
 def test_the_store_is_written_before_the_session(view_class, url, settings, monkeypatch):
     """Store first, index second, on both save paths (with and without a
     declared field): never an index entry vouching for bytes not yet stored."""
-    from djust import _session_merge
+    from djust._internal.state import session_merge as _session_merge
 
     settings.DJUST_STATE_STORE = EXTERNAL
     key = _page(view_class, url=url)
@@ -1445,7 +1446,7 @@ def test_plaintext_is_purged_on_first_contact_even_when_that_requests_save_is_re
 def _connection(key: str, tab: str):
     """A second connection of the session: its own tracked copy of it, and a
     mounted view on another tab of the same page."""
-    from djust._session_merge import track_session
+    from djust._internal.state.session_merge import track_session
 
     request = _request("POST", key, tab=tab)
     assert track_session(request.session)
@@ -1462,7 +1463,7 @@ def test_a_failed_save_does_not_bring_back_another_tabs_older_state(settings, mo
     is served, and its entry is dropped: the next request mounts fresh). Then
     A's write fails and its undo puts X's entry back IN A'S COPY ONLY: the
     stored session keeps what X did, so X never reads its older state."""
-    from djust._session_merge import save_merged
+    from djust._internal.state.session_merge import save_merged
 
     settings.DJUST_STATE_STORE = EXTERNAL
     monkeypatch.setattr(_automatic_state, "MAX_TABS", 1)
@@ -1489,7 +1490,7 @@ def test_a_failed_save_does_not_bring_back_another_tabs_older_state(settings, mo
 def test_a_refused_save_does_not_write_an_evicted_tabs_older_entry_back(settings, monkeypatch):
     """The same on the refused-save path: while A's staged write waits, X saves
     a newer state; A's undo must not store X's older entry over it."""
-    from djust._session_merge import save_merged
+    from djust._internal.state.session_merge import save_merged
 
     settings.DJUST_STATE_STORE = EXTERNAL
     monkeypatch.setattr(_automatic_state, "MAX_TABS", 1)

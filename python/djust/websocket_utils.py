@@ -158,7 +158,10 @@ def _check_event_security(
     runtime, page-POST fallback, component and test-client paths all call
     this, so they cannot disagree about what a client may call.
     """
-    from ._component_subscriptions import ComponentDeclaration, is_component_subscription
+    from djust._internal.state.component_subscriptions import (
+        ComponentDeclaration,
+        is_component_subscription,
+    )
 
     if is_component_subscription(handler):
         return "Component output subscription callbacks cannot be invoked as client events"
@@ -516,7 +519,7 @@ async def _object_permission_refused(
         )
         return True
     except Exception as exc:  # noqa: BLE001 — fail-closed by design
-        from ._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         log_failure_for(
             logger,
@@ -560,7 +563,7 @@ async def _call_handler(
         # Handler is already async, call it directly. The statements it runs,
         # through its own ``sync_to_async`` calls too, are attributed to its
         # view, so a write refreshes the rows the view holds (#4112).
-        from ._held_rows import writes_by
+        from djust._internal.state.held_rows import writes_by
         from .observability.tracing import phase
 
         with phase("event", handler), writes_by(getattr(handler, "__self__", None)):

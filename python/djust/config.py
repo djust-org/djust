@@ -149,7 +149,7 @@ class LiveViewConfig:
         # on or under pytest, nothing otherwise; "warn" / "error" = measure
         # regardless of DEBUG and log / raise QueryBudgetExceeded; "off" =
         # never. A view that declares no query_budget is never measured. See
-        # djust._query_budget.
+        # djust._internal.transport.query_budget.
         "query_budget": None,
         # Time every turn and split it into phases (handler, render, diff,
         # send, ...): OpenTelemetry spans and histograms when
@@ -169,7 +169,7 @@ class LiveViewConfig:
         "worker_pinning": True,
         # Seconds without a render after which an open page's rendered tree is packed and its
         # render caches are dropped, to save memory (0 = never). The next render unpacks it and
-        # renders the whole template once. See djust._idle_sleep.
+        # renders the whole template once. See djust._internal.transport.idle_sleep.
         "sleep_idle_pages_after": 60,
         # LiveTaskRun retention and automatic pruning (#4525). Finished rows are
         # retained for ``live_task_retention_days`` (default 7; None disables

@@ -6,7 +6,7 @@ shared location that doesn't depend on the other).
 """
 
 from typing import Any
-from djust._template_guards import alters_data
+from djust._internal.render.template_guards import alters_data
 
 
 class ContextProviderMixin:

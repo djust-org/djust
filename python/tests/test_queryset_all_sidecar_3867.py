@@ -49,7 +49,8 @@ def _sidecar_values(monkeypatch, view_cls) -> list:
         seen.append(value)
         return real(value, *args, **kwargs)
 
-    monkeypatch.setattr(serialization, "_protect_sidecar_tree", recording)
+    for module in ("djust._internal.state.sidecar", "djust.serialization"):
+        monkeypatch.setattr(f"{module}._protect_sidecar_tree", recording)
     client = LiveViewTestClient(view_cls)
     client.mount()
     client.render()

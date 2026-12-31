@@ -8,7 +8,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.template import Context, Template, TemplateSyntaxError
 
 from djust import LiveView
-from djust._exposure import ExposureError
+from djust._internal.exposure.core import ExposureError
 from djust.decorators import state
 
 
@@ -206,7 +206,7 @@ def test_failed_carry_disposes_the_child_and_forgets_it(rf, monkeypatch, failure
     socket's own clean-up after a failed redirect."""
     from django.core.exceptions import PermissionDenied
 
-    from djust import _exposure_children
+    from djust._internal.exposure import children as _exposure_children
 
     session = SessionStore()
     session.create()
@@ -459,8 +459,8 @@ def test_fresh_object_authorization_cannot_change_identity_before_registration(r
 
 @pytest.mark.parametrize("change", ["inputs", "slot", "schema", "registration"])
 def test_nested_identity_includes_registered_ancestor_scope(rf, change, monkeypatch):
-    from djust._exposure_child_identity import child_reuse_identity
-    from djust._exposure_children import record_child_mount_inputs
+    from djust._internal.exposure.child_identity import child_reuse_identity
+    from djust._internal.exposure.children import record_child_mount_inputs
 
     session = SessionStore()
     session.create()

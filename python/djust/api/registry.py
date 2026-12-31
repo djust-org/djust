@@ -32,7 +32,7 @@ def _iter_live_view_subclasses(cls: Type) -> Iterator[Type]:
 def _declared(view_cls: Type) -> List[Tuple[str, Callable[..., Any], Dict[str, Any]]]:
     """``(name, class attribute value, decorator metadata)`` of each handler and
     server function, by name, from the discovery dispatch uses (ADR-037 D1)."""
-    from djust._parameter_metadata import declared_handlers
+    from djust._internal.transport.parameter_metadata import declared_handlers
 
     found = [
         (handler.name, getattr(view_cls, handler.name), vars(handler.function)["_djust_decorators"])

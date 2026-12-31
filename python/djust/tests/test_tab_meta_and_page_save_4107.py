@@ -19,8 +19,10 @@ from django.contrib.sessions.models import Session
 from django.test import AsyncClient, Client, override_settings
 from django.urls import path
 
-from djust import LiveView, _automatic_state, _exposure_sessions
-from djust._automatic_state import page_with_tab
+from djust import LiveView
+from djust._internal.state import automatic_state as _automatic_state
+from djust._internal.exposure import sessions as _exposure_sessions
+from djust._internal.state.automatic_state import page_with_tab
 
 META = '<meta name="djust-tab" content="tab-placed01">'
 REST = "<div dj-root><p>0</p></div>"

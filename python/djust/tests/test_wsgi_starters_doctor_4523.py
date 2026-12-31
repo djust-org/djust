@@ -335,7 +335,7 @@ django.setup()
 from django.core.management import call_command
 call_command("migrate", verbosity=0)
 from django.test import Client
-from djust._protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
+from djust._internal.transport.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
 c = Client()
 r = c.get("/")
 assert r.status_code == 200, r.status_code
@@ -359,7 +359,7 @@ from django.core.management import call_command
 call_command("migrate", verbosity=0)
 from django.contrib.auth import get_user_model
 from django.test import Client
-from djust._protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
+from djust._internal.transport.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
 c = Client()
 landing = c.get("/")
 assert landing.status_code == 200 and "dj-root" in landing.content.decode()
@@ -392,7 +392,7 @@ django.setup()
 from django.core.management import call_command
 call_command("migrate", verbosity=0)
 from django.test import Client
-from djust._protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
+from djust._internal.transport.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
 c = Client()
 r = c.get("/")
 assert r.status_code == 200 and "dj-root" in r.content.decode()

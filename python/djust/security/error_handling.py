@@ -320,7 +320,7 @@ def handle_exception(
         'error'
     """
     import logging as logging_module
-    from .._exposure_diagnostics import (
+    from djust._internal.exposure.diagnostics import (
         PROTECTED_FAILURE,
         diagnostics_allowed,
         log_failure,
@@ -335,7 +335,7 @@ def handle_exception(
         protected_logger = (
             logger if logger is not None else logging_module.getLogger("djust.security")
         )
-        from .._exposure import ExposureConfigurationError
+        from djust._internal.exposure.core import ExposureConfigurationError
 
         if isinstance(exception, ExposureConfigurationError):
             # Framework-authored and value-free, like ``log_failure``'s same branch:

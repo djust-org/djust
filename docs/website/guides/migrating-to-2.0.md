@@ -1133,7 +1133,7 @@ anything. The other top-level `DJUST_*` settings, such as
   is created.** `template_name = state(...)`, `temporary_assigns = state(...)`,
   `request`, `kwargs`, `page_title`, `sticky` and any other name of a framework
   setting, a `LiveView` method or per-request identity
-  (`djust._exposure.reserved_state_names()`) raises `ExposureConfigurationError`
+  (`djust._internal.exposure.core.reserved_state_names()`) raises `ExposureConfigurationError`
   naming the field, whether it is declared on the view, on a mixin or on a base
   class. Such a field used to import and then crash a system check or a
   management command, or fail at render. Rename it (`template_name_value`).
@@ -1683,4 +1683,4 @@ removed setting at startup, and `exposure_policy = "legacy"`,
 module that states it is imported. `djust_exposure_inventory` lists any view
 still on `[policy: legacy]`; run `--fix` on it.
 
-<!-- generated-doc prose-sha256: 167e99955b7c -->
+<!-- generated-doc prose-sha256: a5ea638e3789 -->

@@ -2,7 +2,7 @@
 
 import gc
 
-from djust._state import state
+from djust._internal.state.state import state
 from djust.checks import check_liveviews
 from djust.live_view import LiveView
 
