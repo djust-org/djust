@@ -685,7 +685,7 @@ def _client_sources() -> str:
     import djust
 
     src = Path(djust.__file__).parent / "static" / "djust" / "src"
-    return "\n".join(p.read_text(encoding="utf-8") for p in sorted(src.glob("*.js")))
+    return "\n".join(p.read_text(encoding="utf-8") for p in sorted(src.glob("*.[jt]s")))
 
 
 def test_every_attribute_the_client_reads_is_classified():

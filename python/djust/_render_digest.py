@@ -105,7 +105,7 @@ _ATTRS = re.compile(r"""([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]
 #: written by djust's own client (popovers, the theme toggle, the tutorial
 #: bubble), so they stay out although an app may render them too; the
 #: http-only-mode guide names them (#4114). Kept equal to ``_SHAPE_SKIPPED`` /
-#: ``_SHAPE_SKIPPED_PREFIX`` in ``12-vdom-patch.js`` by
+#: ``_SHAPE_SKIPPED_PREFIX`` in ``12-vdom-patch.ts`` by
 #: ``test_the_client_and_the_server_leave_out_the_same_attributes`` and the
 #: shared vector ``every_skipped_attribute``.
 _SKIPPED_ATTRS = frozenset(
@@ -321,7 +321,7 @@ def dom_shape(html: Any) -> str | None:
     to corresponding nodes; and because the shape holds each element's
     attributes and text, a tree whose rows were reordered has another shape
     unless the rows are equal in all of that, in which case the order makes no
-    difference. ``12-vdom-patch.js`` (``domShape``) computes the same text
+    difference. ``12-vdom-patch.ts`` (``domShape``) computes the same text
     from the live DOM; ``tests/js/fixtures/dom_shape_vectors_4108.json`` holds
     the two together.
 

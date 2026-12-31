@@ -48,10 +48,13 @@ def _queries(n):
         User.objects.count()
 
 
-def _not_the_write_recorder(wrappers):
+def _not_djusts_own(wrappers):
+    """Without the two wrappers that stay on a connection for good: the write recorder, and the
+    turn timer, which an earlier traced turn in this process may have put there (#4521)."""
     from djust._held_rows import _recorder
+    from djust.observability.tracing import _time_query
 
-    return [wrapper for wrapper in wrappers if wrapper is not _recorder]
+    return [wrapper for wrapper in wrappers if wrapper not in (_recorder, _time_query)]
 
 
 class Base(LiveView):
@@ -550,7 +553,7 @@ class TestZeroCostWhenUnused:
         client = LiveViewTestClient(view({"mount": 9, "event": 9}, spend_mount=1)).mount()
         client.send_event("cheap")
         # The one permanent wrapper is the #4112 write recorder (djust._held_rows).
-        assert _not_the_write_recorder(connection.execute_wrappers) == []
+        assert _not_djusts_own(connection.execute_wrappers) == []
 
     def test_every_scope_entered_is_exited_explicitly(self):
         """Not left to the garbage collector: CPython closing the generator hides a leak."""
@@ -622,7 +625,7 @@ class TestZeroCostWhenUnused:
 
         with pytest.raises(RuntimeError):
             LiveViewTestClient(Boom).mount()
-        assert _not_the_write_recorder(connection.execute_wrappers) == []
+        assert _not_djusts_own(connection.execute_wrappers) == []
 
     def test_sync_step_returns_the_function_itself_for_an_unbudgeted_view(self):
         from djust.sync_turn import guarded_step, sync_step

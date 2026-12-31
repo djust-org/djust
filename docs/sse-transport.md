@@ -141,7 +141,7 @@ module. A manually configured base template can use this inside `<head>`:
 ```
 
 The configuration tag supplies URL prefixes and the navigation route map.
-`src/03b-sse.js` is a build input sharing the bundle's internal scope, not a
+`src/03b-sse.ts` is a build input sharing the bundle's internal scope, not a
 standalone browser script.
 
 ### 3. That's it

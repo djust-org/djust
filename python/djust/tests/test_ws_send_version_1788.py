@@ -9,7 +9,7 @@ object's *baseline lifetime*, not the connection. When the Rust view loses its
 next ``render_with_diff`` returns ``(html, patches=None, version=1)`` — a NON-sequential
 version that does NOT satisfy the client's
 ``clientVdomVersion === data.version - 1`` check
-(``python/djust/static/djust/src/02-response-handler.js:58``). The client then treats the
+(``python/djust/static/djust/src/02-response-handler.ts:58``). The client then treats the
 ``html_update`` as a version mismatch and sends ``request_html`` (recovery round-trip;
 pre-#1785 it was a full page reload).
 
@@ -260,7 +260,7 @@ async def test_hotreload_frame_advances_consumer_counter_then_event_passes():
     """(c) HVR-then-event.
 
     A hot-reload patch frame (``hotreload=True``) is exempt from the client *version
-    check* but it WRITES ``clientVdomVersion = data.version`` (02-response-handler.js:77),
+    check* but it WRITES ``clientVdomVersion = data.version`` (02-response-handler.ts:77),
     so it MUST stamp the consumer counter. After an HVR frame, the next normal event's
     version must still satisfy ``prev == emitted - 1`` — proving HIDDEN #1 (the hotreload
     send path) is on the consumer counter.
@@ -527,7 +527,7 @@ def test_every_client_checked_send_path_uses_next_version():
 
     # handle_request_html must send the consumer-owned recovery version, NOT a fresh
     # Rust version (the client sets clientVdomVersion = data.version directly on
-    # html_recovery — 03-websocket.js:727).
+    # html_recovery — 03-websocket.ts:727).
     req_html_src = without_prose(inspect.getsource(ws_mod.LiveViewConsumer._request_html_turn))
     assert "_handle_request_html_locked" in req_html_src
     req_html_src = without_prose(

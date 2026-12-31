@@ -11,10 +11,10 @@
  * break was entirely in what left the browser.
  *
  * Mechanism: `dj-change` (and `dj-input`/`dj-blur`/`dj-focus`) run
- * `buildFormEventParams` (09-event-binding.js:525), which sends only
+ * `buildFormEventParams` (09-event-binding.ts:525), which sends only
  * `value`, `field`, `component_id`/`view_id` (`addEventContext`) and the
  * element's `dj-value-*` (`collectDjValues`) — it never reads `data-*`.
- * Only `dj-click` runs `extractTypedParams` (08-event-parsing.js:248), which
+ * Only `dj-click` runs `extractTypedParams` (08-event-parsing.ts:248), which
  * DOES collect `data-*`. The first cut of the row checkbox rendered
  * `dj-change="toggle_row" data-component-id="…" data-row-id="7"`: every
  * click reached the server as `toggle_row(row_id="")` — a defaulted, empty

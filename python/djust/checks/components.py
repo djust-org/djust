@@ -981,7 +981,7 @@ def check_sticky_child_own_dj_view(app_configs: Any, **kwargs: Any) -> list[Chec
         <div dj-view dj-sticky-view="<id>" dj-sticky-root
              data-djust-embedded="<id>">…child HTML…</div>
 
-    (see ``static/djust/src/45-child-view.js``). If the child's OWN template
+    (see ``static/djust/src/45-child-view.ts``). If the child's OWN template
     root ALSO carries a ``dj-view`` attribute, the rendered page ends up with a
     nested/duplicate ``dj-view`` inside the wrapper. The child's client-side
     mount breaks and its ``dj-click`` / ``dj-input`` events silently don't bind.

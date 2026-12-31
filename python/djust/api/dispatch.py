@@ -624,7 +624,7 @@ def _dispatch_server_function_checked(
     """``dispatch_server_function`` after CSRF (the body of its turn)."""
     # 3. Parse JSON body. Only the wrapped shape ``{"params": {...}}`` is
     # accepted — the JS client helper at
-    # ``static/djust/src/48-server-functions.js`` always sends this form.
+    # ``static/djust/src/48-server-functions.ts`` always sends this form.
     # Rejecting flat bodies and ``{"params": {...}, "other": ...}`` shapes
     # removes the ambiguity where a caller's own field literally named
     # ``params`` would be silently unwrapped (dropping every sibling key).

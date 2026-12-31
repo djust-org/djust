@@ -73,7 +73,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # `tests` and `scripts` are in the list because a test or a helper script is
 # read as a worked example just as readily as a doc is (#2692).
 SCAN_DIRS = ["docs", "python/djust", "python/tests", ".semgrep", "examples", "scripts", "tests"]
-SCAN_SUFFIXES = {".md", ".py", ".yaml", ".yml", ".html", ".txt", ".js"}
+SCAN_SUFFIXES = {".md", ".py", ".yaml", ".yml", ".html", ".txt", ".js", ".ts"}
 
 # Every repo-root `.md` is scanned too — the original list named only
 # `README.md`/`llms.txt`, so `QUICKSTART.md` could have reintroduced a
@@ -221,6 +221,7 @@ _PY_DOCSTRING_OPEN = re.compile(r"""^\s*(?:[rubRUBfF]{0,2})("{3}|'{3})""")
 _COMMENT_OPEN = {
     ".html": ("{#", "<!--"),
     ".js": ("/*", "//"),
+    ".ts": ("/*", "//"),
     ".yaml": ("#",),
     ".yml": ("#",),
 }
@@ -357,7 +358,7 @@ def check(root: Path = ROOT) -> list[str]:
                         f"{rel}:{lineno}: still says a WIRED decorator does nothing "
                         f'("{hit.group(0).strip()}"). `@debounce` and `@throttle` were '
                         f"implemented on the client in #2656 "
-                        f"(`static/djust/src/05-handler-rate-limit.js`, configured from the "
+                        f"(`static/djust/src/05-handler-rate-limit.ts`, configured from the "
                         f"mount frame's `handler_config`). A stale inert claim routes a "
                         f"reader — or an agent — around a feature that works.\n"
                         f"    {line.strip()}"

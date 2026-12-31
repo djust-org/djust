@@ -9,7 +9,7 @@
 //! correctly emits `InsertSubtree(if-X-1)` for the new nested boundary
 //! AND `RemoveChild` (with `child_d`) for every OLD body child. When
 //! applied with id-based RemoveChild resolution (production JS semantics
-//! at `python/djust/static/djust/src/12-vdom-patch.js:1778-1788`), the
+//! at `python/djust/static/djust/src/12-vdom-patch.ts:1778-1788`), the
 //! live VDOM matches NEW exactly.
 //!
 //! Hypothesis-disconfirmation status from Stage 5 of the bugfix pipeline
@@ -119,7 +119,7 @@ use common::{
 // `RemoveChild` no longer point at the OLD nodes — the index-only applier
 // would remove the freshly-inserted subtree instead.
 //
-// The PRODUCTION JS client at `python/djust/static/djust/src/12-vdom-patch.js
+// The PRODUCTION JS client at `python/djust/static/djust/src/12-vdom-patch.ts
 // :1778-1788` resolves `RemoveChild` by `child_d` FIRST (id-based,
 // resilient to index shifts), falling back to index only when `child_d`
 // is `None`. This applier mirrors that semantics so tests can assert on

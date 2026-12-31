@@ -143,7 +143,7 @@ async def test_embedded_sticky_child_event_produces_update_not_noop():
         )
 
         # Fire the child's dismiss event — view_id inside params (client shape:
-        # 09-event-binding.js stamps params.view_id = embeddedViewId). The
+        # 09-event-binding.ts stamps params.view_id = embeddedViewId). The
         # event response is a single frame; receive it directly so a bare
         # ``noop`` (the bug) is caught explicitly rather than timing out.
         await communicator.send_json_to(

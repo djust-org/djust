@@ -43,8 +43,10 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import functools
+import itertools
+import json
 import logging
-import threading
+import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 
@@ -55,12 +57,15 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "TurnTrace",
     "add_server_timing",
+    "build_debug_turn_timing",
     "current_trace",
+    "debug_panel_tracing",
     "enabled",
     "phase",
     "record_diff",
     "recording",
     "run_http",
+    "stamp_send_timing",
     "traced",
     "turn_scope",
 ]
@@ -92,6 +97,56 @@ _QUERY_BUCKETS = (0, 1, 2, 5, 10, 20, 50, 100, 200, 500)
 #: Turns a client asked for. Without a parent they are entry points of the service.
 _CLIENT_KINDS = frozenset({"mount", "reconnect", "event", "params"})
 
+#: Transports and turn kinds that stream debug turn timings when ``DEBUG=True``.
+_DEBUG_PANEL_TRANSPORTS = frozenset({"ws", "sse", "http"})
+_DEBUG_PANEL_KINDS = frozenset({"event", "params", "push", "async", "render"})
+
+#: Debug-only SQL normalization regexes for N+1 spike detection.
+_SQL_LITERAL_RE = re.compile(r"'(?:''|[^'])*'|\b\d+(?:\.\d+)?\b")
+_SQL_WS_RE = re.compile(r"\s+")
+_SQL_IN_LIST_RE = re.compile(r"\bIN\s*\([^)]*\)", re.IGNORECASE)
+_MAX_SQL_PATTERNS = 64
+
+#: Thresholds for Debug Panel slow-turn highlights (#4521).
+_SLOW_TURN_WARN_MS = 100.0
+_SLOW_TURN_ERROR_MS = 300.0
+_N_PLUS_ONE_MIN_REPEATS = 3
+_QUERY_SPIKE_WARN = 15
+_QUERY_SPIKE_ERROR = 25
+_LARGE_STATE_WARN_BYTES = 32 * 1024
+_LARGE_STATE_ERROR_BYTES = 128 * 1024
+_LARGE_RETAINED_WARN_KB = 256.0
+_LARGE_RETAINED_ERROR_KB = 1024.0
+
+_FALLBACK_REASON_DETAILS: Dict[str, str] = {
+    "no_patches": "VDOM diff produced no patches; sent full HTML instead",
+    "patch_compression": "Patch payload exceeded compression threshold; sent full HTML",
+    "force_full_html": "Handler requested a full-HTML render (_force_full_html)",
+    "static_render": "View opted into static_render (no VDOM diff baseline)",
+    "digest_miss": "HTTP fallback render digest did not match client DOM; sent full HTML",
+    "size": "HTTP fallback patch count exceeded threshold; sent full HTML",
+    "opaque_patch": "HTTP fallback patches touched an opaque subtree; sent full HTML",
+    "patches_disabled": "HTTP fallback patches are disabled for this view",
+}
+
+_debug_turn_seq = itertools.count(1)
+
+
+def _sql_shape_hash(sql: Any) -> Optional[int]:
+    """Hash the normalized shape of a SELECT statement for N+1 detection.
+
+    Stores no SQL text or parameter values — only an integer shape hash.
+    """
+    if not isinstance(sql, str):
+        return None
+    stripped = sql.lstrip()
+    if not stripped[:6].upper().startswith("SELECT"):
+        return None
+    norm = _SQL_IN_LIST_RE.sub("IN (?)", stripped)
+    norm = _SQL_LITERAL_RE.sub("?", norm)
+    norm = _SQL_WS_RE.sub(" ", norm).strip().upper()
+    return hash(norm)
+
 
 class TurnTrace:
     """What one turn has recorded so far.
@@ -111,9 +166,22 @@ class TurnTrace:
         "refused",
         "cancelled",
         "total_ms",
+        "export_otel",
+        "record_stats",
+        "debug_sql",
+        "_sql_counts",
+        "n_plus_one_queries",
+        "n_plus_one_patterns",
     )
 
-    def __init__(self, request: Any = None) -> None:
+    def __init__(
+        self,
+        request: Any = None,
+        *,
+        export_otel: bool = True,
+        record_stats: bool = True,
+        debug_sql: bool = False,
+    ) -> None:
         self.open = True
         self.request_id = id(request) if request is not None else None
         #: The handler's name, once one ran (never the name a client sent).
@@ -127,6 +195,12 @@ class TurnTrace:
         self.refused = False
         self.cancelled = False
         self.total_ms = 0.0
+        self.export_otel = export_otel
+        self.record_stats = record_stats
+        self.debug_sql = debug_sql
+        self._sql_counts: Dict[int, int] = {}
+        self.n_plus_one_queries = 0
+        self.n_plus_one_patterns = 0
 
     @property
     def outcome(self) -> str:
@@ -190,6 +264,17 @@ def enabled() -> bool:
     from ..config import config
 
     return bool(config.get("tracing"))
+
+
+def debug_panel_tracing() -> bool:
+    """Whether the browser Debug Panel should stream per-turn phase timings (#4521).
+
+    True only when ``settings.DEBUG`` is True and ``DJUST_CONFIG["debug_panel"]``
+    is not False. Zero overhead when ``DEBUG=False``.
+    """
+    from ..config import debug_panel_enabled
+
+    return debug_panel_enabled()
 
 
 def current_trace() -> Optional[TurnTrace]:
@@ -348,6 +433,18 @@ def _time_query(execute: Any, sql: Any, params: Any, many: Any, context: Any) ->
         ms = (time.perf_counter() - started) * 1000.0
         trace.query_ms += ms
         trace.query_count += 1
+        if trace.debug_sql:
+            shape = _sql_shape_hash(sql)
+            if shape is not None:
+                counts = trace._sql_counts
+                if shape in counts or len(counts) < _MAX_SQL_PATTERNS:
+                    new_count = counts.get(shape, 0) + 1
+                    counts[shape] = new_count
+                    if new_count == _N_PLUS_ONE_MIN_REPEATS:
+                        trace.n_plus_one_queries += _N_PLUS_ONE_MIN_REPEATS
+                        trace.n_plus_one_patterns += 1
+                    elif new_count > _N_PLUS_ONE_MIN_REPEATS:
+                        trace.n_plus_one_queries += 1
         running = _phase.get()
         if running is not None:
             running.query_ms += ms
@@ -370,22 +467,21 @@ def install_query_timer(connection: Any, **_kwargs: Any) -> None:
     wrappers.insert(1 if wrappers and wrappers[0] is _recorder else 0, _time_query)
 
 
-_thread = threading.local()
-
-
 def _time_this_threads_queries() -> None:
-    """Install the timer on the connections this thread already has open.
+    """Install the timer on every connection initialized in the current context.
 
-    Once per thread: the ones it opens later get it from the receiver, which is
-    connected before any phase runs.
+    Django's ``connections`` uses ``asgiref.local.Local`` (task-local inside
+    asyncio, thread-local outside it), so a ``threading.local`` flag set inside
+    an asyncio task would miss a connection already open on the thread itself.
+    Checking ``connections.all(initialized_only=True)`` directly is O(num dbs)
+    and only runs while a turn is being traced.
     """
-    if getattr(_thread, "installed", False):
-        return
     from django.db import connections
 
     for connection in connections.all(initialized_only=True):
-        install_query_timer(connection)
-    _thread.installed = True
+        wrappers = getattr(connection, "execute_wrappers", None)
+        if isinstance(wrappers, list) and _time_query not in wrappers:
+            install_query_timer(connection)
 
 
 @functools.lru_cache(maxsize=None)
@@ -432,7 +528,7 @@ class _Phase:
 
     def __enter__(self) -> "_Phase":
         _time_this_threads_queries()
-        self._otel = _otel()
+        self._otel = _otel() if self.trace.export_otel else None
         self._span = self._otel.start("djust." + self.name) if self._otel is not None else None
         self._token = _phase.set(self)
         self._started = time.perf_counter()
@@ -516,9 +612,10 @@ def record_diff(timing: Any) -> None:
     running = _phase.get()
     if running is not None and running.trace is trace:
         running.nested_ms += ms
-    otel = _otel()
-    if otel is not None:
-        otel.diff_span(ms, parse_ms, float(timing.get("serialize_ms", 0.0)))
+    if trace.export_otel:
+        otel = _otel()
+        if otel is not None:
+            otel.diff_span(ms, parse_ms, float(timing.get("serialize_ms", 0.0)))
 
 
 # --------------------------------------------------------------------------- #
@@ -531,14 +628,27 @@ class _TurnScope:
 
     __slots__ = ("turn", "trace", "record_total", "_token", "_phase_token", "_otel", "_span")
 
-    def __init__(self, turn: Any, record_total: bool) -> None:
+    def __init__(
+        self,
+        turn: Any,
+        record_total: bool,
+        *,
+        export_otel: bool = True,
+        record_stats: bool = True,
+        debug_sql: bool = False,
+    ) -> None:
         self.turn = turn
-        self.trace = TurnTrace(turn.request)
+        self.trace = TurnTrace(
+            turn.request,
+            export_otel=export_otel,
+            record_stats=record_stats,
+            debug_sql=debug_sql,
+        )
         self.record_total = record_total
 
     def __enter__(self) -> TurnTrace:
         _connect_receiver()
-        self._otel = _otel()
+        self._otel = _otel() if self.trace.export_otel else None
         self._span = self._start_span(self._otel) if self._otel is not None else None
         # A nested turn's phases are its own, not part of the phase it runs in.
         self._phase_token = _phase.set(None)
@@ -595,11 +705,12 @@ class _TurnScope:
         _phase.reset(self._phase_token)
         if self._otel is not None:
             self._export(self._otel)
-        view = turn.view_class.__name__ if turn.view_class is not None else ""
-        key = (turn.kind, turn.source, turn.transport, view)
-        if self.record_total:
-            record_turn_timing(*key, trace.total_ms)
-        record_turn_phases(*key, trace.phases, trace.query_ms, trace.query_count)
+        if trace.record_stats:
+            view = turn.view_class.__name__ if turn.view_class is not None else ""
+            key = (turn.kind, turn.source, turn.transport, view)
+            if self.record_total:
+                record_turn_timing(*key, trace.total_ms)
+            record_turn_phases(*key, trace.phases, trace.query_ms, trace.query_count)
 
     def _export(self, otel: _Otel) -> None:
         turn, trace = self.turn, self.trace
@@ -647,12 +758,327 @@ def _view_path(view_class: Optional[type]) -> str:
 
 
 def turn_scope(turn: Any, *, record_total: bool = False) -> Optional[_TurnScope]:
-    """The trace of ``turn`` as a context manager, or ``None`` while tracing is off.
+    """The trace of ``turn`` as a context manager, or ``None`` while tracing and
+    the browser Debug Panel are both off.
+
+    When ``DJUST_CONFIG["tracing"]`` is False but ``DEBUG=True`` (and the Debug
+    Panel is enabled), event/render turns run a lightweight debug-only trace
+    with ``export_otel=False`` and ``record_stats=False`` so the Debug Panel
+    receives live phase timings without emitting OpenTelemetry spans or
+    ``Server-Timing`` headers (#4521). When both are off, returns ``None``
+    with zero overhead.
 
     ``record_total`` also records the turn's duration for the ``turn_timings``
     endpoint, for a turn that does not go through ``djust.turns.run_turn``.
     """
-    return _TurnScope(turn, record_total) if enabled() else None
+    full = enabled()
+    debug_panel = debug_panel_tracing()
+    if full:
+        return _TurnScope(
+            turn,
+            record_total,
+            export_otel=True,
+            record_stats=True,
+            debug_sql=debug_panel,
+        )
+    if (
+        debug_panel
+        and turn.transport in _DEBUG_PANEL_TRANSPORTS
+        and turn.kind in _DEBUG_PANEL_KINDS
+    ):
+        return _TurnScope(
+            turn,
+            record_total=False,
+            export_otel=False,
+            record_stats=False,
+            debug_sql=True,
+        )
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# Debug Panel turn-timing snapshot (#4521)
+# --------------------------------------------------------------------------- #
+
+
+def _format_kb(num_bytes: float) -> str:
+    return "%.1f KB" % (num_bytes / 1024.0)
+
+
+def _compute_turn_highlights(
+    *,
+    handler_ms: float,
+    db_queries: int,
+    db_ms: float,
+    render_ms: float,
+    diff_ms: float,
+    send_ms: float,
+    total_ms: float,
+    state_bytes: int,
+    retained_kb: float,
+    fallback_reason: Optional[str],
+    n_plus_one: int,
+) -> List[Dict[str, str]]:
+    """Classify slow-turn highlights surfaced in the Debug Panel flamebar."""
+    highlights: List[Dict[str, str]] = []
+
+    if n_plus_one >= _N_PLUS_ONE_MIN_REPEATS or db_queries >= _QUERY_SPIKE_WARN:
+        severity = "error" if (n_plus_one >= 10 or db_queries >= _QUERY_SPIKE_ERROR) else "warning"
+        if n_plus_one >= _N_PLUS_ONE_MIN_REPEATS:
+            detail = "%d repeated SELECT queries (%d total, %.1fms)" % (
+                n_plus_one,
+                db_queries,
+                db_ms,
+            )
+        else:
+            detail = "%d queries in one turn (%.1fms)" % (db_queries, db_ms)
+        highlights.append(
+            {
+                "kind": "n_plus_one",
+                "severity": severity,
+                "label": "N+1 query spike",
+                "detail": detail,
+            }
+        )
+
+    if state_bytes >= _LARGE_STATE_WARN_BYTES or retained_kb >= _LARGE_RETAINED_WARN_KB:
+        severity = (
+            "error"
+            if (state_bytes >= _LARGE_STATE_ERROR_BYTES or retained_kb >= _LARGE_RETAINED_ERROR_KB)
+            else "warning"
+        )
+        detail = "%s serialized state (%.1f KB retained)" % (
+            _format_kb(state_bytes),
+            retained_kb,
+        )
+        highlights.append(
+            {
+                "kind": "large_state",
+                "severity": severity,
+                "label": "Large state serialization",
+                "detail": detail,
+            }
+        )
+
+    if fallback_reason and fallback_reason != "first_render":
+        severity = "error" if fallback_reason == "no_patches" else "warning"
+        detail = _FALLBACK_REASON_DETAILS.get(
+            fallback_reason, "Sent full HTML (%s)" % fallback_reason
+        )
+        highlights.append(
+            {
+                "kind": "full_html_fallback",
+                "severity": severity,
+                "label": "Full-HTML fallback",
+                "detail": detail,
+            }
+        )
+
+    if total_ms >= _SLOW_TURN_WARN_MS:
+        severity = "error" if total_ms >= _SLOW_TURN_ERROR_MS else "warning"
+        phase_pairs = (
+            ("db", db_ms),
+            ("handler", handler_ms),
+            ("render", render_ms),
+            ("diff", diff_ms),
+            ("send", send_ms),
+        )
+        dominant_name, dominant_ms = max(phase_pairs, key=lambda item: item[1])
+        highlights.append(
+            {
+                "kind": "slow_turn",
+                "severity": severity,
+                "label": "Slow turn",
+                "detail": "%.1fms total (dominated by %s: %.1fms)"
+                % (total_ms, dominant_name, dominant_ms),
+            }
+        )
+
+    return highlights
+
+
+def build_debug_turn_timing(
+    view: Any,
+    frame: Dict[str, Any],
+    *,
+    event_name: Optional[str],
+    transport: str,
+    fallback_reason: Optional[str] = None,
+    patch_bytes: Optional[int] = None,
+    state_sizes: Optional[Dict[str, Any]] = None,
+    handler_ms_fallback: Optional[float] = None,
+    render_ms_fallback: Optional[float] = None,
+    send_ms: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Assemble the per-turn phase timing payload for ``_debug["turn_timing"]``.
+
+    Called only when ``debug_panel_enabled()`` is True (``DEBUG=True`` and
+    ``DJUST_CONFIG["debug_panel"]`` not False). Never reads hidden/private
+    view attributes or application values.
+    """
+    from django.core.serializers.json import DjangoJSONEncoder
+
+    from ..turns import current_turn
+
+    trace = current_trace()
+    if trace is not None:
+        handler_ms = float(trace.phases.get("handler", 0.0))
+        if handler_ms == 0.0 and handler_ms_fallback:
+            handler_ms = float(handler_ms_fallback)
+        diff_ms = float(trace.phases.get("diff", 0.0))
+        render_ms = float(trace.phases.get("render", 0.0))
+        if render_ms == 0.0 and render_ms_fallback is not None:
+            render_ms = max(0.0, float(render_ms_fallback) - diff_ms)
+        db_queries = int(trace.query_count)
+        db_ms = float(trace.query_ms)
+        n_plus_one = int(trace.n_plus_one_queries)
+        resolved_send = (
+            float(send_ms) if send_ms is not None else float(trace.phases.get("send", 0.0))
+        )
+        resolved_event = event_name or trace.event or "render"
+    else:
+        handler_ms = float(handler_ms_fallback or 0.0)
+        rust_timing = getattr(view, "_rust_render_timing", None)
+        if isinstance(rust_timing, dict):
+            diff_ms = float(rust_timing.get("parse_ms", 0.0)) + float(
+                rust_timing.get("diff_ms", 0.0)
+            )
+        else:
+            diff_ms = 0.0
+        render_ms = (
+            max(0.0, float(render_ms_fallback) - diff_ms) if render_ms_fallback is not None else 0.0
+        )
+        db_queries = 0
+        db_ms = 0.0
+        n_plus_one = 0
+        resolved_send = float(send_ms or 0.0)
+        resolved_event = event_name or "render"
+
+    patches = frame.get("patches")
+    if isinstance(patches, list):
+        patch_count = len(patches)
+        if patch_bytes is None:
+            if patch_count == 0:
+                resolved_patch_bytes = 0
+            else:
+                resolved_patch_bytes = len(
+                    json.dumps(patches, cls=DjangoJSONEncoder, separators=(",", ":")).encode(
+                        "utf-8"
+                    )
+                )
+        else:
+            resolved_patch_bytes = int(patch_bytes)
+        html_bytes = 0
+    elif isinstance(frame.get("html"), str):
+        patch_count = 0
+        resolved_patch_bytes = 0
+        html_bytes = len(frame["html"].encode("utf-8"))
+    else:
+        patch_count = 0
+        resolved_patch_bytes = int(patch_bytes or 0)
+        html_bytes = 0
+
+    public_state_bytes = 0
+    if isinstance(state_sizes, dict):
+        for entry in state_sizes.values():
+            if isinstance(entry, dict):
+                serialized = entry.get("serialized")
+                if isinstance(serialized, (int, float)):
+                    public_state_bytes += int(serialized)
+
+    rust_bytes = 0
+    rust_state_bytes = 0
+    rust_view = getattr(view, "_rust_view", None)
+    if rust_view is not None:
+        real = getattr(rust_view, "_real", rust_view)
+        retained_fn = getattr(real, "retained_bytes", None)
+        if callable(retained_fn):
+            try:
+                rb = retained_fn()
+                if isinstance(rb, dict):
+                    rust_bytes = int(rb.get("total", 0))
+                    rust_state_bytes = int(rb.get("state", 0))
+            except Exception:  # noqa: BLE001 - diagnostic only
+                rust_bytes = 0
+                rust_state_bytes = 0
+
+    state_bytes = max(public_state_bytes, rust_state_bytes)
+    retained_kb = round((rust_bytes + public_state_bytes) / 1024.0, 2)
+
+    turn = current_turn()
+    sum_phases = handler_ms + render_ms + diff_ms + resolved_send
+    if turn is not None:
+        total_ms = max((time.perf_counter() - turn.started) * 1000.0, sum_phases)
+    else:
+        total_ms = sum_phases
+
+    highlights = _compute_turn_highlights(
+        handler_ms=handler_ms,
+        db_queries=db_queries,
+        db_ms=db_ms,
+        render_ms=render_ms,
+        diff_ms=diff_ms,
+        send_ms=resolved_send,
+        total_ms=total_ms,
+        state_bytes=state_bytes,
+        retained_kb=retained_kb,
+        fallback_reason=fallback_reason,
+        n_plus_one=n_plus_one,
+    )
+
+    return {
+        "turn_id": next(_debug_turn_seq),
+        "event": resolved_event,
+        "transport": transport,
+        "handler": round(handler_ms, 2),
+        "db_queries": db_queries,
+        "db_ms": round(db_ms, 2),
+        "render": round(render_ms, 2),
+        "diff": round(diff_ms, 2),
+        "send": round(resolved_send, 2),
+        "total": round(total_ms, 2),
+        "patch_bytes": resolved_patch_bytes,
+        "html_bytes": html_bytes,
+        "patch_count": patch_count,
+        "retained_kb": retained_kb,
+        "state_bytes": state_bytes,
+        "fallback_reason": fallback_reason,
+        "n_plus_one": n_plus_one,
+        "highlights": highlights,
+    }
+
+
+def stamp_send_timing(frame: Dict[str, Any], encode_ms: float) -> None:
+    """Fold frame-serialization duration into ``_debug["turn_timing"]["send"]``."""
+    dbg = frame.get("_debug")
+    if not isinstance(dbg, dict):
+        return
+    tt = dbg.get("turn_timing")
+    if not isinstance(tt, dict):
+        return
+    new_send = round(float(tt.get("send", 0.0)) + max(0.0, float(encode_ms)), 2)
+    tt["send"] = new_send
+    phase_sum = (
+        float(tt.get("handler", 0.0))
+        + float(tt.get("render", 0.0))
+        + float(tt.get("diff", 0.0))
+        + new_send
+    )
+    new_total = round(max(float(tt.get("total", 0.0)), phase_sum), 2)
+    tt["total"] = new_total
+    tt["highlights"] = _compute_turn_highlights(
+        handler_ms=float(tt.get("handler", 0.0)),
+        db_queries=int(tt.get("db_queries", 0)),
+        db_ms=float(tt.get("db_ms", 0.0)),
+        render_ms=float(tt.get("render", 0.0)),
+        diff_ms=float(tt.get("diff", 0.0)),
+        send_ms=new_send,
+        total_ms=new_total,
+        state_bytes=int(tt.get("state_bytes", 0)),
+        retained_kb=float(tt.get("retained_kb", 0.0)),
+        fallback_reason=tt.get("fallback_reason"),
+        n_plus_one=int(tt.get("n_plus_one", 0)),
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -662,7 +1088,7 @@ def turn_scope(turn: Any, *, record_total: bool = False) -> Optional[_TurnScope]
 
 def add_server_timing(response: Any, trace: Optional[TurnTrace]) -> None:
     """Add the ``Server-Timing`` header, where the client may see timing (#654)."""
-    if trace is None or response is None:
+    if trace is None or response is None or not trace.record_stats:
         return
     from ..websocket import _should_expose_timing
 
@@ -674,12 +1100,16 @@ def add_server_timing(response: Any, trace: Optional[TurnTrace]) -> None:
 
 
 def run_http(request: Any, body: Callable[[], _T], **labels: Any) -> _T:
-    """Run an HTTP turn that has no middleware chain around it, traced if tracing is on.
+    """Run an HTTP turn that has no middleware chain around it, traced if tracing
+    or Debug Panel event timing is on.
 
     ``labels`` are :class:`~djust.turns.Turn`'s. A request already inside its own
     traced turn (``get()`` under ``aget()``) is not traced a second time.
     """
-    if not enabled():
+    full = enabled()
+    debug_panel = debug_panel_tracing()
+    kind_peek = labels.get("kind")
+    if not full and not (debug_panel and kind_peek == "event"):
         return body()
     running = current_trace()
     if running is not None and running.request_id == id(request):
@@ -688,9 +1118,16 @@ def run_http(request: Any, body: Callable[[], _T], **labels: Any) -> _T:
 
     transport = labels.pop("transport", "http")
     kind = labels.pop("kind")
-    scope = _TurnScope(Turn(kind, transport, request=request, **labels), record_total=True)
+    scope = _TurnScope(
+        Turn(kind, transport, request=request, **labels),
+        record_total=full,
+        export_otel=full,
+        record_stats=full,
+        debug_sql=debug_panel,
+    )
     with scope as trace:
         response = body()
         trace.answered(response)
-    add_server_timing(response, trace)
+    if full:
+        add_server_timing(response, trace)
     return response

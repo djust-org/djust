@@ -8,7 +8,7 @@
  * registers via `self.addEventListener`. We then fire synthetic events at
  * those listeners to exercise the handlers.
  *
- * The client-side registration module (33-sw-registration.js) is exercised
+ * The client-side registration module (33-sw-registration.ts) is exercised
  * via the bundled client.js inside a JSDOM window.
  */
 
@@ -280,7 +280,7 @@ describe('service-worker: message origin check (js/missing-origin-check)', () =>
 });
 
 // ---------------------------------------------------------------------------
-// Client-side registration module (33-sw-registration.js)
+// Client-side registration module (33-sw-registration.ts)
 // ---------------------------------------------------------------------------
 
 describe('client: djust.registerServiceWorker', () => {

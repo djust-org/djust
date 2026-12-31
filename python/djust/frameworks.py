@@ -100,7 +100,7 @@ class BaseAdapter(FrameworkAdapter):
     **How the field name reaches the handler — do not add a ``data-*``
     attribute for it (#2145).** These renderers bind ``dj-change`` (or the
     caller's ``dom_event``) and set ``name="<field_name>"``. The client's
-    the client's form-event binder (``09-event-binding.js``) hardcodes the key
+    the client's form-event binder (``09-event-binding.ts``) hardcodes the key
     ``field`` and sources it from ``getFieldName`` (``:504``) — ``data-field``,
     then the element's ``name``, then its ``id``. It merges only
     ``dj-value-*``; it does **not** collect ``data-*``. The ``name`` these
