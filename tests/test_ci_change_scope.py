@@ -491,6 +491,22 @@ def test_external_pr_gate_survives_a_merge_group_event():
     assert "run" in queue
 
 
+def test_no_workflow_uses_pull_request_target():
+    # GitHub blocks this event in public repositories since 2026-12-02: the run ends in
+    # `startup_failure` with no job, so the check it should report never appears.
+    paths = sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
+    assert EXTERNAL_GATE in paths
+    offenders = [p.name for p in paths if "pull_request_target" in _triggers(_workflow(p))]
+    assert offenders == []
+
+
+def test_external_pr_gate_checks_pull_requests_and_reviews():
+    triggers = _triggers(_workflow(EXTERNAL_GATE))
+    assert {"opened", "reopened", "synchronize"} <= set(triggers["pull_request"]["types"])
+    # an approval, or its dismissal, has to re-run the gate
+    assert set(triggers["pull_request_review"]["types"]) == {"submitted", "dismissed"}
+
+
 def test_no_job_in_test_yml_needs_a_pull_request_payload_under_the_queue():
     # `github.event.pull_request.*` is null under merge_group. The only readers allowed are
     # the label lookup (null -> "no label", i.e. the PR-like fast path) and the changes job

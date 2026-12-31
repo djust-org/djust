@@ -123,12 +123,16 @@ PROJECT = {
         django.setup()
         from django.core.management import call_command
         call_command("migrate", verbosity=0)
-        from mcp.server.fastmcp import FastMCP
         from starlette.responses import FileResponse
+        from djust.mcp._sdk import load_sdk
         from djust.mcp.apps import add_live_view
 
         # Stateless: no HTTP request outlives its tool call, the views do.
-        server = FastMCP("shop", port=int(sys.argv[1]), stateless_http=True, json_response=True)
+        # Version 2 of the MCP package takes the transport's options in run().
+        Server = load_sdk().Server
+        options = dict(port=int(sys.argv[1]), stateless_http=True, json_response=True)
+        old = Server.__name__ == "FastMCP"
+        server = Server("shop", **(options if old else {}))
         add_live_view(server, "mcpapp.views.Board", name="show_board", title="Board",
                       description="Show the board.", stylesheets=["mcpapp/app.css"])
 
@@ -136,7 +140,7 @@ PROJECT = {
         async def page(request):
             return FileResponse(request.path_params["name"])
 
-        server.run(transport="streamable-http")
+        server.run(transport="streamable-http", **({} if old else options))
     """,
     "host.html": """
         <!doctype html><title>Host</title><link rel="icon" href="data:,">

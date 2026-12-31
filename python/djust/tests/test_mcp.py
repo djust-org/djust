@@ -31,7 +31,7 @@ def _call_tool(mcp_server, tool_name, **kwargs):
 
 def _call_tool_raw(mcp_server, tool_name, **kwargs):
     """Invoke a tool function registered on the MCP server and return its text."""
-    # FastMCP stores tools by name; access internal registry
+    # The MCP package stores tools by name; access internal registry
     tool_fn = None
     for tool in mcp_server._tool_manager._tools.values():
         if tool.name == tool_name:
