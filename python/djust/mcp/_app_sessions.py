@@ -13,7 +13,7 @@ the *holder*. This module keeps what the others need to find or replace it:
 Without a shared channel layer, or when the holder does not answer (its process
 is gone), the process that got the call becomes the holder: it mounts the view
 from its saved state, as a reconnecting socket does. From then on the old
-holder's saves are refused (the holder fence of :mod:`djust._session_merge`).
+holder's saves are refused (the holder fence of :mod:`djust._internal.state.session_merge`).
 """
 
 from __future__ import annotations
