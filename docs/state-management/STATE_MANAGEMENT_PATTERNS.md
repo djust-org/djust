@@ -414,7 +414,7 @@ class LanguageAutocomplete(LiveView):
         """
         User types "python":
         1. First time: Query database → cache result
-        2. User deletes, types "python" again: replayed from cache, no request
+        2. User deletes, types "python" again: a round trip, but no query
 
         Cache key = handler name + key_params, e.g. search:value="python"
         TTL = 10 minutes
@@ -431,10 +431,8 @@ class LanguageAutocomplete(LiveView):
 
 #### Expected Performance
 
-| Scenario | First Query | Cached Query | Speedup |
-|----------|-------------|--------------|---------|
-| User types "python" | 150ms | **0.5ms** | **300x faster** |
-| User types "py" 10 times | 1500ms total | **155ms total** | **~90% faster** |
+A repeated search still makes a round trip, and skips the query. If the query
+takes 150ms, typing "py" ten times within the TTL costs one query instead of ten.
 
 #### Best Practices
 
@@ -444,8 +442,8 @@ class LanguageAutocomplete(LiveView):
   - Dynamic (live data): Don't cache or TTL=30
 - **Combine with debounce:** Reduce requests before checking cache
 - **Cache key:** Without `key_params`, the key is the handler name plus every non-internal param (for `dj-input`: `value` and `field`). Pass `key_params=["value"]` to key on the text alone
-- **Cache hits skip the handler:** On a hit the server handler does not run, so any `self.*` it sets keeps its previous value. Cache only handlers whose output depends solely on their parameters
-- **Lifetime:** The cache lives in page memory only. It is cleared on every page mount or navigation, and is not tied to the session. Call `window.djust.clearCache()` after an in-page logout or permission change
+- **Cache hits skip the handler:** On a hit the handler does not run, and the attributes it assigned are put back. A handler that does more than assign attributes (a database write, a pushed event, a redirect) runs every time
+- **Lifetime:** The results belong to one mounted view on the server and go away with it. A result is also dropped after the TTL, when other state of the view changed, or when the view wrote to the database
 
 ---
 

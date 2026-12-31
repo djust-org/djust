@@ -436,14 +436,14 @@ server re-rendered, e.g. with a `dj-hook` on the element holding it.
 
 **Status:** ✅ Implemented (PR #80)
 
-Enables automatic client-side response caching with TTL and LRU eviction. Perfect for autocomplete, repeated API calls, and any idempotent read operations.
+Keeps a handler's result on the server, per mounted view, with a TTL. A repeated call with the same parameters does not run the handler. Use it for autocomplete, repeated API calls, and other read operations.
 
 #### Signature
 
 ```python
 def cache(ttl: int = 300, key_params: list[str] | None = None) -> Callable:
     """
-    Enable client-side response caching.
+    Keep the handler's result on the server, per mounted view.
 
     Args:
         ttl: Time-to-live in seconds (default: 300 = 5 minutes)

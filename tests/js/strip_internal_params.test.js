@@ -28,14 +28,6 @@ describe('handleEvent strips internal params before sending', () => {
 
         // Minimal stubs for handleEvent's dependencies
         const mockEnv = {
-            // Cache stubs
-            cacheConfig: new Map(),
-            buildCacheKey: (name, params) => name,
-            getCachedResult: () => null,
-            generateCacheRequestId: () => 'req-1',
-            pendingCacheRequests: new Map(),
-            PENDING_CACHE_TIMEOUT: 10000,
-
             // Loading state stub
             globalLoadingManager: {
                 startLoading: () => {},
