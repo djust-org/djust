@@ -2918,6 +2918,9 @@ class LiveViewWebSocket {
                 frame.render_digest = shown.token;
                 frame.render_elements = shown.elements;
             }
+            // #4525: the islands this page was sent after itself.
+            const fills = document.querySelector('meta[name="djust-islands"]');
+            if (fills) frame.islands = fills.getAttribute('content');
         }
         // #2966: a reconnecting page view asks whether its tracked assets
         // are stale (dj-track-static). Shared with the SSE mount (#1646).
@@ -3355,6 +3358,9 @@ class LiveViewSSE {
         urlParams.set('view', viewPath);
         urlParams.set('_djust_url', window.location.pathname);
         urlParams.set('_djust_tab', djustTabId());
+        // #4525: the islands this page was sent after itself.
+        const fills = document.querySelector('meta[name="djust-islands"]');
+        if (fills) urlParams.set('_djust_islands', fills.getAttribute('content'));
         urlParams.set('protocol', String(window.djust.PROTOCOL));
         // #2966: dj-track-static. The stream GET is the mount, and an
         // EventSource auto-reconnect re-requests this same URL, so the page's

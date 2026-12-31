@@ -1633,7 +1633,8 @@ class DjustSSEStreamView(View):
             mount_params = {
                 k: v
                 for k, v in _http_url_params(request).items()
-                if k not in {"view", "_djust_url", "_djust_track_static", "_djust_tab"}
+                if k
+                not in {"view", "_djust_url", "_djust_track_static", "_djust_tab", "_djust_islands"}
             }
             # #2966: dj-track-static over SSE. The stream GET is the mount (a later
             # POSTed mount frame is a no-op), and an EventSource auto-reconnect
@@ -1681,6 +1682,8 @@ class DjustSSEStreamView(View):
                             # The page's tab id (#4106), on the stream URL as
                             # the page URL is: the stream GET is the mount.
                             "tab": request.GET.get("_djust_tab"),
+                            # #4525: the islands the page was sent after itself.
+                            "islands": request.GET.get("_djust_islands"),
                         }
                     )
                 except Exception as exc:

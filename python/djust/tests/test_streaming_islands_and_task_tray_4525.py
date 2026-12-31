@@ -21,6 +21,8 @@ import asyncio
 import datetime
 import io
 import json
+import re
+import threading
 import time
 import uuid
 
@@ -123,9 +125,8 @@ class StreamingFailView(LiveView):
             raise RuntimeError("SECRET_DB_PASSWORD_LEAK")
         return {"label": "ok", "value": 1}
 
-    @island("stream_box.html", lazy=True, stream=True, stream_timeout=0.05)
+    @island("stream_box.html", lazy=True, stream=True)
     def timeout_box(self):
-        time.sleep(0.25)
         return {"label": "late", "value": 9}
 
 
@@ -226,7 +227,6 @@ async def test_asgi_streaming_islands_flush_first_paint_then_fills(stream_templa
     # First paint contains placeholders and NO loaded island values yet
     assert 'data-id="island-slow_box"' in initial_paint
     assert 'data-id="island-fast_box"' in initial_paint
-    assert 'nonce="nonce-abc123"' in initial_paint
     assert "Loading..." in initial_paint
     assert "slow:1" not in initial_paint
     assert "fast:2" not in initial_paint
@@ -238,96 +238,223 @@ async def test_asgi_streaming_islands_flush_first_paint_then_fills(stream_templa
     assert 'id="djl-fill-island-fast_box"' in joined_fills
     assert "slow:1" in joined_fills
     assert "fast:2" in joined_fills
-    assert 'window.djust.lazyFill("island-slow_box")' in joined_fills
-    assert 'window.djust.lazyFill("island-fast_box")' in joined_fills
+    assert 'window.djust,"island-slow_box")</script>' in joined_fills
+    assert 'window.djust,"island-fast_box")</script>' in joined_fills
     assert 'nonce="nonce-abc123"' in joined_fills
 
 
+class TogetherView(LiveView):
+    """``slow_box`` returns only once ``fast_box`` has: they must run at the same time."""
+
+    exposure_policy = "explicit"
+    login_required = False
+    template_name = "stream_page.html"
+    fast_done = threading.Event()
+
+    @island("stream_box.html", lazy=True, stream=True)
+    def slow_box(self):
+        assert self.fast_done.wait(4)
+        time.sleep(0.05)
+        return {"label": "slow", "value": 1}
+
+    @island("stream_box.html", lazy=True, stream=True)
+    def fast_box(self):
+        self.fast_done.set()
+        return {"label": "fast", "value": 2}
+
+
+class StuckView(LiveView):
+    """``slow_box`` takes longer than the page waits; ``fast_box`` does not."""
+
+    exposure_policy = "explicit"
+    login_required = False
+    template_name = "stream_page.html"
+    release = threading.Event()
+
+    @island(
+        "stream_box.html",
+        lazy=True,
+        stream=True,
+        stream_timeout=0.3,
+        placeholder="stream_wait.html",
+    )
+    def slow_box(self):
+        self.release.wait(10)
+        return {"label": "slow", "value": 1}
+
+    @island("stream_box.html", lazy=True, stream=True, stream_timeout=0.3)
+    def fast_box(self):
+        return {"label": "fast", "value": 2}
+
+
+def _wsgi_request():
+    request = RequestFactory().get("/stream/")
+    request.user = AnonymousUser()
+    request.session = SessionStore()
+    request.session.create()
+    return request
+
+
+async def _fills(view_class, transport):
+    """The envelopes that follow the page."""
+    if transport == "asgi":
+        request = await sync_to_async(_asgi_get_request)("/stream/")
+        response = await view_class.as_view()(request)
+        chunks = [bytes(c).decode() async for c in response.streaming_content]
+    else:
+
+        def run():
+            response = view_class().get(_wsgi_request())
+            return [bytes(c).decode() for c in response.streaming_content]
+
+        chunks = await asyncio.to_thread(run)
+    return [c for c in chunks if "<template id=" in c]
+
+
+@pytest.mark.parametrize("transport", ["asgi", "wsgi"])
 @pytest.mark.asyncio
-async def test_asgi_streaming_islands_out_of_order_completion(stream_templates, monkeypatch):
-    """When fast island finishes before slow island, fast fill flushes first (out of order)."""
-    gate = asyncio.Event()
+async def test_islands_load_together_and_arrive_as_they_finish(stream_templates, transport):
+    TogetherView.fast_done.clear()
+    fills = await _fills(TogetherView, transport)
+    assert ["fast:2" in fills[0], "slow:1" in fills[1]] == [True, True]
 
-    class OutOfOrderView(LiveView):
-        exposure_policy = "explicit"
-        login_required = False
-        template_name = "stream_page.html"
 
-        @island("stream_box.html", lazy=True, stream=True, placeholder="stream_wait.html")
-        def slow_box(self):
-            return {"label": "slow", "value": 1}
+@pytest.mark.parametrize("transport", ["asgi", "wsgi"])
+@pytest.mark.asyncio
+async def test_stream_timeout_bounds_the_response(stream_templates, transport):
+    """The page ends without the stuck island, whose placeholder still says it loads."""
+    StuckView.release.clear()
+    try:
+        fills = await _fills(StuckView, transport)
+    finally:
+        StuckView.release.set()
+    # Had the page waited for it, the island would be here with its data.
+    assert "fast:2" in fills[0]
+    assert "Loading..." in fills[1] and "failed" not in fills[1]
 
-        @island("stream_box.html", lazy=True, stream=True, placeholder="stream_wait.html")
+
+@pytest.mark.parametrize("transport", ["asgi", "wsgi"])
+@pytest.mark.asyncio
+async def test_streaming_island_that_raises_shows_failed(stream_templates, transport):
+    FAIL_ISLAND["flag"] = True
+    fills = await _fills(StreamingFailView, transport)
+    broken = next(f for f in fills if "broken_box" in f)
+    assert "Island failed" in broken
+    assert "SECRET_DB_PASSWORD_LEAK" not in "".join(fills)
+
+
+def test_a_load_inside_a_transaction_stays_on_its_thread(stream_templates):
+    """A ``TestCase``'s rows exist in its own transaction: another thread sees none."""
+    from django.db import transaction
+
+    seen = []
+
+    class RowsView(StreamingDashboardView):
+        @island("stream_box.html", lazy=True, stream=True)
         def fast_box(self):
+            seen.append((threading.get_ident(), User.objects.filter(username="inside").count()))
             return {"label": "fast", "value": 2}
 
+    with transaction.atomic():
+        User.objects.create(username="inside")
+        list(RowsView().get(_wsgi_request()).streaming_content)
+        transaction.set_rollback(True)
+    assert seen == [(threading.get_ident(), 1)]
+
+
+# -- the connection takes over ----------------------------------------------
+
+
+async def _stream_then_mount(view_class, *, token=None, session=None):
+    """Read the page to its end, then mount it over a socket as the browser does."""
     request = await sync_to_async(_asgi_get_request)("/stream/")
-    view = OutOfOrderView()
-    view.setup(request)
-    # Run sync get to build initial HTML + register island thunks
-    sync_resp = await sync_to_async(view.get)(request)
-    full_html = b"".join(
-        c if isinstance(c, bytes) else c.encode("utf-8") for c in sync_resp.streaming_content
-    ).decode("utf-8")
-    assert [slot_id for slot_id, _ in view._lazy_thunks] == ["island-slow_box", "island-fast_box"]
-
-    orig_slow = view._lazy_thunks[0][1]
-    orig_fast = view._lazy_thunks[1][1]
-
-    async def delayed_slow():
-        await gate.wait()
-        return await orig_slow()
-
-    async def immediate_fast():
-        data = await orig_fast()
-        gate.set()
-        return data
-
-    from djust.http_streaming import ChunkEmitter
-
-    emitter = ChunkEmitter(request)
-    emitter.register_thunk("island-slow_box", delayed_slow)
-    emitter.register_thunk("island-fast_box", immediate_fast)
-
-    emitted: list[bytes] = []
-
-    async def drain():
-        async for chunk in emitter:
-            emitted.append(chunk)
-
-    consumer = asyncio.create_task(drain())
-    await view.arender_chunks(full_html, emitter)
-    await emitter.close()
-    await consumer
-
-    fill_chunks = [c.decode("utf-8") for c in emitted if b"djl-fill-island-" in c]
-    assert len(fill_chunks) == 2
-    # Registered [slow, fast], but fast arrived BEFORE slow!
-    assert 'id="djl-fill-island-fast_box"' in fill_chunks[0]
-    assert 'id="djl-fill-island-slow_box"' in fill_chunks[1]
+    response = await view_class.as_view()(request)
+    page = "".join([bytes(c).decode() async for c in response.streaming_content])
+    if token is None:
+        token = re.search(r'name="djust-islands" content="([^"]+)"', page).group(1)
+    socket = WebsocketCommunicator(LiveViewConsumer.as_asgi(), "/ws/live/")
+    socket.scope["session"] = session or request.session
+    socket.scope["user"] = AnonymousUser()
+    assert (await socket.connect())[0]
+    await socket.receive_json_from()
+    await socket.send_json_to(
+        {
+            "type": "mount",
+            "view": f"{MODULE}.{view_class.__name__}",
+            "url": "/stream/",
+            "params": {},
+            "has_prerendered": True,
+            "islands": token,
+        }
+    )
+    frame = await socket.receive_json_from()
+    assert frame["type"] == "mount", frame
+    return socket, frame["html"], token
 
 
 @pytest.mark.asyncio
-async def test_asgi_streaming_island_error_and_timeout_envelopes(stream_templates):
-    """Failing island renders failed placeholder (no secret leak); slow island times out cleanly."""
+async def test_mount_keeps_the_streamed_islands_without_loading_them_again(stream_templates):
+    socket, html, token = await _stream_then_mount(StreamingDashboardView)
+    assert "slow:1" in html and "fast:2" in html and "Loading..." not in html
+    assert sorted(ORDER) == ["fast", "slow"]
+    await socket.disconnect()
+
+    # Kept once: a second mount with the token loads as a lazy island does.
+    socket, html, _token = await _stream_then_mount(StreamingDashboardView, token=token)
+    assert "Loading..." in html
+    await socket.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_another_session_does_not_get_the_kept_islands(stream_templates):
+    def other():
+        session = SessionStore()
+        session.create()
+        return session
+
+    socket, html, _token = await _stream_then_mount(
+        StreamingDashboardView, session=await sync_to_async(other)()
+    )
+    assert "slow:1" not in html and "Loading..." in html
+    await socket.disconnect()
+
+
+@pytest.mark.parametrize("token", ["", "x", 7, ["a"], {"a": 1}, "../" * 12, "a" * 5000])
+@pytest.mark.asyncio
+async def test_a_made_up_token_is_ignored(stream_templates, token):
+    socket, html, _token = await _stream_then_mount(StreamingDashboardView, token=token)
+    assert "Loading..." in html
+    await socket.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_mount_keeps_a_failure_as_a_failure(stream_templates):
     FAIL_ISLAND["flag"] = True
-    request = await sync_to_async(_asgi_get_request)("/fail/")
-    response = await StreamingFailView.as_view()(request)
+    socket, html, _token = await _stream_then_mount(StreamingFailView)
+    assert "Island failed" in html
+    await socket.disconnect()
 
-    chunks = [
-        (c if isinstance(c, bytes) else c.encode("utf-8")).decode("utf-8")
-        async for c in response.streaming_content
-    ]
-    fills = "".join(c for c in chunks if "djl-fill-island-" in c)
 
-    # Custom placeholder receives failed=True; internal exception text is never leaked
-    assert 'id="djl-fill-island-broken_box"' in fills
-    assert "Island failed" in fills
-    assert "SECRET_DB_PASSWORD_LEAK" not in fills
+def test_a_kept_island_knows_the_tables_it_read(stream_templates):
+    """A later write to one of them reloads it, as if this view had loaded it."""
+    from djust import _held_rows, _island_stream
 
-    # Timeout emits data-status="timeout" cleanly
-    assert 'id="djl-fill-island-timeout_box"' in fills
-    assert 'data-status="timeout"' in fills
+    class RowsView(StreamingDashboardView):
+        @island("stream_box.html", lazy=True, stream=True)
+        def fast_box(self):
+            return {"label": "users", "value": User.objects.count()}
+
+    page = RowsView()
+    list(page.get(_wsgi_request()).streaming_content)
+    mounted = RowsView()
+    mounted.request = page.request
+    mounted.__dict__["_island_fills"] = page.__dict__["_island_fills"]
+    _island_stream.adopt(mounted.fast_box)
+    assert mounted.fast_box.loaded and not mounted.fast_box.needs_load()
+    _held_rows.mark_tree(mounted, frozenset({"django_session"}))
+    assert not mounted.fast_box.needs_load()
+    _held_rows.mark_tree(mounted, frozenset({"auth_user"}))
+    assert mounted.fast_box.needs_load()
 
 
 def test_wsgi_streaming_islands_flush_progressively_and_plain_lazy_unchanged(stream_templates):

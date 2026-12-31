@@ -1328,16 +1328,13 @@ class RequestMixin:
         :returns: ``StreamingHttpResponse`` with ``text/html`` content type.
         """
         shell_open, main, shell_close = self._split_for_streaming(full_html)
-        # On WSGI (where ``aget`` / ``arender_chunks`` do not run), flush
-        # streaming ``@island(..., lazy=True, stream=True)`` thunks after the
-        # initial shell + body chunks so first paint still lands immediately.
-        # On ASGI, leave ``_lazy_thunks`` intact for ``aget``'s ChunkEmitter.
-        island_thunks: List[Tuple[str, Any]] = []
+        # On WSGI ``aget`` and its ChunkEmitter do not run, so the islands that
+        # stream (``@island(..., stream=True)``) follow the page from here.
+        fills: List[Any] = []
         if not self._is_asgi_context(getattr(self, "request", None)):
-            all_thunks = list(getattr(self, "_lazy_thunks", None) or [])
-            island_thunks = [t for t in all_thunks if t[0].startswith("island-")]
-            if island_thunks:
-                self._lazy_thunks = [t for t in all_thunks if not t[0].startswith("island-")]
+            from .._island_stream import take_fills
+
+            fills = take_fills(self)
 
         def _iter() -> Iterator[Any]:
             try:
@@ -1347,29 +1344,10 @@ class RequestMixin:
                     yield main
                 if shell_close:
                     yield shell_close
-                if island_thunks:
-                    from asgiref.sync import async_to_sync
+                if fills:
+                    from .._island_stream import flush
 
-                    for slot_id, thunk_fn in island_thunks:
-                        try:
-                            chunk = async_to_sync(thunk_fn)()
-                            if chunk:
-                                yield (
-                                    chunk.decode("utf-8")
-                                    if isinstance(chunk, (bytes, bytearray))
-                                    else chunk
-                                )
-                        except Exception as exc:  # noqa: BLE001 — an island must not break the stream
-                            from .._exposure_diagnostics import log_failure_for
-
-                            log_failure_for(
-                                logger,
-                                (self,),
-                                exc,
-                                "Streaming island %s failed on WSGI flush",
-                                slot_id,
-                                traceback=True,
-                            )
+                    yield from flush(fills)
             finally:
                 if not self._is_asgi_context(getattr(self, "request", None)):
                     from ..websocket import _clear_live_handles

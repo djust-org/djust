@@ -89,7 +89,7 @@ def island(
     poll: Union[int, float, None] = None,
     depends_on: Iterable[str] = (),
     stream: bool = False,
-    stream_timeout: float = 30.0,
+    stream_timeout: float = 5.0,
 ) -> Callable[[Callable[..., Any]], "Island"]:
     """Declare a method of a LiveView as an island of its page.
 
@@ -107,11 +107,10 @@ def island(
         depends_on: Names of view attributes the method reads in a way djust
             cannot see (``getattr(self, name)``). What the method and the view's
             methods it calls read as ``self.name`` is found without it.
-        stream: Opt in to out-of-order HTTP streaming flush
-            (``StreamingHttpResponse``) on initial page load instead of waiting
-            for client hydration/scroll. Requires ``lazy=True``.
-        stream_timeout: Seconds to wait for this island when streaming the
-            initial HTTP response before emitting a timeout fallback.
+        stream: Load it while the page is being sent, and send it at the end of
+            the same response (:mod:`djust._island_stream`). Needs ``lazy=True``.
+        stream_timeout: Seconds the response is held open for this island. One
+            that takes longer loads over the connection, as any lazy one does.
     """
     if not isinstance(template_name, str) or not template_name:
         raise TypeError("@island needs the name of the island's template: @island('app/_box.html')")
@@ -155,7 +154,7 @@ class Island:
         depends_on: FrozenSet[str],
         *,
         stream: bool = False,
-        stream_timeout: float = 30.0,
+        stream_timeout: float = 5.0,
     ) -> None:
         from ._view_hooks import is_async_hook
 
@@ -432,132 +431,25 @@ class BoundIsland:
     # -- markup -------------------------------------------------------------
 
     def _is_streaming_initial_get(self) -> bool:
-        """Whether this island should emit a streaming placeholder + fill thunk."""
+        """Whether the page being rendered sends this island after itself."""
         return (
-            self.declaration.lazy
-            and self.declaration.stream
+            self.declaration.stream
             and self._html is None
             and not self._failed
             and bool(self._view.__dict__.get("_djust_streaming_get", False))
             and not _connected(self._view)
         )
 
-    def _register_stream_thunk(self) -> str:
-        """Stash an out-of-order HTTP streaming fill thunk on the owning view."""
-        import asyncio
-
-        from asgiref.sync import sync_to_async
-        from django.utils.html import escape
-
-        from .sync_turn import sync_step
-
-        slot_id = f"island-{self.name}"
-        escaped_id = escape(slot_id)
-        view = self._view
-        request = getattr(view, "request", None)
-        csp_nonce = getattr(request, "csp_nonce", None) if request is not None else None
-        nonce_attr = f' nonce="{escape(csp_nonce)}"' if csp_nonce else ""
-        declaration = self.declaration
-
-        thunks = getattr(view, "_lazy_thunks", None)
-        if thunks is None:
-            thunks = []
-            view._lazy_thunks = thunks
-        if any(existing_id == slot_id for existing_id, _fn in thunks):
-            return slot_id
-
-        def _load_and_render() -> str:
-            self._load(once=True)
-            return str(self._markup())
-
-        def _render_failure_placeholder() -> str:
-            self._failed = True
-            return str(self._markup())
-
-        async def _island_stream_thunk() -> bytes:
-            try:
-                body = await asyncio.wait_for(
-                    sync_to_async(sync_step(view, "render", _load_and_render))(),
-                    timeout=declaration.stream_timeout,
-                )
-                status = "ok"
-            except asyncio.TimeoutError:
-                logger.warning(
-                    "Streaming island %s.%s timed out after %.2fs",
-                    type(view).__name__,
-                    self.name,
-                    declaration.stream_timeout,
-                )
-                if declaration.placeholder is not None:
-                    body = await sync_to_async(
-                        sync_step(view, "render", _render_failure_placeholder)
-                    )()
-                    status = "ok"
-                else:
-                    self._failed = True
-                    body = f"Island {escape(self.name)} timed out."
-                    status = "timeout"
-            except Exception as exc:  # noqa: BLE001 - shown in the island, not as a page error
-                from ._exposure_diagnostics import log_failure_for
-
-                log_failure_for(
-                    logger,
-                    (view,),
-                    exc,
-                    "Streaming island %s.%s failed to load: %s",
-                    type(view).__name__,
-                    self.name,
-                    exc,
-                    traceback=True,
-                )
-                if declaration.placeholder is not None:
-                    body = await sync_to_async(
-                        sync_step(view, "render", _render_failure_placeholder)
-                    )()
-                    status = "ok"
-                else:
-                    self._failed = True
-                    body = f"Island {escape(self.name)} failed to load."
-                    status = "error"
-
-            envelope = (
-                f'<template id="djl-fill-{escaped_id}" data-target="{escaped_id}" '
-                f'data-status="{status}"{nonce_attr}>{body}</template>'
-                f"<script{nonce_attr}>window.djust&&window.djust.lazyFill&&"
-                f'window.djust.lazyFill("{escaped_id}")</script>'
-            )
-            return envelope.encode("utf-8")
-
-        thunks.append((slot_id, _island_stream_thunk))
-        return slot_id
-
     def _markup(self) -> SafeString:
-        declaration = self.declaration
-        if self._is_streaming_initial_get():
-            slot_id = self._register_stream_thunk()
-            if declaration.placeholder is not None:
-                placeholder_html = self._render_template(declaration.placeholder, {"failed": False})
-            else:
-                placeholder_html = format_html('<div aria-busy="{}"></div>', "true")
-            request = getattr(self._view, "request", None)
-            csp_nonce = getattr(request, "csp_nonce", None) if request is not None else None
-            if csp_nonce:
-                return format_html(
-                    '<dj-lazy-slot data-id="{}" data-trigger="flush" nonce="{}">'
-                    '<div data-djust-island="{}">{}</div></dj-lazy-slot>',
-                    slot_id,
-                    csp_nonce,
-                    self.name,
-                    placeholder_html,
-                )
-            return format_html(
-                '<dj-lazy-slot data-id="{}" data-trigger="flush">'
-                '<div data-djust-island="{}">{}</div></dj-lazy-slot>',
-                slot_id,
-                self.name,
-                placeholder_html,
-            )
+        markup = self._plain_markup()
+        if not self._is_streaming_initial_get():
+            return markup
+        from ._island_stream import register
 
+        return register(self, markup)
+
+    def _plain_markup(self) -> SafeString:
+        declaration = self.declaration
         content = self._html
         if content is None:
             if declaration.placeholder is not None:
@@ -632,10 +524,14 @@ def _provider(owner: type, view_class: type) -> ProviderContract:
 
 def provide(view: Any, context: Any) -> None:
     """Write the view's islands into its render context, loading the stale ones."""
+    from . import _island_stream
+
     if not _has_islands(type(view)):
         return
     for name in declared(type(view)):
         bound = getattr(view, name)
+        if bound.declaration.stream and _connected(view):
+            _island_stream.adopt(bound)
         markup = bound.render()
         bound._shown = markup
         context._provide(context._djust_manifest[name], name, markup)

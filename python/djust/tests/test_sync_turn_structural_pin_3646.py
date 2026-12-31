@@ -31,7 +31,7 @@ What it cannot see: a hand-off built dynamically (``getattr(asgiref.sync, name)`
 ``partial(api_in_a_variable, ...)`` is not), and a hook reached through a call the exact
 resolver cannot follow (an attribute call to a method defined in several classes).
 
-What it asserts without checking: the ``outside`` (22), ``entry`` (4) and ``external`` (3)
+What it asserts without checking: the ``outside`` (23), ``entry`` (4) and ``external`` (3)
 entries of ``ALLOWED`` are named and carry a reason, and nothing more. They are threads of
 other subsystems (clocks, the worker pool, live queries, the dev server, an MCP app's
 caller lookup), the HTTP request entry, and calls into Django or the Rust extension; no test here proves
@@ -592,6 +592,13 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
     ("_live_queries.py", "_Dispatcher.add", "self._run"): outside(
         "the live-query dispatcher's daemon thread: it matches table names and schedules turns on "
         "each page's own loop; it runs no view code"
+    ),
+    # #4525: islands that load while their page is being sent.
+    ("_island_stream.py", "Fill.start", "self._context.run"): outside(
+        "one thread per streaming island; what it runs is Fill.load, which enters the render step"
+    ),
+    ("_island_stream.py", "Fill.__call__", "_in_transaction"): plumbing(
+        "asks the open database connections whether they are in a transaction"
     ),
     ("push.py", "_sync_presence_scope_group", "_presence_probe"): leaf(),
     # #4168: a turn's handler session writes.
@@ -2116,4 +2123,4 @@ def test_the_unchecked_allowed_kinds_are_the_ones_the_module_docstring_names():
     """The docstring says which entries carry a reason and no mechanical check; keep that
     list from drifting (#3646 review)."""
     counts = collections.Counter(entry_.kind for entry_ in ALLOWED.values())
-    assert (counts["outside"], counts["entry"], counts["external"]) == (22, 4, 3), counts
+    assert (counts["outside"], counts["entry"], counts["external"]) == (23, 4, 3), counts

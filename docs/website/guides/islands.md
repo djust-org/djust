@@ -132,9 +132,12 @@ rendered again with `failed` set, so it can say so and offer another try:
 
 A later load that fails keeps the last good markup.
 
-### Streaming initial flush (out-of-order HTTP streaming)
+### Load with the page: `stream=True`
 
-By default, a `lazy=True` island waits for the WebSocket connection and loads when it scrolls into view. To start loading slow regions immediately during the **initial HTTP GET** without blocking first paint, opt into `stream=True`:
+A lazy island starts to load once the page has connected and the island is in
+view. With `stream=True` it starts when the page is requested. The page is sent
+at once with the placeholder, and the island follows at the end of the same
+response:
 
 ```python
 from djust import LiveView, state
@@ -151,21 +154,38 @@ class StreamingDashboardView(LiveView):
         "shop/_revenue.html",
         lazy=True,
         stream=True,
-        stream_timeout=15.0,
+        stream_timeout=3,
         placeholder="shop/_revenue_wait.html",
     )
     def revenue(self):
         return {"rows": Order.objects.revenue_by_day(self.period)}
 ```
 
-When a view declares any `@island(..., lazy=True, stream=True)`:
+The islands of a page load at the same time and appear in the order they finish,
+under ASGI and WSGI.
 
-- Initial `GET` automatically returns a `StreamingHttpResponse` — no extra `streaming_render = True` flag is needed.
-- The page shell and each island's placeholder flush immediately for fast first paint.
-- On ASGI, all streaming islands run concurrently and flush out of order as each finishes (`asyncio.as_completed`). On WSGI, each island flushes progressively after the shell.
-- Each fill envelope propagates `request.csp_nonce` onto its `<script>` activator and swaps into the matching slot via `window.djust.lazyFill(...)`.
-- If an island raises during streaming, its `placeholder` renders with `failed=True` (never exposing exception internals); if it exceeds `stream_timeout` (default `30.0` seconds), a timeout envelope replaces the placeholder cleanly.
-- After the initial load, subsequent interactive updates over WebSocket/SSE use the standard non-blocking lazy island lifecycle.
+**Keep these loads short.** The browser starts djust when the whole response has
+arrived, so the page shows its islands early but answers no click until the last
+one is in. `stream_timeout` (5 seconds unless you set it) limits that wait: an
+island that takes longer keeps its placeholder, and the connection loads it as any
+lazy island. For a load that often takes seconds, leave `stream` off.
+
+When the page connects, it keeps what it was sent: the island is not loaded again.
+Its markup waits up to a minute in Django's default cache for that. With several
+server processes, use a cache they share (Redis, Memcached or the database). With
+the per-process default the connection may reach another process, which shows the
+placeholder again and loads the island a second time.
+
+Things to know about the method of such an island:
+
+- It runs on a thread of its own, with its own database connections. Return the
+  data; do not set state on `self` in it, as the connected page would not have it.
+- A [`sync_turn_wrapper`](turn-middleware.md) is entered for it with the step
+  `"render"` and no turn, because the request's transaction has ended by then.
+- If it raises, the placeholder is rendered with `failed` set, as above.
+
+A proxy that collects responses before it passes them on (nginx does unless
+`proxy_buffering` is off) holds the page back until the last island is in.
 
 An island that is not lazy loads with the page, and an exception in it is the
 page's error.
