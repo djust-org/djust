@@ -13,6 +13,8 @@ from asgiref.sync import sync_to_async  # noqa: E402
 from django.contrib.auth import get_user_model  # noqa: E402
 from django.contrib.sessions.models import Session  # noqa: E402
 
+from django.urls import clear_url_caches, path  # noqa: E402
+
 from djust import LiveView, state  # noqa: E402
 from djust._internal.transport.protocol import PROTOCOL_VERSION  # noqa: E402
 from djust.decorators import event_handler  # noqa: E402
@@ -65,6 +67,53 @@ class CounterApp(LiveView):
 
     def disconnected(self):
         DISCONNECTED.append(self.who)
+
+
+class ListApp(LiveView):
+    template = """<div dj-root><p>{{ who }}</p><p>page {{ page }}</p><p>sort {{ sort }}</p>
+      <p>at {{ at }}</p></div>"""
+
+    who = state("")
+    page = state("1")
+    sort = state("")
+    at = state("")
+
+    def mount(self, request, who: str = "", **kwargs):
+        self.who = who
+
+    def handle_params(self, params, uri, **kwargs):
+        self.page = params.get("page", "1")
+        self.sort = params.get("sort", "")
+        self.at = uri
+
+    @event_handler()
+    def later(self):
+        self.live_patch(params={"page": 9})
+
+    @event_handler()
+    def leave(self, to: str = ""):
+        self.live_redirect(to)
+
+
+class DetailApp(LiveView):
+    template = "<div dj-root><p>order {{ pk }}</p><p>{{ clicks }}</p></div>"
+
+    pk = state(0)
+    clicks = state(0)
+
+    def mount(self, request, pk: int = 0, **kwargs):
+        self.pk = pk
+
+    @event_handler()
+    def click(self):
+        self.clicks += 1
+
+
+urlpatterns = [
+    path("list/", ListApp.as_view()),
+    path("orders/<int:pk>/", DetailApp.as_view()),
+    path("members/", lambda request: None),
+]
 
 
 class ClockApp(LiveView):
@@ -437,6 +486,135 @@ class TestImages:
             html = (await client.read_resource("ui://djust/show")).contents[0].text
         assert html.count('url("%s")' % self.LOGO) == 2
         assert "url(https://cdn.example/x.png)" in html and 'url("gone.png")' in html
+
+
+class TestNavigation:
+    @pytest.fixture(autouse=True)
+    def urls(self, settings):
+        settings.ROOT_URLCONF = __name__
+        settings.ALLOWED_HOSTS = ["shop.example"]
+        settings.DJUST_ALLOW_MISSING_PROTOCOL = False
+
+    @staticmethod
+    async def _go(client, connection, how, to, **fields):
+        frame = json.dumps({"type": "navigate", "how": how, "to": to, **fields})
+        return await _socket(client, connection=connection, frames=[frame])
+
+    @staticmethod
+    def _told(reply):
+        return [
+            {key: value for key, value in frame.items() if key != "type"}
+            for frame in reply["frames"]
+            if frame["type"] == "mcp_app"
+        ]
+
+    async def test_a_link_to_the_same_view_changes_its_url(self):
+        async with _client(_server(ListApp, url="/list/")) as client:
+            connection, _ = await _open(client, who="Ada")
+            patched = await self._go(client, connection, "patch", "?page=2")
+            merged = await self._go(client, connection, "patch", "?sort=name")
+            linked = await self._go(client, connection, "link", "/list/?page=5")
+        assert "page 2" in _texts(patched) and "at /list/?who=Ada&page=2" in _texts(patched)
+        assert "at /list/?who=Ada&page=2&sort=name" in _texts(merged)
+        # A plain link names the whole query, as on a web page.
+        assert "at /list/?page=5" in _texts(linked)
+
+    async def test_the_url_of_a_view_the_project_does_not_route(self):
+        async with _client(_server(ListApp)) as client:
+            connection, _ = await _open(client)
+            reply = await self._go(client, connection, "patch", "?page=2")
+        assert "at /?who=&page=2" in _texts(reply)
+
+    async def test_another_view_is_mounted_when_the_app_lists_it(self):
+        async with _client(_server(ListApp, url="/list/", views=[DetailApp])) as client:
+            connection, _ = await _open(client)
+            told = self._told(await self._go(client, connection, "link", "/orders/7/?x=1"))
+            view = "%s.DetailApp" % __name__
+            assert told == [
+                {"do": "mount", "view": view, "url": "/orders/7/", "params": {"x": "1"}}
+            ]
+            # What the page says it mounts does not count.
+            forged = {
+                "type": "live_redirect_mount",
+                "view": "x",
+                "url": "/orders/8/",
+                "protocol": PROTOCOL_VERSION,
+            }
+            mounted = await _socket(client, connection=connection, frames=[json.dumps(forged)])
+            assert "order 7" in _texts(mounted)
+            again = await _socket(client, connection=connection, frames=[json.dumps(forged)])
+            assert again["frames"][-1]["code"] == "mcp_app_unavailable"
+            clicked = await _socket(client, connection=connection, frames=[_event("click", 1)])
+        assert "1" in _texts(clicked)
+
+    @pytest.mark.parametrize(
+        "how, to, url",
+        [
+            ("link", "/orders/7/", "https://shop.example/orders/7/"),
+            ("redirect", "/members/?a=1", "https://shop.example/members/?a=1"),
+            ("link", "/nowhere/", "https://shop.example/nowhere/"),
+            ("open", "?page=2", "https://shop.example/list/?page=2"),
+            ("redirect", "https://other.example/x?y=1", "https://other.example/x?y=1"),
+            ("link", "//other.example/x", "https://other.example/x"),
+            ("patch", "\\\\other.example/x", "https://other.example/x"),
+        ],
+    )
+    async def test_everything_else_opens_outside_the_chat(self, how, to, url):
+        async with _client(_server(ListApp, url="/list/")) as client:
+            connection, _ = await _open(client)
+            reply = await self._go(client, connection, how, to)
+        assert self._told(reply) == [{"do": "open", "url": url}]
+
+    async def test_a_target_that_is_no_page_is_ignored(self):
+        async with _client(_server(ListApp, url="/list/")) as client:
+            connection, _ = await _open(client)
+            for to in ("javascript:alert(1)", "data:text/html,x", "http://[x"):
+                assert not (await self._go(client, connection, "link", to))["frames"]
+
+    async def test_a_view_can_navigate(self):
+        async with _client(_server(ListApp, url="/list/")) as client:
+            connection, _ = await _open(client, who="Ada")
+            await _socket(client, connection=connection, frames=[_event("later", 1)])
+            reply = await self._go(client, connection, "patch", "?sort=x")
+            assert "at /list/?page=9&sort=x" in _texts(reply)
+            left = await _socket(
+                client, connection=connection, frames=[_event("leave", 2, to="/orders/7/")]
+            )
+        assert '"live_redirect"' in json.dumps(left["frames"])
+
+    async def test_a_moved_view_is_where_the_page_was(self):
+        options = {"url": "/list/", "views": [DetailApp]}
+        async with _client(_server(ListApp, **options)) as one:
+            async with _client(_server(ListApp, **options)) as two:
+                connection, _ = await _open(one, who="Ada")
+                await self._go(one, connection, "patch", "?page=2")
+                moved = await self._go(two, connection, "patch", "?sort=x")
+                assert "at /list/?who=Ada&page=2&sort=x" in _texts(moved)
+                await self._go(two, connection, "link", "/orders/7/")
+                mount = _mount(type="live_redirect_mount")
+                await _socket(two, connection=connection, frames=[mount])
+                await _socket(two, connection=connection, frames=[_event("click", 1)])
+                back = await _socket(one, connection=connection, frames=[_event("click", 2)])
+        assert "order 7" in _texts(back) and "2" in _texts(back)
+
+    async def test_a_listed_view_checks_its_user(self):
+        async with _client(_server(ListApp, views=[DetailApp, MembersApp])) as client:
+            connection, _ = await _open(client)
+            urlpatterns.append(path("private/", MembersApp.as_view()))
+            try:
+                clear_url_caches()
+                await self._go(client, connection, "link", "/private/")
+                mount = _mount(type="live_redirect_mount")
+                reply = await _socket(client, connection=connection, frames=[mount])
+            finally:
+                urlpatterns.pop()
+                clear_url_caches()
+        assert not [frame for frame in reply["frames"] if frame["type"] == "mount"]
+        assert "Member" not in json.dumps(reply["frames"])
+        # The login page opens outside, and the page returns to the first view.
+        assert self._told(reply) == [{"do": "open", "url": "https://shop.example/accounts/login/"}]
+        assert "navigate" not in json.dumps(reply["frames"])
+        assert reply["closed"] == 1006
 
 
 class TestLiveUpdates:

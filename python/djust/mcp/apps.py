@@ -42,6 +42,7 @@ import secrets
 import time
 import weakref
 from collections import deque
+from dataclasses import asdict
 from html.parser import HTMLParser
 from typing import (
     Any,
@@ -61,6 +62,7 @@ from asgiref.sync import sync_to_async
 from djust._internal.exposure.diagnostics import log_failure
 from djust._internal.transport.protocol import PROTOCOL_VERSION
 from ._app_assets import data_uris, inline_css_images, read_static, static_prefix
+from ._app_navigation import Page, target, view_at
 from ._app_sessions import AppRecord, Call, answer, ask_holder
 
 logger = logging.getLogger(__name__)
@@ -70,8 +72,9 @@ __all__ = ["add_live_view"]
 #: The MIME type that marks an HTML resource as an MCP App.
 APP_MIME_TYPE = "text/html;profile=mcp-app"
 
-#: Client frames the bridge may carry. Navigation, ``mount_batch`` and uploads
-#: are left out: the sandbox has no page URL, and the tool serves one view.
+#: Client frames the bridge may carry as they are. ``mount_batch`` and uploads
+#: are left out; navigation has frames of its own (:meth:`_App._navigate`),
+#: because the page has no URL.
 _ALLOWED_FRAMES = frozenset({"mount", "event", "request_html", "ping"})
 
 #: How long one tool call waits for the replies to the frames it carried. A
@@ -115,6 +118,15 @@ _REFUSAL = json.dumps(
 _LOST: Dict[str, Any] = {"connection": "", "frames": [], "closed": _ABNORMAL_CLOSE, "poll": None}
 
 
+def _to_bridge(action: str, **fields: Any) -> str:
+    """A message the page's bridge acts on; the djust client does not see it."""
+    return json.dumps({"type": "mcp_app", "do": action, **fields})
+
+
+def _absolute(found: Union[Page, str], host: str) -> str:
+    return found if isinstance(found, str) else "https://" + host + found.uri
+
+
 class _Gone(Exception):
     """The view was closed, or its session ended, while a call was for it."""
 
@@ -126,10 +138,14 @@ class _Refused(ValueError):
 class _Connection:
     """One in-process LiveView socket, driven by tool calls instead of a network."""
 
-    def __init__(self, scope: Dict[str, Any], owner: Optional[str], params: Dict[str, Any]) -> None:
+    def __init__(self, scope: Dict[str, Any], owner: Optional[str], page: Page) -> None:
         self.scope = scope
         self.owner = owner
-        self.params = params
+        #: Where the page is, and where it was told to go next.
+        self.page = page
+        self.next_page: Optional[Page] = None
+        #: Whether it went there, and the new view has not answered yet.
+        self._moving = False
         #: Answers a call another process handed over; set by the app.
         self.on_call: Optional[Callable[[Dict[str, Any]], Any]] = None
         self._consumer: Any = None
@@ -191,10 +207,23 @@ class _Connection:
             self._accepted = True
         elif kind == "websocket.close":
             self.closed = message.get("code") or 1000
+            if self._moving:
+                # The next view refused its user. A lost connection, to the
+                # page: it connects again and shows the app's own view.
+                self.closed = _ABNORMAL_CLOSE
         elif kind == "websocket.send" and message.get("text") is not None:
             text = message["text"]
+            frame = json.loads(text)
+            self._note_reply(frame)
+            leave = [e for e in frame.get("effects") or () if e.get("kind") == "navigate"]
+            if leave:  # the sandbox cannot load a page
+                frame["effects"] = [e for e in frame["effects"] if e not in leave]
+                text = json.dumps(frame)
             self._outbox.append(text)
-            self._note_reply(json.loads(text))
+            for effect in leave:
+                found = target(self.page, self._host, str(effect.get("to", "")))
+                if found is not None:
+                    self._outbox.append(_to_bridge("open", url=_absolute(found, self._host)))
             if len(self._outbox) > _MAX_QUEUED_FRAMES:
                 self.close()
         self._changed.set()
@@ -202,6 +231,11 @@ class _Connection:
     def _note_reply(self, frame: Dict[str, Any]) -> None:
         """Track which awaited replies and background batches ``frame`` settles."""
         kind = frame.get("type")
+        for effect in (frame, *(frame.get("effects") or ())):
+            if effect.get("action") == "live_patch":
+                self._patched(effect)
+        if frame.get("event_name") == "url_change" or kind == "navigation":
+            self._awaiting.pop("url_change", None)
         if frame.get("async_pending") and frame.get("async_batch"):
             self._batches.add(frame["async_batch"])
         elif kind == "async_complete":
@@ -217,8 +251,27 @@ class _Connection:
             # A refused mount answers with a ``render`` that navigates.
             self._awaiting.pop("mount", None)
             self.mounted = True
+            if kind == "mount":
+                self._moving = False
         elif kind == "html_recovery":
             self._awaiting.pop("request_html", None)
+
+    @property
+    def _host(self) -> str:
+        return dict(self.scope["headers"])[b"host"].decode("ascii")
+
+    def _patched(self, effect: Dict[str, Any]) -> None:
+        """The view gave its page another URL (``live_patch``)."""
+        params = effect.get("params")
+        found = target(
+            self.page,
+            self._host,
+            effect.get("path") or self.page.url,
+            merge=params is None and not effect.get("path"),
+            params=params,
+        )
+        if isinstance(found, Page):
+            self.page = found
 
     async def _wait(self, done: Callable[[], bool], timeout: float = _REPLY_TIMEOUT_S) -> None:
         deadline = time.monotonic() + timeout
@@ -240,7 +293,10 @@ class _Connection:
                 del self._awaiting[key]
         for frame in frames:
             kind = frame["type"]
-            if kind != "event":
+            if kind == "live_redirect_mount":
+                self._awaiting["mount"] = now
+                self._moving = True
+            elif kind != "event":
                 self._awaiting[kind] = now
             elif frame.get("ref") is not None:
                 self._awaiting[("event", frame["ref"])] = now
@@ -470,7 +526,10 @@ class _App:
         poll_interval: Optional[float],
         max_connections: int,
         live_updates: bool = False,
+        views: Optional[Mapping[type, str]] = None,
     ) -> None:
+        #: The views this app may show, and the path each is mounted by.
+        self.views = {**(views or {}), view_class: view_path}
         self.live_updates = live_updates
         self.view_path = view_path
         self.socket_tool = "%s_socket" % name
@@ -561,12 +620,16 @@ class _App:
         """A new view, with a session of its own."""
         params = self.mount_params(arguments)
         user = await self._user(context)
-        return await self._connect(_owner_of(user), params, user=user)
+        return await self._connect(
+            _owner_of(user),
+            Page(self.view_path, self.url, params),
+            user=user,
+        )
 
     async def _connect(
         self,
         owner: Optional[str],
-        params: Dict[str, Any],
+        page: Page,
         *,
         user: Any = None,
         session_key: str = "",
@@ -594,7 +657,7 @@ class _App:
                 "user": principal,
                 "session": session,
             }
-            connection = _Connection(scope, owner, params)
+            connection = _Connection(scope, owner, page)
             try:
                 await connection.open()
             except BaseException:
@@ -695,16 +758,14 @@ class _App:
         reply = reply or await self._reply(key, connection, call)
         await answer(message, reply=json.dumps(reply))
 
-    async def _take_over(
-        self, key: str, record: AppRecord, frames: Sequence[Dict[str, Any]]
-    ) -> _Connection:
+    async def _take_over(self, key: str, record: AppRecord, frames: Sequence[str]) -> _Connection:
         """Hold the view here from now on, in the state it was last saved."""
         stale = self._connections.pop(key, None)
         if stale is not None:  # held here once, moved, and now comes back
             await asyncio.shield(self._disconnect(stale, delete=False))
         connection = await self._connect(
             record.owner,
-            record.params,
+            Page(**record.page),
             session_key=record.session_key,
         )
         try:
@@ -715,7 +776,7 @@ class _App:
             connection.epoch = record.epoch
             connection.discard()  # the page had its greeting from the first holder
             # A page that mounts now shows nothing yet, so nothing to restore.
-            if not (frames and frames[0]["type"] == "mount"):
+            if not (frames and json.loads(frames[0]).get("type") == "mount"):
                 mount = {"type": "mount", "protocol": PROTOCOL_VERSION, "reconnect": True}
                 if record.timezone:
                     mount["client_timezone"] = record.timezone
@@ -730,39 +791,79 @@ class _App:
     # -- the tools -----------------------------------------------------------
 
     def _checked(
-        self, frames: Sequence[str], params: Dict[str, Any]
+        self, frames: Sequence[str], connection: _Connection
     ) -> Tuple[List[Dict[str, Any]], List[str]]:
-        """The frames to deliver, and a refusal for each of the others.
+        """The frames to deliver, and what to tell the page about the others."""
+        deliver: List[Dict[str, Any]] = []
+        tell: List[str] = []
+        for raw in frames:
+            frame = json.loads(raw)
+            if not isinstance(frame, dict):
+                raise ValueError("a frame must be an object")
+            checked = self._frame(frame, connection, tell)
+            if checked is not None:
+                deliver.append(checked)
+        return deliver, tell
 
-        Refused as the consumer refuses a message, not by failing the call: the
-        page would take that for a lost connection and mount again.
-        """
-        checked = [self._frame(raw, params) for raw in frames]
-        return (
-            [frame for frame in checked if frame is not None],
-            [_REFUSAL for frame in checked if frame is None],
-        )
-
-    def _frame(self, raw: str, params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """A client frame, held to this app's view and arguments; ``None`` for
-        one an MCP App does not carry."""
-        frame = json.loads(raw)
-        if not isinstance(frame, dict):
-            raise ValueError("a frame must be an object")
-        if frame.get("type") not in _ALLOWED_FRAMES or frame.get("target_id") is not None:
+    def _frame(
+        self, frame: Dict[str, Any], connection: _Connection, tell: List[str]
+    ) -> Optional[Dict[str, Any]]:
+        """A client frame, held to this app's views and arguments; ``None`` for
+        one that is not for the view."""
+        kind = frame.get("type")
+        if kind == "navigate":
+            return self._navigate(frame, connection, tell)
+        moving = kind == "live_redirect_mount" and connection.next_page is not None
+        if not (moving or kind in _ALLOWED_FRAMES) or frame.get("target_id") is not None:
+            # Refused as the consumer refuses a message, not by failing the call:
+            # the page would take that for a lost connection and mount again.
+            tell.append(_REFUSAL)
             return None
-        if frame["type"] == "mount":
+        if connection.next_page is not None and moving:
+            # Where to was decided when the page asked, whatever it says here.
+            connection.page, connection.next_page = connection.next_page, None
+        if moving or kind == "mount":
             # The page names neither the view nor its URL, and its arguments
             # are those the connection was opened with, validated as the
-            # model's are: it reaches only what the model's tool could show.
-            frame.update(self._fields(params))
+            # model's are: it reaches only what the model's tool could show,
+            # and the views this app lists.
+            frame.update(self._mount_fields(connection))
         return frame
 
-    def _fields(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        return {"view": self.view_path, "url": self.url, "params": params, "tab": _TAB}
+    def _navigate(
+        self, frame: Dict[str, Any], connection: _Connection, tell: List[str]
+    ) -> Optional[Dict[str, Any]]:
+        """Follow a link: a new URL for the view shown, another view of this
+        app, or a page that opens outside the chat."""
+        how, page = frame.get("how"), connection.page
+        found = target(
+            page,
+            self.host,
+            str(frame.get("to", "")),
+            merge=how == "patch",
+            params=frame.get("params"),
+        )
+        if found is None:
+            return None
+        if isinstance(found, Page) and how != "open":
+            shown = view_at(found.url)
+            # "/" by default, a URL that need not lead to the view in the project.
+            stays = found.url == page.url or (
+                shown is not None and self.views.get(shown) == page.view
+            )
+            if stays and how != "redirect":
+                connection.page = found
+                return {"type": "url_change", "params": found.params, "uri": found.uri}
+            path = page.view if stays or shown is None else self.views.get(shown)
+            if stays or (shown is not None and path is not None):
+                connection.next_page = Page(path or page.view, found.url, found.params)
+                tell.append(_to_bridge("mount", **asdict(connection.next_page)))
+                return None
+        tell.append(_to_bridge("open", url=_absolute(found, self.host)))
+        return None
 
     def _mount_fields(self, connection: _Connection) -> Dict[str, Any]:
-        return self._fields(connection.params)
+        return {**asdict(connection.page), "tab": _TAB}
 
     async def socket(
         self, context: Any, connection: str, call: Call, arguments: Mapping[str, Any]
@@ -791,9 +892,7 @@ class _App:
                     await sync_to_async(self._forget)(record)
                     return dict(_LOST, closed=1000)
                 try:
-                    await self._take_over(
-                        connection, record, self._checked(call.frames, record.params)[0]
-                    )
+                    await self._take_over(connection, record, call.frames)
                 except _Gone:
                     return dict(_LOST)
             current = self._connections[connection]
@@ -816,7 +915,7 @@ class _App:
         key = secrets.token_urlsafe(24)
         data = {
             "owner": opened.owner,
-            "params": opened.params,
+            "page": asdict(opened.page),
             "session": opened.scope["session"].session_key,
             "holder": opened.channel,
         }
@@ -848,15 +947,17 @@ class _App:
                 await asyncio.shield(dropped)
             return dict(_LOST, closed=1000)
         current.seen(call.seen, call.resend)
-        checked, refusals = self._checked(call.frames, current.params)
+        checked, tell = self._checked(call.frames, current)
         await current.exchange(checked)
-        current.push(refusals)
+        current.push(tell)
         await current.save_view()
         for frame in checked:
             timezone = frame.get("client_timezone")
             if frame["type"] == "mount" and timezone != record.timezone:
                 if isinstance(timezone, str) and len(timezone) <= 64:
                     await sync_to_async(record.update_record)(timezone=timezone)
+        if asdict(current.page) != record.page:
+            await sync_to_async(record.update_record)(page=asdict(current.page))
         return None
 
     async def _reply(self, key: str, current: _Connection, call: Call) -> Dict[str, Any]:
@@ -965,6 +1066,7 @@ def add_live_view(
     csp: Optional[Mapping[str, Sequence[str]]] = None,
     max_connections: int = 32,
     live_updates: Optional[bool] = None,
+    views: Sequence[Union[str, type]] = (),
 ) -> None:
     """Publish ``view`` on ``server`` as a tool that shows it in the chat.
 
@@ -1005,6 +1107,9 @@ def add_live_view(
             keeps one tool call open. By default on for a view that sets
             ``tick_every`` or ``live_queries``. Updates from background work
             started by an event always arrive this way.
+        views: Other LiveViews the page may move to, by a link or
+            ``live_redirect``, each at its URL in the project. A link to
+            anything else opens outside the chat.
     """
     from django.utils.module_loading import import_string
 
@@ -1015,14 +1120,28 @@ def add_live_view(
     sdk = load_sdk()
     Context = sdk.Context
 
-    view_class = import_string(view) if isinstance(view, str) else view
-    if not (isinstance(view_class, type) and issubclass(view_class, LiveView)):
-        raise TypeError("view must be a LiveView class or the dotted path of one")
+    def mountable(view: Union[str, type]) -> Tuple[type, str]:
+        view_class = import_string(view) if isinstance(view, str) else view
+        if not (isinstance(view_class, type) and issubclass(view_class, LiveView)):
+            raise TypeError("view must be a LiveView class or the dotted path of one")
+        path = (
+            view
+            if isinstance(view, str)
+            else "%s.%s" % (view_class.__module__, view_class.__qualname__)
+        )
+        # The mount frame names the view by path, through the same allowlist.
+        if resolve_view_class(path).view_class is not view_class:
+            raise ValueError(
+                "%s cannot be mounted by its path; define it at module level in an "
+                "installed app, or list its module in LIVEVIEW_ALLOWED_MODULES" % path
+            )
+        return view_class, path
+
+    view_class, view_path = mountable(view)
+    shown_views = dict(mountable(shown) for shown in (view, *views))
     app = _App(
         view_class,
-        view
-        if isinstance(view, str)
-        else "%s.%s" % (view_class.__module__, view_class.__qualname__),
+        view_path,
         name,
         title or name,
         url=url,
@@ -1031,16 +1150,11 @@ def add_live_view(
         get_user=get_user,
         poll_interval=poll_interval,
         max_connections=max_connections,
-        live_updates=bool(view_class.tick_every or view_class.live_queries)
+        live_updates=any(shown.tick_every or shown.live_queries for shown in shown_views)
         if live_updates is None
         else live_updates,
+        views=shown_views,
     )
-    # The mount frame names the view by path, through the same allowlist.
-    if resolve_view_class(app.view_path).view_class is not view_class:
-        raise ValueError(
-            "%s cannot be mounted by its path; define it at module level in an "
-            "installed app, or list its module in LIVEVIEW_ALLOWED_MODULES" % app.view_path
-        )
 
     ui_resource: Dict[str, Any] = {"prefersBorder": True}
     if csp:

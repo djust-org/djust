@@ -317,7 +317,8 @@
             while (this.readyState === OPEN && this._early.has(this._next)) {
                 const frame = this._early.get(this._next);
                 this._early.delete(this._next++);
-                this._deliver(prepare(frame, this._connection));
+                if (BRIDGE_MESSAGE.test(frame)) this._deliver(frame, onBridgeMessage);
+                else this._deliver(prepare(frame, this._connection));
             }
             const next = () => {
                 if (this.readyState === CLOSED) return;
@@ -329,9 +330,10 @@
         }
 
         /** Hand the client a frame, or the promise of one; in order either way. */
-        _deliver(frame) {
+        _deliver(frame, handler) {
             const give = (data) => {
-                if (this.readyState === OPEN && this.onmessage) this.onmessage({ type: 'message', data: data });
+                if (handler) handler(JSON.parse(data));
+                else if (this.readyState === OPEN && this.onmessage) this.onmessage({ type: 'message', data: data });
             };
             if (!this._fetching && typeof frame === 'string') return give(frame);
             const turn = (this._fetching || Promise.resolve()).then(() => frame).then(give).then(() => {
@@ -394,11 +396,76 @@
     // ------------------------------------------------------------------
     // The page in the chat
     // ------------------------------------------------------------------
+    // Navigation. The page has no URL and no history: the server keeps the URL
+    // its view sees, works out where a link leads, and says what to do.
+    const BRIDGE_MESSAGE = /^\{"type": ?"mcp_app"/;
+
+    function navigate(how, to, params) {
+        for (const socket of sockets) {
+            if (socket.readyState === OPEN) {
+                socket.send(JSON.stringify({ type: 'navigate', how: how, to: to, params: params }));
+                return;
+            }
+        }
+    }
+
+    function onBridgeMessage(message) {
+        if (message.do === 'open') {
+            request('ui/open-link', { url: message.url }).catch(function () {});
+        } else if (message.do === 'mount') {
+            // What the client's own live_redirect does once it knows the view.
+            window.scrollTo(0, 0);
+            window.djust.liveViewInstance.liveRedirectMount({
+                type: 'live_redirect_mount', view: message.view, url: message.url, params: message.params,
+            });
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const navigation = window.djust && window.djust.navigation;
+        if (!navigation) return;
+        // What a view asks for. The server has noted a live_patch already.
+        navigation.handleNavigation = function (command) {
+            if (command.action === 'live_redirect') navigate('redirect', command.path, command.params);
+        };
+    });
+
+    const closest = (event, selector) => event.target instanceof Element && event.target.closest(selector);
+    const modified = (event) => event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+    const isField = (element) => /^(SELECT|INPUT)$/.test(element.tagName);
+
+    // dj-patch and dj-navigate: before the client's own handlers, which need a URL.
     document.addEventListener('click', function (event) {
-        const link = event.target instanceof Element && event.target.closest('a[href]');
-        if (!link || event.defaultPrevented || !/^https?:/i.test(link.getAttribute('href'))) return;
+        const element = closest(event, '[dj-patch], [dj-navigate]');
+        if (!element || modified(event) || isField(element)) return;
+        const patch = element.hasAttribute('dj-patch');
+        const to = element.getAttribute(patch ? 'dj-patch' : 'dj-navigate') || (patch && element.getAttribute('href'));
+        if (!to) return;
         event.preventDefault();
-        request('ui/open-link', { url: link.href }).catch(function () {});
+        event.stopImmediatePropagation();
+        navigate(patch && !element.hasAttribute('dj-patch-reload') ? 'patch' : 'redirect', to);
+    }, true);
+    document.addEventListener('change', function (event) {
+        const element = closest(event, '[dj-patch]');
+        if (!element || !isField(element)) return;
+        event.stopImmediatePropagation();
+        navigate('patch', element.getAttribute('dj-patch').replace(/\{value\}/g, encodeURIComponent(element.value)));
+    }, true);
+
+    // Plain links.
+    document.addEventListener('click', function (event) {
+        const link = closest(event, 'a[href]');
+        if (!link || event.defaultPrevented) return;
+        const href = link.getAttribute('href').trim();
+        if (!href || href.startsWith('#') || (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^https?:/i.test(href))) return;
+        event.preventDefault();
+        const outside = modified(event) || link.hasAttribute('download') || link.closest('[data-no-navigate]')
+            || (link.target && link.target !== '_self') || link.relList.contains('external');
+        if (/^https?:/i.test(href) && !href.startsWith(config.origin + '/')) {
+            request('ui/open-link', { url: link.href }).catch(function () {});
+        } else {
+            navigate(outside ? 'open' : 'link', href);
+        }
     });
 
     // A sandbox without allow-forms drops a submission before its `submit` event,

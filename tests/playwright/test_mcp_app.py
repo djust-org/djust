@@ -11,6 +11,7 @@ iframe with ``sandbox="allow-scripts"``, so an opaque origin) and forwards its
   ``dj-model`` field, a form submit and background work patch the page;
 * the page makes no network request and violates no policy;
 * the host's theme reaches the page, and its size and links reach the host;
+* links and ``live_redirect`` move between the app's views;
 * a lost tool call makes the client reconnect and mount again;
 * teardown disconnects the view on the server.
 
@@ -69,7 +70,16 @@ PROJECT = {
             }
         DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
     """,
-    "mcpapp/urls.py": "urlpatterns = []",
+    "mcpapp/urls.py": """
+        from django.urls import path
+        from mcpapp import views
+
+        urlpatterns = [
+            path("orders/", views.Orders.as_view()),
+            path("orders/<int:pk>/", views.Order.as_view()),
+            path("staff/", views.Staff.as_view()),
+        ]
+    """,
     "mcpapp/static/mcpapp/app.css": """
         body { font: 14px system-ui; margin: 0; padding: 12px; }
         #count { color: rgb(1, 2, 3); background: url(logo.svg); }
@@ -130,6 +140,45 @@ PROJECT = {
                 with LOG.open("a") as log:
                     log.write("%s\\n" % self.count)
 
+        class Orders(LiveView):
+            template = """
+            <div dj-root><h1>Orders</h1><p id="page">page {{ page }} sort {{ sort }}</p>
+              <a id="next" dj-patch="?page=2" href="?page=2">Next</a>
+              <select id="sort" dj-patch="?sort={value}"><option value="">-</option><option>name</option></select>
+              <a id="plain" href="/orders/?page=5">Five</a> <a id="order" href="/orders/7/">Order 7</a>
+              <a id="help" href="/help/">Help</a> <a id="staff" href="/staff/">Staff</a></div>
+            """
+            page = state("1")
+            sort = state("")
+
+            def handle_params(self, params, uri, **kwargs):
+                self.page = params.get("page", "1")
+                self.sort = params.get("sort", "")
+
+        class Order(LiveView):
+            template = """
+            <div dj-root><h1>Order {{ pk }}</h1><b id="clicks">{{ clicks }}</b>
+              <button id="click" dj-click="click">+</button>
+              <button id="back" dj-click="back">Back</button></div>
+            """
+            pk = state(0)
+            clicks = state(0)
+
+            def mount(self, request, pk: int = 0, **kwargs):
+                self.pk = pk
+
+            @event_handler()
+            def click(self):
+                self.clicks += 1
+
+            @event_handler()
+            def back(self):
+                self.live_redirect("/orders/?page=3")
+
+        class Staff(LiveView):
+            login_required = True
+            template = "<div dj-root><h1>Staff</h1></div>"
+
         class Clock(LiveView):
             template = """
             <div dj-root><b id="ticks">{{ ticks }}</b><i id="clicks">{{ clicks }}</i>
@@ -169,6 +218,9 @@ PROJECT = {
                       description="Show the board.", stylesheets=["mcpapp/app.css"])
 
         add_live_view(server, "mcpapp.views.Clock", name="show_clock", description="Show a clock.")
+
+        add_live_view(server, "mcpapp.views.Orders", name="show_orders", description="Show orders.",
+                      url="/orders/", views=["mcpapp.views.Order", "mcpapp.views.Staff"])
 
         @server.custom_route("/{name}", methods=["GET"])
         async def page(request):
@@ -486,6 +538,40 @@ def main():
                 after[len(before) :] == ["1" if count == 1 else "3"],
                 json.dumps([before, after]),
             )
+
+            page = browser.new_page()
+            page.set_default_timeout(5000)
+            page.on("pageerror", lambda e: console.append(str(e)))
+            page.goto(base + "/host.html")
+            console.clear()
+            page.evaluate(
+                "url => startHost(url, 'show_orders', {})",
+                f"http://127.0.0.1:{sandbox.server_port}/",
+            )
+            app = page.frame_locator("iframe").frame_locator("iframe")
+            expect("a view with links mounts", "#page", "page 1")
+            app.locator("#next").click()
+            expect("dj-patch changes the view's URL", "#page", "page 2")
+            app.locator("#sort").select_option("name")
+            expect("a field with dj-patch too", "#page", "page 2 sort name")
+            app.locator("#plain").click()
+            expect("and a plain link to the same view", "#page", "page 5 sort")
+            app.locator("#order").click()
+            expect("a link moves to a listed view", "h1", "Order 7")
+            app.locator("#click").click()
+            expect("which works", "#clicks", "1")
+            app.locator("#back").click()
+            expect("live_redirect moves back", "#page", "page 3")
+            app.locator("#help").click()
+            page.wait_for_timeout(500)
+            links = page.evaluate("() => seen.links")
+            check("another page opens outside", links == ["https://shop.example/help/"], links)
+            app.locator("#staff").click()
+            expect("a view that refuses gives the first one back", "#page", "page 1")
+            links = page.evaluate("() => seen.links")[1:]
+            login = "https://shop.example/accounts/login/"
+            check("its login opens outside", links == [login], links)
+            check("navigation causes no error", not console, console)
 
             # Updates nobody clicked for, in a host that runs calls side by side
             # and in one that runs them one at a time.
