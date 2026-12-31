@@ -226,7 +226,7 @@ djust looks at each page when its client sends a ping (every 30 seconds, WebSock
 - **Render less of the list.** Memory follows the rows in state and the nodes on the page. Paginate, or follow [Large lists](large-lists.md): streams and `temporary_assigns` keep the rows out of the view's state.
 - **Keep large data out of state.** Plain data the view holds and renders costs about three times its Python size. Hold an id and query on demand.
 - **Budget sockets per process from the formula.** At 0.54 MB a view, 1,000 open sockets of a 50 KB page are about 0.5 GB before the allocator's share; at 3.1 MB a view (a 1,000-row table) the same thousand need 3.1 GB, which is a reason to change the page, not the pod. `worker_threads` does not change this number: it sets how many turns run at once, not what a parked socket holds.
-- **A list over the fingerprint budget** (20,000 nodes, about 1,500 rows of five fields) has no digest and is re-sent to the renderer on every turn instead. It costs more CPU per event; the framework logs it once per view class.
+- **A list over the fingerprint budget** has no digest and is re-sent to the renderer on every turn instead. The budget is 400,000 nodes, about 28,000 rows of six fields. It costs more CPU per event; the framework logs it once per view class.
 
 There is no built-in per-view memory limit or warning in 2.0. A view can report its own Rust side with `self._rust_view.retained_bytes()` if you want to sample it in your own metrics: a dict of byte counts and node counts per owner, with no addresses or content in it.
 
