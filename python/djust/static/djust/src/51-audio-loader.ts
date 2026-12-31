@@ -48,7 +48,8 @@
             queued = true;
             queueMicrotask(function () { queued = false; syncAudio(); });
         });
-        observer.observe(document.body, { childList: true, subtree: true,
+        // Not <body>: a layout switch (40-dj-layout.ts) or Turbo replaces it.
+        observer.observe(document.documentElement, { childList: true, subtree: true,
             attributes: true, attributeFilter: ['dj-audio'] });
         window.addEventListener('pagehide', function () { observer.disconnect(); }, { once: true });
     }

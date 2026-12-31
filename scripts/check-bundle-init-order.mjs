@@ -57,10 +57,9 @@
  *
  * Implementation notes
  * --------------------
- * Individual source files are NOT valid standalone JS — there's a
- * `if (window._djustClientLoaded) { ... } else { ` block opened in
- * `00-namespace.ts` and closed in `21-guard-close.js`. So we parse
- * the CONCATENATED bundle (in-memory, not the on-disk client.js)
+ * Individual source files are NOT valid standalone JS: the double-load
+ * guard (`00-double-load-guard.js`) is a bare `return` out of the wrapper
+ * function the build adds. So we parse the CONCATENATED bundle (in-memory, not the on-disk client.js)
  * and map AST line numbers back to source files via a line-offset
  * table.
  *

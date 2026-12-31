@@ -74,8 +74,7 @@ function press(dom, el, key, opts = {}) {
 function installHandleEventSpy(dom) {
     // #1706: 51-keyboard-nav.ts reads the published alias
     // `globalThis.djust.handleEvent`, NOT the bare `handleEvent` global
-    // (the bare symbol is block-scoped inside the double-load guard and out
-    // of scope at this module's bundle top level). Stub the alias so the spy
+    // (out of scope when the module is loaded as its own chunk). Stub the alias so the spy
     // is on the path production actually invokes. (Also set the bare global
     // for any legacy consumers, harmless.)
     dom.window.eval(`
