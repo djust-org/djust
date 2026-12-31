@@ -22,7 +22,14 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
     // Event params -> the optimistic writes the event will answer. Kept beside
     // the params, so no payload key is reserved and nothing reaches the server.
     const claims = new WeakMap();
+    const activeListInserts = new Set();
     let pageEpoch = 0;
+
+    const PENDING_ATTR = 'data-dj-optimistic-pending';
+    const FIELD_ATTR = 'data-dj-optimistic-field';
+    const PENDING_CLS = 'dj-optimistic-pending';
+    const BAD_TAGS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta']);
+    const BAD_ATTRS = new Set(['style', 'srcdoc', 'href', 'src', 'action', 'formaction']);
 
     function isBounded(raw) {
         return raw.length <= maxBytes && new Blob([raw]).size <= maxBytes;
@@ -239,6 +246,143 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
         guess.timer = setTimeout(() => finish(guess, 'timeout'), guessTimeoutMs);
     }
 
+    const findInput = (sel, origin) => {
+        if (typeof sel !== 'string' || !sel) return null;
+        try { return origin?.closest?.('form')?.querySelector(sel) || document.querySelector(sel); }
+        catch (_) { return null; }
+    };
+
+    const findSlot = (node, name) =>
+        node.getAttribute?.(FIELD_ATTR) === name ? node
+            : Array.from(node.querySelectorAll(`[${FIELD_ATTR}]`)).find((el) => el.getAttribute(FIELD_ATTR) === name) || null;
+
+    function buildListNode(args, origin, pos) {
+        const cleared = [];
+        const seen = new Set();
+        const track = (el) => {
+            if (el && typeof el.value === 'string' && !seen.has(el)) { seen.add(el); cleared.push({ el, prev: el.value }); }
+        };
+        const input = args.from_input ? findInput(args.from_input, origin) : null;
+        const inputText = input && typeof input.value === 'string' ? input.value : null;
+        track(input);
+        if (args.from_input && args.text === undefined && !args.fields && !inputText?.trim()) return null;
+        let node = null;
+        if (args.template) {
+            let tpl = null;
+            try { tpl = document.querySelector(args.template); } catch (_) { /* invalid selector */ }
+            if (tpl?.tagName !== 'TEMPLATE' || !tpl.content.firstElementChild) return null;
+            node = tpl.content.firstElementChild.cloneNode(true);
+            if (args.fields && typeof args.fields === 'object') {
+                for (const [name, spec] of Object.entries(args.fields)) {
+                    const src = typeof spec === 'string' && /^[#.\[]/.test(spec) ? findInput(spec, origin) : null;
+                    track(src);
+                    const slot = findSlot(node, name);
+                    if (slot) slot.textContent = src && typeof src.value === 'string' ? src.value : (typeof spec === 'string' ? spec : '');
+                }
+            } else if (inputText !== null || args.text !== undefined) {
+                const slot = node.hasAttribute(FIELD_ATTR) ? node : node.querySelector(`[${FIELD_ATTR}]`);
+                (slot || node).textContent = inputText !== null ? inputText : String(args.text);
+            }
+        } else {
+            const tag = String(args.tag || 'li').toLowerCase();
+            if (!/^[a-z][a-z0-9-]*$/.test(tag) || BAD_TAGS.has(tag)) return null;
+            node = document.createElement(tag);
+            node.textContent = inputText !== null ? inputText : (args.text !== undefined ? String(args.text) : '');
+        }
+        if (args.class_name) String(args.class_name).split(/\s+/).filter(Boolean).forEach((c) => node.classList.add(c));
+        if (args.attrs && typeof args.attrs === 'object') {
+            for (const [k, v] of Object.entries(args.attrs)) {
+                const low = k.toLowerCase();
+                if (/^[a-zA-Z][a-zA-Z0-9_:-]*$/.test(k) && !low.startsWith('on') && !BAD_ATTRS.has(low)) {
+                    node.setAttribute(k, String(v));
+                }
+            }
+        }
+        node.classList.add(PENDING_CLS);
+        node.setAttribute(PENDING_ATTR, pos);
+        node.setAttribute('aria-busy', 'true');
+        return { node, cleared };
+    }
+
+    function optimisticInsert(targets, args, origin, pos) {
+        const created = [];
+        for (const container of targets || []) {
+            if (!container?.isConnected) continue;
+            const built = buildListNode(args, origin, pos);
+            if (!built) continue;
+            if (pos === 'prepend') container.prepend(built.node);
+            else container.append(built.node);
+            if (args.clear_input) built.cleared.forEach((e) => { e.el.value = ''; });
+            const guess = {
+                kind: 'list_insert', op: 'optimistic_' + pos, container, node: built.node, pos,
+                cleared: args.clear_input ? built.cleared : [], sent: false, settled: false,
+            };
+            activeListInserts.add(guess);
+            startTimer(guess);
+            created.push(guess);
+        }
+        return created;
+    }
+
+    function optimisticRemove(targets, args) {
+        const created = [];
+        const cls = String(args.pending_class || PENDING_CLS);
+        for (const el of targets || []) {
+            if (!el?.isConnected) continue;
+            const snap = {
+                hidden: el.getAttribute('hidden'), aria: el.getAttribute('aria-hidden'),
+                pending: el.getAttribute(PENDING_ATTR), hadCls: el.classList.contains(cls),
+            };
+            el.setAttribute('hidden', '');
+            el.setAttribute('aria-hidden', 'true');
+            el.setAttribute(PENDING_ATTR, 'remove');
+            el.classList.add(cls);
+            const guess = { kind: 'list_remove', op: 'optimistic_remove', el, cls, snap, sent: false, settled: false };
+            startTimer(guess);
+            created.push(guess);
+        }
+        return created;
+    }
+
+    function detachListGuesses() {
+        for (const g of activeListInserts) { if (!g.settled && g.node.isConnected) g.node.remove(); }
+    }
+
+    function reattachListGuesses() {
+        for (const g of activeListInserts) {
+            if (!g.settled && g.container?.isConnected && !g.node.isConnected) {
+                if (g.pos === 'prepend') g.container.prepend(g.node);
+                else g.container.append(g.node);
+            }
+        }
+    }
+
+    function finishListGuess(g, status) {
+        if (g.settled) return;
+        g.settled = true;
+        clearTimeout(g.timer);
+        const ok = status === 'ok';
+        const fire = (target) => {
+            if (!ok && target?.isConnected) {
+                target.dispatchEvent(new CustomEvent('djust:optimistic-rollback', {
+                    bubbles: true, detail: { op: g.op, reason: status },
+                }));
+            }
+        };
+        if (g.kind === 'list_insert') {
+            activeListInserts.delete(g);
+            if (g.node.isConnected) g.node.remove();
+            if (!ok) g.cleared.forEach((e) => { if (e.el?.isConnected && e.el.value === '') e.el.value = e.prev || ''; });
+            fire(g.container);
+        } else if (g.el?.isConnected) {
+            writeAttribute(g.el, 'hidden', g.snap.hidden);
+            writeAttribute(g.el, 'aria-hidden', g.snap.aria);
+            writeAttribute(g.el, PENDING_ATTR, g.snap.pending);
+            if (!g.snap.hadCls) g.el.classList.remove(g.cls);
+            fire(g.el);
+        }
+    }
+
     /**
      * End one optimistic write. Its layer is removed either way. Answered
      * (`ok`), the key takes the value the server declares, which the answer's
@@ -247,6 +391,10 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
      * older one ends with an answer, which is newer than it.
      */
     function finish(guess, status) {
+        if (guess.kind === 'list_insert' || guess.kind === 'list_remove') {
+            finishListGuess(guess, status);
+            return;
+        }
         clearTimeout(guess.timer);
         const { element, key } = guess;
         const scope = scopes.get(element);
@@ -296,17 +444,18 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
      * works in the background, the answer that counts is the batch's end;
      * `batchHeld` is false when the connection took the batch with it.
      */
-    function answered(data, batchHeld) {
-        const guesses = awaiting.get(data.ref);
+    function answered(data, batchHeld, fallbackRef) {
+        const ref = data.ref !== undefined ? data.ref : fallbackRef;
+        const guesses = awaiting.get(ref);
         if (!guesses) return;
         if (data.async_pending && !batchHeld) {
-            settle(data.ref, 'disconnected');
+            settle(ref, 'disconnected');
         } else if (data.async_pending) {
-            awaiting.delete(data.ref);
+            awaiting.delete(ref);
             guesses.forEach((guess) => clearTimeout(guess.timer));
             awaiting.set(data.async_batch, guesses);
         } else {
-            settle(data.ref, data.source === 'refusal' ? 'error' : 'ok');
+            settle(ref, data.source === 'refusal' ? 'error' : 'ok');
         }
     }
 
@@ -318,6 +467,7 @@ if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !wind
     window.addEventListener('djust:before-navigate', () => { pageEpoch += 1; });
     window.djust._localBindings = {
         sync, capture, captureMorph, write, claim, track, settle, answered, release,
+        optimisticInsert, optimisticRemove, detachListGuesses, reattachListGuesses,
         drop: (params) => release(claims.get(params)),
         claimed: (params) => claims.has(params),
     };

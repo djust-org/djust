@@ -11,10 +11,20 @@ import math
 import re
 import sys
 import types
-from dataclasses import dataclass
+from dataclasses import MISSING, dataclass, fields as dc_fields, is_dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any, Callable, Union, get_args, get_origin, get_type_hints
+from typing import (
+    Any,
+    Callable,
+    NotRequired,
+    Required,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+    is_typeddict,
+)
 from uuid import UUID
 from ._class_snapshot import namespace
 
@@ -59,12 +69,33 @@ class ParameterError(ValueError):
     framework-written message at the raise site, so error envelopes read it
     rather than formatting the exception object. A signature-mismatch message
     may name *declared* parameters (never an undeclared one, a count of them,
-    or a value); ``missing`` carries the declared names that were not supplied.
+    or a value); ``missing`` carries the declared names that were not supplied,
+    and ``field_errors`` carries per-field validation messages for structured
+    payloads (``@dataclass``, ``TypedDict``, Django ``Form``).
     """
 
-    def __init__(self, public_message: str, missing: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self,
+        public_message: str,
+        missing: tuple[str, ...] = (),
+        field_errors: dict[str, list[str]] | None = None,
+    ) -> None:
         super().__init__(public_message)
         self.public_message = public_message
+        self.missing = missing
+        self.field_errors: dict[str, list[str]] = dict(field_errors or {})
+
+
+class _FieldValidationError(ValueError):
+    """Internal error carrying structured per-field refusal details."""
+
+    def __init__(
+        self,
+        field_errors: dict[str, list[str]],
+        missing: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__("Structured payload validation failed.")
+        self.field_errors = field_errors
         self.missing = missing
 
 
@@ -73,34 +104,203 @@ class _Type:
     kind: Any
     label: str
     child: "_Type | None" = None
+    target: Any = None
+    fields: "tuple[tuple[str, _Type, bool], ...] | None" = None
 
     @property
     def reduced_checking(self) -> bool:
-        return self.kind is Any or bool(self.child and self.child.reduced_checking)
+        if self.kind is Any:
+            return True
+        if self.child is not None and self.child.reduced_checking:
+            return True
+        if self.fields is not None:
+            return any(spec.reduced_checking for _name, spec, _req in self.fields)
+        return False
+
+    @property
+    def runs_app_code(self) -> bool:
+        """Whether converting a value runs a form's or a dataclass's own code."""
+        if self.kind in ("dataclass", "form"):
+            return True
+        if self.child is not None and self.child.runs_app_code:
+            return True
+        return any(spec.runs_app_code for _name, spec, _req in self.fields or ())
+
+    def structured_fields(self) -> "tuple[str, ...] | None":
+        """Declared field names when this type (or its Optional inner type) is structured."""
+        if self.kind in ("dataclass", "typeddict", "form") and self.fields is not None:
+            return tuple(name for name, _spec, _req in self.fields)
+        if self.kind == "optional" and self.child is not None:
+            return self.child.structured_fields()
+        return None
 
 
-def _compile_type(annotation: Any, depth: int = 0) -> _Type:
+def _is_django_form_class(annotation: Any) -> bool:
+    if not isinstance(annotation, type):
+        return False
+    try:
+        from django import forms
+    except ImportError:
+        return False
+    return issubclass(annotation, forms.BaseForm)
+
+
+def _compile_dataclass(annotation: type, depth: int, seen: frozenset[type]) -> _Type:
+    if annotation in seen:
+        raise ContractError(
+            f"Recursive dataclass '{annotation.__name__}' is not supported in event contracts."
+        )
+    if inspect.isabstract(annotation):
+        raise ContractError(
+            f"Abstract dataclass '{annotation.__name__}' cannot be used as an event parameter."
+        )
+    init_fields = [f for f in dc_fields(annotation) if f.init]
+    if len(init_fields) > MAX_COLLECTION:
+        raise ContractError(f"Dataclass '{annotation.__name__}' declares too many fields.")
+    try:
+        hints = get_type_hints(annotation, include_extras=True)
+    except (TypeError, ValueError, NameError, AttributeError, SyntaxError):
+        raise ContractError(
+            f"Dataclass '{annotation.__name__}' field annotations cannot be resolved; "
+            "define referenced types at module scope outside 'if TYPE_CHECKING:'."
+        ) from None
+    next_seen = seen | {annotation}
+    compiled_fields: list[tuple[str, _Type, bool]] = []
+    for f in init_fields:
+        if f.name.startswith("_") or f.name in FRAMEWORK_ARGUMENT_NAMES:
+            raise ContractError(
+                f"Dataclass '{annotation.__name__}' field '{f.name}' uses a reserved name."
+            )
+        if f.name not in hints:
+            raise ContractError(
+                f"Dataclass '{annotation.__name__}' field '{f.name}' requires a type annotation."
+            )
+        try:
+            field_spec = _compile_type(hints[f.name], depth + 1, next_seen)
+        except ContractError as exc:
+            raise ContractError(f"Dataclass '{annotation.__name__}.{f.name}': {exc}") from None
+        required = f.default is MISSING and f.default_factory is MISSING
+        compiled_fields.append((f.name, field_spec, required))
+    return _Type(
+        kind="dataclass",
+        label=f"dataclass[{annotation.__name__}]",
+        target=annotation,
+        fields=tuple(compiled_fields),
+    )
+
+
+def _compile_typeddict(annotation: type, depth: int, seen: frozenset[type]) -> _Type:
+    if annotation in seen:
+        raise ContractError(
+            f"Recursive TypedDict '{annotation.__name__}' is not supported in event contracts."
+        )
+    try:
+        hints = get_type_hints(annotation, include_extras=True)
+    except (TypeError, ValueError, NameError, AttributeError, SyntaxError):
+        raise ContractError(
+            f"TypedDict '{annotation.__name__}' field annotations cannot be resolved; "
+            "define referenced types at module scope outside 'if TYPE_CHECKING:'."
+        ) from None
+    if len(hints) > MAX_COLLECTION:
+        raise ContractError(f"TypedDict '{annotation.__name__}' declares too many keys.")
+    required_keys: frozenset[str] = getattr(annotation, "__required_keys__", frozenset())
+    next_seen = seen | {annotation}
+    compiled_fields: list[tuple[str, _Type, bool]] = []
+    for key, raw_ann in hints.items():
+        if key.startswith("_") or key in FRAMEWORK_ARGUMENT_NAMES:
+            raise ContractError(
+                f"TypedDict '{annotation.__name__}' key '{key}' uses a reserved name."
+            )
+        inner_ann = raw_ann
+        origin = get_origin(raw_ann)
+        if origin is Required:
+            is_required = True
+            args = get_args(raw_ann)
+            if len(args) == 1:
+                inner_ann = args[0]
+        elif origin is NotRequired:
+            is_required = False
+            args = get_args(raw_ann)
+            if len(args) == 1:
+                inner_ann = args[0]
+        else:
+            is_required = key in required_keys
+        try:
+            field_spec = _compile_type(inner_ann, depth + 1, next_seen)
+        except ContractError as exc:
+            raise ContractError(f"TypedDict '{annotation.__name__}.{key}': {exc}") from None
+        compiled_fields.append((key, field_spec, is_required))
+    return _Type(
+        kind="typeddict",
+        label=f"TypedDict[{annotation.__name__}]",
+        target=annotation,
+        fields=tuple(compiled_fields),
+    )
+
+
+def _compile_form(annotation: type) -> _Type:
+    from django import forms
+
+    base_fields = getattr(annotation, "base_fields", None)
+    if not isinstance(base_fields, dict) or not base_fields:
+        raise ContractError(
+            f"Form '{annotation.__name__}' must be a concrete Form subclass with declared fields."
+        )
+    if issubclass(annotation, forms.ModelForm):
+        meta = getattr(annotation, "_meta", None)
+        raw_meta = getattr(annotation, "Meta", None)
+        if getattr(raw_meta, "fields", None) == "__all__" or getattr(meta, "fields", None) is None:
+            raise ContractError(
+                f"ModelForm '{annotation.__name__}' uses fields='__all__' or omits explicit fields; "
+                "declare an explicit Meta.fields list."
+            )
+    if len(base_fields) > MAX_COLLECTION:
+        raise ContractError(f"Form '{annotation.__name__}' declares too many fields.")
+    compiled_fields: list[tuple[str, _Type, bool]] = []
+    for fname, field_obj in base_fields.items():
+        if fname.startswith("_") or fname in FRAMEWORK_ARGUMENT_NAMES:
+            raise ContractError(
+                f"Form '{annotation.__name__}' field '{fname}' uses a reserved name."
+            )
+        compiled_fields.append(
+            (fname, _Type(str, type(field_obj).__name__), bool(field_obj.required))
+        )
+    return _Type(
+        kind="form",
+        label=f"Form[{annotation.__name__}]",
+        target=annotation,
+        fields=tuple(compiled_fields),
+    )
+
+
+def _compile_type(annotation: Any, depth: int = 0, seen: frozenset[type] = frozenset()) -> _Type:
     if depth > MAX_DEPTH:
         raise ContractError("Parameter annotation exceeds the nesting limit.")
     if annotation is Any:
         return _Type(Any, "Any")
     if any(annotation is item for item in (str, int, float, bool, Decimal, UUID, date)):
         return _Type(annotation, annotation.__name__)
+    if is_dataclass(annotation) and isinstance(annotation, type):
+        return _compile_dataclass(annotation, depth, seen)
+    if is_typeddict(annotation):
+        return _compile_typeddict(annotation, depth, seen)
+    if _is_django_form_class(annotation):
+        return _compile_form(annotation)
     origin = get_origin(annotation)
     args = get_args(annotation)
     if origin in (Union, types.UnionType) and len(args) == 2 and type(None) in args:
-        child = _compile_type(next(arg for arg in args if arg is not type(None)), depth + 1)
+        child = _compile_type(next(arg for arg in args if arg is not type(None)), depth + 1, seen)
         return _Type("optional", f"Optional[{child.label}]", child)
     if origin is list and len(args) == 1:
-        child = _compile_type(args[0], depth + 1)
+        child = _compile_type(args[0], depth + 1, seen)
         return _Type(list, f"list[{child.label}]", child)
     if origin is dict and len(args) == 2 and args[0] is str:
         # A JSON object: string keys, each value converted like a list item.
-        child = _compile_type(args[1], depth + 1)
+        child = _compile_type(args[1], depth + 1, seen)
         return _Type(dict, f"dict[str, {child.label}]", child)
     raise ContractError(
         "Unsupported annotation; use str, int, float, bool, Decimal, UUID, date, "
-        "Optional[T], list[T], dict[str, T] or explicit Any."
+        "Optional[T], list[T], dict[str, T], @dataclass, TypedDict, Django Form, or explicit Any."
     )
 
 
@@ -207,6 +407,116 @@ def _check_budget(params: dict[str, Any], positional: list[Any] | tuple[Any, ...
     visit(positional, 0)
 
 
+def _convert_structured_mapping(value: Any, spec: _Type, coerce: bool) -> dict[str, Any]:
+    """Validate and convert a JSON object against a dataclass or TypedDict field spec."""
+    if type(value) is not dict or any(type(k) is not str for k in value):
+        raise ValueError
+    assert spec.fields is not None
+    allowed = {fname for fname, _fspec, _req in spec.fields}
+    field_errors: dict[str, list[str]] = {}
+    missing_fields: list[str] = []
+    if any(k not in allowed for k in value):
+        field_errors["__all__"] = ["Undeclared field(s) were supplied."]
+    converted: dict[str, Any] = {}
+    for fname, fspec, required in spec.fields:
+        if fname not in value:
+            if required:
+                missing_fields.append(fname)
+                field_errors[fname] = ["This field is required."]
+            continue
+        raw_item = value[fname]
+        try:
+            converted[fname] = _convert(raw_item, fspec, coerce)
+        except _FieldValidationError as nested:
+            for sub_key, msgs in nested.field_errors.items():
+                path = fname if sub_key == "__all__" else f"{fname}.{sub_key}"
+                field_errors.setdefault(path, []).extend(msgs)
+        except (ValueError, TypeError, OverflowError, InvalidOperation):
+            field_errors[fname] = [f"Expected {fspec.label}."]
+    if field_errors:
+        raise _FieldValidationError(field_errors, tuple(missing_fields))
+    return converted
+
+
+def _repeats_input(error: Any) -> bool:
+    """Whether the text of a ``ValidationError`` shows the value that was sent."""
+    params = error.params
+    if not params:
+        return False
+    marker = "\0"
+    probe = {**params, **{name: marker for name in ("value", "pk") if name in params}}
+    try:
+        return marker in str(error.message % probe)
+    except (TypeError, ValueError, KeyError):
+        return True  # a number format, such as ``%(value)d``
+
+
+def _public_messages(error: Any) -> dict[str, list[str]]:
+    """The messages of a ``ValidationError`` per field, without the value that was sent."""
+    from django.core.exceptions import NON_FIELD_ERRORS
+    from django.utils.translation import gettext
+
+    by_field = (
+        error.error_dict if hasattr(error, "error_dict") else {NON_FIELD_ERRORS: error.error_list}
+    )
+    return {
+        field: [
+            gettext("Enter a valid value.") if _repeats_input(item) else str(item.messages[0])
+            for item in items
+        ]
+        for field, items in by_field.items()
+    }
+
+
+def _form_messages(form: Any) -> dict[str, list[str]]:
+    from django.core.exceptions import ValidationError
+
+    return _public_messages(ValidationError(dict(form.errors.as_data())))
+
+
+def _convert_form(value: Any, spec: _Type, coerce: bool) -> Any:
+    from django.http import QueryDict
+
+    form_cls = spec.target
+    if isinstance(value, form_cls) and value.is_bound:
+        if value.is_valid():
+            return value
+        raise _FieldValidationError(_form_messages(value))
+    if type(value) is not dict or any(type(k) is not str for k in value):
+        raise ValueError
+    assert spec.fields is not None
+    allowed = {fname for fname, _fspec, _req in spec.fields}
+    if any(k not in allowed for k in value):
+        raise _FieldValidationError({"__all__": ["Undeclared field(s) were supplied."]})
+
+    qd = QueryDict(mutable=True)
+    for fname, _fspec, _req in spec.fields:
+        if fname not in value:
+            continue
+        raw = value[fname]
+        if raw is None:
+            continue
+        if isinstance(raw, bool):
+            if raw:
+                qd[fname] = "on"
+            continue
+        if isinstance(raw, list):
+            qd.setlist(fname, [str(item) for item in raw])
+        else:
+            qd[fname] = str(raw)
+
+    form = form_cls(data=qd)
+    if not form.is_valid():
+        errors = _form_messages(form)
+        missing = tuple(
+            fname
+            for fname, _fspec, req in spec.fields
+            if req and fname not in value and fname in errors
+        )
+        raise _FieldValidationError(errors, missing)
+    return form
+
+
 def _convert(value: Any, spec: _Type, coerce: bool) -> Any:
     kind = spec.kind
     if kind is Any:
@@ -216,6 +526,22 @@ def _convert(value: Any, spec: _Type, coerce: bool) -> Any:
             return None
         assert spec.child is not None
         return _convert(value, spec.child, coerce)
+    if kind == "dataclass":
+        from django.core.exceptions import ValidationError
+
+        if type(value) is spec.target:
+            return value
+        converted = _convert_structured_mapping(value, spec, coerce)
+        try:
+            return spec.target(**converted)
+        except (ValueError, TypeError):
+            raise _FieldValidationError({"__all__": ["Payload failed validation."]}) from None
+        except ValidationError as exc:
+            raise _FieldValidationError(_public_messages(exc)) from None
+    if kind == "typeddict":
+        return _convert_structured_mapping(value, spec, coerce)
+    if kind == "form":
+        return _convert_form(value, spec, coerce)
     if kind is list:
         if type(value) is not list:
             raise ValueError
@@ -440,8 +766,9 @@ class ParameterContract:
 
     def metadata(self) -> tuple[dict[str, Any], ...]:
         """Value-free public contract; defaults stay exclusively on the server."""
-        return tuple(
-            {
+        entries: list[dict[str, Any]] = []
+        for name, spec in self.types:
+            item: dict[str, Any] = {
                 "name": name,
                 "kind": self.signature.parameters[name].kind.name.lower(),
                 "type": spec.label,
@@ -450,8 +777,24 @@ class ParameterContract:
                 not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD),
                 "reduced_checking": spec.reduced_checking,
             }
+            structured = spec.structured_fields()
+            if structured is not None:
+                item["fields"] = list(structured)
+            entries.append(item)
+        return tuple(entries)
+
+    def _single_structured_param(self) -> tuple[str, _Type] | None:
+        """If the handler declares exactly one keyword-capable structured payload parameter, return it."""
+        candidates = [
+            (name, spec)
             for name, spec in self.types
-        )
+            if spec.structured_fields() is not None
+            and self.signature.parameters[name].kind
+            in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+        ]
+        if len(candidates) == 1:
+            return candidates[0]
+        return None
 
     def undeclared_keys(self, params: dict[str, Any]) -> list[str]:
         """Client keys no declared parameter can take (empty with a ``**``).
@@ -461,6 +804,11 @@ class ParameterContract:
         if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in self.signature.parameters.values()):
             return []
         allowed = _keyword_names(self.signature, self.trusted)
+        single = self._single_structured_param()
+        if single is not None and single[0] not in params:
+            fields = single[1].structured_fields()
+            if fields:
+                allowed = allowed | set(fields)
         return [k for k in params if type(k) is str and k not in allowed]
 
     def bind(
@@ -482,14 +830,33 @@ class ParameterContract:
             raise ParameterError("Parameter names must be strings.")
         if any(key in self.trusted for key in params):
             raise ParameterError("A framework-supplied argument cannot be sent with the event.")
+        effective_params = params
+        single = self._single_structured_param()
+        if (
+            single is not None
+            and not positional
+            and single[0] not in params
+            and not any(
+                p.kind is inspect.Parameter.VAR_KEYWORD for p in self.signature.parameters.values()
+            )
+        ):
+            payload_name, _payload_spec = single
+            other_allowed = _keyword_names(self.signature, self.trusted) - {payload_name}
+            payload_keys = {k: v for k, v in params.items() if k not in other_allowed}
+            only_param = not other_allowed
+            if payload_keys or (only_param and not params):
+                effective_params = {k: v for k, v in params.items() if k in other_allowed}
+                effective_params[payload_name] = payload_keys
         try:
             # A positional value that reaches a trusted slot collides with the
             # trusted keyword below and fails as a duplicate.
-            bound = self.signature.bind(*positional, **params, **trusted)
+            bound = self.signature.bind(*positional, **effective_params, **trusted)
         except TypeError:
             # inspect's message can include an arbitrary client-supplied key, so
             # classify from the declared signature and counts instead.
-            message, missing = _mismatch_message(self.signature, params, positional, self.trusted)
+            message, missing = _mismatch_message(
+                self.signature, effective_params, positional, self.trusted
+            )
             raise ParameterError(message, missing) from None
         for name, spec in self.types:
             if name not in bound.arguments:
@@ -504,6 +871,12 @@ class ParameterContract:
                 else:
                     result = _convert(value, spec, coerce)
                 bound.arguments[name] = result
+            except _FieldValidationError as exc:
+                raise ParameterError(
+                    f"Parameter '{name}' failed {spec.label} validation.",
+                    missing=exc.missing,
+                    field_errors=exc.field_errors,
+                ) from None
             except (ValueError, TypeError, OverflowError, InvalidOperation):
                 raise ParameterError(
                     f"Parameter '{name}' requires {spec.label}; supply a valid declared value."

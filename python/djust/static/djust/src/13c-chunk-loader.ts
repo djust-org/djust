@@ -28,9 +28,10 @@
 //   prefetch             a[dj-prefetch], or a service worker controls the page
 //   track-static         [dj-track-static]
 //   dialog               dialog[dj-dialog]
-//   js-commands          [dj-click^="[["], djust.js.* chain, djust.commands,
+//   js-commands          [dj-click^="[["], [dj-submit^="[["], djust.js.* chain, djust.commands,
 //                        or a server-pushed djust:exec event
-//   local-bindings       [data-dj-local], [data-dj-local-bind]
+//   local-bindings       [data-dj-local], [data-dj-local-bind], or a command
+//                        chain with an optimistic_* op
 //   lazy-hydration       [dj-view][dj-lazy] (or htmx:load of a lazy view)
 //   drafts               [data-draft-enabled], [data-draft="true"],
 //                        [data-draft-clear], or djust:draft-clear push event
@@ -88,8 +89,9 @@ const _DJUST_CHUNK_SELECTORS: Params = {
     'track-static': '[dj-track-static]',
     'dialog': 'dialog[dj-dialog]',
     // #4519: remaining optional feature modules trimmed from client-core.
-    'js-commands': '[dj-click^="[["]',
-    'local-bindings': '[data-dj-local],[data-dj-local-bind]',
+    'js-commands': '[dj-click^="[["],[dj-submit^="[["]',
+    'local-bindings': '[data-dj-local],[data-dj-local-bind],' +
+        '[dj-click^="[["][dj-click*="optimistic_"],[dj-submit^="[["][dj-submit*="optimistic_"]',
     'lazy-hydration': '[dj-view][dj-lazy]',
     'drafts': '[data-draft-enabled],[data-draft="true"],[data-draft-clear]',
     'widgets': '[dj-hook="DjustWidget"]',
@@ -510,6 +512,9 @@ if (!window.djust.js) {
             push: function (ev: string, o: any) { return add('push', Object.assign({ event: ev }, o || {})); },
             ext: function (n: any, o: any) { return add('ext.' + n, Object.assign({}, o || {})); },
             setLocal: function (k: any, v: any, o: any) { return add('set_local', Object.assign({ key: k, value: v }, o || {})); },
+            optimisticAppend: function (s: any, o: any) { return target('optimistic_append', s, o); },
+            optimisticPrepend: function (s: any, o: any) { return target('optimistic_prepend', s, o); },
+            optimisticRemove: function (s: any, o: any) { return target('optimistic_remove', s, o); },
             toggleLocal: function (k: any, o: any) { return add('toggle_local', Object.assign({ key: k }, o || {})); },
             exec: function (el: HTMLElement) {
                 return loadClientChunk('js-commands').then(function () {
@@ -526,9 +531,9 @@ if (!window.djust.js) {
         chain: function () { return mkChain([]); },
         _parseCommandValue: _djustParseCommandValue,
         _executeOps: runOps,
-        _tryExecuteAttribute: function (val: any, el: HTMLElement) {
+        _tryExecuteAttribute: function (val: any, el: HTMLElement, ctx?: Params) {
             const ops = _djustParseCommandValue(val);
-            return ops ? runOps(ops, el).then(function () { return true; }) : Promise.resolve(false);
+            return ops ? runOps(ops, el, ctx).then(function () { return true; }) : Promise.resolve(false);
         },
     }, empty);
     delete window.djust.js.ops;
