@@ -51,8 +51,8 @@
   "minified_raw": { "artifact": "client.min.js", "bytes": 353192 },
   "unminified": {
     "artifact": "client.js",
-    "bytes": 1231851,
-    "gz_bytes": 331229,
+    "bytes": 1231886,
+    "gz_bytes": 331248,
     "gz_kb": 323.5,
     "modules": 66,
     "note": "A build INPUT, not a deliverable. Claims about it need <!-- size-claim: unminified --> on the line."
