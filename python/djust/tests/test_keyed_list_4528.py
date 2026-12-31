@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 from decimal import Decimal
+import json
+import pickle
+import random
 from typing import Any, Dict, List
 
 import pytest
@@ -365,3 +369,170 @@ async def test_keyed_list_stays_unescaped_across_mount_and_ws_events():
             assert view.items._fully_escaped is False
         finally:
             await comm.disconnect()
+
+
+# --- rows changed through a reference the list does not see -------------------------
+
+
+def _digest(rows: KeyedList) -> tuple:
+    return rows._snapshot_digest(DEFAULT_BUDGET, _identity_serial)
+
+
+def _full_digest(rows: KeyedList) -> bytes:
+    return _rust.structural_digest(list(rows._raw_iter()), DEFAULT_BUDGET, False, _identity_serial)[
+        0
+    ]
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_random_edits_through_held_rows_keep_digest_deltas_and_index_exact(seed):
+    """Digest, row deltas and key lookups stay exact whichever reference makes the change."""
+    rng = random.Random(seed)
+    rows = KeyedList([{"id": i, "q": 0, "tags": [0]} for i in range(rng.choice([5, 30, 120]))])
+    held: List[Any] = []
+    next_id = 1000
+    digest, _plain, version, _rows = _digest(rows)
+    mirror = copy.deepcopy(list(rows._raw_iter()))
+    for _turn in range(40):
+        for _ in range(rng.randint(1, 4)):
+            op = rng.randrange(14)
+            n = len(rows)
+            i = rng.randrange(n) if n else 0
+            next_id += 1
+            new = {"id": next_id, "q": 0, "tags": [0]}
+            if op == 0:
+                rows.insert(new, at=i)
+                held.append(new)
+            elif op == 1 and n:
+                held.append(rows.patch(rows[i]["id"], q=rng.random()))
+            elif op == 2 and n:
+                held.append(rows[i]["tags"])
+            elif op == 3 and held:
+                target = rng.choice(held)
+                if isinstance(target, list):
+                    target.append(rng.random())
+                else:
+                    target["q"] = rng.random()
+            elif op == 4:
+                held.clear()
+            elif op == 5 and n:
+                rows.pop(i)
+            elif op == 6 and n > 1:
+                j = rng.randrange(n)
+                rows[i], rows[j] = rows[j], rows[i]
+            elif op == 7:
+                for row in reversed(rows):
+                    row["q"] = rng.random()
+                    break
+            elif op == 8:
+                rows += [new]
+            elif op == 9:
+                held.extend((rows + [])[:2])
+            elif op == 10:
+                held.append(rows.upsert(new) and new)
+            elif op == 11 and n:
+                rows[i]["id"] = next_id
+            elif op == 12:
+                rows.sort(key=lambda row: row["q"])
+            elif op == 13 and n:
+                rows.patch(rows[i]["id"], tags=[rng.random()])
+        after, _plain, after_version, _rows = _digest(rows)
+        assert after == _full_digest(rows)
+        ops = rows._deltas_between(version, after_version)
+        current = list(rows._raw_iter())
+        if ops is not None:
+            for kind, index, row in ops:
+                if kind == "replace":
+                    mirror[index] = row
+                elif kind == "insert":
+                    mirror.insert(index, row)
+                else:
+                    del mirror[index]
+            assert mirror == current
+        elif after == digest:
+            assert mirror == current
+        mirror = copy.deepcopy(current)
+        digest, version = after, after_version
+        assert [rows.index_of(row["id"]) for row in current] == list(range(len(current)))
+
+
+def test_rows_nobody_holds_stop_being_hashed_again():
+    rows = KeyedList(_make_rows(200))
+    _digest(rows)
+    for row in rows:
+        row["qty"] += 1
+    del row
+    _digest(rows)
+    assert not rows._fully_escaped and not rows._escaped_indices
+    kept = rows.get(3)
+    _digest(rows)
+    assert rows._escaped_indices == {3}
+    del kept
+    _digest(rows)
+    assert not rows._escaped_indices
+
+
+def test_a_loop_paused_across_a_snapshot_still_reports_its_edits():
+    rows = KeyedList(_make_rows(100))
+    _digest(rows)
+    loop = iter(rows)
+    next(loop)
+    _digest(rows)
+    row = next(loop)
+    _digest(rows)
+    row["qty"] = 999
+    assert _digest(rows)[0] == _full_digest(rows)
+
+
+def test_pickle_and_copies_keep_the_key():
+    rows = KeyedList(_make_rows(5))
+    for clone in (pickle.loads(pickle.dumps(rows)), copy.copy(rows), copy.deepcopy(rows)):
+        assert type(clone) is KeyedList and clone == rows and clone.key == "id"
+        assert clone.index_of(rows[2]["id"]) == 2
+
+
+class HeldRowView(LiveView):
+    template = (
+        "<div dj-root>{% for r in items %}<i data-key='{{ r.id }}'>{{ r.q }}</i>{% endfor %}</div>"
+    )
+    items = state(key="id")
+
+    def _get_context_processors(self):
+        return []
+
+    def mount(self, request, **kwargs):
+        self.items = [{"id": i, "q": 0} for i in range(30)]
+
+    @event_handler()
+    def insert_row(self):
+        self._row = {"id": 50, "q": 1}
+        self.items.insert(self._row)
+
+    @event_handler()
+    def patch_row(self):
+        self._row = self.items.patch(3, q=1)
+
+    @event_handler()
+    def edit_held(self):
+        self._row["q"] = 777
+
+    @event_handler()
+    def edit_reversed(self):
+        for row in reversed(self.items):
+            row["q"] = 777
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "events", [["insert_row", "edit_held"], ["patch_row", "edit_held"], ["edit_reversed"]]
+)
+async def test_edits_to_held_rows_reach_the_browser(events):
+    with harness.ws_settings(MODULE):
+        comm, _mount = await harness.mount_view(HeldRowView, await harness.new_session_key_async())
+        try:
+            for name in events:
+                reply = await harness.event(comm, name)
+        finally:
+            await comm.disconnect()
+    assert "777" in json.dumps(reply)
