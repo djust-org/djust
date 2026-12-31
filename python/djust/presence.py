@@ -77,8 +77,8 @@ from asgiref.sync import async_to_sync
 from django.core.cache import cache
 from django.utils.crypto import salted_hmac
 
-from ._exposure import ProviderContract
-from ._exposure_providers import provide_context
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.providers import provide_context
 from .decorators import event_handler
 from .push import push_to_presence_scope, push_to_view, view_push_scopes
 
@@ -684,7 +684,7 @@ class PresenceMixin:
                 try:
                     self.handle_presence_join(presence_data)
                 except Exception as e:
-                    from ._exposure_diagnostics import log_failure_for
+                    from djust._internal.exposure.diagnostics import log_failure_for
 
                     log_failure_for(
                         logger, (self,), e, "Error in handle_presence_join: %s", e, traceback=True
@@ -755,7 +755,7 @@ class PresenceMixin:
             try:
                 clock.ensure(self, key, presence_key=presence_key)
             except Exception as exc:
-                from ._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 log_failure_for(
                     logger, (self,), exc, "Presence clock ensure failed", traceback=True
@@ -771,7 +771,7 @@ class PresenceMixin:
                 _PENDING_CLOCK_ENSURES.discard(task)
                 exc = None if task.cancelled() else task.exception()
                 if exc is not None:
-                    from ._exposure_diagnostics import log_failure_for
+                    from djust._internal.exposure.diagnostics import log_failure_for
 
                     log_failure_for(
                         logger,
@@ -815,7 +815,7 @@ class PresenceMixin:
                     try:
                         self.handle_presence_leave(presence_data)
                     except Exception as e:
-                        from ._exposure_diagnostics import log_failure_for
+                        from djust._internal.exposure.diagnostics import log_failure_for
 
                         # handle_presence_leave is application code (ADR-038).
                         log_failure_for(
@@ -917,7 +917,7 @@ class PresenceMixin:
             try:
                 self.handle_presence_join(presence_data)
             except Exception as e:
-                from ._exposure_diagnostics import log_failure_for
+                from djust._internal.exposure.diagnostics import log_failure_for
 
                 log_failure_for(
                     logger, (self,), e, "Error in handle_presence_join: %s", e, traceback=True

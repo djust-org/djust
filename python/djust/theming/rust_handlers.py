@@ -79,7 +79,7 @@ def _parse_kwargs(args: List[str], context: Dict[str, Any]) -> Dict[str, Any]:
     ``layout="grid"``, etc.). By the time args reach here every positional
     token has already been given its parameter name at template compile time
     (``{% theme_mode_toggle "btn" %}`` arrives as ``button_class="btn"``, see
-    :mod:`djust._positional_args`, #3664), so a bare value with no ``=`` is an
+    :mod:`djust._internal.render.positional_args`, #3664), so a bare value with no ``=`` is an
     ``as <var>`` tail or a stray token and is ignored.
     """
     # The one reader of a native handler's operands (#3882, #3883): a resolved value is taken as
@@ -142,7 +142,7 @@ def register_with_rust_engine() -> None:
     """
     from djust._rust import has_tag_handler, register_tag_handler
 
-    from djust._positional_args import with_argument_contract
+    from djust._internal.render.positional_args import with_argument_contract
     from djust.components.rust_handlers import _with_typed_operands
 
     from .templatetags.theme_tags import register as _tag_library

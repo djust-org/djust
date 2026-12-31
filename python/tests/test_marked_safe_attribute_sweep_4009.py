@@ -168,9 +168,20 @@ class TestEveryTag:
 
         from djust.components import utils
 
-        import djust.components.templatetags.djust_components as dc
+        import djust.components.templatetags._data_display as dc
 
-        monkeypatch.setattr(dc, "attr_text", conditional_escape)
+        for module in (
+            "djust.components.templatetags._advanced",
+            "djust.components.templatetags._charts",
+            "djust.components.templatetags._data_display",
+            "djust.components.templatetags._dev_tools",
+            "djust.components.templatetags._forms",
+            "djust.components.templatetags._inputs",
+            "djust.components.templatetags._layout",
+            "djust.components.templatetags._overlays",
+            "djust.components.templatetags._workflows",
+        ):
+            monkeypatch.setattr(f"{module}.attr_text", conditional_escape)
         assert dc.attr_text is conditional_escape and utils.attr_text is not conditional_escape
         found, _ = safe_sweep.tag_findings(only={"djust_components:rating"})
         cells = {(k[0], k[1], k[2]) for k in found}

@@ -16,7 +16,7 @@ from django.apps import apps
 from django.test import override_settings
 
 from djust import LiveView
-from djust._template_bindings import django_engine, recovery_scan
+from djust._internal.render.template_bindings import django_engine, recovery_scan
 from djust.checks.bindings import check_event_bindings
 
 APP = "broken_lib_app_3299"

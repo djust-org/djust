@@ -40,7 +40,7 @@ async function loadPage() {
 }
 
 async function shown(dom, frame) {
-    // What a frame from the server leaves behind (02c-frame-dispatch.js ->
+    // What a frame from the server leaves behind (02c-frame-dispatch.ts ->
     // storeSignedSnapshot), through the socket's own message handler.
     const ws = dom.window.djust.liveViewInstance;
     ws.primaryViewPath = VIEW;

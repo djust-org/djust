@@ -13,7 +13,8 @@ from typing import Any, List
 import pytest
 from django.contrib.auth import get_user_model
 
-from djust import LiveView, _handler_cache, state
+from djust import LiveView, state
+from djust._internal.transport import handler_cache as _handler_cache
 from djust.decorators import background, cache, event_handler
 
 from . import _per_turn_harness as harness
@@ -306,7 +307,7 @@ async def test_the_rows_of_a_queryset_are_not_fetched_again(page, monkeypatch):
     await _send(comm, "add_user", "ann")
     await _send(comm, "find_users", "a", "z")
     fetched: List[str] = []
-    from djust import _held_rows
+    from djust._internal.state import held_rows as _held_rows
 
     real = _held_rows.statement_tables
     monkeypatch.setattr(

@@ -39,6 +39,20 @@ class LoopThread:
         self.loop.close()
 
 
+def _until(condition) -> None:
+    """Wait for the loop threads to get there, however busy the machine is."""
+    for _ in range(2000):
+        if condition():
+            return
+        time.sleep(0.005)
+    raise AssertionError("the loop threads never got there")
+
+
+def _until_parked(layer, *channels) -> None:
+    """Every channel named has that many ``receive()`` calls waiting on their own loops."""
+    _until(lambda: all(len(layer._waiters.get(c, ())) >= channels.count(c) for c in channels))
+
+
 @pytest.fixture
 def loops():
     started = [LoopThread(f"test-loop-{i}") for i in range(4)]
@@ -79,7 +93,7 @@ def test_a_send_from_another_loop_wakes_a_receiver_parked_on_its_own_loop(loops)
     a, b = loops[0], loops[1]
     channel = a.run(layer.new_channel())
     pending = a.submit(layer.receive(channel))  # parks on loop a: nothing queued
-    time.sleep(0.05)
+    _until_parked(layer, channel)
     assert not pending.done()
     b.run(layer.send(channel, {"type": "x", "n": 1}))
     assert pending.result(5) == {"type": "x", "n": 1}
@@ -101,7 +115,7 @@ def test_group_send_reaches_members_on_every_loop(loops):
         lt.run(layer.group_add("room", ch))
         members.append((lt, ch))
     parked = [lt.submit(layer.receive(ch)) for lt, ch in members]
-    time.sleep(0.05)
+    _until_parked(layer, *(ch for _lt, ch in members))
     loops[0].run(layer.group_send("room", {"type": "push", "payload": {"k": [1]}}))
     got = [f.result(5) for f in parked]
     assert got == [{"type": "push", "payload": {"k": [1]}}] * 4
@@ -116,7 +130,7 @@ def test_group_send_wakes_each_receiving_loop_once(loops, monkeypatch):
     for ch in chans:
         target.run(layer.group_add("room", ch))
     parked = [target.submit(layer.receive(ch)) for ch in chans]
-    time.sleep(0.05)
+    _until_parked(layer, *chans)
 
     handoffs = []
     real = type(target.loop).call_soon_threadsafe
@@ -228,7 +242,7 @@ def test_a_cancelled_receiver_that_was_picked_passes_the_wake_up_on(loops):
 
     a.run(park_first())
     second = b.submit(layer.receive(channel))
-    time.sleep(0.05)
+    _until_parked(layer, channel, channel)
 
     async def send_then_cancel_first():
         # On loop a, the first receiver's loop: send() picks it and sets its
@@ -246,9 +260,9 @@ def test_a_cancelled_receiver_that_was_picked_passes_the_wake_up_on(loops):
 def test_a_cancelled_receiver_leaves_no_waiter_behind(loops):
     layer = MultiLoopInMemoryChannelLayer()
     fut = loops[0].submit(layer.receive("lone.chan"))
-    time.sleep(0.05)
+    _until_parked(layer, "lone.chan")
     fut.cancel()
-    time.sleep(0.05)
+    _until(lambda: "lone.chan" not in layer._waiters)
     assert "lone.chan" not in layer._waiters
     assert "lone.chan" not in layer.channels
 
@@ -295,7 +309,7 @@ def test_flush_clears_messages_and_groups_and_keeps_receivers_waiting(loops):
     loops[0].run(layer.send("a.chan", {"type": "x"}))
     loops[0].run(layer.group_add("g", "a.chan"))
     parked = loops[1].submit(layer.receive("b.chan"))
-    time.sleep(0.05)
+    _until_parked(layer, "b.chan")
     loops[2].run(layer.flush())
     assert layer.channels == {} and layer.groups == {}
     loops[3].run(layer.send("b.chan", {"type": "after"}))
@@ -306,7 +320,7 @@ def test_a_closed_receiver_loop_does_not_break_the_sender(loops):
     layer = MultiLoopInMemoryChannelLayer()
     doomed = LoopThread("doomed")
     doomed.submit(layer.receive("gone.chan"))
-    time.sleep(0.05)
+    _until_parked(layer, "gone.chan")
     doomed.stop()  # its receive() never finishes; the loop is closed
     loops[0].run(layer.send("gone.chan", {"type": "late"}))  # must not raise
     assert loops[1].run(layer.receive("gone.chan")) == {"type": "late"}

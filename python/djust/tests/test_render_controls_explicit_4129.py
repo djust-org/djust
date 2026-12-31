@@ -23,7 +23,8 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory
 
-from djust import LiveView, _automatic_state
+from djust import LiveView
+from djust._internal.state import automatic_state as _automatic_state
 from djust.decorators import event_handler, state
 from djust.tests import _per_turn_harness as harness
 from djust.tests._frames import frame_matches, legacy_type

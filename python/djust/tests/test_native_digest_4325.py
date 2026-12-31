@@ -23,19 +23,23 @@ The frames themselves are compared, switch on and off, by
 from __future__ import annotations
 
 import random
+from decimal import Decimal
 from typing import Any, List
 
 import pytest
 
-from djust import _per_turn, _rust, change_detection
+from djust import _rust, change_detection
+from djust._internal.state import per_turn as _per_turn
 from djust.change_detection import (
     DEFAULT_BUDGET,
+    NATIVE_BUDGET,
     content_digest,
     deep_digest,
     deep_fingerprint,
     entry_retained,
     native_digest,
     retained_fingerprint,
+    structural_digest,
 )
 
 
@@ -50,7 +54,7 @@ def tree(value: Any) -> Any:
     return fp
 
 
-def is_plain(value: Any, budget: int = DEFAULT_BUDGET) -> bool:
+def is_plain(value: Any, budget: int = NATIVE_BUDGET) -> bool:
     plain: List[bool] = []
     _, truncated = deep_fingerprint(value, budget, plain=plain)
     return plain[0] and not truncated
@@ -241,10 +245,39 @@ def test_the_budget_boundary_is_pythons_node_for_node():
 
 
 def test_an_over_budget_value_still_truncates_and_warns_in_python():
-    value = list(range(DEFAULT_BUDGET + 1))
+    value = list(range(NATIVE_BUDGET + 1))
     assert native_digest(value) is None
     retained, truncated = content_digest(value)
     assert truncated and retained != content_digest(value)[0]
+
+
+def test_plain_data_over_the_python_budget_is_still_followed():
+    """Past ``DEFAULT_BUDGET`` and within ``NATIVE_BUDGET``: every edit is seen,
+    in the last row as in the first, and an unchanged value compares equal."""
+    value = [{"id": i, "tags": ["a", i]} for i in range(DEFAULT_BUDGET // 4)]
+    assert deep_fingerprint(value)[1], "the Python walk alone gives up here"
+    before, truncated = content_digest(value)
+    assert not truncated and content_digest(value) == (before, False)
+    for index in (0, len(value) // 2, -1):
+        value[index]["tags"][1] += 1
+        assert content_digest(value)[0] != before
+        value[index]["tags"][1] -= 1
+        assert content_digest(value)[0] == before
+
+
+def test_other_values_over_the_python_budget_are_followed_too():
+    value = [{"id": i, "price": Decimal(i)} for i in range(DEFAULT_BUDGET // 2)]
+    assert native_digest(value) is None and deep_fingerprint(value)[1]
+    before, truncated = content_digest(value)
+    assert not truncated and content_digest(value) == (before, False)
+    value[-1]["price"] += 1
+    assert content_digest(value)[0] != before
+
+
+def test_an_explicit_budget_applies_to_both_walks():
+    value = list(range(50))
+    assert content_digest(value, 10)[1]
+    assert not content_digest(value, 100)[1]
 
 
 # --- the encoding's edge cases ---------------------------------------------------------
@@ -321,23 +354,28 @@ VALUES = [
     [{1, 2}],
     {"m": Marked()},
     list(range(DEFAULT_BUDGET + 5)),
+    list(range(NATIVE_BUDGET + 5)),
 ]
 
 
 @pytest.mark.parametrize("value", VALUES, ids=[str(i) for i in range(len(VALUES))])
 def test_every_producer_gives_one_value_one_kind(value):
     """``content_digest``, ``deep_digest`` and a snapshot entry agree, and the
-    kind is native exactly when ``native_digest`` accepts the value."""
+    kind is native whenever ``native_digest`` or ``structural_digest`` accepts
+    the value (#4325, #4528)."""
     from djust.websocket import _snapshot_assigns
 
     native = native_digest(value)
+    struct = structural_digest(value) if native is None else None
     first, truncated = content_digest(value)
     if truncated:
-        assert native is None
+        assert native is None and struct is None
         return
     assert deep_digest(value)[0] == first
     if native is not None:
         assert first == native[0]
+    elif struct is not None:
+        assert first == struct[0]
     else:
         assert first == retained_fingerprint(tree(value))
 
@@ -350,7 +388,7 @@ def test_every_producer_gives_one_value_one_kind(value):
     entry = snapshot.fingerprints.get(id(value))
     assert entry is not None and entry[0] is value
     assert entry_retained(entry) == first
-    assert (entry[3] is not None) == (native is not None)
+    assert (entry[3] is not None) == (native is not None or struct is not None)
     assert entry[2] == is_plain(value)
 
 
@@ -360,6 +398,7 @@ def test_the_switch_off_gives_the_tree_digest(monkeypatch):
     for name in ("native_fingerprints", "digest_fingerprints"):
         monkeypatch.setattr(_per_turn, "disabled", frozenset({name}))
         assert native_digest(value) is None
+        assert structural_digest(value) is None
     monkeypatch.setattr(_per_turn, "disabled", frozenset({"native_fingerprints"}))
     off = content_digest(value)[0]
     assert off == retained_fingerprint(tree(value)) and off != on
@@ -367,8 +406,10 @@ def test_the_switch_off_gives_the_tree_digest(monkeypatch):
 
 def test_without_the_extension_function_python_walks(monkeypatch):
     monkeypatch.setattr(change_detection, "_plain_digest", None)
+    monkeypatch.setattr(change_detection, "_structural_digest", None)
     value = [{"a": 1}]
     assert native_digest(value) is None
+    assert structural_digest(value) is None
     assert content_digest(value)[0] == retained_fingerprint(tree(value))
 
 

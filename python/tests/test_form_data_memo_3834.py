@@ -114,7 +114,8 @@ class Counting:
             self.calls += 1
             return original(floor, name)
 
-        monkeypatch.setattr(serialization, "_floor_field_readable", counted)
+        for module in ("djust._internal.state.sidecar", "djust.serialization"):
+            monkeypatch.setattr(f"{module}._floor_field_readable", counted)
 
 
 def posted(count=40):

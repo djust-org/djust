@@ -65,7 +65,7 @@ pub fn materialize(
     }
     Python::attach(|py| {
         let mut issued: Vec<(usize, usize, String)> = Vec::new();
-        let module = py.import("djust._deferred_children")?;
+        let module = py.import("djust._internal.render.deferred_children")?;
         while module
             .getattr("deferred_children_pending")?
             .call0()?

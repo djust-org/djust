@@ -31,7 +31,7 @@ from typing import Any, List, Optional
 import pytest
 from django.test import override_settings
 
-from djust import _form_data_bounds as bounds
+from djust._internal.transport import form_data_bounds as bounds
 from djust.config import DEFAULT_MAX_FORM_MEMBERS, config as djust_config
 
 from test_form_data_accounting_3841 import Shouting, value as generated_value
@@ -511,7 +511,7 @@ class TestTheLimitHoldsOnEveryPath:
     def test_params_form(self):
         from test_form_data_bounds_3834 import Contact
 
-        from djust._params_form import bind_params
+        from djust._internal.transport.params_form import bind_params
 
         view = SimpleNamespace()
         with livecfg(max_form_members=10):

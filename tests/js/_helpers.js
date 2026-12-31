@@ -23,6 +23,7 @@
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
 import { openContracts } from './_open_contracts.js';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const CLIENT_SRC_PATH = './python/djust/static/djust/client.js';
 
@@ -145,12 +146,12 @@ export async function mountAndWait(bodyHtml = '', ms = 20) {
 
 /**
  * The wire-protocol version the client bundle speaks (#3658), read from
- * `00-namespace.js` so a bump needs no test edit. A `connect` / `sse_connect`
+ * `00-namespace.ts` so a bump needs no test edit. A `connect` / `sse_connect`
  * frame without it makes the client reload the page.
  */
 export const PROTOCOL = Number(
     /window\.djust\.PROTOCOL = (\d+);/.exec(
-        fs.readFileSync('./python/djust/static/djust/src/00-namespace.js', 'utf-8'),
+        readClientSource('./python/djust/static/djust/src/00-namespace.ts'),
     )[1],
 );
 

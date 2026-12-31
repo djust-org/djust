@@ -24,7 +24,7 @@ from django.db import connection
 from django.test import override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure_diagnostics import diagnostic_scope, restrict_diagnostics
+from djust._internal.exposure.diagnostics import diagnostic_scope, restrict_diagnostics
 from djust.observability import sql as sql_capture
 from djust.observability.views import sql_queries
 from djust.tests.test_exposure_runtime import make_request

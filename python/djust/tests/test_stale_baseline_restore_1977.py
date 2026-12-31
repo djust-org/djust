@@ -292,7 +292,7 @@ class TestFreshMountUnaffected:
     [(5, "patch"), (6, "html_update"), (5.0, "html_update")],
 )
 async def test_first_event_after_declared_server_restore(saved_value, frame_type):
-    from djust._exposure_sessions import save_server_state
+    from djust._internal.exposure.sessions import save_server_state
 
     session = await sync_to_async(_make_db_session)()
     prerendered_view = _ServerFilterView()

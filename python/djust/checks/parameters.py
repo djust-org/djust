@@ -37,7 +37,7 @@ from djust.checks.utils import (
 def _bound(member: Any, function: types.FunctionType, cls: type) -> Callable[..., Any]:
     """The callable shape dispatch compiles (``declaration_method``), imported
     lazily: django.setup() must not load the contract modules (#2559)."""
-    from djust._parameter_metadata import declaration_method
+    from djust._internal.transport.parameter_metadata import declaration_method
 
     return declaration_method(member, function, cls)
 
@@ -75,7 +75,7 @@ def _handler_messages(
     first_report: bool,
     recovery: Optional["_Recovery"] = None,
 ) -> list[CheckMessage]:
-    from djust._parameter_contract import ContractError
+    from djust._internal.transport.parameter_contract import ContractError
     from djust.validation import get_strict_handler_contract
 
     messages: list[CheckMessage] = []
@@ -100,8 +100,8 @@ def _handler_messages(
                     "%s: strict event parameter contract is invalid: %s" % (label, exc),
                     "Strict dispatch rejects every call to this handler until its "
                     "declaration is fixed. Supported inputs are str, int, float, bool, "
-                    "Decimal, UUID, date, Optional[T], list[T] and dict[str, T]; use explicit Any "
-                    "for unchecked input.",
+                    "Decimal, UUID, date, Optional[T], list[T], dict[str, T], @dataclass, "
+                    "TypedDict, Django Form subclasses, and explicit Any for unchecked input.",
                     label,
                     function,
                 )
@@ -156,7 +156,7 @@ def _recovery_bindings(cls: type) -> tuple[frozenset[str], bool]:
     (ADR-037 row 18). Recovery events always reach the page's view, so a
     LiveComponent's handler is never a target.
     """
-    from djust._template_bindings import recovery_bindings
+    from djust._internal.render.template_bindings import recovery_bindings
     from djust.live_view import LiveView
 
     if not issubclass(cls, LiveView):
@@ -316,7 +316,7 @@ def _v031(
 
 def _owner_classes() -> Iterator[tuple[type, Callable[[type], bool], bool]]:
     """User LiveViews and LiveComponents, deterministic, each with its MRO stop."""
-    from djust._parameter_metadata import component_stop, view_stop
+    from djust._internal.transport.parameter_metadata import component_stop, view_stop
 
     try:
         from djust.components.base import LiveComponent
@@ -346,7 +346,7 @@ def _owner_classes() -> Iterator[tuple[type, Callable[[type], bool], bool]]:
 @register("djust")
 def check_event_parameter_contracts(app_configs: Any, **kwargs: Any) -> list[CheckMessage]:
     """``djust.V016``, ``V018`` and ``V031``: handler parameter declarations (ADR-036)."""
-    from djust._parameter_metadata import declared_handlers
+    from djust._internal.transport.parameter_metadata import declared_handlers
 
     _RECOVERY_BINDINGS.clear()
 
@@ -404,13 +404,13 @@ def _subscription_messages(cls: type, checked: set[Any]) -> list[CheckMessage]:
     The originating component is trusted framework context, not a payload
     parameter; ``_interactive._emit`` compiles the same cached contract.
     """
-    from djust._component_subscriptions import (
+    from djust._internal.state.component_subscriptions import (
         SOURCE_PARAMETER,
         compile_subscriptions,
         is_component_subscription,
     )
-    from djust._parameter_metadata import DECLARATION_OWNER
-    from djust._parameter_contract import ContractError
+    from djust._internal.transport.parameter_metadata import DECLARATION_OWNER
+    from djust._internal.transport.parameter_contract import ContractError
     from djust.validation import get_strict_handler_contract
 
     try:

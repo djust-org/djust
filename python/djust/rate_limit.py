@@ -14,7 +14,7 @@ from collections import OrderedDict
 from typing import Any, Dict, Optional, Tuple
 
 from ._class_snapshot import namespace
-from ._client_ip import resolve_client_ip
+from djust._internal.transport.client_ip import resolve_client_ip
 from .security.log_sanitizer import sanitize_for_log
 
 logger = logging.getLogger(__name__)
@@ -276,7 +276,7 @@ def caller_key(request: Any, client_ip: Optional[str] = None) -> str:
     Args:
         request: The view's ``request`` (carries ``.user`` and ``.session``),
             or ``None`` when no request is available.
-        client_ip: The already-:func:`djust._client_ip.resolve_client_ip`-resolved
+        client_ip: The already-:func:`djust._internal.transport.client_ip.resolve_client_ip`-resolved
             client IP (WS/SSE resolve this at connect; the HTTP API resolves it
             from the request). Used only for the anonymous-no-session fallback.
 
@@ -496,7 +496,7 @@ def http_handler_rate_check(request: Any, owner: Any, handler_name: str, handler
     declaration (:func:`handler_identity`), the same key the WS/SSE chokepoint
     uses, so budgets are shared across transports, and one callable reachable
     under two names holds one budget. The IP fallback resolves through
-    :func:`djust._client_ip.resolve_client_ip` (honoring
+    :func:`djust._internal.transport.client_ip.resolve_client_ip` (honoring
     ``DJUST_TRUSTED_PROXY_COUNT``) rather than trusting a raw ``REMOTE_ADDR`` —
     closing F28 for both paths: per-real-client buckets behind a proxy, no XFF
     spoof.

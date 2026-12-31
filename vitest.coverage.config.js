@@ -7,8 +7,8 @@ const config = mergeConfig(base, defineConfig({
     coverage: {
       provider: 'istanbul',
       reporter: ['text', 'json', 'html', 'json-summary'],
-      include: ['python/djust/static/djust/src/**/*.js'],
-      exclude: ['node_modules', 'tests', '**/*.test.js'],
+      include: ['python/djust/static/djust/src/**/*.{ts,js}'],
+      exclude: ['**/*.d.ts', 'node_modules', 'tests', '**/*.test.js'],
       // Regression floors measured over the entire client + debug module tree.
       // The old 85% values were never measuring these dynamically loaded scripts.
       thresholds: { lines: 67, functions: 63, branches: 54, statements: 65 },

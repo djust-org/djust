@@ -666,7 +666,7 @@ directories while `DEBUG` is off, when Django's cached loader also serves a
 template unchanged until restart. With `DEBUG` on it is built on every render,
 so an edited template or partial is picked up. A change of `DEBUG`, `TEMPLATES`
 or `INSTALLED_APPS` and a hot-reload template refresh clear it
-(`djust._render_caches.clear_render_caches()` does it by hand). The dj-model
+(`djust._internal.render.render_caches.clear_render_caches()` does it by hand). The dj-model
 allowlist follows the same rule (see the model-binding guide).
 
 **In development**, the cache auto-clears when Django's autoreloader runs.

@@ -4,7 +4,7 @@ import pytest
 from django.template import Context, Engine
 
 from djust import LiveView
-from djust._exposure import ExposureConfigurationError, ExposureError
+from djust._internal.exposure.core import ExposureConfigurationError, ExposureError
 from djust.decorators import action, state
 
 
@@ -40,7 +40,7 @@ def test_base_context_renders_declared_state_but_discovers_no_attributes(view):
 
 
 def test_deliberate_context_retains_native_objects_and_is_not_a_client_projection(view):
-    from djust._exposure import ExposureContract
+    from djust._internal.exposure.core import ExposureContract
 
     class DisplayObject:
         name = "deliberately rendered"

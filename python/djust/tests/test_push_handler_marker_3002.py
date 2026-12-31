@@ -803,7 +803,7 @@ def test_t019_follows_the_marker_through_overrides(binding_module, owner):
 
 
 def test_declared_handlers_and_client_metadata_drop_push_only_names():
-    from djust._parameter_metadata import _event_methods, declared_handlers
+    from djust._internal.transport.parameter_metadata import _event_methods, declared_handlers
 
     names = {h.name for h in declared_handlers(OverrideView)}
     assert "ping" in names and not names & set(OVERRIDES), names

@@ -66,7 +66,7 @@ from playwright.async_api import async_playwright
 
 from _exposure_session_contract import FLOOR_SENTINEL, stored_session_failures
 from _transports import INIT, TransportWatch
-from djust._protocol import PROTOCOL_VERSION
+from djust._internal.transport.protocol import PROTOCOL_VERSION
 
 BASE = os.environ.get("E5_BASE", "http://localhost:8002")
 SECOND = os.environ.get("E5_SECOND", "http://localhost:8003")

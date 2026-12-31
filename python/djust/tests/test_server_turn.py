@@ -1,4 +1,4 @@
-"""One body for every turn the server starts (``djust._server_turn``).
+"""One body for every turn the server starts (``djust._internal.transport.server_turn``).
 
 A push, a NOTIFY and a tick do the same thing over the WebSocket, over the
 WebSocket with the worker pool, and over SSE. Each case here runs on all three.
@@ -9,7 +9,7 @@ import asyncio
 import pytest
 
 from djust import LiveView, event_handler, state
-from djust._server_turn import HookCall, PushWork, ServerWork, UploadWork
+from djust._internal.transport.server_turn import HookCall, PushWork, ServerWork, UploadWork
 from djust.tests._frames import effects_of, legacy_type
 from djust.tests.test_skip_render_force_parity_2834 import _mounted_consumer
 from djust.tests.test_stream_only_parity_3639 import _sse_runtime

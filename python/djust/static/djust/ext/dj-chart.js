@@ -23,7 +23,7 @@
 //
 //   1. It is not needed. A <canvas> has no server-owned children to
 //      clobber, and the morph already refuses to remove a canvas's
-//      width/height (12-vdom-patch.js), which is what resets the drawing
+//      width/height (12-vdom-patch.ts), which is what resets the drawing
 //      context. Wholesale canvas replacement was #1724 and is fixed.
 //   2. It can FREEZE the data. morphElement() returns as soon as it sees
 //      dj-update="ignore" — before attribute sync — so dj-hook-value-*
@@ -101,7 +101,7 @@
 
     // Per-key assignment: never `djust.hooks = {...}`, which would clobber
     // hooks the user registered before this file loaded. _getHookDefs()
-    // (19-hooks.js) re-reads the registry on every sweep, so this is
+    // (19-hooks.ts) re-reads the registry on every sweep, so this is
     // additive regardless of load order.
     djust.hooks.Chart = {
         mounted() {

@@ -542,12 +542,12 @@ struct RustLiveView {
 }
 ```
 
-**Pattern 3: Client JavaScript — bundled ES modules, plus a few documented standalone assets**
+**Pattern 3: Client TypeScript — bundled script modules, plus a few documented standalone assets**
 
-The BUNDLED client is built from the ES modules under
+The BUNDLED client is built from the TypeScript modules under
 `python/djust/static/djust/src/` (e.g. debounce/throttle logic in
-`src/09-event-binding.js`). `scripts/build-client.sh` concatenates
-`src/[0-9]*.js` (in filename order) into `static/djust/client.js` and the
+`src/09-event-binding.ts`). `scripts/build-client.sh` removes the types, then concatenates
+`src/[0-9]*` (in filename order) into `static/djust/client.js` and the
 minified+gzipped `client.min.js(.gz)` that actually ships. Do not hand-edit
 `client.js` / `client.min.js`; they are build artifacts.
 
@@ -566,12 +566,35 @@ allowlist now carries no loader-less rows.
 list — so a new never-shipped-but-tested file cannot reappear silently.
 
 **Workflow:**
-- [ ] Update the logic in the relevant `src/<NN>-*.js` module
+- [ ] Update the logic in the relevant `src/<NN>-*.ts` module
 - [ ] Add/adjust tests in `tests/js/` (every `src/` feature file needs one)
+- [ ] Type-check: `npm run typecheck`
 - [ ] Run JavaScript tests: `npm test`
 - [ ] Rebuild the bundle (`make build-js` / `scripts/build-client.sh`) if
       you need to exercise the runtime locally
 - [ ] Mind the client size budget (see `CLAUDE.md` → JavaScript)
+
+**Client TypeScript** (#4526)
+
+- Building the client needs `npm ci`: `amaro` removes the types and `typescript`
+  checks them. `scripts/client-source.mjs` does the removal, without compiling,
+  so the bundle holds the code as you wrote it.
+- The modules are plain scripts that share one scope once concatenated. Do not
+  use `import` or `export`: a name declared at the top of one module is visible
+  in every later one, to the type checker too.
+- Use only syntax that disappears with the types. `enum`, `namespace` and
+  constructor parameter properties are errors.
+- Declare a class field with `declare count: number;`. A plain `count: number;`
+  stays in the bundle and resets the field to `undefined`.
+- Types several modules use (`Patch`, `ServerFrame`, the `window.djust` API) are
+  in `src/types/`. A new public `window.djust` function goes in
+  `src/types/djust-client.d.ts`.
+- The four `.js` files left in `src/` and `src/debug/` only open or close
+  a block across files, which TypeScript cannot parse alone.
+- A debug panel module (`src/debug/`) adds its methods with
+  `extendPanel(class extends DjustDebugPanel { ... })`.
+- A test that reads a module uses `readClientSource()` from
+  `scripts/client-source.mjs`, which returns it without types.
 
 ### Testing Strategy
 

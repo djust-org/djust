@@ -20,7 +20,8 @@ from django.contrib.sessions.models import Session
 from django.test import Client, override_settings
 from django.urls import path
 
-from djust import LiveView, _automatic_state, state
+from djust import LiveView, state
+from djust._internal.state import automatic_state as _automatic_state
 from djust.decorators import event_handler
 from djust.tests.http_fallback_matrix import PAGE, meta_digest, post_event
 

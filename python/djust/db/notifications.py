@@ -37,9 +37,10 @@ import asyncio
 import json
 import logging
 import os
+import re
 import threading
 import uuid
-from typing import Any, ClassVar, Dict, Optional, Set
+from typing import Any, ClassVar, Dict, Iterable, Optional, Set, Union
 
 from django.conf import settings
 
@@ -412,6 +413,7 @@ class PostgresNotifyListener:
         return conn
 
     async def _run(self) -> None:
+        was_connected = False
         while not self._stopping:
             try:
                 conn = await self._connect()
@@ -444,6 +446,14 @@ class PostgresNotifyListener:
             try:
                 for ch in list(self._channels):
                     await self._listen_on(conn, ch)
+                if was_connected:
+                    from djust._internal.state import live_queries as _live_queries
+
+                    if _live_queries.has_pg_notify_bridge():
+                        _live_queries.deliver(
+                            _live_queries.Change(frozenset(), unknown=True, missed=True)
+                        )
+                was_connected = True
                 if self._ready_event is not None:
                     self._ready_event.set()
                 async for notify in conn.notifies():
@@ -467,6 +477,14 @@ class PostgresNotifyListener:
             # Accept non-JSON payloads (e.g. raw SQL `NOTIFY x, 'hello'`).
             payload = {"raw": raw_payload}
 
+        # Optional live_queries bridge (DJUST_CONFIG["live_queries_pg_notify"]):
+        # delivers external/trigger/CASCADE notifications into local live views
+        # even when no external Channels layer is configured.
+        from djust._internal.state import live_queries as _live_queries
+
+        if _live_queries.is_pg_notify_channel(channel):
+            _live_queries.receive_pg_notify(channel, payload)
+
         from channels.layers import get_channel_layer
 
         layer = get_channel_layer()
@@ -487,3 +505,84 @@ class PostgresNotifyListener:
                 "share_id": uuid.uuid4().hex,
             },
         )
+
+
+_PG_IDENT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,62}$")
+
+
+def _validate_pg_ident(name: str, kind: str) -> str:
+    if not isinstance(name, str) or not _PG_IDENT_RE.match(name):
+        raise ValueError(f"Invalid PostgreSQL {kind} identifier: {name!r}")
+    return name
+
+
+def pg_notify_trigger_sql(
+    model_or_table: Any,
+    *,
+    channel: str = "djust_live_queries",
+    scope_columns: Union[str, Iterable[str]] = (),
+    function_name: Optional[str] = None,
+    trigger_name: Optional[str] = None,
+) -> str:
+    """Return idempotent PostgreSQL SQL that emits ``pg_notify`` on INSERT/UPDATE/DELETE.
+
+    Useful in a Django ``migrations.RunSQL`` step when external writers, database
+    triggers, or ``ON DELETE CASCADE`` mutate rows outside Django's ORM and you
+    bridge the channel with ``DJUST_CONFIG["live_queries_pg_notify"]``.
+
+    When ``scope_columns`` is given, the JSON payload includes ``scope`` with
+    ``NEW.<col>`` on INSERT, ``OLD.<col>`` on DELETE, and both ``OLD.<col>`` and
+    ``NEW.<col>`` on UPDATE so moving a row between scopes refreshes both views.
+    """
+    _validate_channel(channel)
+    table = (
+        model_or_table._meta.db_table if hasattr(model_or_table, "_meta") else str(model_or_table)
+    )
+    _validate_pg_ident(table, "table")
+    cols_in = (scope_columns,) if isinstance(scope_columns, str) else tuple(scope_columns)
+    cols = tuple(_validate_pg_ident(c, "column") for c in cols_in)
+    fn = _validate_pg_ident(function_name or f"djust_notify_{table}", "function")
+    trg = _validate_pg_ident(trigger_name or f"djust_notify_{table}_trg", "trigger")
+
+    if cols:
+        ins_pairs = ", ".join(f"'{c}', NEW.\"{c}\"" for c in cols)
+        del_pairs = ", ".join(f"'{c}', OLD.\"{c}\"" for c in cols)
+        upd_pairs = ", ".join(f'\'{c}\', json_build_array(OLD."{c}", NEW."{c}")' for c in cols)
+        scope_block = (
+            "    IF TG_OP = 'INSERT' THEN\n"
+            f"        scope_obj := json_build_object({ins_pairs});\n"
+            "    ELSIF TG_OP = 'DELETE' THEN\n"
+            f"        scope_obj := json_build_object({del_pairs});\n"
+            "    ELSE\n"
+            f"        scope_obj := json_build_object({upd_pairs});\n"
+            "    END IF;\n"
+            "    payload := json_build_object(\n"
+            "        'table', TG_TABLE_NAME,\n"
+            "        'op', TG_OP,\n"
+            "        'scope', scope_obj\n"
+            "    )::text;\n"
+        )
+        decl_block = "DECLARE\n    scope_obj json;\n    payload text;\n"
+    else:
+        scope_block = (
+            "    payload := json_build_object(\n"
+            "        'table', TG_TABLE_NAME,\n"
+            "        'op', TG_OP\n"
+            "    )::text;\n"
+        )
+        decl_block = "DECLARE\n    payload text;\n"
+
+    return (
+        f'CREATE OR REPLACE FUNCTION "{fn}"() RETURNS trigger AS $$\n'
+        f"{decl_block}"
+        "BEGIN\n"
+        f"{scope_block}"
+        f"    PERFORM pg_notify('{channel}', payload);\n"
+        "    RETURN NULL;\n"
+        "END;\n"
+        "$$ LANGUAGE plpgsql;\n"
+        f'DROP TRIGGER IF EXISTS "{trg}" ON "{table}";\n'
+        f'CREATE TRIGGER "{trg}"\n'
+        f'AFTER INSERT OR UPDATE OR DELETE ON "{table}"\n'
+        f'FOR EACH ROW EXECUTE FUNCTION "{fn}"();\n'
+    )

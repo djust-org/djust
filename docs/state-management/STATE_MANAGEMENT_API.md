@@ -1,7 +1,7 @@
 # State Management API Reference
 
 > **`@debounce`, `@throttle` and `@cache` are wired end-to-end.** The client
-> gate for the first two is `static/djust/src/05-handler-rate-limit.js`,
+> gate for the first two is `static/djust/src/05-handler-rate-limit.ts`,
 > configured from the mount frame's `handler_config` (#2656). `@cache` keeps
 > the handler's result on the server (#4501).
 >
@@ -168,7 +168,7 @@ class ContactFormView(DraftModeMixin, FormMixin, LiveView):
 
 | Decorator | Client Overhead | Server Impact | Network Impact |
 |-----------|----------------|---------------|----------------|
-| `@debounce` | ~0.6 KB gz — one gate module (`05-handler-rate-limit.js`) shared with `@throttle`, plus one timer per pending handler | ⬇️ Reduces calls | ⬇️ Fewer requests |
+| `@debounce` | ~0.6 KB gz — one gate module (`05-handler-rate-limit.ts`) shared with `@throttle`, plus one timer per pending handler | ⬇️ Reduces calls | ⬇️ Fewer requests |
 | `@throttle` | ~0.6 KB gz — the same shared gate module, plus one timer per open window | ⬇️ Reduces calls | ⬇️ Fewer requests |
 | `@cache` | None | ⬇️⬇️ The handler does not run again | ➡️ Same |
 | `DraftModeMixin` | ~3ms | ⬆️ Adds save calls (optional) | ➡️ Small localStorage writes |
@@ -436,14 +436,14 @@ server re-rendered, e.g. with a `dj-hook` on the element holding it.
 
 **Status:** ✅ Implemented (PR #80)
 
-Enables automatic client-side response caching with TTL and LRU eviction. Perfect for autocomplete, repeated API calls, and any idempotent read operations.
+Keeps a handler's result on the server, per mounted view, with a TTL. A repeated call with the same parameters does not run the handler. Use it for autocomplete, repeated API calls, and other read operations.
 
 #### Signature
 
 ```python
 def cache(ttl: int = 300, key_params: list[str] | None = None) -> Callable:
     """
-    Enable client-side response caching.
+    Keep the handler's result on the server, per mounted view.
 
     Args:
         ttl: Time-to-live in seconds (default: 300 = 5 minutes)

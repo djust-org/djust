@@ -147,7 +147,10 @@ def test_websocket_py_uses_getattr_not_hasattr():
     hasattr() + attribute access is two operations (TOCTOU on LazyObject).
     getattr() with a sentinel is atomic and idiomatic.
     """
-    src = (_WORKTREE_ROOT / "python/djust/websocket.py").read_text()
+    src = "".join(
+        (_WORKTREE_ROOT / "python/djust" / name).read_text()
+        for name in ("websocket.py", "_internal/transport/ws_slots.py")
+    )
     # Since #4102 the socket reads the presented session key through
     # utils.presented_session_key, which falls back to the cookie; the
     # getattr-with-sentinel read moved there with it.

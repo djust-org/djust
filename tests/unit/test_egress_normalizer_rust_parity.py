@@ -527,7 +527,7 @@ def test_a_placeholder_spelled_out_by_a_removed_comment_is_text():
 
 
 def test_standalone_mixin_normalizes_tracked_html():
-    from djust._render_provenance import RenderedHTML
+    from djust._internal.render.render_provenance import RenderedHTML
 
     source = '<div dj-view="app.Child" dj-lazy>  ok </div>'
     html = RenderedHTML(source, ((0, len(source)),))

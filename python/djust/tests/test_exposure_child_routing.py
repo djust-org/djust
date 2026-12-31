@@ -12,8 +12,8 @@ from asgiref.sync import sync_to_async
 from django.contrib.sessions.backends.db import SessionStore
 
 from djust import LiveView, event_handler
-from djust._exposure_auth import fresh_socket_request
-from djust._exposure_children import child_event_adapter, child_state_key
+from djust._internal.exposure.auth import fresh_socket_request
+from djust._internal.exposure.children import child_event_adapter, child_state_key
 from djust.decorators import state
 from djust.tests._frames import legacy_type
 from djust.tests.test_exposure_child_events import mount

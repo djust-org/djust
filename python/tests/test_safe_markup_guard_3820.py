@@ -2609,8 +2609,10 @@ class TestTheRealTree:
         # ``render_page_header``), which the guard reports as audited sinks in place of the Django
         # nodes' own (``PageHeaderNode``, ``SidebarNode``, ``AccordionHandler.render``,
         # ``NavMenuHandler.render``); 54 since ``djust.islands`` marks the markup its template
-        # rendered (``BoundIsland._render_template``, audited)
-        assert sinks <= 54, sinks
+        # rendered (``BoundIsland._render_template``, audited); 56 since ``combobox`` and
+        # ``dj_radio_group`` are in another file than ``field_aria_attrs``, which escapes the ids it
+        # joins and which the guard cannot follow there (audited)
+        assert sinks <= 56, sinks
 
     def test_the_wrappers_are_scanned_in_every_file_that_calls_them(self, tree_scan):
         files = {path for (path, _fn) in tree_scan}

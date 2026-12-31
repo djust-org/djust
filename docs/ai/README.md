@@ -25,4 +25,5 @@ Load individual sections into LLM context as needed, or use `../llms-full.txt` f
 
 ## Component guides
 
+- [Progressive Adoption (WSGI → SSE → WebSockets)](../website/guides/progressive-adoption.md) -- Day-1 Gunicorn WSGI mode (`minimal-wsgi`), curated `--template` starters, and `djust doctor --prod`.
 - [Markdown editor](../website/guides/markdown-editor.md) -- Native form fields with optional Visual/Markdown editing, source preservation and shared theme variables.

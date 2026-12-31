@@ -11,6 +11,7 @@ New to djust? Start here.
 |                                                              |                                                                 |
 | ------------------------------------------------------------ | --------------------------------------------------------------- |
 | **[Installation](getting-started/installation.md)**          | Install djust and configure Django, Channels, and ASGI          |
+| **[Progressive Adoption (WSGI → SSE → WS)](guides/progressive-adoption.md)** | Start on plain Gunicorn WSGI with patched HTTP fallback and upgrade only when needed |
 | **[Your First LiveView](getting-started/first-liveview.md)** | Build a reactive counter in minutes                             |
 | **[Core Concepts](getting-started/core-concepts.md)**        | Understand the lifecycle, state model, and when to use LiveView |
 
@@ -97,6 +98,7 @@ How to build specific features. There are many, and most apps need few: [Core, E
 |                                          |                                               |
 | ---------------------------------------- | --------------------------------------------- |
 | **[Deployment](guides/deployment.md)**                    | Deploy to production (uvicorn, nginx, Docker)      |
+| **[Progressive Adoption (WSGI → SSE → WS)](guides/progressive-adoption.md)** | Gunicorn + patched HTTP → SSE → WebSockets + Redis + `db_worker` & `djust doctor --prod` |
 | **[djust-deploy CLI](guides/djust-deploy.md)**            | Deploy to djustlive.com from the command line      |
 | **[What Survives a Second Process](guides/state-survival.md)** | Tested table: what a view keeps across a reconnect, a restart and another process |
 | **[The State Store](state/state-store.md)** | Keep saved view state out of the plain session: the sealed store, or your own |

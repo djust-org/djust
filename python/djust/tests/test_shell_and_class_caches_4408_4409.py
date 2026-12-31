@@ -30,7 +30,9 @@ from djust.utils import clear_template_dirs_cache
 
 rust = pytest.importorskip("djust._rust")
 
-from djust import _automatic_state, _parameter_metadata, serialization  # noqa: E402
+from djust import serialization  # noqa: E402
+from djust._internal.state import automatic_state as _automatic_state  # noqa: E402
+from djust._internal.transport import parameter_metadata as _parameter_metadata  # noqa: E402
 from djust.mixins import template as template_mod  # noqa: E402
 
 ROWS = 300
@@ -115,7 +117,7 @@ def _counting_holds_form(monkeypatch):
         calls.append(1)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(serialization, "holds_form", counted)
+    monkeypatch.setattr("djust._internal.state.sidecar.holds_form", counted)
     return calls
 
 

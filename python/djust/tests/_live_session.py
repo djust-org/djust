@@ -43,7 +43,7 @@ async def amount_on_runtime(
     from asgiref.sync import sync_to_async
     from django.test import RequestFactory
 
-    from djust._exposure_auth import fresh_socket_request
+    from djust._internal.exposure.auth import fresh_socket_request
 
     request = RequestFactory().get(url)
     with_live_session(request, user)

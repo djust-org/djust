@@ -17,9 +17,9 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory, override_settings
 
 from djust import LiveView, event_handler
-from djust._exposure import explicit_debug_projection
-from djust._exposure_sessions import server_state_adapter
-from djust._exposure_snapshots import snapshot_codec
+from djust._internal.exposure.core import explicit_debug_projection
+from djust._internal.exposure.sessions import server_state_adapter
+from djust._internal.exposure.snapshots import snapshot_codec
 from djust.decorators import state
 from djust.tests._frames import legacy_type
 
@@ -127,7 +127,7 @@ async def test_explicit_orm_render_reaches_html_but_not_storage_frames_or_debug(
 ):
     import time
 
-    from djust import _exposure_snapshots
+    from djust._internal.exposure import snapshots as _exposure_snapshots
 
     monkeypatch.setattr(_exposure_snapshots, "time", _TickingClock(int(time.time())))
     user = await sync_to_async(make_user)()

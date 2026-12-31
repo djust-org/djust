@@ -19,7 +19,8 @@ from django.db import connection, transaction
 from django.test import RequestFactory
 from django.urls import include, path
 
-from djust import LiveView, _live_queries, event_handler, sse, state
+from djust import LiveView, event_handler, sse, state
+from djust._internal.state import live_queries as _live_queries
 from djust.sse import sse_urlpatterns
 from djust.testing import open_live_page, with_live_session
 
@@ -146,7 +147,7 @@ def _setup(settings, monkeypatch):
     settings.LIVEVIEW_ALLOWED_MODULES = [__name__]
     settings.DJUST_CONFIG = {**settings.DJUST_CONFIG, "live_queries": True}
     monkeypatch.setattr(sse, "_SESSION_LINGER_S", 0)
-    monkeypatch.setattr("djust._exposure_auth.session_recheck_interval", lambda: 0.0)
+    monkeypatch.setattr("djust._internal.exposure.auth.session_recheck_interval", lambda: 0.0)
     ALLOW["value"] = True
     RENDERS.clear()
     CHANGES.clear()

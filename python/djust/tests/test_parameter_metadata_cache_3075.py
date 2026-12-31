@@ -14,11 +14,15 @@ from typing import Any
 import pytest
 
 from djust import LiveView, event_handler
-from djust import _parameter_metadata as pm
-from djust._parameter_metadata import _ABSENT, _instance_dict, parameter_contract_manifest
+from djust._internal.transport import parameter_metadata as pm
+from djust._internal.transport.parameter_metadata import (
+    _ABSENT,
+    _instance_dict,
+    parameter_contract_manifest,
+)
 from djust.components.descriptors.base import LiveComponent, TypedState
 from djust.decorators import is_event_handler
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 
 
 # The discovery exactly as it was before the cache (main @ d23acbf9f), kept

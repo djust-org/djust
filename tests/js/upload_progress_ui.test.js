@@ -1,5 +1,5 @@
 /**
- * Tests for the upload progress UI (#3289, src/15-uploads.js).
+ * Tests for the upload progress UI (#3289, src/15-uploads.ts).
  *
  * `[dj-upload-progress="<slot>"]` containers used to be inert: the ref is
  * minted client-side on file pick, so a template could never render

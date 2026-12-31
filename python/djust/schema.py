@@ -981,7 +981,7 @@ DECORATORS: List[Dict[str, Any]] = [
             "Client-side debounce: the browser delays the send until `wait` seconds "
             "after the LAST event, so a burst of keystrokes reaches the server as one "
             "event carrying the last payload. `max_wait` forces a send while a burst "
-            "is still arriving. Implemented in src/05-handler-rate-limit.js (#2656)."
+            "is still arriving. Implemented in src/05-handler-rate-limit.ts (#2656)."
         ),
         "params": {
             "wait": "float — seconds to wait (default: 0.3)",
@@ -996,7 +996,7 @@ DECORATORS: List[Dict[str, Any]] = [
             "Client-side throttle: at most one send per `interval`. Both edges are "
             "honoured by default — the first event of a window sends immediately and "
             "events inside the window collapse into one trailing send carrying the "
-            "last payload. Implemented in src/05-handler-rate-limit.js (#2656)."
+            "last payload. Implemented in src/05-handler-rate-limit.ts (#2656)."
         ),
         "params": {
             "interval": "float — minimum interval in seconds (default: 0.1)",

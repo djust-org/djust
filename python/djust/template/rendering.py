@@ -524,7 +524,7 @@ class DjustTemplate:
 
         except Exception as e:
             # Graceful fallback
-            from .._exposure_diagnostics import log_failure
+            from djust._internal.exposure.diagnostics import log_failure
 
             # The backend has no LiveView owner: outside a view's turn ADR-038
             # does not apply, and inside one the turn decides.
@@ -560,7 +560,7 @@ class DjustTemplate:
         try:
             return cast(dict, normalize_django_value(model_instance))
         except Exception as e:
-            from .._exposure_diagnostics import log_failure
+            from djust._internal.exposure.diagnostics import log_failure
 
             log_failure(
                 logger,
@@ -744,7 +744,7 @@ class DjustTemplate:
             # (an inclusion tag's own template) inherits it and a LiveView
             # render, which never comes through here, sees the fallback.
             from ..template_libraries import rendering_with_backend
-            from .._dj_model_bindings import suspend_recording
+            from djust._internal.render.dj_model_bindings import suspend_recording
 
             with (
                 suspend_recording() as dj_model_bindings,

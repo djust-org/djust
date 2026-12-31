@@ -113,9 +113,9 @@ def reset_ids() -> None:
     """
     global _ids
     _ids = itertools.count()
-    from djust.components.templatetags import djust_components
+    from djust.components.templatetags import _overlays
 
-    djust_components._tooltip_id_counter = itertools.count(1)
+    _overlays._tooltip_id_counter = itertools.count(1)
 
 
 def configure_django() -> None:

@@ -25,7 +25,7 @@ read on an ARBITRARY value — rather than for the one caller the report cited.
 Three were unguarded and all three are message-building or diagnostic paths:
 
 ============================================ =====================================
-``serialization.py``                          the cited one; the render path
+``_internal/state/normalizer.py``             the cited one; the render path
 ``observability/tracebacks.py``               the exception RECORDER
 ``checks/configuration.py``                   the ASGI walk in ``manage.py check``
 ============================================ =====================================
@@ -269,7 +269,7 @@ class TestTheSinkIsPinnedAsASet:
 
     def test_the_three_fixed_sites_are_written_with_getattr(self) -> None:
         for rel in (
-            "serialization.py",
+            "_internal/state/normalizer.py",
             "observability/tracebacks.py",
             "checks/configuration.py",
         ):

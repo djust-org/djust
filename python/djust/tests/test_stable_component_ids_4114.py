@@ -23,8 +23,8 @@ from django.test import Client, override_settings
 from django.urls import path
 
 from djust import LiveView
-from djust import _component_ids
-from djust._held_rows import reading, recorded_render
+from djust._internal.state import component_ids as _component_ids
+from djust._internal.state.held_rows import reading, recorded_render
 from djust.decorators import event_handler
 from djust.components.layout.navbar import NavbarComponent
 from djust.sync_turn import run_sync_step

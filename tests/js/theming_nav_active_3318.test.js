@@ -8,7 +8,7 @@
  * re-rendered by `dj-navigate`, so the highlight stayed on the page you left.
  *
  * The nav template stamps `data-dj-nav="<url>"` on an auto-detected link.
- * `18-navigation.js` dispatches `djust:path-changed` on `document` whenever the
+ * `18-navigation.ts` dispatches `djust:path-changed` on `document` whenever the
  * rendered pathname moves, and `components.js` recomputes the active state from
  * it (and from `popstate`) with the SAME rule the server applies. The tests here
  * drive the REAL navigation code (live_redirect, live_patch, an auto-navigate
@@ -19,18 +19,19 @@
 import { describe, it, expect } from 'vitest';
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const COMPONENTS_JS = fs.readFileSync(
     './python/djust/theming/static/djust_theming/js/components.js',
     'utf-8'
 );
-const NAV_SOURCE = fs.readFileSync('./python/djust/static/djust/src/18-navigation.js', 'utf-8');
-// #4125: 18-navigation.js reads the query through the bundle-wide
-// djustQueryParams() (00-namespace.js); load the real one.
-const NAMESPACE_SOURCE = fs.readFileSync('./python/djust/static/djust/src/00-namespace.js', 'utf-8');
-const QUERY_PARAMS_START = NAMESPACE_SOURCE.indexOf('function djustQueryParams(');
-const QUERY_PARAMS_SOURCE = NAMESPACE_SOURCE.slice(
-    QUERY_PARAMS_START, NAMESPACE_SOURCE.indexOf('\n}\n', QUERY_PARAMS_START) + 3,
+const NAV_SOURCE = readClientSource('./python/djust/static/djust/src/18-navigation.ts');
+// #4125: 18-navigation.ts reads the query through the bundle-wide
+// djustQueryParams() (00b-core-constants.ts); load the real one.
+const CONSTANTS_SOURCE = readClientSource('./python/djust/static/djust/src/00b-core-constants.ts');
+const QUERY_PARAMS_START = CONSTANTS_SOURCE.indexOf('function djustQueryParams(');
+const QUERY_PARAMS_SOURCE = CONSTANTS_SOURCE.slice(
+    QUERY_PARAMS_START, CONSTANTS_SOURCE.indexOf('\n}\n', QUERY_PARAMS_START) + 3,
 );
 const CLIENT_JS = fs.readFileSync('./python/djust/static/djust/client.js', 'utf-8');
 
@@ -44,7 +45,7 @@ const ROUTES = {
     '/other/': 'app.Other',
 };
 
-/** 18-navigation.js (real) + components.js on one page, real history. */
+/** 18-navigation.ts (real) + components.js on one page, real history. */
 function createDom({ url = 'http://localhost/', nav, autoNav = false, pageLoadingEnabled } = {}) {
     const navHtml =
         nav ||
@@ -64,7 +65,7 @@ function createDom({ url = 'http://localhost/', nav, autoNav = false, pageLoadin
     if (pageLoadingEnabled !== undefined) {
         w.djust.pageLoading = { enabled: pageLoadingEnabled, start() {}, finish() {} };
     }
-    // Globals 18-navigation.js reads as free variables.
+    // Globals 18-navigation.ts reads as free variables.
     w.eval('function isWSConnected(){ return true; }');
     w.eval(
         'function findPageViewContainer(){ return document.querySelector("[dj-view]:not([dj-sticky-root]):not([data-djust-embedded])"); }'

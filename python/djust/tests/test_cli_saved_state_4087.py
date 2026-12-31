@@ -17,7 +17,7 @@ import pytest
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import override_settings
 
-from djust._automatic_state import _KEY_PREFIX
+from djust._internal.state.automatic_state import _KEY_PREFIX
 from djust.cli import cmd_clear, cmd_stats
 
 pytestmark = [pytest.mark.django_db]

@@ -1,10 +1,10 @@
 /**
- * Tests for the djust:exec auto-executor (src/27-exec-listener.js).
+ * Tests for the djust:exec auto-executor (src/27-exec-listener.ts).
  *
  * The auto-executor is the client-side half of ADR-002 Phase 1a. When the
  * server calls `self.push_commands(chain)`, the chain is sent as a djust:exec
  * push event. The client dispatches that as a global `djust:push_event`
- * CustomEvent on `window` (see src/03-websocket.js case 'push_event'). The
+ * CustomEvent on `window` (see src/03-websocket.ts case 'push_event'). The
  * auto-executor listens for those CustomEvents, filters for `event === 'djust:exec'`,
  * and runs the payload's ops via `window.djust.js._executeOps`.
  *

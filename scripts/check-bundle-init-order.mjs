@@ -7,8 +7,8 @@
  * The djust client bundle is built by:
  *     cat python/djust/static/djust/src/[0-9]*.js > client.js
  * Files are concatenated in lexicographic order. PR #1370 was a TDZ
- * regression: `let _activeHooks` declared in `19-hooks.js` was read at
- * top level by `djustInit()` in `14-init.js` (called synchronously
+ * regression: `let _activeHooks` declared in `19-hooks.ts` was read at
+ * top level by `djustInit()` in `14-init.ts` (called synchronously
  * when `document.readyState !== 'loading'`). `let` is in TDZ until
  * its declaration line is REACHED — so module-N-declared lets used
  * top-level by module-M (where M < N) crash with
@@ -57,10 +57,9 @@
  *
  * Implementation notes
  * --------------------
- * Individual source files are NOT valid standalone JS — there's a
- * `if (window._djustClientLoaded) { ... } else { ` block opened in
- * `00-namespace.js` and closed in `21-guard-close.js`. So we parse
- * the CONCATENATED bundle (in-memory, not the on-disk client.js)
+ * Individual source files are NOT valid standalone JS: the double-load
+ * guard (`00-double-load-guard.js`) is a bare `return` out of the wrapper
+ * function the build adds. So we parse the CONCATENATED bundle (in-memory, not the on-disk client.js)
  * and map AST line numbers back to source files via a line-offset
  * table.
  *
@@ -71,6 +70,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'acorn';
+import { clientModules, readClientSource } from './client-source.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_DIR = path.resolve(SCRIPT_DIR, '..');
@@ -103,10 +103,7 @@ function buildBundle() {
         console.error(`ERROR: source dir not found: ${SRC_DIR}`);
         process.exit(2);
     }
-    const all = fs.readdirSync(SRC_DIR);
-    const files = all
-        .filter((f) => /^[0-9].*\.js$/.test(f))
-        .sort();
+    const files = clientModules(SRC_DIR);
     if (files.length === 0) {
         console.error(`ERROR: no source files in ${SRC_DIR}`);
         process.exit(2);
@@ -117,7 +114,7 @@ function buildBundle() {
     let bundle = '';
     for (let i = 0; i < files.length; i++) {
         const filePath = path.join(SRC_DIR, files[i]);
-        const content = fs.readFileSync(filePath, 'utf8');
+        const content = readClientSource(filePath);
         offsets.push({
             file: filePath,
             relPath: path.relative(PROJECT_DIR, filePath),
@@ -737,7 +734,7 @@ function main() {
     console.error('');
     console.error('Remediation options:');
     console.error('  1. Change `let X` / `const X` to `var X` if hoisted-undefined is acceptable');
-    console.error('     (lazy-init pattern — see python/djust/static/djust/src/19-hooks.js for the canonical example).');
+    console.error('     (lazy-init pattern — see python/djust/static/djust/src/19-hooks.ts for the canonical example).');
     console.error('  2. Move the declaration into a module that lex-orders BEFORE the use site.');
     console.error('  3. Move the top-level use into a deferred function (called from djustInit /');
     console.error('     DOMContentLoaded / etc. — anything that runs AFTER the bundle finishes parsing).');

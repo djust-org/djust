@@ -1,7 +1,7 @@
 /**
  * djustInit() must not run before the rest of the bundle registers its APIs (#2185).
  *
- * The bundle is ONE concatenated IIFE, and `14-init.js` is module 14 of 55.
+ * The bundle is ONE concatenated IIFE, and `14-init.ts` is module 14 of 55.
  * Its tail used to be:
  *
  *     if (document.readyState === 'loading') {
@@ -14,9 +14,9 @@
  * unexecuted, so every `window.djust.*` they publish is still undefined.
  * djustInit() reaches three of them through existence guards:
  *
- *     if (window.djust.extractColocatedHooks) ...   -> 32-colocated-hooks.js
- *     if (window.djust.initVirtualLists) ...        -> 29-virtual-list.js
- *     if (window.djust.initInfiniteScroll) ...      -> 30-infinite-scroll.js
+ *     if (window.djust.extractColocatedHooks) ...   -> 32-colocated-hooks.ts
+ *     if (window.djust.initVirtualLists) ...        -> 29-virtual-list.ts
+ *     if (window.djust.initInfiniteScroll) ...      -> 30-infinite-scroll.ts
  *
  * The guards make the skip SILENT — no error, no warning. dj-virtual never
  * virtualizes, infinite-scroll observers never attach, colocated hooks never
@@ -33,15 +33,16 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const SRC = path.resolve('python/djust/static/djust/src');
-const INIT = fs.readFileSync(path.join(SRC, '14-init.js'), 'utf-8');
+const INIT = readClientSource(path.join(SRC, '14-init.ts'));
 
 /**
  * `INIT` with comments removed.
  *
  * A negative assertion run against raw source matches prose as readily as
- * code — this file's first version failed because 14-init.js's own comment
+ * code — this file's first version failed because 14-init.ts's own comment
  * says "NOT `Promise.resolve().then(djustInit)`", and the test read that as
  * the banned call. djust canon calls this the `code_only` hole; it is why a
  * source-grep pin was withdrawn in #2167.
@@ -52,9 +53,9 @@ const INIT_CODE = INIT
 
 /** Modules whose `window.djust.*` API djustInit() calls through a guard. */
 const LATE_APIS = [
-    { fn: 'extractColocatedHooks', module: '32-colocated-hooks.js' },
-    { fn: 'initVirtualLists', module: '29-virtual-list.js' },
-    { fn: 'initInfiniteScroll', module: '30-infinite-scroll.js' },
+    { fn: 'extractColocatedHooks', module: '32-colocated-hooks.ts' },
+    { fn: 'initVirtualLists', module: '29-virtual-list.ts' },
+    { fn: 'initInfiniteScroll', module: '30-infinite-scroll.ts' },
 ];
 
 const moduleIndex = (name) => parseInt(name.match(/^(\d+)/)[1], 10);
@@ -83,16 +84,16 @@ describe('#2185 — djustInit must not run mid-bundle', () => {
     });
 
     it.each(LATE_APIS)(
-        'guards $fn, which module $module registers AFTER 14-init.js',
+        'guards $fn, which module $module registers AFTER 14-init.ts',
         ({ fn, module }) => {
             // Precondition: djustInit really does call it through a guard...
             expect(INIT).toContain(`window.djust.${fn}`);
 
             // ...and the module that publishes it really does sort after
-            // 14-init.js, so it is genuinely unexecuted at that point.
-            expect(moduleIndex(module)).toBeGreaterThan(moduleIndex('14-init.js'));
+            // 14-init.ts, so it is genuinely unexecuted at that point.
+            expect(moduleIndex(module)).toBeGreaterThan(moduleIndex('14-init.ts'));
 
-            const owner = fs.readFileSync(path.join(SRC, module), 'utf-8');
+            const owner = readClientSource(path.join(SRC, module));
             expect(owner).toMatch(new RegExp(`djust\\.${fn}\\s*=`));
         }
     );

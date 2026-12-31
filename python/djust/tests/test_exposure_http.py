@@ -11,8 +11,8 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 
 from djust import LiveView, event_handler
-from djust._exposure import ExposureError
-from djust._exposure_sessions import request_binding, server_state_adapter
+from djust._internal.exposure.core import ExposureError
+from djust._internal.exposure.sessions import request_binding, server_state_adapter
 from djust.decorators import state
 
 

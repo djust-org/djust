@@ -1412,7 +1412,7 @@ class TestComponentMutatorsAreNeverAutoCalled:
         `get_context_data` is read-only. Stamping them would close the bug by
         breaking the feature — so their ABSENCE from the guard set is asserted,
         not left to inspection."""
-        from djust._template_guards import ALTERS_DATA_COMPONENT_METHODS
+        from djust._internal.render.template_guards import ALTERS_DATA_COMPONENT_METHODS
 
         assert "render" not in ALTERS_DATA_COMPONENT_METHODS
         assert "get_context_data" not in ALTERS_DATA_COMPONENT_METHODS
@@ -1428,7 +1428,7 @@ class TestComponentMutatorsAreNeverAutoCalled:
         """
         import inspect
 
-        from djust._template_guards import ALTERS_DATA_COMPONENT_METHODS
+        from djust._internal.render.template_guards import ALTERS_DATA_COMPONENT_METHODS
 
         found = set()
         for cls in (Component, LiveComponent):
