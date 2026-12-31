@@ -321,6 +321,9 @@ class _RuntimeChildrenMixin:
         call_args, call_kwargs = validated_call_arguments(validation)
 
         # --- handler invocation -------------------------------------------
+        from djust._handler_cache import cached
+
+        handler = cached(target_view, handler, call_args, call_kwargs)
         pre_assigns = _snapshot_assigns(self.view_instance)
         _handler_start = time.perf_counter()
         try:
@@ -631,6 +634,9 @@ class _RuntimeChildrenMixin:
 
         coerced_params = validation.get("coerced_params", params)
         call_args, call_kwargs = validated_call_arguments(validation)
+        from djust._handler_cache import cached
+
+        handler = cached(target_view, handler, call_args, call_kwargs)
 
         _handler_start = time.perf_counter()
         try:

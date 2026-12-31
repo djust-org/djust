@@ -16,10 +16,9 @@ import logging
 import os
 import re
 import sys
-from typing import TYPE_CHECKING, Any, Dict, Optional, cast
+from typing import Any, Dict, Optional, cast
 
-if TYPE_CHECKING:
-    from mcp.server.fastmcp import FastMCP
+from ._sdk import load_sdk
 
 logger = logging.getLogger(__name__)
 
@@ -240,15 +239,15 @@ def _observability_headers() -> Dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
-def create_server() -> "FastMCP":
+def create_server() -> Any:
     """Create and configure the djust MCP server with all tools."""
     try:
-        from mcp.server.fastmcp import FastMCP
+        server_class = load_sdk().Server
     except ImportError:
         logger.error("mcp package not installed. Install with: pip install 'mcp[cli]'")
         sys.exit(1)
 
-    mcp = FastMCP(
+    mcp = server_class(
         "djust",
         instructions=(
             "djust MCP server — introspect djust projects, run system checks, "

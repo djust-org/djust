@@ -184,6 +184,7 @@ NON_EVENT_ATTRIBUTES = frozenset(
         "dj-sticky-scroll",
         "dj-sticky-slot",
         "dj-sticky-view",
+        "dj-stream",
         "dj-stream-mode",
         "dj-target",
         "dj-throttle",

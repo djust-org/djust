@@ -164,6 +164,7 @@ _T012_EXEMPT_ATTRIBUTES = frozenset(
         # A widget's JSON props, read by the DjustWidget hook (no server event).
         "dj-hook-value-props",
         "dj-update",
+        "dj-stream",
         "dj-stream-mode",
         "dj-audio",
         "dj-copy",

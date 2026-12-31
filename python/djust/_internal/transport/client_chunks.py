@@ -46,6 +46,24 @@ CLIENT_CHUNKS: Tuple[str, ...] = (
     "prefetch",
     "track-static",
     "dialog",
+    # #4519
+    "js-commands",
+    "local-bindings",
+    "lazy-hydration",
+    "drafts",
+    "widgets",
+    "streaming",
+    "child-view",
+    "dj-mutation",
+    "form-polish",
+    "activity",
+    "lazy-fill",
+    "colocated-hooks",
+    "audio",
+    "sticky-scroll",
+    "flash",
+    "server-functions",
+    "dj-layout",
 )
 
 
@@ -173,6 +191,26 @@ _VIEWPORT = _attr("dj-viewport-top", "dj-viewport-bottom")
 _PREFETCH = _attr("dj-prefetch")
 _TRACK_STATIC = _attr("dj-track-static")
 _DIALOG = _attr("dj-dialog")
+# #4519
+_JS_CMD_CLICK = re.compile(r"""\sdj-click\s*=\s*(?:"\s*\[\[|'\s*\[\[)""", re.I)
+_LOCAL_BINDINGS = _attr("data-dj-local", "data-dj-local-bind")
+_DJ_VIEW = _attr("dj-view")
+_DJ_LAZY = _attr("dj-lazy")
+_DRAFTS = _attr("data-draft-enabled", "data-draft-clear")
+_DATA_DRAFT_TRUE = re.compile(r"""\sdata-draft\s*=\s*["']?true(?=["'\s/]|$)""", re.I)
+_WIDGET = re.compile(r"""\s(?i:dj-hook)\s*=\s*["']?DjustWidget(?=["'\s/]|$)""")
+_STREAM = _attr("dj-stream")
+_CHILD_VIEW = _attr("data-djust-embedded", "dj-sticky-view", "dj-sticky-slot")
+_MUTATION = _attr("dj-mutation")
+_FORM_POLISH = _attr("dj-no-submit", "dj-trigger-action")
+_ACTIVITY = _attr("data-djust-activity")
+_AUDIO = _attr("dj-audio")
+_STICKY_SCROLL = _attr("dj-sticky-scroll")
+_FLASH = re.compile(r"""\s(?i:id)\s*=\s*["']?dj-flash-container(?=["'\s/]|$)""")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+_COLOCATED_HOOK_RE = re.compile(
+    r"""<script\b[^<>]*\stype\s*=\s*["']?djust/hook(?=["'\s/>])""", re.I
+)
 
 # name -> (the marker as a whole word anywhere in the page, as a regex source,
 # test on (lower-cased tag name, attrs)). The regex documents the marker; the
@@ -216,6 +254,45 @@ _MARKERS: Dict[str, Tuple[str, _Matcher]] = {
         _words(["dj-dialog"]),
         lambda tag, attrs: tag == "dialog" and bool(_DIALOG.search(attrs)),
     ),
+    # #4519
+    "js-commands": (r"\[\[", lambda tag, attrs: bool(_JS_CMD_CLICK.search(attrs))),
+    "local-bindings": (
+        _words(["data-dj-local", "data-dj-local-bind"]),
+        lambda tag, attrs: bool(_LOCAL_BINDINGS.search(attrs)),
+    ),
+    "lazy-hydration": (
+        _words(["dj-lazy"]),
+        lambda tag, attrs: bool(_DJ_VIEW.search(attrs) and _DJ_LAZY.search(attrs)),
+    ),
+    "drafts": (
+        _words(["data-draft-enabled", "data-draft", "data-draft-clear"]),
+        lambda tag, attrs: bool(_DRAFTS.search(attrs) or _DATA_DRAFT_TRUE.search(attrs)),
+    ),
+    "widgets": (r"(?-i:DjustWidget)", lambda tag, attrs: bool(_WIDGET.search(attrs))),
+    "streaming": (_words(["dj-stream"]), lambda tag, attrs: bool(_STREAM.search(attrs))),
+    "child-view": (
+        _words(["data-djust-embedded", "dj-sticky-view", "dj-sticky-slot"]),
+        lambda tag, attrs: bool(_CHILD_VIEW.search(attrs)),
+    ),
+    "dj-mutation": (_words(["dj-mutation"]), lambda tag, attrs: bool(_MUTATION.search(attrs))),
+    "form-polish": (
+        _words(["dj-no-submit", "dj-trigger-action"]),
+        lambda tag, attrs: tag == "form" and bool(_FORM_POLISH.search(attrs)),
+    ),
+    "activity": (
+        _words(["data-djust-activity"]),
+        lambda tag, attrs: bool(_ACTIVITY.search(attrs)),
+    ),
+    "lazy-fill": (_words(["dj-lazy-slot"]), lambda tag, attrs: tag == "dj-lazy-slot"),
+    "audio": (_words(["dj-audio"]), lambda tag, attrs: bool(_AUDIO.search(attrs))),
+    "sticky-scroll": (
+        _words(["dj-sticky-scroll"]),
+        lambda tag, attrs: bool(_STICKY_SCROLL.search(attrs)),
+    ),
+    "flash": (
+        _words(["dj-flash-container"]),
+        lambda tag, attrs: bool(_FLASH.search(attrs)),
+    ),
 }
 
 # The pre-check (#4363): per chunk, literal words, any of which the page must
@@ -238,6 +315,21 @@ _NEEDLES: Dict[str, Tuple[str, ...]] = {
     "prefetch": ("dj-prefetch",),
     "track-static": ("dj-track-static",),
     "dialog": ("dj-dialog",),
+    # #4519
+    "js-commands": ("[[",),
+    "local-bindings": ("data-dj-local", "data-dj-local-bind"),
+    "lazy-hydration": ("dj-lazy",),
+    "drafts": ("data-draft-enabled", "data-draft", "data-draft-clear"),
+    "widgets": ("djustwidget",),
+    "streaming": ("dj-stream",),
+    "child-view": ("data-djust-embedded", "dj-sticky-view", "dj-sticky-slot"),
+    "dj-mutation": ("dj-mutation",),
+    "form-polish": ("dj-no-submit", "dj-trigger-action"),
+    "activity": ("data-djust-activity",),
+    "lazy-fill": ("dj-lazy-slot",),
+    "audio": ("dj-audio",),
+    "sticky-scroll": ("dj-sticky-scroll",),
+    "flash": ("dj-flash-container",),
 }
 
 
@@ -293,8 +385,27 @@ def chunks_in_markup(masked: str) -> FrozenSet[str]:
     return frozenset(found)
 
 
+def has_colocated_hooks(html: str) -> bool:
+    """Whether raw ``html`` contains a live ``<script type="djust/hook">`` tag.
+
+    ``_mask_document_text`` masks ``<script>`` elements along with their
+    bodies, so colocated hooks cannot be scanned in ``masked``. This runs
+    outside comments and inert ``<template>``/``<noscript>`` regions after a
+    single fast substring check.
+    """
+    if "djust/hook" not in html.lower():
+        return False
+    stripped = _INERT_RE.sub(" ", _HTML_COMMENT_RE.sub(" ", html))
+    return bool(_COLOCATED_HOOK_RE.search(stripped))
+
+
 def chunks_for_first_render(
-    masked: str, *, declares_uploads: bool, debug: bool, strict_styles: bool
+    masked: str,
+    *,
+    declares_uploads: bool,
+    debug: bool,
+    strict_styles: bool,
+    colocated_hooks: bool = False,
 ) -> List[str]:
     """The chunks the first render of a page uses, in :data:`CLIENT_CHUNKS` order.
 
@@ -302,7 +413,8 @@ def chunks_for_first_render(
     and settings: a view that declares uploads, ``DEBUG`` (the error overlay)
     and strict CSP styles (``dj-style``). A service worker's control of the
     page is a browser-side fact, so ``service-worker`` and the worker-driven
-    part of ``prefetch`` are never preloaded.
+    part of ``prefetch`` are never preloaded. ``server-functions`` and
+    ``dj-layout`` have no first-render markup trigger and load on demand.
     """
     wanted = set(chunks_in_markup(masked))
     if declares_uploads:
@@ -311,6 +423,8 @@ def chunks_for_first_render(
         wanted.add("error-overlay")
     if strict_styles:
         wanted.add("dj-style")
+    if colocated_hooks:
+        wanted.add("colocated-hooks")
     return [name for name in CLIENT_CHUNKS if name in wanted]
 
 
