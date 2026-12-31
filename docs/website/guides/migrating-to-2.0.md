@@ -1104,7 +1104,8 @@ anything. The other top-level `DJUST_*` settings, such as
 | --- | --- |
 | The JSON `dj-params` attribute | One `dj-value-*` attribute per argument |
 | `data-djust-root`, `data-djust-view` | `dj-root`, `dj-view` |
-| `window.LiveViewWebSocket`, `window.setCacheConfig`, `window.globalLoadingManager` | The same names on `window.djust` |
+| `window.LiveViewWebSocket`, `window.globalLoadingManager` | The same names on `window.djust` |
+| `window.setCacheConfig`, `window.djust.setCacheConfig()`, `window.djust.clearCache()`, `window.djust.invalidateCache()` | Delete the call. `@cache` keeps its results on the server, and drops them when the view's other state changes or it writes to the database. |
 | `block["super"]` and `dict(block)` inside a custom tag that receives `block` | `context["block"].super()` |
 | System checks `djust.C018` and `djust.T015` | Remove them from `SILENCED_SYSTEM_CHECKS`; nothing reports them. |
 | The `djust_components/table.html` override point and the filters `table_cell`, `table_href`, `table_has_href`, `table_width`, `table_width_attrs` | Read the row in your own template. `{% data_table %}` is drawn by the native handler on both engines; the row-click script is `/static/djust_components/data-table-row-click.js` (serve it from `/static/` or load it yourself). |

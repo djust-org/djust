@@ -1563,7 +1563,7 @@ class LiveViewWebSocket {
      * ``live_redirect`` never re-runs ``autoMount``: its mount reply echoes
      * the NEW view's path, which cannot equal the recorded one, so the reply
      * took the ADDITIVE (sibling) branch — view A's ``@debounce`` /
-     * ``@throttle`` / ``@cache`` config and optimistic rules kept governing
+     * ``@throttle`` config and optimistic rules kept governing
      * view B, and a timer armed on A before the navigation fired against B.
      *
      * Two things happen here, once per navigation, never per event:

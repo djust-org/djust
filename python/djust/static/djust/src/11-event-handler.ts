@@ -413,8 +413,8 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
     }
 
     // @debounce / @throttle: collapse or cap the outbound send. Runs before
-    // anything else so a deferred event costs no loading state, no cache
-    // lookup and no DOM work.
+    // anything else so a deferred event costs no loading state
+    // and no DOM work.
     if (!teardown && !_rateBypass && applyHandlerRateLimit(eventName, params, handleEvent)) {
         return;
     }
@@ -452,8 +452,7 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
                     hiddenAncestor.getAttribute('data-djust-activity')
                 );
             }
-            // Match the contract of an early-return in cached path:
-            // stop loading state if we started any, then bail.
+            // Stop the loading state if we started any, then bail.
             if (!skipLoading) globalLoadingManager.stopLoading(eventName, triggerElement);
             return;
         }
@@ -517,77 +516,15 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
         }
     }
 
-    // Check client-side cache first
-    const config = cacheConfig.get(eventName);
-    const keyParams = config?.key_params || null;
-    const cacheKey = buildCacheKey(eventName, serverParams, keyParams);
-    const cached = getCachedResult(cacheKey);
-
-    if (cached && !teardown) {
-        // Cache hit! Apply cached patches without server round-trip
-        if (globalThis.djustDebug) {
-            djLog(`[LiveView:cache] Cache hit: ${cacheKey}`);
-        }
-
-        // Still show brief loading state for UX consistency
-        if (!skipLoading) globalLoadingManager.startLoading(eventName, triggerElement);
-
-        const cachedRequest = registerEventRequest(_localEventTransport, eventName, triggerElement);
-        _trackGuesses(params, cachedRequest.ref);
-        try {
-            // Apply cached patches
-            if (cached.patches && cached.patches.length > 0) {
-                // The DOM changes without an answer from the server (#4108).
-                _setRenderToken(null);
-                await applyPatches(cached.patches);
-                reinitAfterDOMUpdate();
-            }
-        } finally {
-            cancelEventRequests(_localEventTransport, cachedRequest.ref, {status: 'ok'});
-        }
-        return;
-    }
-
-    // Cache miss - need to fetch from server
-    if (globalThis.djustDebug && cacheConfig.has(eventName)) {
-        djLog(`[LiveView:cache] Cache miss: ${cacheKey}`);
-    }
-
     if (!skipLoading) globalLoadingManager.startLoading(eventName, triggerElement);
-
-    // Prepare server-bound params (already stripped of client-only properties)
-    let paramsToSend = serverParams;
-
-    // Only set up caching for events with @cache decorator
-    if (config && !teardown) {
-        // Generate cache request ID for cacheable events
-        const cacheRequestId = generateCacheRequestId();
-        const ttl = config.ttl || 60;
-
-        // Set up cleanup timeout to prevent memory leaks if request fails
-        const timeoutId = setTimeout(() => {
-            if (pendingCacheRequests.has(cacheRequestId)) {
-                pendingCacheRequests.delete(cacheRequestId);
-                if (globalThis.djustDebug) {
-                    djLog(`[LiveView:cache] Cleaned up stale pending request: ${cacheRequestId}`);
-                }
-            }
-        }, PENDING_CACHE_TIMEOUT);
-
-        // Store pending cache request (will be fulfilled when response arrives)
-        pendingCacheRequests.set(cacheRequestId, { cacheKey, ttl, timeoutId });
-
-        // Add cache request ID to params
-        paramsToSend = { ...serverParams, _cacheRequestId: cacheRequestId };
-    }
 
     // Try WebSocket first
     // #1315: sendEvent now returns a Promise that resolves when the server
     // responds (patch, noop, or error with matching ref). Await it so callers
     // can run post-response logic (e.g. _setFormPending(false) in finally).
     const wsPromise = liveViewWS && (teardown
-        ? (liveViewWS.sendTeardownEvent && liveViewWS.sendTeardownEvent(eventName, paramsToSend, triggerElement))
-        : liveViewWS.sendEvent(eventName, paramsToSend, triggerElement, params._slotId));
+        ? (liveViewWS.sendTeardownEvent && liveViewWS.sendTeardownEvent(eventName, serverParams, triggerElement))
+        : liveViewWS.sendEvent(eventName, serverParams, triggerElement, params._slotId));
     if (wsPromise) {
         _trackGuesses(params, wsPromise.ref);
         await wsPromise;
@@ -701,7 +638,7 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
                 ..._parameterContractHeader(),
                 ...(sentDigest ? {'X-Djust-Render-Digest': sentDigest} : {}) as Record<string, string>
             },
-            body: JSON.stringify(paramsToSend)
+            body: JSON.stringify(serverParams)
         });
 
         if (!response.ok) {
@@ -748,7 +685,7 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
         }
         const data = await response.json();
         // Parsing can yield after headers arrived; navigation during either
-        // await invalidates every response effect, including metadata/cache.
+        // await invalidates every response effect, including metadata.
         if (!ownsHttpResponse()) return;
         // Same client-owned-flag strip as the WebSocket and SSE transports
         // (#2829) — the HTTP fallback dispatches straight into

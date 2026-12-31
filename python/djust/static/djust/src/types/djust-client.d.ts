@@ -100,7 +100,6 @@ interface DjustClient {
     bindModelElements: typeof bindModelElements;
     call: any;
     childView: any;
-    clearCache: typeof clearCache;
     clientVdomVersions: Map<any, any>;
     collectDjValues: typeof collectDjValues;
     commands: any;
@@ -136,7 +135,6 @@ interface DjustClient {
     initInfiniteScroll: (root: Root) => void;
     initVirtualLists: (root: Root) => void;
     installDelegatedListeners: typeof installDelegatedListeners;
-    invalidateCache: typeof invalidateCache;
     isForeignBodyChild: typeof isForeignBodyChild;
     isIgnoredAttr: (el: Element | null, attrName: string) => boolean;
     isSignificantChild: typeof isSignificantChild;
@@ -166,7 +164,6 @@ interface DjustClient {
     restoreFocusState: typeof restoreFocusState;
     safeNavigationTarget: (value: any) => string | null;
     saveFocusState: typeof saveFocusState;
-    setCacheConfig: typeof setCacheConfig;
     setHandlerConfig: typeof setHandlerConfig;
     ssePrefix: string;
     sseUrl: (path: string) => string;

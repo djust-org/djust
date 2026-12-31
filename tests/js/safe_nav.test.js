@@ -206,7 +206,6 @@ describe('SSE navigate handler — scheme guard (finding #16)', () => {
             URL,
             EventSource: EventSourceStub,
             clientVdomVersion: 0,
-            setCacheConfig: () => {},
             _stampDjIds: () => {},
             bindLiveViewEvents: () => {},
             handleServerResponse: () => {},
