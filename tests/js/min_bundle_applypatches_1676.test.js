@@ -20,7 +20,9 @@ import { JSDOM } from 'jsdom';
 const read = (name) => fs.readFileSync(`./python/djust/static/djust/${name}`, 'utf-8');
 
 function functionsInBlocks(code) {
-    const wrapper = parse(code, { ecmaVersion: 2022 }).body.find((n) => n.type === 'ExpressionStatement');
+    // Not simply the first statement: a coverage run puts its counters before it.
+    const wrapper = parse(code, { ecmaVersion: 2022 }).body
+        .find((n) => n.expression?.callee?.type === 'FunctionExpression');
     const names = [];
     const visit = (node, inBlock) => {
         if (!node || typeof node.type !== 'string') return;
