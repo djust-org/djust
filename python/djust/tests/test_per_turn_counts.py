@@ -119,6 +119,10 @@ class Table(LiveView):
         self.items[self.rows_wanted // 2]["qty"] += 1
 
     @event_handler()
+    def insert_row(self, **kwargs):
+        self.items.append({**make_rows(1)[0], "id": -1})
+
+    @event_handler()
     def retitle(self, **kwargs):
         self.title += "!"
 
@@ -561,6 +565,19 @@ async def test_a_digest_is_held_where_two_trees_were(monkeypatch):
     # The baseline's entries and two digests: under 2 KB for 1,000 rows.
     assert now["fingerprints.retained_bytes"] < 2048, now["fingerprints.retained_bytes"]
     assert trees["fingerprints.retained_bytes"] > 100 * now["fingerprints.retained_bytes"]
+
+
+async def test_an_inserted_row_is_sent_alone(monkeypatch):
+    """A row appended to a plain list goes to Rust by itself (#4528); with
+    ``list_item_deltas`` off the 1,001 rows are converted and sent whole."""
+    now = await turn(monkeypatch, Table, "insert_row")
+    off = await turn(monkeypatch, Table, "insert_row", "list_item_deltas")
+    assert now["reply"] == off["reply"] == "patch"
+    assert now["apply_list_deltas.calls"] == 1 and now["apply_list_deltas.ops"] == 1
+    assert now["sent_keys"] == [[]]
+    assert now["convert_for_render.nodes"] == harness.nodes(make_rows(1)[0])
+    assert off.get("apply_list_deltas.calls", 0) == 0
+    assert off["sent_keys"] == [["items"]]
 
 
 async def test_a_deferred_turn_saves_nothing_before_its_frame(monkeypatch):

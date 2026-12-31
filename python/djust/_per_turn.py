@@ -33,7 +33,8 @@ setting, and there is no supported way to do it.
 ``list_item_deltas``        A list the handler changed in a few rows, in
                             place, is sent to Rust as those rows
                             (``update_state_items``), not converted and sent
-                            whole (#4325).
+                            whole (#4325). So is a run of rows it inserted or
+                            removed (``apply_list_deltas``, #4528).
 ``loop_item_render``        Rust's ``{% for %}`` reuses an item's output
                             from the previous render when the item at that
                             index hashes the same and nothing else the body
@@ -74,12 +75,13 @@ setting, and there is no supported way to do it.
                             fingerprints, the request-scoped ones) is a 16-byte
                             digest of each fingerprint, not the fingerprint
                             tree (#3998). Off: the trees themselves.
-``native_fingerprints``    A plain-data container's fingerprint is a 16-byte
-                            digest computed in one Rust walk
-                            (``djust._rust.plain_digest``), with per-row
+``native_fingerprints``    A container's fingerprint is a 16-byte digest
+                            computed directly in Rust
+                            (``djust._rust.plain_digest`` /
+                            ``djust._rust.structural_digest``), with per-row
                             digests for a list's item delta, in place of the
-                            Python tree and its BLAKE2b digest (#4325). Off
-                            (or with ``digest_fingerprints`` off): the tree.
+                            Python tree and its BLAKE2b digest (#4325, #4528).
+                            Off (or with ``digest_fingerprints`` off): the tree.
 ==========================  ==================================================
 
 ``compact_fingerprints`` and ``digest_fingerprints`` change what a socket holds

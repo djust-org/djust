@@ -77,6 +77,13 @@ class _RustViewSpy:
         counts["update_state_items.bytes"] += len(json.dumps(values, default=str))
         return self._real.update_state_items(key, indices, values)
 
+    def apply_list_deltas(self, key: Any, ops: Any) -> Any:
+        counts = self._counts
+        counts["apply_list_deltas.calls"] += 1
+        counts["apply_list_deltas.ops"] += len(ops)
+        counts["apply_list_deltas.bytes"] += len(json.dumps(ops, default=str))
+        return self._real.apply_list_deltas(key, ops)
+
     def set_changed_keys(self, keys: Any) -> Any:
         self._counts.changed.append(list(keys))
         return self._real.set_changed_keys(keys)
@@ -162,8 +169,25 @@ def counting(monkeypatch: Any) -> Counts:
         wrapper.__wrapped__ = original  # type: ignore[attr-defined]
         monkeypatch.setattr(owner, "native_digest", wrapper)
 
+    def structural_spy(owner: Any, labels: Any) -> None:
+        original = getattr(owner, "structural_digest")
+
+        def wrapper(value: Any, *args: Any, **kwargs: Any) -> Any:
+            out = original(value, *args, **kwargs)
+            if out is not None:
+                walked = nodes(value)
+                for label in labels:
+                    counts[label + ".calls"] += 1
+                    counts[label + ".nodes"] += walked
+            return out
+
+        wrapper.__wrapped__ = original  # type: ignore[attr-defined]
+        monkeypatch.setattr(owner, "structural_digest", wrapper)
+
     native_spy(websocket, ("fingerprint.snapshot", "native.snapshot"))
     native_spy(rust_bridge, ("native.sync",))
+    structural_spy(websocket, ("fingerprint.snapshot", "native.snapshot"))
+    structural_spy(rust_bridge, ("native.sync",))
     spy(change_detection, "fingerprint_digest", "fingerprint_digest")
     spy(rust_bridge, "fingerprint_and_convert", "fingerprint_and_convert", walked=True)
     spy(rust_bridge, "convert_for_render", "convert_for_render", walked=True)

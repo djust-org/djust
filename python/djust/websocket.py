@@ -64,6 +64,7 @@ from .change_detection import (
     fingerprints_by_content,
     native_digest,
     object_leaf,
+    structural_digest,
     warn_fingerprint_truncated,
 )
 from .serialization import DjangoJSONEncoder, fast_json_loads
@@ -590,12 +591,17 @@ def _snapshot_assigns(
             # tree, and a list's per-row digests for the item delta. The pre
             # and post snapshots take the same kind for the same value
             # (``change_detection.native_digest`` is a function of the value).
-            native = native_digest(v, rows=type(v) is list)
             content_fp: Hashable
+            native = native_digest(v, rows=type(v) is list)
+            struct = structural_digest(v, rows=type(v) is list) if native is None else None
             if native is not None:
                 content_fp, truncated = native[0], False
                 if keep is not None:
                     keep[vid] = (v, None, True, native[0], native[1])
+            elif struct is not None:
+                content_fp, truncated = struct[0], False
+                if keep is not None:
+                    keep[vid] = (v, None, struct[1], struct[0], struct[2])
             elif keep is not None and type(v) in (dict, list, tuple):
                 plain: List[bool] = []
                 content_fp, truncated = deep_fingerprint(v, plain=plain)
