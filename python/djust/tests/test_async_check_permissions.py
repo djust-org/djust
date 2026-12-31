@@ -317,7 +317,12 @@ def _asgi(app, user):
     return wrapped
 
 
-async def _frames(comm, wait=0.3, *, deadline=3.0):
+async def _frames(comm, wait=0.3, *, until=None, deadline=10.0):
+    """Frames until ``until(frames)`` holds, then until ``wait`` seconds of quiet.
+
+    A quiet window alone returns ``[]`` when a slow machine answers after it, so
+    a caller that expects a frame names it. Only a hung turn reaches ``deadline``.
+    """
     out = []
     loop = asyncio.get_running_loop()
     stop = loop.time() + deadline
@@ -325,8 +330,9 @@ async def _frames(comm, wait=0.3, *, deadline=3.0):
         remaining = stop - loop.time()
         if remaining <= 0:
             return out
+        window = remaining if until is not None and not until(out) else min(wait, remaining)
         try:
-            msg = await asyncio.wait_for(comm.output_queue.get(), min(wait, remaining))
+            msg = await asyncio.wait_for(comm.output_queue.get(), window)
         except asyncio.TimeoutError:
             return out
         if msg["type"] == "websocket.close":
@@ -363,7 +369,7 @@ async def _login(user=None):
     return await sync_to_async(make)()
 
 
-async def _ws(view_cls, user=None):
+async def _ws(view_cls, user=None, *, until=None):
     from channels.testing import WebsocketCommunicator
 
     from djust.websocket import LiveViewConsumer
@@ -373,7 +379,7 @@ async def _ws(view_cls, user=None):
     comm.scope.update(user=real, session=session)
     ok, _ = await comm.connect()
     assert ok
-    await _frames(comm, 0.2)
+    await _frames(comm, 0.2, until=bool)
     await comm.send_json_to(
         {
             "type": "mount",
@@ -381,7 +387,7 @@ async def _ws(view_cls, user=None):
             "url": "/acp/%s/" % view_cls.__name__,
         }
     )
-    return comm, await _frames(comm, 0.5)
+    return comm, await _frames(comm, until=until or (lambda out: _mounted(out) or _closed(out)))
 
 
 async def _close(comm):
@@ -393,6 +399,14 @@ async def _close(comm):
 
 def _mounted(frames):
     return any(legacy_type(f) in ("mount", "html_update", "patch") for f in frames)
+
+
+def _closed(frames):
+    return any("__close__" in f for f in frames)
+
+
+def _errored(frames):
+    return any(f.get("type") == "error" for f in frames)
 
 
 def _denied(frames):
@@ -419,7 +433,6 @@ class TestWebSocket:
     async def test_mount_refused_signed_in_closes_4403(self, flavour, value):
         VERDICT["value"] = value
         comm, frames = await _ws(FLAVOURS[flavour])
-        frames += await _frames(comm)
         await _close(comm)
         assert "mount" not in RAN
         assert _denied(frames), frames
@@ -428,7 +441,6 @@ class TestWebSocket:
     async def test_mount_refused_anonymous_navigates_to_login(self, flavour):
         VERDICT["value"] = False
         comm, frames = await _ws(OPEN[flavour], user=AnonymousUser())
-        frames += await _frames(comm)
         await _close(comm)
         assert "mount" not in RAN
         assert {"kind": "navigate", "to": "/login/"} in effects_of(frames)
@@ -436,8 +448,7 @@ class TestWebSocket:
 
     async def test_mount_check_exception_fails_closed(self, flavour):
         VERDICT["value"] = RuntimeError("SECRET-IN-CHECK")
-        comm, frames = await _ws(FLAVOURS[flavour])
-        frames += await _frames(comm)
+        comm, frames = await _ws(FLAVOURS[flavour], until=_errored)
         await _close(comm)
         assert "mount" not in RAN
         assert not _mounted(frames)
@@ -458,7 +469,7 @@ class TestWebSocket:
         comm, _ = await _ws(FLAVOURS[flavour], user=_User(perms=()))
         try:
             await comm.send_json_to(_event("guarded", 1))
-            frames = await _frames(comm)
+            frames = await _frames(comm, until=_errored)
         finally:
             await _close(comm)
         assert "guarded" not in RAN
@@ -466,7 +477,6 @@ class TestWebSocket:
 
     async def test_view_permission_required_any_of_still_applies(self, flavour):
         comm, frames = await _ws(ANY_OF[flavour], user=_User(perms=()))
-        frames += await _frames(comm)
         await _close(comm)
         assert "mount" not in RAN
         assert CALLS == []
@@ -510,7 +520,7 @@ class TestSharedSyncThreadStaysFree:
         comm.scope.update(user=real, session=session)
         assert (await comm.connect())[0]
         try:
-            await _frames(comm, 0.2)
+            await _frames(comm, 0.2, until=bool)
             frame = {"type": "mount", "view": f"{MOD}.{view_cls.__name__}", "url": "/acp/"}
             GATE["gate"] = gate
             await comm.send_json_to(frame)
@@ -518,7 +528,7 @@ class TestSharedSyncThreadStaysFree:
             free = await _shared_thread_free()
             ran_while_held = list(RAN)
             gate.set()
-            await _frames(comm, 0.4)
+            await _frames(comm, until=_mounted)
         finally:
             gate.set()
             await _close(comm)
