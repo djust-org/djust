@@ -69,6 +69,11 @@ REQUIRED_CHUNKS = (
     "dj-layout",
     # #4531
     "offline-queue",
+    # #4526
+    "hooks",
+    "model-binding",
+    "loading-states",
+    "navigation",
 )
 
 REQUIRED = [

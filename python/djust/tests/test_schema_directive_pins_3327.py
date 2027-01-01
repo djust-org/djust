@@ -87,7 +87,7 @@ def test_dj_loading_is_documented_as_show_only_shorthand() -> None:
         ["dj-loading.for", "dj-loading.show", "hidden", "does not disable anything"],
     )
 
-    loading = _js("10-loading-states.ts")
+    loading = _js("10b-loading-elements.ts")
     register = _between(loading, "register(element: FormField, eventName: string) {", "\n    },")
     shorthand = _between(register, "hasAttribute('dj-loading')", "Array.from(element.attributes)")
     assert _has(r"modifiers\.push\(\{\s*type:\s*'show'\s*\}\)", shorthand), (
@@ -108,7 +108,7 @@ def test_dj_loading_for_is_documented_as_scoped_and_selector_only() -> None:
     )
     assert "anywhere on the page" not in _text("dj-loading.for")
 
-    loading = _js("10-loading-states.ts")
+    loading = _js("10-loading-states.ts") + _js("10b-loading-elements.ts")
     scope = _between(loading, "scopeFor(element: HTMLElement | null) {", "\n    },")
     assert _has(
         r"closest\(\s*'\[dj-view\]\[data-djust-embedded\],\s*\[data-component-id\]'", scope

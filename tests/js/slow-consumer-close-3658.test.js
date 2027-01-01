@@ -35,7 +35,6 @@ function harness() {
         CustomEvent: dom.window.CustomEvent,
         globalThis: { djustDebug: false }, console: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
         setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
-        notifyHooksDisconnected: vi.fn(), notifyHooksReconnected: vi.fn(),
         cancelPendingRateLimits: vi.fn(), flushPendingRateLimits: vi.fn(),
         optimisticUpdates: new Map(), pendingEvents: new Map(),
         cancelEventRequests: vi.fn(), takeServerUpdates: vi.fn(), clearOptimisticPending: vi.fn(),
@@ -53,6 +52,7 @@ function harness() {
     const client = new window.djust.LiveViewWebSocket();
     client.onTransportFailed = vi.fn();
     window.djust.stickyPreserve = { clearStash: vi.fn() };
+    Object.assign(window.djust, { notifyHooksDisconnected: vi.fn(), notifyHooksReconnected: vi.fn() });
     const refused = [];
     window.addEventListener('djust:auth-refused', event => refused.push(event.detail));
     const close = (socket, code) => { socket.readyState = 3; socket.onclose({ code, reason: '' }); };

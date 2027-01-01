@@ -66,6 +66,11 @@ CLIENT_CHUNKS: Tuple[str, ...] = (
     "dj-layout",
     # #4531
     "offline-queue",
+    # #4526
+    "hooks",
+    "model-binding",
+    "loading-states",
+    "navigation",
 )
 
 
@@ -209,6 +214,20 @@ _ACTIVITY = _attr("data-djust-activity")
 _AUDIO = _attr("dj-audio")
 _STICKY_SCROLL = _attr("dj-sticky-scroll")
 _FLASH = re.compile(r"""\s(?i:id)\s*=\s*["']?dj-flash-container(?=["'\s/]|$)""")
+# #4526
+_HOOK = _attr("dj-hook")
+_MODEL = re.compile(r"\sdj-model(?:\.lazy|\.debounce(?:-\d+)?)?(?=[\s=/]|$)", re.I)
+_LOADING = _attr(
+    "dj-loading",
+    "dj-loading.disable",
+    "dj-loading.show",
+    "dj-loading.hide",
+    "dj-loading.class",
+    "dj-loading.for",
+)
+_NAVIGATION = _attr("dj-patch", "dj-navigate", "hx-boost", "data-hx-boost")
+# What DJUST_CONFIG['auto_navigate'] puts in the head: plain links navigate too.
+_AUTO_NAVIGATE = re.compile(r"""\sname\s*=\s*["']?djust-auto-navigate(?=["'\s/]|$)""", re.I)
 _HTML_COMMENT_RE = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 _COLOCATED_HOOK_RE = re.compile(
     r"""<script\b[^<>]*\stype\s*=\s*["']?djust/hook(?=["'\s/>])""", re.I
@@ -302,6 +321,16 @@ _MARKERS: Dict[str, Tuple[str, _Matcher]] = {
         _words(["dj-offline-queue"]),
         lambda tag, attrs: bool(_OFFLINE_QUEUE.search(attrs)),
     ),
+    # #4526
+    "hooks": (_words(["dj-hook"]), lambda tag, attrs: bool(_HOOK.search(attrs))),
+    "model-binding": (_words(["dj-model"]), lambda tag, attrs: bool(_MODEL.search(attrs))),
+    "loading-states": (_words(["dj-loading"]), lambda tag, attrs: bool(_LOADING.search(attrs))),
+    "navigation": (
+        _words(["dj-patch", "dj-navigate", "hx-boost", "data-hx-boost", "djust-auto-navigate"]),
+        lambda tag, attrs: bool(
+            _NAVIGATION.search(attrs) or (tag == "meta" and _AUTO_NAVIGATE.search(attrs))
+        ),
+    ),
 }
 
 # The pre-check (#4363): per chunk, literal words, any of which the page must
@@ -341,6 +370,11 @@ _NEEDLES: Dict[str, Tuple[str, ...]] = {
     "flash": ("dj-flash-container",),
     # #4531
     "offline-queue": ("dj-offline-queue",),
+    # #4526
+    "hooks": ("dj-hook",),
+    "model-binding": ("dj-model",),
+    "loading-states": ("dj-loading",),
+    "navigation": ("dj-patch", "dj-navigate", "hx-boost", "data-hx-boost", "djust-auto-navigate"),
 }
 
 

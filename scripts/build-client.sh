@@ -193,6 +193,11 @@ CHUNK_SPECS=(
     "dj-layout|40-dj-layout.ts"
     # #4531
     "offline-queue|52b-offline-queue.ts"
+    # #4526: features many pages have, but not all.
+    "hooks|19-hooks.ts"
+    "model-binding|20-model-binding.ts"
+    "loading-states|10b-loading-elements.ts"
+    "navigation|18-navigation.ts"
 )
 CHUNK_DIR="$STATIC_DIR/chunks"
 

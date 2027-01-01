@@ -8,13 +8,14 @@ import {
     liveViewWS,
     setLiveViewWS,
 } from './03-websocket.ts';
+import { teardownEventTransport } from './05-handler-rate-limit.ts';
 import { _readControls, _writeControl } from './07-form-data.ts';
 import { _changedMatches, _scanSet, reinitAfterDOMUpdate } from './09-event-binding.ts';
+import { globalLoadingManager } from './10-loading-states.ts';
 import { handleEvent } from './11-event-handler.ts';
-import { teardownPollsIn } from './12-vdom-patch.ts';
-import { installSlotListeners, registerSlot, slotFrameFields, slotIdFor } from './13b-view-slots.ts';
+import { replaceContainerHtml, teardownPollsIn } from './12-vdom-patch.ts';
+import { installSlotListeners, markSlotOf, registerSlot, slotFrameFields, slotIdFor } from './13b-view-slots.ts';
 import { _startHttpOnlyTransport } from './14-init.ts';
-import { _destroyDetachedHooks, dispatchPushEventToHooks, mountHooks } from './19-hooks.ts';
 
 // ============================================================================
 // Client chunks (#4007): load optional feature modules only when used
@@ -70,6 +71,13 @@ import { _destroyDetachedHooks, dispatchPushEventToHooks, mountHooks } from './1
 //   server-functions     djust.call()
 //   dj-layout            a server layout frame (LayoutMixin.set_layout)
 //   offline-queue        [dj-offline-queue]
+//   hooks                [dj-hook]
+//   model-binding        [dj-model], .lazy, .debounce, .debounce-N
+//   loading-states       [dj-loading], .disable, .show, .hide, .class, .for
+//   navigation           [dj-patch], [dj-navigate], [hx-boost]; links on a page
+//                        with auto_navigate on; an entry djust pushed in the
+//                        history; a live_patch / live_redirect from the server;
+//                        the back and forward buttons
 //
 // The SSE transport (03b-sse.ts) stays in core: see
 // docs/website/guides/client-bundle.md, "What stays in core".
@@ -126,7 +134,28 @@ const _DJUST_CHUNK_SELECTORS: Params = {
     'flash': '#dj-flash-container',
     // #4531
     'offline-queue': '[dj-offline-queue]',
+    // #4526
+    'hooks': '[dj-hook]',
+    // and dj-model.debounce-N: see _djustHasNumberedModel().
+    'model-binding': '[dj-model],[dj-model\\.lazy],[dj-model\\.debounce]',
+    'loading-states': '[dj-loading],[dj-loading\\.disable],[dj-loading\\.show],' +
+        '[dj-loading\\.hide],[dj-loading\\.class],[dj-loading\\.for]',
+    'navigation': '[dj-patch],[dj-navigate],[hx-boost],[data-hx-boost]',
 };
+
+// dj-model.debounce-300 has its number in the attribute name, which no
+// selector can match: look at the names on the elements 20-model-binding.ts
+// considers for it.
+const _DJUST_MODEL_CONTROLS = 'input,textarea,select,[contenteditable]';
+function _djustHasNumberedModel(scope: Root, changes?: ChangeSet) {
+    const els: any[] = changes ? _changedMatches(changes, _DJUST_MODEL_CONTROLS)
+        : [scope, ...Array.from(scope.querySelectorAll ? scope.querySelectorAll(_DJUST_MODEL_CONTROLS) : [])];
+    return els.some(function (el) {
+        return el.getAttributeNames && el.getAttributeNames().some(function (n: string) {
+            return n.startsWith('dj-model.debounce');
+        });
+    });
+}
 
 function _djustSwControlled() {
     return typeof navigator !== 'undefined' && !!navigator.serviceWorker &&
@@ -145,6 +174,13 @@ const _DJUST_CHUNK_PAGE_TRIGGERS: Params = {
     'dj-style': function () {
         return !!(document.head &&
             document.head.querySelector('meta[name="djust-styles"][content="attrs"]'));
+    },
+    // Plain links navigate under auto_navigate. A page reloaded on an entry
+    // that djust pushed has djust entries behind it.
+    'navigation': function () {
+        return !!(window.history.state && window.history.state.djust) ||
+            !!(document.querySelector('meta[name="djust-auto-navigate"][content="1"]') &&
+                document.querySelector('a[href]'));
     },
 };
 
@@ -322,6 +358,8 @@ export function _djustNeededChunks(root: Root, changes?: ChangeSet) {
             if (matches(_DJUST_CHUNK_SELECTORS[name])) needed.push(name);
         }
     }
+    if (pending.indexOf('model-binding') !== -1 && needed.indexOf('model-binding') === -1 &&
+        _djustHasNumberedModel(scope, changes)) needed.push('model-binding');
     for (const name of Object.keys(_DJUST_CHUNK_PAGE_TRIGGERS)) {
         // eslint-disable-next-line security/detect-object-injection
         if (_djustChunkLoaded[name] || _djustChunkFailed[name] || needed.indexOf(name) !== -1) continue;
@@ -384,6 +422,8 @@ function _djustForwardAfterLoad(chunk: string, getTarget: () => any, method: str
 function _djustBackgroundLoad(chunk: string) {
     loadClientChunk(chunk).catch(function (err: any) {
         _djustReportChunkFailure(chunk, err);
+        // The other hooks were waiting for this chunk's definitions.
+        if (_DJUST_HOOK_DEFINITIONS.indexOf(chunk) !== -1) _djustMountNewHooks();
         _djustFlushHeldPushEvents(chunk);
     });
 }
@@ -406,13 +446,14 @@ const _djustHeldPushEvents: Params = {
     'js-commands': [],
     'drafts': [],
     'form-polish': [],
+    'hooks': [],
 };
 
 function _djustDispatchPushEventNow(event: string, payload: Params) {
     window.dispatchEvent(new CustomEvent('djust:push_event', {
         detail: { event: event, payload: payload }
     }));
-    dispatchPushEventToHooks(event, payload);
+    window.djust.dispatchPushEventToHooks(event, payload);
 }
 
 function _djustHeldChunkForPushEvent(event: string) {
@@ -432,6 +473,9 @@ function _djustHeldChunkForPushEvent(event: string) {
     if (event === 'djust:trigger-submit' && !window.djust.formPolish && !_djustChunkFailed['form-polish']) {
         return 'form-polish';
     }
+    // A hook the same answer put in the page has yet to be mounted.
+    // eslint-disable-next-line dot-notation
+    if (_djustChunkPromises['hooks'] && !_djustChunkLoaded['hooks']) return 'hooks';
     return null;
 }
 
@@ -450,7 +494,8 @@ function _djustFlushHeldPushEvents(chunk: string) {
     if (!Object.prototype.hasOwnProperty.call(_djustHeldPushEvents, chunk)) return;
     // eslint-disable-next-line security/detect-object-injection
     const held = _djustHeldPushEvents[chunk].splice(0);
-    for (const entry of held) _djustDispatchPushEventNow(entry[0], entry[1]);
+    // Through the check again: a hook can still be waiting for its chunk.
+    for (const entry of held) _djustDispatchPushEvent(entry[0], entry[1]);
 }
 
 if (!window.djust.uploads) {
@@ -638,6 +683,93 @@ if (!window.djust.flash) {
     };
 }
 
+// ---- hooks, dj-model and navigation (#4526) ----
+
+// The chunks that define hooks of their own.
+const _DJUST_HOOK_DEFINITIONS = ['cursor-overlay', 'widgets', 'colocated-hooks'];
+let _djustHooksOffline = false;
+
+/** Mount the hooks a chunk makes possible, once every definition asked for is there. */
+function _djustMountNewHooks() {
+    // Before init and during a TurboNav swap the page's own pass mounts them.
+    if (!window.djustInitialized || _djustTurboSwapping) return;
+    for (const name of _DJUST_HOOK_DEFINITIONS) {
+        // eslint-disable-next-line security/detect-object-injection
+        if (_djustChunkPromises[name] && !_djustChunkLoaded[name]) return;
+    }
+    window.djust.mountHooks(document);
+}
+
+// For an app that adds markup of its own and then asks djust to set it up.
+function _djustLoadForMarkup(root?: Root) {
+    for (const name of _djustNeededChunks(root || document)) _djustBackgroundLoad(name);
+}
+
+if (!window.djust.mountHooks) {
+    const none = function () {};
+    Object.assign(window.djust, {
+        mountHooks: _djustLoadForMarkup,
+        getHook: function () { return null; },
+        beforeUpdateHooks: none,
+        updateHooks: none,
+        destroyAllHooks: none,
+        dispatchPushEventToHooks: none,
+        // A hook mounted while the connection is down is told so.
+        notifyHooksDisconnected: function () { _djustHooksOffline = true; },
+        notifyHooksReconnected: function () { _djustHooksOffline = false; },
+    });
+}
+
+if (!window.djust.bindModelElements) window.djust.bindModelElements = _djustLoadForMarkup;
+
+// The page's URL when the client script ran. 18-navigation.ts compares the
+// address bar with it after a back or forward.
+const _djustFirstUrl = window.djust._firstUrl = { pathname: window.location.pathname, search: window.location.search };
+
+if (!window.djust.navigation) {
+    const none = function () {};
+    window.djust.navigation = {
+        _djustStub: true,
+        handleNavigation: function (data: ServerFrame) {
+            loadClientChunk('navigation').then(function () {
+                window.djust.navigation.handleNavigation(data);
+            }, function (err: any) {
+                _djustReportChunkFailure('navigation', err);
+                if (data.action !== 'live_redirect') return;
+                // Without the chunk the browser can still go there.
+                const url = new URL(data.path, window.location.origin);
+                for (const [key, value] of Object.entries(data.params || {})) {
+                    for (const item of ([] as any[]).concat(value)) {
+                        if (item !== null && item !== undefined && item !== '') url.searchParams.append(key, String(item));
+                    }
+                }
+                const safe = window.djust.safeNavigationTarget(url.toString());
+                if (safe) window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
+            });
+        },
+        scrollToPendingHash: none,
+        bindDirectives: none,
+        updateAriaCurrent: none,
+    };
+}
+
+// The back and forward buttons: here for every bundle, handled in
+// 18-navigation.ts.
+window.addEventListener('popstate', function (event) {
+    if (window.djust.navigation._handlePopstate) {
+        window.djust.navigation._handlePopstate(event);
+        return;
+    }
+    loadClientChunk('navigation').then(function () {
+        window.djust.navigation._handlePopstate?.(event);
+    }, function (err: any) {
+        _djustReportChunkFailure('navigation', err);
+        // The address bar names another page than the one shown.
+        if (window.location.pathname + window.location.search !==
+            _djustFirstUrl.pathname + _djustFirstUrl.search) window.location.reload();
+    });
+});
+
 if (!window.djust.call) {
     window.djust.call = _djustForwardAfterLoad('server-functions', function () { return window.djust; }, 'call');
 }
@@ -684,9 +816,7 @@ const _DJUST_CHUNK_READY: Params = {
     'virtual-list': function () {
         if (window.djustInitialized) window.djust.initVirtualLists(document);
     },
-    'cursor-overlay': function () {
-        if (window.djustInitialized) mountHooks(document);
-    },
+    'cursor-overlay': _djustMountNewHooks,
     'tutorial': function () {},
     'service-worker': function () {
         if (_djustSwMountData) window.djust._sw.applyMountMetadata(_djustSwMountData);
@@ -738,7 +868,7 @@ const _DJUST_CHUNK_READY: Params = {
         for (const entry of _djustPendingWidgets.splice(0)) {
             window.djust.widgets.register(entry[0], entry[1]);
         }
-        if (window.djustInitialized) mountHooks(document);
+        _djustMountNewHooks();
     },
     'streaming': function () {
         for (const frame of _djustHeldStreamFrames.splice(0)) {
@@ -755,7 +885,7 @@ const _DJUST_CHUNK_READY: Params = {
     'colocated-hooks': function () {
         if (window.djustInitialized) {
             window.djust.extractColocatedHooks(document);
-            mountHooks(document);
+            _djustMountNewHooks();
         }
     },
     'audio': function () {},
@@ -764,6 +894,21 @@ const _DJUST_CHUNK_READY: Params = {
     'server-functions': function () {},
     'dj-layout': function () {},
     'offline-queue': function () {},
+    // #4526
+    'hooks': function () {
+        if (_djustHooksOffline) window.djust.notifyHooksDisconnected();
+        _djustMountNewHooks();
+        _djustFlushHeldPushEvents('hooks');
+    },
+    'model-binding': function () {
+        if (window.djustInitialized) window.djust.bindModelElements(document);
+    },
+    'loading-states': function () {
+        if (window.djustInitialized) globalLoadingManager.scanAndRegister();
+    },
+    'navigation': function () {
+        if (window.djustInitialized) window.djust.navigation.bindDirectives(document);
+    },
 };
 
 window.djust._chunkShouldRun = function (name: string) {
@@ -798,7 +943,12 @@ export function _djustExposeChunkScope() {
         isWSConnected: isWSConnected,
         slotIdFor: slotIdFor,
         slotFrameFields: slotFrameFields,
-        _destroyDetachedHooks: _destroyDetachedHooks,
+        // Reassigned around the send that leaves the page, so read live.
+        get teardownEventTransport() { return teardownEventTransport; },
+        _changedMatches: _changedMatches,
+        globalLoadingManager: globalLoadingManager,
+        markSlotOf: markSlotOf,
+        replaceContainerHtml: replaceContainerHtml,
         get _djustOutsideFocus() { return _djustOutsideFocus; },
         LiveViewWebSocket: LiveViewWebSocket,
         UNSAFE_KEYS: UNSAFE_KEYS,

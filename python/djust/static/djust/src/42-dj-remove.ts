@@ -1,4 +1,3 @@
-import { _destroyDetachedHooks } from './19-hooks.ts';
 import { _computeTransitionTiming } from './40a-transition-helpers.ts';
 
 
@@ -109,7 +108,7 @@ function _finalizeRemoval(el: HTMLElement) {
     }
     // A hook on or inside the element is destroyed now, not at the next
     // update (#3656): no update follows the end of an exit transition.
-    if (typeof _destroyDetachedHooks === 'function') _destroyDetachedHooks();
+    window.djust._destroyDetachedHooks?.();
 }
 
 // #4108: end every exit still playing under `root` now. A whole-page answer
