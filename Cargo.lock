@@ -335,7 +335,7 @@ dependencies = [
  "rmp-serde",
  "serde",
  "serde_json",
- "smallvec",
+ "smallvec 2.0.0",
  "thiserror",
 ]
 
@@ -379,7 +379,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "smallvec",
+ "smallvec 2.0.0",
  "stacker",
  "tempfile",
  "thiserror",
@@ -402,7 +402,7 @@ dependencies = [
  "rmp-serde",
  "serde",
  "serde_json",
- "smallvec",
+ "smallvec 2.0.0",
  "tempfile",
  "thiserror",
  "tracing",
@@ -755,7 +755,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "redox_syscall",
- "smallvec",
+ "smallvec 1.16.8",
  "windows-link",
 ]
 
@@ -1227,9 +1227,15 @@ checksum = "b2aa850e253778c88a04c3d7323b043aeda9d3e30d5971937c1855769763678e"
 
 [[package]]
 name = "smallvec"
-version = "1.16.6"
+version = "1.16.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+checksum = "b6aa7f1a21ff270100763253ce249fb77ec7838eb9cf1607f9ce5c900478484e"
+
+[[package]]
+name = "smallvec"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67e30a71d94fb456138fe66a47afec4a944113e0ae911e6f58237c089ed39915"
 
 [[package]]
 name = "stacker"
@@ -1457,7 +1463,7 @@ dependencies = [
  "once_cell",
  "regex-automata",
  "sharded-slab",
- "smallvec",
+ "smallvec 1.16.8",
  "thread_local",
  "tracing",
  "tracing-core",
