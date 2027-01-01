@@ -15,12 +15,9 @@ package.
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 from typing import Any, Dict, Optional, Protocol, Tuple, runtime_checkable
-
-logger = logging.getLogger(__name__)
 
 # Atomic Lua scripts for Redis-backed lease ownership + monotonic fencing.
 #
