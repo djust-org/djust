@@ -12,6 +12,7 @@
  * (tests/js/_split_build_setup.js).
  */
 
+import { clientImports } from '../../scripts/client-source.mjs';
 import { describe, it, expect } from 'vitest';
 import { JSDOM, requestInterceptor } from 'jsdom';
 import { Linter } from 'eslint';
@@ -688,7 +689,7 @@ describe('built chunks (#4007)', () => {
     // window.djust._chunkScope: a chunk runs outside the core IIFE, so a core
     // binding it names directly would be a ReferenceError at run time. This
     // is what catches a module edit that starts using a new core helper
-    // without adding it to CHUNK_SPECS in build-client.sh.
+    // without importing it.
     const { window } = new JSDOM('', { url: 'http://localhost/' });
     const browserGlobals = {};
     for (let o = window; o; o = Object.getPrototypeOf(o)) {
@@ -697,7 +698,9 @@ describe('built chunks (#4007)', () => {
     for (const k of Object.getOwnPropertyNames(globalThis)) browserGlobals[k] = 'readonly';
     // Browser APIs JSDOM does not implement.
     for (const k of ['indexedDB', 'IDBKeyRange', 'caches', 'DataTransfer', 'matchMedia',
-        'IntersectionObserver', 'requestIdleCallback', 'requestAnimationFrame']) browserGlobals[k] = 'readonly';
+        'IntersectionObserver', 'requestIdleCallback', 'requestAnimationFrame',
+        // window.djLog, set by 00-namespace.ts.
+        'djLog']) browserGlobals[k] = 'readonly';
 
     const core = fs.readFileSync(path.join(STATIC, 'client-core.js'), 'utf-8');
     const scopeBlock = core.slice(core.indexOf('window.djust._chunkScope = Object.freeze({'));
@@ -721,6 +724,19 @@ describe('built chunks (#4007)', () => {
             });
         }
     }
+
+    it('_chunkScope holds what the chunks import from the core, and nothing else', () => {
+        const src = path.join(STATIC, 'src');
+        const sizes = JSON.parse(fs.readFileSync(path.join(STATIC, 'client-sizes.json'), 'utf-8'));
+        const wanted = new Set();
+        for (const { modules } of Object.values(sizes.chunks)) {
+            const own = modules.split(' ');
+            for (const module of own) {
+                for (const i of clientImports(path.join(src, module))) if (!own.includes(i.from)) wanted.add(i.name);
+            }
+        }
+        expect([...scopeNames].sort()).toEqual([...wanted].sort());
+    });
 
     it('the core bundle omits the chunked modules and the full bundle keeps them', () => {
         const full = fs.readFileSync(path.join(STATIC, 'client.js'), 'utf-8');

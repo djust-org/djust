@@ -150,48 +150,47 @@ minify_and_compress() {
 # built as chunks/<name>.js and loaded by src/13c-chunk-loader.ts only when the
 # page uses them.
 #
-# Spec: "<chunk name>|<src modules>|<core bindings the chunk reads>".
-# A chunk runs outside the core IIFE, so every core-scope name it uses must be
-# listed in the third field (and exposed by window.djust._chunkScope in
-# 13c-chunk-loader.ts). The build rewrites each such identifier to a read
-# through that object; tests/js/client-chunks-4007.test.js fails the build's
+# Spec: "<chunk name>|<src modules>".
+# A chunk runs outside the core IIFE, so each name it imports from a core
+# module must be exposed by window.djust._chunkScope in 13c-chunk-loader.ts.
+# The build rewrites each such identifier to a read through that object; tests/js/client-chunks-4007.test.js fails the build's
 # output if a chunk is left with any other free identifier. The source
 # modules themselves are not edited.
 CHUNK_SPECS=(
-    "uploads|15-uploads.ts|liveViewWS isWSConnected slotIdFor slotFrameFields"
-    "virtual-list|29-virtual-list.ts|"
-    "cursor-overlay|16-cursor-overlay.ts|"
-    "tutorial|28-tutorial-bubble.ts|"
-    "service-worker|33-sw-registration.ts 46-state-snapshot.ts|findPageViewContainer"
+    "uploads|15-uploads.ts"
+    "virtual-list|29-virtual-list.ts"
+    "cursor-overlay|16-cursor-overlay.ts"
+    "tutorial|28-tutorial-bubble.ts"
+    "service-worker|33-sw-registration.ts 46-state-snapshot.ts"
     # #4320, slice 2: the remaining dj-* and DEBUG-triggered feature modules.
-    "component-behaviors|53-component-behaviors.ts|"
-    "keyboard-nav|51-keyboard-nav.ts|_djustOutsideFocus"
-    "error-overlay|36-error-overlay.ts 47-hvr.ts|"
-    "dj-style|54-dj-style.ts|"
-    "flip|44-dj-flip.ts|"
-    "transitions|40a-transition-helpers.ts 41-dj-transition.ts 42-dj-remove.ts 43-dj-transition-group.ts|_destroyDetachedHooks"
-    "infinite-scroll|30-infinite-scroll.ts|"
-    "prefetch|22-prefetch.ts|"
-    "track-static|39-dj-track-static.ts|"
-    "dialog|35-dj-dialog.ts|"
+    "component-behaviors|53-component-behaviors.ts"
+    "keyboard-nav|51-keyboard-nav.ts"
+    "error-overlay|36-error-overlay.ts 47-hvr.ts"
+    "dj-style|54-dj-style.ts"
+    "flip|44-dj-flip.ts"
+    "transitions|40a-transition-helpers.ts 41-dj-transition.ts 42-dj-remove.ts 43-dj-transition-group.ts"
+    "infinite-scroll|30-infinite-scroll.ts"
+    "prefetch|22-prefetch.ts"
+    "track-static|39-dj-track-static.ts"
+    "dialog|35-dj-dialog.ts"
     # #4519: remaining optional feature modules trimmed from client-core.
-    "js-commands|26-js-commands.ts 27-exec-listener.ts|djLog"
-    "local-bindings|55-local-bindings.ts|"
-    "lazy-hydration|13-lazy-hydration.ts|LiveViewWebSocket _scanSet _startHttpOnlyTransport djLog djustQueryParams findPageViewContainer handleEvent installSlotListeners isWSConnected liveViewWS registerSlot reinitAfterDOMUpdate"
-    "drafts|06-draft-manager.ts|UNSAFE_KEYS _readControls _scanSet _writeControl djLog"
-    "widgets|55-widgets.ts|"
-    "streaming|17-streaming.ts|_warnDeadScripts reinitAfterDOMUpdate teardownPollsIn"
-    "child-view|45-child-view.ts|"
-    "dj-mutation|37-dj-mutation.ts|"
-    "form-polish|34-form-polish.ts|djLog"
-    "activity|49-activity.ts|"
-    "lazy-fill|50-lazy-fill.ts|"
-    "colocated-hooks|32-colocated-hooks.ts|"
-    "audio|51-audio-loader.ts|"
-    "sticky-scroll|38-dj-sticky-scroll.ts|"
-    "flash|23-flash.ts|"
-    "server-functions|48-server-functions.ts|"
-    "dj-layout|40-dj-layout.ts|"
+    "js-commands|26-js-commands.ts 27-exec-listener.ts"
+    "local-bindings|55-local-bindings.ts"
+    "lazy-hydration|13-lazy-hydration.ts"
+    "drafts|06-draft-manager.ts"
+    "widgets|55-widgets.ts"
+    "streaming|17-streaming.ts"
+    "child-view|45-child-view.ts"
+    "dj-mutation|37-dj-mutation.ts"
+    "form-polish|34-form-polish.ts"
+    "activity|49-activity.ts"
+    "lazy-fill|50-lazy-fill.ts"
+    "colocated-hooks|32-colocated-hooks.ts"
+    "audio|51-audio-loader.ts"
+    "sticky-scroll|38-dj-sticky-scroll.ts"
+    "flash|23-flash.ts"
+    "server-functions|48-server-functions.ts"
+    "dj-layout|40-dj-layout.ts"
 )
 CHUNK_DIR="$STATIC_DIR/chunks"
 
@@ -236,10 +235,22 @@ assert_no_test_helpers() {
 # Each bundle ends by naming itself on window.djust._clientBundle (first
 # bundle on the page wins), which 13c-chunk-loader.ts reads at init.
 CLIENT_OUT="$STATIC_DIR/client.js"
+# Opens the function around a bundle's modules. A second copy of the client in
+# one page (a <script> in the base template and one djust injects) stops here.
+open_bundle() {
+    cat <<'JS'
+;(function () {
+if (window._djustClientLoaded) {
+    if (globalThis.djustDebug) console.log('[LiveView] client.js already loaded, skipping duplicate initialization');
+    return;
+}
+window._djustClientLoaded = true;
+JS
+}
 CORE_OUT="$STATIC_DIR/client-core.js"
 if ls "$JS_DIR"/[0-9]* 1>/dev/null 2>&1; then
     {
-        printf ';(function () {\n'
+        open_bundle
         cat "$JS_DIR"/[0-9]*
         printf "\nwindow.djust._clientBundle = window.djust._clientBundle || 'full';\n"
         printf '})();\n'
@@ -250,7 +261,7 @@ if ls "$JS_DIR"/[0-9]* 1>/dev/null 2>&1; then
 
     core_count=0
     {
-        printf ';(function () {\n'
+        open_bundle
         for f in "$JS_DIR"/[0-9]*; do
             if ! is_chunk_module "$(basename "$f")"; then
                 cat "$f"
@@ -271,7 +282,10 @@ if ls "$JS_DIR"/[0-9]* 1>/dev/null 2>&1; then
     for spec in "${CHUNK_SPECS[@]}"; do
         name=$(echo "$spec" | cut -d'|' -f1)
         mods=$(echo "$spec" | cut -d'|' -f2)
-        bridged=$(echo "$spec" | cut -d'|' -f3)
+        # What the chunk's modules import from modules outside the chunk.
+        bridged=$(awk -v mods=" $mods " '
+            index(mods, " " $1 " ") && !index(mods, " " $2 " ") { print $3 }
+        ' "$JS_DIR/imports.txt" | sort -u | tr '\n' ' ' | sed 's/ $//')
         out="$CHUNK_DIR/$name.js"
         body=$(for m in $mods; do
             if [ ! -f "$JS_DIR/$m" ]; then
@@ -308,7 +322,28 @@ fi
 DEBUG_SRC_DIR="$JS_DIR/debug"
 DEBUG_OUT="$STATIC_DIR/debug-panel.js"
 if [ -d "$DEBUG_SRC_DIR" ]; then
-    cat "$DEBUG_SRC_DIR"/[0-9]* > "$DEBUG_OUT"
+    {
+        cat <<'JS'
+/**
+ * djust Developer Bar
+ * Professional debugging tools for djust applications
+ */
+
+(function() {
+    'use strict';
+
+    // Check if we should load the debug panel
+    if (!window.DEBUG_MODE) {
+        if (globalThis.djustDebug) {
+            console.log('[djust] Debug panel disabled (DEBUG_MODE=false)');
+        }
+        return;
+    }
+
+JS
+        cat "$DEBUG_SRC_DIR"/[0-9]*
+        printf '\n})();\n'
+    } > "$DEBUG_OUT"
     echo "Built debug-panel.js from $(ls "$DEBUG_SRC_DIR"/[0-9]* | wc -l | tr -d ' ') modules ($(wc -c < "$DEBUG_OUT" | tr -d ' ') bytes)"
     # Not minified: the panel is injected only under DEBUG, and always as the
     # readable debug-panel.js (mixins/post_processing.py), so a .min.js would

@@ -1,3 +1,5 @@
+import { _computeTransitionTiming } from './40a-transition-helpers.ts';
+
 
 // dj-transition — declarative CSS enter/leave transitions (v0.6.0)
 //

@@ -1,3 +1,7 @@
+import { UNSAFE_KEYS } from './00b-core-constants.ts';
+import { _readControls, _writeControl } from './07-form-data.ts';
+import { _scanSet } from './09-event-binding.ts';
+
 
 // DraftManager for localStorage-based draft saving
 

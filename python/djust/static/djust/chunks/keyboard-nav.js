@@ -34,6 +34,8 @@ const __djScope = window.djust._chunkScope;
 // The Bootstrap-flavoured `_simple.py` component classes (data-bs-toggle
 // markup) are intentionally OUT OF SCOPE — those are Bootstrap-JS driven.
 
+
+
 (function () {
     // Selector for keyboard-reachable controls, in DOM order.
     const FOCUSABLE_SELECTOR = [

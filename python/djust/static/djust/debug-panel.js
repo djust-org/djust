@@ -13,8 +13,13 @@
         }
         return;
     }
+
     // The panel's class. This file holds its state and start-up; each module
     // after it adds the methods of one part with extendPanel().
+    /** Each module adds methods to the panel, so its members are open-ended. */
+    
+
+
     class DjustDebugPanel {
         constructor(config = {}) {
             this.config = {
@@ -114,6 +119,8 @@
                 Object.getOwnPropertyDescriptor(part.prototype, name));
         }
     }
+
+
 
     extendPanel(class extends DjustDebugPanel {
         createFloatingButton() {
@@ -2087,6 +2094,8 @@
         }
     });
 
+
+
     extendPanel(class extends DjustDebugPanel {
         registerTabs() {
             // Register default tabs
@@ -2189,6 +2198,8 @@
             }
         }
     });
+
+
 
     extendPanel(class extends DjustDebugPanel {
         // Tab render methods
@@ -2372,6 +2383,8 @@
             }, 2000);
         }
     });
+
+
 
     extendPanel(class extends DjustDebugPanel {
         // ====================================================================
@@ -2873,6 +2886,8 @@
         }
     });
 
+
+
     extendPanel(class extends DjustDebugPanel {
         renderNetworkTab() {
             // Get WebSocket stats from liveview client (Phase 2.1: WebSocket Inspector)
@@ -3006,6 +3021,8 @@
         }
     });
 
+
+
     extendPanel(class extends DjustDebugPanel {
         renderPatchesTab() {
             if (this.patchHistory.length === 0) {
@@ -3068,6 +3085,8 @@
         }
     });
 
+
+
     extendPanel(class extends DjustDebugPanel {
         renderComponentsTab() {
             if (!this.components) {
@@ -3114,6 +3133,8 @@
             `).join('');
         }
     });
+
+
 
     extendPanel(class extends DjustDebugPanel {
         renderStateSizeSection() {
@@ -3513,6 +3534,8 @@
         }
     });
 
+
+
     extendPanel(class extends DjustDebugPanel {
         renderHandlersTab() {
             // Normalize handlers: accept both array and object/dict formats
@@ -3557,6 +3580,8 @@
             `;
         }
     });
+
+
 
     extendPanel(class extends DjustDebugPanel {
         renderVariablesTab() {
@@ -3640,6 +3665,8 @@
 
         // Event capture methods
     });
+
+
     extendPanel(class extends DjustDebugPanel {
         captureEvent(event) {
             this.eventHistory.unshift({
@@ -3814,6 +3841,8 @@
 
         // Hook into LiveView
     });
+
+
     extendPanel(class extends DjustDebugPanel {
         hookIntoLiveView() {
             // Intercept WebSocket messages
@@ -4118,6 +4147,8 @@
         }
     });
 
+
+
     extendPanel(class extends DjustDebugPanel {
         trackMetrics(performance) {
             if (!performance) return;
@@ -4341,6 +4372,8 @@
         }
     });
 
+
+
     extendPanel(class extends DjustDebugPanel {
         collectRecentWarnings() {
             const warnings = [];
@@ -4530,6 +4563,8 @@
             return html;
         }
     });
+
+
 
     extendPanel(class extends DjustDebugPanel {
         renderPerformanceTree(performance) {
@@ -4748,6 +4783,8 @@
         // Panel control methods
     });
 
+
+
     extendPanel(class extends DjustDebugPanel {
         /**
          * Debug Warning Interceptor
@@ -4808,6 +4845,8 @@
             }
         }
     });
+
+
 
     extendPanel(class extends DjustDebugPanel {
         /**
@@ -4918,6 +4957,8 @@
             `;
         }
     });
+
+
 
     extendPanel(class extends DjustDebugPanel {
         // ---- Dockable panel: dock position + resize ----
@@ -5075,6 +5116,8 @@
             document.addEventListener('mouseup', onUp);
         }
     });
+
+
     extendPanel(class extends DjustDebugPanel {
         open() {
             this.state.isOpen = true;

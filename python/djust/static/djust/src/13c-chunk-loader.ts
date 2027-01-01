@@ -1,3 +1,21 @@
+import { UNSAFE_KEYS, djustQueryParams } from './00b-core-constants.ts';
+import { _djustTurboSwapping } from './01-dom-helpers-turbo.ts';
+import { isWSConnected } from './02-response-handler.ts';
+import {
+    LiveViewWebSocket,
+    _warnDeadScripts,
+    findPageViewContainer,
+    liveViewWS,
+    setLiveViewWS,
+} from './03-websocket.ts';
+import { _readControls, _writeControl } from './07-form-data.ts';
+import { _changedMatches, _scanSet, reinitAfterDOMUpdate } from './09-event-binding.ts';
+import { handleEvent } from './11-event-handler.ts';
+import { teardownPollsIn } from './12-vdom-patch.ts';
+import { installSlotListeners, registerSlot, slotFrameFields, slotIdFor } from './13b-view-slots.ts';
+import { _startHttpOnlyTransport } from './14-init.ts';
+import { _destroyDetachedHooks, dispatchPushEventToHooks, mountHooks } from './19-hooks.ts';
+
 // ============================================================================
 // Client chunks (#4007): load optional feature modules only when used
 // ============================================================================
@@ -229,7 +247,7 @@ function _djustLoadScript(url: string, name: string, kind: string) {
 
 // Resolve only configured static assets, from the trusted executing client
 // tag. The widget markup supplies a registry key, never a script URL.
-function _djustLoadWidgetAsset(name: string) {
+export function _djustLoadWidgetAsset(name: string) {
     const own = _djustClientScript;
     const raw = own?.getAttribute('data-djust-widget-assets');
     let url = null;
@@ -251,7 +269,7 @@ function _djustLoadWidgetAsset(name: string) {
  * when it is already loaded or when the full bundle is running.
  * Public as `djust.loadClientChunk(name)`.
  */
-function loadClientChunk(name: string) {
+export function loadClientChunk(name: string) {
     if (!_djustIsChunkName(name)) {
         return Promise.reject(new Error('[djust] unknown client chunk: ' + name));
     }
@@ -276,7 +294,7 @@ function loadClientChunk(name: string) {
 }
 
 /** Names of the chunks `root` needs that are not loaded yet (core bundle only). */
-function _djustNeededChunks(root: Root, changes?: ChangeSet) {
+export function _djustNeededChunks(root: Root, changes?: ChangeSet) {
     if (!_djustIsCoreBundle()) return [];
     const scope = root || document;
     const needed = [];
@@ -316,7 +334,7 @@ function _djustNeededChunks(root: Root, changes?: ChangeSet) {
  * they load. A chunk that fails to load is reported and `fn` still runs, so
  * the rest of the page works.
  */
-function _djustWithChunks(root: Root, fn: (...args: any[]) => any) {
+export function _djustWithChunks(root: Root, fn: (...args: any[]) => any) {
     const needed = _djustNeededChunks(root);
     if (needed.length === 0) {
         fn();
@@ -373,7 +391,7 @@ function _djustBackgroundLoad(chunk: string) {
  * rendered by a patch or live_redirect). Each chunk's ready handler then runs
  * its init over the document. Called from reinitAfterDOMUpdate().
  */
-function _djustLoadChunksFor(scope: Root, changes: ChangeSet) {
+export function _djustLoadChunksFor(scope: Root, changes: ChangeSet) {
     for (const name of _djustNeededChunks(scope, changes)) _djustBackgroundLoad(name);
 }
 
@@ -414,7 +432,7 @@ function _djustHeldChunkForPushEvent(event: string) {
     return null;
 }
 
-function _djustDispatchPushEvent(event: string, payload: Params) {
+export function _djustDispatchPushEvent(event: string, payload: Params) {
     const chunk = _djustHeldChunkForPushEvent(event);
     if (chunk) {
         // eslint-disable-next-line security/detect-object-injection
@@ -646,7 +664,7 @@ document.addEventListener('htmx:load', function (event) {
 // after a patch rendered the first modal, showModal() has already moved focus
 // into the dialog, so the opener is known only from here. 51-keyboard-nav.ts
 // seeds its own tracker with it.
-let _djustOutsideFocus: Element | null = null;
+export let _djustOutsideFocus: Element | null = null;
 document.addEventListener('focusin', function (e) {
     const el = e.target;
     if (el && (el as HTMLElement).closest && !(el as HTMLElement).closest('[role="dialog"], .dj-modal')) _djustOutsideFocus = el as HTMLElement;
@@ -761,24 +779,23 @@ window.djust._chunkReady = function (name: string) {
     }
 };
 
-// PRIVATE: window.djust._chunkScope is not an API. It holds the core-scope
-// bindings a chunk reads; build-client.sh rewrites each name a chunk uses
-// (CHUNK_SPECS) to a read through this object, so a reassigned binding
-// (liveViewWS) is read live. Only the core bundle exposes it: the build calls
+// PRIVATE: window.djust._chunkScope is not an API. It holds what the chunks
+// import from the core. The build turns each of those names into a read through
+// this object, so a binding that changes needs a getter (liveViewWS). A test
+// compares this list with the chunks' imports (client-chunks-4007). Only the core bundle exposes it: the build calls
 // this from the core bundle's last line.
 //
 // It is reached through window.djust: the build adds that line, so tsc and
 // ESLint would report the function as unused.
-function _djustExposeChunkScope() {
+export function _djustExposeChunkScope() {
     window.djust._chunkScope = Object.freeze({
         get liveViewWS() { return liveViewWS; },
-        set liveViewWS(v) { liveViewWS = v; },
+        setLiveViewWS: setLiveViewWS,
         isWSConnected: isWSConnected,
         slotIdFor: slotIdFor,
         slotFrameFields: slotFrameFields,
         _destroyDetachedHooks: _destroyDetachedHooks,
         get _djustOutsideFocus() { return _djustOutsideFocus; },
-        // #4519: bindings read by the trimmed chunks.
         LiveViewWebSocket: LiveViewWebSocket,
         UNSAFE_KEYS: UNSAFE_KEYS,
         _readControls: _readControls,
@@ -786,7 +803,6 @@ function _djustExposeChunkScope() {
         _startHttpOnlyTransport: _startHttpOnlyTransport,
         _warnDeadScripts: _warnDeadScripts,
         _writeControl: _writeControl,
-        djLog: window.djLog,
         djustQueryParams: djustQueryParams,
         findPageViewContainer: findPageViewContainer,
         handleEvent: handleEvent,

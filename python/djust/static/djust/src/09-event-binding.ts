@@ -1,3 +1,18 @@
+import { UNSAFE_KEYS } from './00b-core-constants.ts';
+import { getComponentId, getEmbeddedViewId } from './01-dom-helpers-turbo.ts';
+import { findPageViewContainer, liveViewWS } from './03-websocket.ts';
+import { _activeSlot, optimisticUpdates } from './04-cache.ts';
+import { flushHandlerRateLimit, pendingElementRateLimits } from './05-handler-rate-limit.ts';
+import { _isSecretControl, _readControls } from './07-form-data.ts';
+import { DEFAULT_RATE_LIMITS, parseEventHandler } from './08-event-parsing.ts';
+import { globalLoadingManager } from './10-loading-states.ts';
+import { _resolveParameterContract, _strictBinding, handleEvent } from './11-event-handler.ts';
+import { _ambientReset, _pollElements, _sweepOrphanedPolls, _teardownPoll } from './12-vdom-patch.ts';
+import { markSlotOf } from './13b-view-slots.ts';
+import { _djustLoadChunksFor } from './13c-chunk-loader.ts';
+import { updateHooks } from './19-hooks.ts';
+import { flushModelUpdates } from './20-model-binding.ts';
+
 /**
  * Check if element has dj-confirm and show confirmation dialog.
  * @param {HTMLElement} element - Element with potential dj-confirm attribute
@@ -20,12 +35,12 @@ function checkDjConfirm(element: HTMLElement): boolean {
 // blocking re-binding after VDOM patches.
 const _boundHandlers = new WeakMap();
 
-function _isHandlerBound(element: HTMLElement, type: string) {
+export function _isHandlerBound(element: HTMLElement, type: string) {
     const set = _boundHandlers.get(element);
     return set ? set.has(type) : false;
 }
 
-function _markHandlerBound(element: HTMLElement, type: string) {
+export function _markHandlerBound(element: HTMLElement, type: string) {
     let set = _boundHandlers.get(element);
     if (!set) {
         set = new Set();
@@ -45,7 +60,7 @@ function _unmarkHandlerBound(element: HTMLElement, type: string) {
 
 // Track all elements that have scoped (window/document) listeners so we can
 // sweep and clean up listeners for elements removed from the DOM.
-const _scopedListenerElements = new Set();
+export const _scopedListenerElements = new Set();
 
 /**
  * Clean up all scoped (window/document) listeners stored on an element.
@@ -53,7 +68,7 @@ const _scopedListenerElements = new Set();
  * element._djustScopedListeners.
  * @param {HTMLElement} element
  */
-function _cleanupScopedListeners(element: HTMLElement) {
+export function _cleanupScopedListeners(element: HTMLElement) {
     if (!element._djustScopedListeners) return;
     for (const entry of element._djustScopedListeners) {
         entry.target.removeEventListener(entry.eventType, entry.handler, entry.capture || false);
@@ -339,7 +354,7 @@ function _normalizeKeyName(name: string): string {
 // _scopedDelegationInstalled); the registry scan is not.
 
 // Registry: Map<"prefix:evtType", Set<{element, attrName, handler, requiredKey}>>
-const _scopedRegistry = new Map();
+export const _scopedRegistry = new Map();
 let _scopedDelegationInstalled = false;
 
 /**
@@ -364,7 +379,7 @@ function _changesTouchRoots(changes: ChangeSet) {
  * attribute. An element the patch did not insert and whose attributes it did
  * not change is as it was at the last scan, so its binding is too.
  */
-function _changedMatches(changes: ChangeSet, selector: string) {
+export function _changedMatches(changes: ChangeSet, selector: string) {
     const out = new Set();
     changes.inserted.forEach(function(r: any) {
         if (r.matches(selector)) out.add(r);
@@ -381,7 +396,7 @@ function _changedMatches(changes: ChangeSet, selector: string) {
  * covers (see _changedMatches); without one, every match under `root` (the
  * document by default), as every bind loop scanned before.
  */
-function _scanSet(selector: string, changes: ChangeSet, root?: Root) {
+export function _scanSet(selector: string, changes: ChangeSet, root?: Root) {
     return changes ? _changedMatches(changes, selector) : (root || document).querySelectorAll(selector);
 }
 
@@ -590,7 +605,7 @@ function _installScopedDelegation() {
  * @param {Object} params - Event params object to augment
  * @param {HTMLElement} element - Element that triggered the event
  */
-function addEventContext(params: Params, element: HTMLElement) {
+export function addEventContext(params: Params, element: HTMLElement) {
     const componentId = getComponentId(element);
     if (componentId) params.component_id = componentId;
     const embeddedViewId = getEmbeddedViewId(element);
@@ -1042,7 +1057,7 @@ const _SUBMITTER_NAME = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 const _SUBMITTER_RESERVED = ['event', 'params', 'component_id', 'view_id', 'csrfmiddlewaretoken', ...UNSAFE_KEYS];
 
 /** What `_submitParams` gives a lone checkbox that is not ticked. */
-const UNTICKED_BOX = Symbol('unticked');
+export const UNTICKED_BOX = Symbol('unticked');
 
 /**
  * The fields of a dj-submit form as event params (#3959, #3958): a repeated
@@ -1434,7 +1449,7 @@ async function _handleDjKeyboard(element: HTMLElement, e: KeyboardEvent, eventTy
  * installing new ones, preventing double-firing after TurboNav navigation.
  * @param {HTMLElement} root - The LiveView root element to delegate from
  */
-function installDelegatedListeners(root: HTMLElement) {
+export function installDelegatedListeners(root: HTMLElement) {
     // Tear down previous delegated listeners (if any) to prevent double-firing
     // after TurboNav morphs the page content while preserving the root element.
     if (root._djustDelegateAbort) {
@@ -1728,7 +1743,7 @@ function _bindNativeDropdownObservers(root: Root, changes?: ChangeSet) {
 
 window.addEventListener('online', () => _bindNativeDropdownObservers(document));
 
-function bindLiveViewEvents(scope?: Root, changes?: ChangeSet) {
+export function bindLiveViewEvents(scope?: Root, changes?: ChangeSet) {
     const root = scope || getLiveViewRoot() || document;
     // #4001: `changes` (a patch's change record, reinitAfterDOMUpdate decides
     // when it applies) narrows every bind loop below to what the patch
@@ -2394,7 +2409,7 @@ function throttle(func: (...args: any[]) => any, limit: number) {
 // so selection is by QUALIFIER via the shared helper instead. Sticky
 // targets are reached via the scoped applier in 45-child-view.ts, NOT
 // via getLiveViewRoot().
-function getLiveViewRoot() {
+export function getLiveViewRoot() {
     // While a frame for a view mounted beside the page view is applied, that
     // view's container is the root (#3252).
     if (_activeSlot) return _activeSlot.root;
@@ -2402,7 +2417,7 @@ function getLiveViewRoot() {
 }
 
 // Helper: Clear optimistic state
-function clearOptimisticState(eventName: string) {
+export function clearOptimisticState(eventName: string) {
     if (eventName && optimisticUpdates.has(eventName)) {
         const { element: _element, originalState: _originalState } = optimisticUpdates.get(eventName);
         // TODO: Restore original state on error (e.g. _element, _originalState)
@@ -2423,7 +2438,7 @@ function clearOptimisticState(eventName: string) {
 // will scroll again — correct behavior for newly inserted content.
 const _scrolledElements = new WeakSet();
 
-function reinitAfterDOMUpdate(scope?: Root, changes?: ChangeSet) {
+export function reinitAfterDOMUpdate(scope?: Root, changes?: ChangeSet) {
     // #4001: `changes` is what the patches just applied changed (applyPatches'
     // collector). With it, every rescan below visits the inserted subtrees and
     // changed elements instead of the page, and hooks hear only of changes to
@@ -2562,7 +2577,7 @@ function reinitAfterDOMUpdate(scope?: Root, changes?: ChangeSet) {
  * strict handler receives the ones it declares, plus the container's
  * dj-value-* arguments, validated by its contract like any event argument.
  */
-function _processAutoRecover() {
+export function _processAutoRecover() {
     if (!window.djust._isReconnect) return;
     window.djust._isReconnect = false;
 
@@ -2631,7 +2646,7 @@ function _formRecoveryKey(field: FormField, root: Root) {
 
 // Capture before mount mutates the DOM. Keep defaults in the NEW markup so
 // the normal recovery scanner can still compare the draft with server state.
-function _captureFormRecovery() {
+export function _captureFormRecovery() {
     const root = findPageViewContainer() || document.querySelector('[dj-root]:not(html):not(head)');
     if (!root) return null;
     const values = new Map();
@@ -2646,7 +2661,7 @@ function _captureFormRecovery() {
     return { view: root.getAttribute('dj-view'), values: values };
 }
 
-function _restoreFormRecovery(snapshot: any) {
+export function _restoreFormRecovery(snapshot: any) {
     if (!snapshot) return;
     const root = findPageViewContainer() || document.querySelector('[dj-root]:not(html):not(head)');
     if (!root || root.getAttribute('dj-view') !== snapshot.view) return;
@@ -2664,7 +2679,7 @@ function _restoreFormRecovery(snapshot: any) {
     }
 }
 
-function _processFormRecovery() {
+export function _processFormRecovery() {
     if (!window.djust._isReconnect) return;
 
     let root = findPageViewContainer(); // #2632

@@ -3,6 +3,12 @@
 // Navigation — URL State Management (live_patch / live_redirect)
 // ============================================================================
 
+
+import { djustQueryParams } from './00b-core-constants.ts';
+import { isWSConnected } from './02-response-handler.ts';
+import { findPageViewContainer, liveViewWS } from './03-websocket.ts';
+import { _scanSet } from './09-event-binding.ts';
+import { replaceContainerHtml } from './12-vdom-patch.ts';
 (function () {
 
     function isNavigationConnected() {

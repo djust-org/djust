@@ -58,9 +58,9 @@
  * Implementation notes
  * --------------------
  * Individual source files are NOT valid standalone JS: the double-load
- * guard (`00-double-load-guard.js`) is a bare `return` out of the wrapper
- * function the build adds. So we parse the CONCATENATED bundle (in-memory, not the on-disk client.js)
- * and map AST line numbers back to source files via a line-offset
+ * guard that the build puts first is a bare `return` out of the wrapper
+ * function, and modules use each other's names. So we parse the CONCATENATED
+ * bundle (in-memory, not the on-disk client.js) and map AST line numbers back to source files via a line-offset
  * table.
  *
  * Source dir is configurable via env var `BUNDLE_SRC_DIR` for testing.

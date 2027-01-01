@@ -4,6 +4,14 @@
 if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !window.djust._chunkShouldRun('lazy-hydration')) return;
 const __djScope = window.djust._chunkScope;
 
+
+
+
+
+
+
+
+
 // ============================================================================
 // Lazy Hydration Support (Performance Optimization)
 // ============================================================================
@@ -129,7 +137,7 @@ const lazyHydrationManager = {
         }
 
         if (globalThis.djustDebug) {
-            __djScope.djLog(`[LiveView:lazy] Registered element for lazy hydration (mode: ${lazyMode})`, element);
+            djLog(`[LiveView:lazy] Registered element for lazy hydration (mode: ${lazyMode})`, element);
         }
     },
 
@@ -213,15 +221,18 @@ const lazyHydrationManager = {
             }
             return;
         }
-        if (!__djScope.liveViewWS || !__djScope.liveViewWS.enabled) {
-            __djScope.liveViewWS = new __djScope.LiveViewWebSocket();
-            window.djust.liveViewInstance = __djScope.liveViewWS;
-            __djScope.liveViewWS.connect();
+        let transport = __djScope.liveViewWS;
+        if (!transport || !transport.enabled) {
+            const socket = new __djScope.LiveViewWebSocket();
+            __djScope.setLiveViewWS(socket);
+            window.djust.liveViewInstance = socket;
+            socket.connect();
+            transport = socket;
         }
 
         // Inside the page view, wait for the page's own mount: its HTML holds the
         // placeholder and would replace the content of a view mounted before it.
-        if (__djScope.liveViewWS.pendingPageMount && __djScope.findPageViewContainer()?.contains(element)) {
+        if (transport.pendingPageMount && __djScope.findPageViewContainer()?.contains(element)) {
             this.awaitingPage.push({ element, viewPath });
             return;
         }

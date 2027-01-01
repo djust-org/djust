@@ -1,3 +1,11 @@
+import { djustQueryParams } from './00b-core-constants.ts';
+import { isWSConnected } from './02-response-handler.ts';
+import { LiveViewWebSocket, findPageViewContainer, liveViewWS, setLiveViewWS } from './03-websocket.ts';
+import { _scanSet, reinitAfterDOMUpdate } from './09-event-binding.ts';
+import { handleEvent } from './11-event-handler.ts';
+import { installSlotListeners, registerSlot } from './13b-view-slots.ts';
+import { _startHttpOnlyTransport } from './14-init.ts';
+
 
 // ============================================================================
 // Lazy Hydration Support (Performance Optimization)
@@ -208,15 +216,18 @@ const lazyHydrationManager = {
             }
             return;
         }
-        if (!liveViewWS || !liveViewWS.enabled) {
-            liveViewWS = new LiveViewWebSocket();
-            window.djust.liveViewInstance = liveViewWS;
-            liveViewWS.connect();
+        let transport = liveViewWS;
+        if (!transport || !transport.enabled) {
+            const socket = new LiveViewWebSocket();
+            setLiveViewWS(socket);
+            window.djust.liveViewInstance = socket;
+            socket.connect();
+            transport = socket;
         }
 
         // Inside the page view, wait for the page's own mount: its HTML holds the
         // placeholder and would replace the content of a view mounted before it.
-        if (liveViewWS.pendingPageMount && findPageViewContainer()?.contains(element)) {
+        if (transport.pendingPageMount && findPageViewContainer()?.contains(element)) {
             this.awaitingPage.push({ element, viewPath });
             return;
         }

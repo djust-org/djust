@@ -4,6 +4,10 @@
 if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !window.djust._chunkShouldRun('drafts')) return;
 const __djScope = window.djust._chunkScope;
 
+
+
+
+
 // DraftManager for localStorage-based draft saving
 
 // Drafts saved before #3978 flattened a radio group to the LAST radio's value and a
@@ -42,7 +46,7 @@ class DraftManager {
                 localStorage.setItem(`djust_draft_${draftKey}`, JSON.stringify(draftData));
 
                 if (globalThis.djustDebug) {
-                    __djScope.djLog(`[DraftMode] Saved draft: ${draftKey}`, data);
+                    djLog(`[DraftMode] Saved draft: ${draftKey}`, data);
                 }
             } catch (error) {
                 console.error(`[DraftMode] Failed to save draft ${draftKey}:`, error);
@@ -64,7 +68,7 @@ class DraftManager {
 
             if (globalThis.djustDebug) {
                 const age = Math.round((Date.now() - draftData.timestamp) / 1000);
-                __djScope.djLog(`[DraftMode] Loaded draft: ${draftKey} (${age}s old)`, draftData.data);
+                djLog(`[DraftMode] Loaded draft: ${draftKey} (${age}s old)`, draftData.data);
             }
 
             if (draftData.format !== DRAFT_FORMAT) {
@@ -89,7 +93,7 @@ class DraftManager {
             localStorage.removeItem(`djust_draft_${draftKey}`);
 
             if (globalThis.djustDebug) {
-                __djScope.djLog(`[DraftMode] Cleared draft: ${draftKey}`);
+                djLog(`[DraftMode] Cleared draft: ${draftKey}`);
             }
         } catch (error) {
             console.error(`[DraftMode] Failed to clear draft ${draftKey}:`, error);
@@ -116,7 +120,7 @@ class DraftManager {
         keys.forEach(key => this.clearDraft(key));
 
         if (globalThis.djustDebug) {
-            __djScope.djLog(`[DraftMode] Cleared all ${keys.length} drafts`);
+            djLog(`[DraftMode] Cleared all ${keys.length} drafts`);
         }
     }
 }

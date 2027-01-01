@@ -1,3 +1,18 @@
+import { djustQueryParams } from './00b-core-constants.ts';
+import {
+    pendingTurboReinit,
+    reinitLiveViewForTurboNav,
+    setPendingTurboReinit,
+    setTurboSwapping,
+} from './01-dom-helpers-turbo.ts';
+import { LiveViewWebSocket, findPageViewContainer, setLiveViewWS } from './03-websocket.ts';
+import { bindLiveViewEvents } from './09-event-binding.ts';
+import { globalLoadingManager } from './10-loading-states.ts';
+import { _installPageParameterContracts } from './11-event-handler.ts';
+import { _djustWithChunks } from './13c-chunk-loader.ts';
+import { mountHooks } from './19-hooks.ts';
+import { bindModelElements } from './20-model-binding.ts';
+
 
 // ============================================================================
 // SSE Transport Fallback
@@ -11,7 +26,7 @@
  * Replaces the global liveViewWS instance with a LiveViewSSE instance and
  * mounts the view via the SSE stream endpoint.
  */
-function _switchToSSETransport() {
+export function _switchToSSETransport() {
     // #2632: page container only — the WS autoMount twin of this lookup.
     const container = findPageViewContainer();
     if (!container) {
@@ -27,7 +42,7 @@ function _switchToSSETransport() {
     if (globalThis.djustDebug) console.log('[SSE] Switching to SSE transport for view:', viewPath);
 
     const sseInstance = new window.djust.LiveViewSSE();
-    liveViewWS = sseInstance;
+    setLiveViewWS(sseInstance);
     window.djust.liveViewInstance = sseInstance;
 
     const urlParams = djustQueryParams(window.location.search);
@@ -61,7 +76,7 @@ function warnUnsupportedDocumentRoot() {
     }
 }
 
-function autoStampRootAttributes() {
+export function autoStampRootAttributes() {
     warnUnsupportedDocumentRoot();
     const allContainers = document.querySelectorAll('[dj-view]:not(html):not(head)');
     allContainers.forEach(container => {
@@ -88,16 +103,17 @@ function _pageUsesHttpTransport(containers: NodeListOf<Element> | Element[]) {
 
 // HTTP-only mode: a disabled WS instance, so sendEvent() falls through to HTTP.
 // ``httpOnly`` marks the transport as chosen (no refused mount behind it).
-function _startHttpOnlyTransport() {
-    liveViewWS = new LiveViewWebSocket();
-    liveViewWS.enabled = false;
-    liveViewWS.httpOnly = true;
-    window.djust.liveViewInstance = liveViewWS;
+export function _startHttpOnlyTransport() {
+    const transport = new LiveViewWebSocket();
+    setLiveViewWS(transport);
+    transport.enabled = false;
+    transport.httpOnly = true;
+    window.djust.liveViewInstance = transport;
 }
 
 // Start the page's transport for its eager containers; false when there are none.
 // Shared by the first load and a TurboNav load (#4236).
-function _startPageTransport(eagerContainers: NodeListOf<Element> | Element[]) {
+export function _startPageTransport(eagerContainers: NodeListOf<Element> | Element[]) {
     if (eagerContainers.length === 0) return false;
     const wsEnabled = window.DJUST_USE_WEBSOCKET !== false;
     const sseAvailable = typeof window.djust.LiveViewSSE !== 'undefined' && typeof EventSource !== 'undefined';
@@ -105,15 +121,16 @@ function _startPageTransport(eagerContainers: NodeListOf<Element> | Element[]) {
         if (globalThis.djustDebug) console.log('[LiveView] HTTP transport (data-djust-transport="http")');
         _startHttpOnlyTransport();
     } else if (wsEnabled) {
-        liveViewWS = new LiveViewWebSocket();
-        window.djust.liveViewInstance = liveViewWS;
+        const transport = new LiveViewWebSocket();
+        setLiveViewWS(transport);
+        window.djust.liveViewInstance = transport;
         // Wire SSE fallback: if WebSocket exhausts all reconnect attempts AND
         // the SSE transport is available, switch over automatically.
         if (sseAvailable) {
-            liveViewWS.onTransportFailed = () => _switchToSSETransport();
+            transport.onTransportFailed = () => _switchToSSETransport();
         }
-        liveViewWS.connect();
-        liveViewWS.startHeartbeat();
+        transport.connect();
+        transport.startHeartbeat();
     } else if (sseAvailable) {
         // use_websocket: false but SSE is available — skip WebSocket entirely
         if (globalThis.djustDebug) console.log('[LiveView] WebSocket disabled, using SSE transport directly');
@@ -202,10 +219,10 @@ function _djustInitNow() {
     // Check if we have a pending turbo reinit (turbo:load fired before we finished init)
     if (pendingTurboReinit) {
         if (globalThis.djustDebug) console.log('[LiveView] Processing pending turbo:load reinit');
-        pendingTurboReinit = false;
-        _djustTurboSwapping = true;
+        setPendingTurboReinit(false);
+        setTurboSwapping(true);
         _djustWithChunks(document, function () {
-            _djustTurboSwapping = false;
+            setTurboSwapping(false);
             reinitLiveViewForTurboNav();
         });
     }

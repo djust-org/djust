@@ -1,3 +1,6 @@
+import { _changedMatches } from './09-event-binding.ts';
+import { slotIdFor } from './13b-view-slots.ts';
+
 // ============================================================================
 // dj-hook — Client-Side JavaScript Hooks
 // ============================================================================
@@ -369,7 +372,7 @@ function _destroyHookEntry(elId: string, entry: any) {
  * destroyed() for every hook whose element left the document, and for every
  * hook under `root` whose element dropped or changed its dj-hook.
  */
-function _destroyDetachedHooks(root?: Root) {
+export function _destroyDetachedHooks(root?: Root) {
     _ensureHooksInit();
     root = root || document;
     for (const [elId, entry] of _activeHooks) {
@@ -384,7 +387,7 @@ function _destroyDetachedHooks(root?: Root) {
  * Mount the hooks under `root` that are not mounted yet. Called on init.
  * After a DOM update use updateHooks(), which also updates and destroys.
  */
-function mountHooks(root: Root, options?: Params) {
+export function mountHooks(root: Root, options?: Params) {
     _ensureHooksInit();
     const deferMissing = Boolean(options && options.deferMissing);
     const hooks = _getHookDefs();
@@ -398,7 +401,7 @@ function mountHooks(root: Root, options?: Params) {
  * Called BEFORE the first DOM change of an update (12-vdom-patch.ts), for the
  * hooks whose element is inside the updated root.
  */
-function beforeUpdateHooks(root: Root) {
+export function beforeUpdateHooks(root: Root) {
     _ensureHooksInit();
     root = root || document;
     for (const [, entry] of _activeHooks) {
@@ -479,7 +482,7 @@ function _changedHookElements(changes: ChangeSet) {
  * record (mount, morph, navigation, child or sticky updates) every hook under
  * `root` is visited and updated, as before.
  */
-function updateHooks(root: Root | undefined, changes: ChangeSet) {
+export function updateHooks(root: Root | undefined, changes: ChangeSet) {
     _ensureHooksInit();
     root = root || document;
     const hooks = _getHookDefs();
@@ -521,7 +524,7 @@ function updateHooks(root: Root | undefined, changes: ChangeSet) {
  * lost connection: the failed retries that follow call this again and are
  * ignored until notifyHooksReconnected().
  */
-function notifyHooksDisconnected() {
+export function notifyHooksDisconnected() {
     _ensureHooksInit();
     _hooksOffline = true;
     for (const [, entry] of _activeHooks) {
@@ -532,7 +535,7 @@ function notifyHooksDisconnected() {
 }
 
 /** Notify the hooks that got disconnected() that a connection is open again. */
-function notifyHooksReconnected() {
+export function notifyHooksReconnected() {
     _ensureHooksInit();
     _hooksOffline = false;
     for (const [, entry] of _activeHooks) {
@@ -545,7 +548,7 @@ function notifyHooksReconnected() {
 /**
  * Dispatch a push_event to hooks that registered handleEvent listeners.
  */
-function dispatchPushEventToHooks(eventName: string, payload: Params) {
+export function dispatchPushEventToHooks(eventName: string, payload: Params) {
     _ensureHooksInit();
     for (const [, entry] of _activeHooks) {
         // eslint-disable-next-line security/detect-object-injection
@@ -564,7 +567,7 @@ function dispatchPushEventToHooks(eventName: string, payload: Params) {
 /**
  * Destroy all hooks (cleanup).
  */
-function destroyAllHooks() {
+export function destroyAllHooks() {
     _ensureHooksInit();
     for (const [elId, entry] of _activeHooks) _destroyHookEntry(elId, entry);
 }
@@ -575,7 +578,7 @@ function destroyAllHooks() {
  * element with no mounted hook, including one whose hook was destroyed.
  * The instance is the same `this` the hook's callbacks receive.
  */
-function getHook(el: HTMLElement | null) {
+export function getHook(el: HTMLElement | null) {
     _ensureHooksInit();
     if (typeof el === 'string') el = document.querySelector(el);
     if (!el || !el._djustHookId) return null;

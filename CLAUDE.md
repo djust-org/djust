@@ -100,8 +100,8 @@ djust/
 - **Error handling**: Use `Result` types; no `unwrap()` in library code
 
 ### Client TypeScript
-- `static/djust/src/` is TypeScript under `strict` (`npm run typecheck`, in CI). The modules are plain
-  scripts that share one scope: no `import`/`export`. The build only removes types, so use erasable
+- `static/djust/src/` is TypeScript under `strict` (`npm run typecheck`, in CI). The modules are ES
+  modules; the build removes types, `import` and `export` and joins them in file-name order, so use erasable
   syntax (no `enum`, no parameter properties) and declare class fields with `declare`. Rules and
   examples: `CONTRIBUTING.md`, "Client TypeScript".
 - Client JS size budget. Every figure below is generated into

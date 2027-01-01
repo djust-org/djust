@@ -2,7 +2,6 @@
 // Loaded by the core bundle (client-core.js) when the page needs it.
 ;(function () {
 if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !window.djust._chunkShouldRun('form-polish')) return;
-const __djScope = window.djust._chunkScope;
 
 // Form polish — v0.5.1 batch (dj-no-submit, dj-trigger-action)
 //
@@ -55,7 +54,7 @@ function _installFormPolishListeners() {
         if (modes.length === 0 || modes.includes('enter')) {
             e.preventDefault();
             if (globalThis.djustDebug) {
-                __djScope.djLog('[form-polish] suppressed Enter-key submit on', form);
+                djLog('[form-polish] suppressed Enter-key submit on', form);
             }
         }
     }, { capture: true });
@@ -72,13 +71,13 @@ function _installFormPolishListeners() {
             form = document.querySelector(selector);
         } catch (err) {
             if (globalThis.djustDebug) {
-                __djScope.djLog('[form-polish] invalid djust:trigger-submit selector:', selector, err);
+                djLog('[form-polish] invalid djust:trigger-submit selector:', selector, err);
             }
             return;
         }
         if (!form || form.tagName !== 'FORM') {
             if (globalThis.djustDebug) {
-                __djScope.djLog('[form-polish] djust:trigger-submit: no matching <form> for', selector);
+                djLog('[form-polish] djust:trigger-submit: no matching <form> for', selector);
             }
             return;
         }

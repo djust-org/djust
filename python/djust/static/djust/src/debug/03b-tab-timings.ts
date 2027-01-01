@@ -1,3 +1,5 @@
+import { DjustDebugPanel, extendPanel } from './00-panel-core.ts';
+
 
     extendPanel(class extends DjustDebugPanel {
         // ====================================================================

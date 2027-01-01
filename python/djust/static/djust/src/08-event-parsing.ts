@@ -1,9 +1,13 @@
+import { UNSAFE_KEYS } from './00b-core-constants.ts';
+import { _activeSlot } from './04-cache.ts';
+import { getLiveViewRoot } from './09-event-binding.ts';
+
 // Smart default rate limiting by input type
 // Prevents VDOM version mismatches from high-frequency events.
 // Click-fired widgets (radio/checkbox/select) commit one value per user
 // interaction, so there's no event stream to batch — 'passthrough' skips
 // the rate-limit wrapper entirely.
-const DEFAULT_RATE_LIMITS: Params = {
+export const DEFAULT_RATE_LIMITS: Params = {
     'range': { type: 'throttle', ms: 150 },      // Sliders
     'number': { type: 'throttle', ms: 100 },     // Number spinners
     'color': { type: 'throttle', ms: 150 },      // Color pickers
@@ -34,7 +38,7 @@ const DEFAULT_RATE_LIMITS: Params = {
  * @param {string} handlerString - The handler attribute value
  * @returns {Object} - { name: string, args: any[] }
  */
-function parseEventHandler(handlerString: string): Params {
+export function parseEventHandler(handlerString: string): Params {
     const str = handlerString.trim();
     const parenIndex = str.indexOf('(');
 
@@ -201,7 +205,7 @@ window.djust.parseEventHandler = parseEventHandler;
  * @param {HTMLElement} element - Element to extract dj-value-* from
  * @returns {Object} - Collected params with coerced types
  */
-function collectDjValues(element: HTMLElement): Params {
+export function collectDjValues(element: HTMLElement): Params {
     const values = Object.create(null);
 
     for (const attr of element.attributes) {
@@ -278,7 +282,7 @@ function collectDjValues(element: HTMLElement): Params {
 // a previous mount's contracts when a response omits this field. Wire v2
 // (#4307): distinct contracts and handler tables are listed once, and each
 // owner row names its table; owners share the (read-only) table Maps.
-function _installParameterContracts(transport: EventOwner, manifest: Params, viewPath: string, resetPrimary = true, receiptOrder = 0) {
+export function _installParameterContracts(transport: EventOwner, manifest: Params, viewPath: string, resetPrimary = true, receiptOrder = 0) {
     if (!transport._parameterContracts || (resetPrimary && viewPath === transport.primaryViewPath)) {
         transport._parameterContracts = new Map();
         transport._parameterContractApplied = new Map();
@@ -355,7 +359,7 @@ function _cacheParameterManifest(transport: EventOwner, manifest: Params) {
 
 // Receipt order is client-owned, not a wire field or the VDOM version (child
 // replies have no parent VDOM version). Weak keys cannot retain consumed frames.
-function _recordParameterContractFrame(transport: EventOwner, data: ServerFrame) {
+export function _recordParameterContractFrame(transport: EventOwner, data: ServerFrame) {
     if (!data || typeof data !== 'object') return;
     // An unchanged manifest arrives as its digest (#4307). Resolve it here, at
     // receipt and before any buffering: frames are FIFO, so the full manifest
@@ -385,7 +389,7 @@ function _contractScopePath(transport: EventOwner) {
 
 // A failed/partial DOM application cannot keep advertising the last successful
 // strict snapshot. Invalidate only this transport's primary scope, never peers.
-function _invalidateRenderParameterContracts(transport: EventOwner | null, data: ServerFrame) {
+export function _invalidateRenderParameterContracts(transport: EventOwner | null, data: ServerFrame) {
     const path = _contractScopePath(transport!);
     const mounts = transport?._parameterContracts;
     if (mounts?.has(path) && (mounts.get(path) !== null || Object.hasOwn(data, 'parameter_contracts'))) {
@@ -399,7 +403,7 @@ function _invalidateRenderParameterContracts(transport: EventOwner | null, data:
 
 // Called after DOM application (including empty patches), before dj-mounted
 // or other bindings can run. Omission is safe only for a scope whose tree declares no handlers.
-function _refreshRenderParameterContracts(transport: EventOwner | null, data: ServerFrame) {
+export function _refreshRenderParameterContracts(transport: EventOwner | null, data: ServerFrame) {
     const supplied = Object.hasOwn(data, 'parameter_contracts');
     if (!transport) {
         if (supplied && globalThis.djustDebug) console.warn('[LiveView] Missing parameter contract transport');
@@ -453,7 +457,7 @@ function _lookupParameterContract(transport: EventOwner, viewPath: string, viewI
 // routing context is attached afterwards, never collected from markup here.
 // `accept(key, hint)` lets the binder veto a dj-value-* argument (contract checks);
 // it returns null to skip one silently (a framework-marked optional key, #4285).
-function _collectStrictEventParams(element: HTMLElement, generated = {}, positional = [], accept: (key: string, hint?: string) => unknown = () => true) {
+export function _collectStrictEventParams(element: HTMLElement, generated = {}, positional = [], accept: (key: string, hint?: string) => unknown = () => true) {
     const reject = () => { throw new Error('Invalid strict event arguments'); };
     const values = Object.create(null);
     // Routing names; every "_" name (_args, client bookkeeping) fails the

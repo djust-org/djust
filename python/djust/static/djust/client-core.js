@@ -1,7 +1,4 @@
 ;(function () {
-// A second copy of the client in one page (a <script> in the base template and
-// one djust injects) stops here. The build wraps every module in one function,
-// so this `return` leaves it, and all modules share that function's scope.
 if (window._djustClientLoaded) {
     if (globalThis.djustDebug) console.log('[LiveView] client.js already loaded, skipping duplicate initialization');
     return;
@@ -153,7 +150,7 @@ window.djust.wsUrl = function wsUrl() {
 // Wire-protocol version (#3658)
 // ============================================================================
 // The shape of the frames this bundle reads and writes. It must equal
-// PROTOCOL_VERSION in python/djust/_protocol.py (a test compares the two). The
+// PROTOCOL_VERSION in python/djust/_internal/transport/protocol.py (a test compares the two). The
 // client sends it with every mount verb and fallback POST, and reloads the page
 // when the server names another (02c-frame-dispatch.ts `protocolMismatch`).
 window.djust.PROTOCOL = 2;
@@ -272,6 +269,20 @@ function djustQueryParams(search) {
     return params;
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // ============================================================================
 // DOM Helper Functions
 // ============================================================================
@@ -322,7 +333,11 @@ window.djustInitialized = false;
 
 // Track pending turbo:load reinit
 let pendingTurboReinit = false;
+/** Other modules cannot assign an import, so they call this. */
+function setPendingTurboReinit(value) { pendingTurboReinit = value; }
 let _djustTurboSwapping = false;
+/** Other modules cannot assign an import, so they call this. */
+function setTurboSwapping(value) { _djustTurboSwapping = value; }
 
 window.addEventListener('turbo:load', function(_event) {
     if (globalThis.djustDebug) console.log('[LiveView:TurboNav] turbo:load event received!');
@@ -363,11 +378,11 @@ function reinitLiveViewForTurboNav() {
     if (liveViewWS) {
         if (globalThis.djustDebug) console.log('[LiveView:TurboNav] Disconnecting existing WebSocket');
         liveViewWS.disconnect();
-        liveViewWS = null;
+        setLiveViewWS(null);
     }
 
     // Reset client VDOM version
-    clientVdomVersion = null;
+    setClientVdomVersion(null);
     // The views hydrated beside the old page view went with it (#3252).
     clearSlots();
 
@@ -418,6 +433,29 @@ function reinitLiveViewForTurboNav() {
 
     if (globalThis.djustDebug) console.log('[LiveView:TurboNav] Reinitialization complete');
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 // ============================================================================
 // Centralized Response Handler (WebSocket + HTTP)
@@ -598,7 +636,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
         // Handle version tracking and mismatch
         if (data.version !== undefined) {
             if (clientVdomVersion === null) {
-                clientVdomVersion = data.version;
+                setClientVdomVersion(data.version);
                 if (globalThis.djustDebug) console.log('[LiveView] Initialized VDOM version:', clientVdomVersion);
             } else if (data._deferred && data._versionConsumed) {
                 // A deferred frame whose version was ALREADY consumed at
@@ -614,7 +652,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
                 // between and swallow the drop permanently — which is exactly
                 // what an unconditional advance did on the noop-close path,
                 // where no strict check runs on the closing frame.
-                clientVdomVersion = Math.max(clientVdomVersion, data.version);
+                setClientVdomVersion(Math.max(clientVdomVersion, data.version));
             } else if (clientVdomVersion !== data.version - 1 && !data.hotreload) {
                 // Version mismatch - force full reload (skip check for hot reload)
                 if (globalThis.djustDebug) {
@@ -635,7 +673,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
                 return true;
             } else {
                 // Normal in-order frame: advance the cursor.
-                clientVdomVersion = data.version;
+                setClientVdomVersion(data.version);
             }
         }
 
@@ -670,7 +708,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
             // For broadcast patches (from other users via push_to_view),
             // tell preserveFormValues to accept remote content instead of
             // restoring the focused element's stale local value.
-            _isBroadcastUpdate = !!data.broadcast;
+            setBroadcastUpdate(!!data.broadcast);
             // Sticky LiveViews (Phase B): this path handles ROOT patches
             // only. Sticky-targeted patches arrive via the ``sticky_update``
             // frame and are routed through 45-child-view.ts's
@@ -684,7 +722,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
             const changes = {};
             const success = await applyPatches(data.patches, null,
                 typeof data._applyIf === 'function' ? data._applyIf : null, changes);
-            _isBroadcastUpdate = false;
+            setBroadcastUpdate(false);
 
             // For broadcast patches, sync textarea .value from .textContent.
             // VDOM patches update textContent directly (not via innerHTML),
@@ -713,7 +751,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
                 );
 
                 // Revert VDOM version — recovery response will set the correct version
-                if (data.version !== undefined) clientVdomVersion = data.version - 1;
+                if (data.version !== undefined) setClientVdomVersion(data.version - 1);
 
                 if (isWSConnected()) {
                     liveViewWS.sendMessage({ type: 'request_html', ...slotFrameFields(_activeSlot && _activeSlot.id) });
@@ -743,7 +781,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
         // Apply full HTML update (fallback)
         else if (data.html) {
             if (globalThis.djustDebug) console.log('[LiveView] Applying full HTML update');
-            _isBroadcastUpdate = !!data.broadcast;
+            setBroadcastUpdate(!!data.broadcast);
             const liveviewRoot = getLiveViewRoot();
             if (!liveviewRoot) {
                 globalLoadingManager.stopLoading(eventName, triggerElement);
@@ -768,7 +806,7 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
 
             clearOptimisticPending();
 
-            _isBroadcastUpdate = false;
+            setBroadcastUpdate(false);
             // Ensure dj-mounted is active for elements added by HTML update
             if (!window.djust._mountReady) window.djust._mountReady = true;
             _refreshRenderParameterContracts(transport, data);
@@ -997,6 +1035,29 @@ async function handleServerResponse(data, eventName, triggerElement, transport =
 
     window.djust.fallBackToFullLoadOnShellChange = fallBackToFullLoadOnShellChange;
 })();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 // ============================================================================
 // Shared inbound frame handling (WebSocket + SSE)
@@ -1315,6 +1376,80 @@ async function dispatchCommonFrame(transport, data) {
             return false;
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 // ============================================================================
 // WebSocket LiveView Client
@@ -1723,6 +1858,16 @@ function _morphPrerenderedMount(container, html, formRecoverySnapshot, restoreDr
     // DEBUG-mode warning instead of silently staying dead.
     _warnDeadScripts(container);
 }
+
+/** Members added from outside the class, next to its own. */
+
+
+
+
+
+
+
+
 
 class LiveViewWebSocket {
 
@@ -2271,7 +2416,7 @@ class LiveViewWebSocket {
 
                 // Initialize VDOM version from mount response (critical for patch generation)
                 if (data.version !== undefined) {
-                    clientVdomVersion = data.version;
+                    setClientVdomVersion(data.version);
                     if (globalThis.djustDebug) console.log('[LiveView] VDOM version initialized:', clientVdomVersion);
                 }
 
@@ -2604,7 +2749,7 @@ class LiveViewWebSocket {
                 // classic <script> re-created by this morph is silently
                 // dead exactly like #1848. Loud DEBUG-mode warning.
                 _warnDeadScripts(liveviewRoot);
-                clientVdomVersion = data.version;
+                setClientVdomVersion(data.version);
                 _refreshRenderParameterContracts(this, data);
                 reinitAfterDOMUpdate();
                 if (globalThis.djustDebug) {
@@ -2849,7 +2994,7 @@ class LiveViewWebSocket {
         // the closing frame, or via the flush when the window closed with an
         // acknowledgement that carries no DOM part.
         if (contiguous) {
-            clientVdomVersion = data.version;
+            setClientVdomVersion(data.version);
         }
         if (globalThis.djustDebug) {
             djLog('[LiveView] Buffered %s frame (v%s) — waiting for %d pending event(s)', String(data.source), String(data.version), _pendingEventRefs.size);
@@ -3256,6 +3401,8 @@ window.djust._warnDeadScripts = _warnDeadScripts;
 // can't see the cross-file reassignment from per-file analysis.
 // eslint-disable-next-line prefer-const
 let liveViewWS = null;
+/** Other modules cannot assign an import, so they call this. */
+function setLiveViewWS(value) { liveViewWS = value; }
 
 /**
  * The back/forward cache, which closes our socket for us.
@@ -3313,6 +3460,40 @@ window.addEventListener('pageshow', (event) => {
     setTimeout(() => liveViewWS.connect(), 0);
 });
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // ============================================================================
 // SSE (Server-Sent Events) Transport for djust LiveView
 //
@@ -3331,6 +3512,17 @@ window.addEventListener('pageshow', (event) => {
 // that names its container (`target_id`), the server addresses every frame of it
 // the same way, and the shared slot code in 13b-view-slots.ts applies them.
 // ============================================================================
+
+/** Members added from outside the class, next to its own. */
+
+
+
+
+
+
+
+
+
 
 class LiveViewSSE {
 
@@ -3659,7 +3851,7 @@ class LiveViewSSE {
                 if (window.djust.pageLoading) window.djust.pageLoading.finish();
 
                 if (data.version !== undefined) {
-                    clientVdomVersion = data.version;
+                    setClientVdomVersion(data.version);
                 }
                 installMountEventConfig(data);
                 // A reconnect's mount replaces the page's markup: keep what the
@@ -4032,6 +4224,12 @@ Object.assign(LiveViewSSE.prototype, _pageMountHold);
 // Expose to window for 14-init.ts transport negotiation
 window.djust.LiveViewSSE = LiveViewSSE;
 
+
+
+
+
+
+
 // === HTTP Fallback LiveView Client ===
 
 // Track VDOM version for synchronization.
@@ -4040,12 +4238,16 @@ window.djust.LiveViewSSE = LiveViewSSE;
 // mutation; auto-fix would break runtime (#1351).
 // eslint-disable-next-line prefer-const
 let clientVdomVersion = null;
+/** Other modules cannot assign an import, so they call this. */
+function setClientVdomVersion(value) { clientVdomVersion = value; }
 
 // Views mounted beside the page view (#3252; the logic is in 13b-view-slots.ts).
 // The slot whose frame is being applied: {id, root, viewPath}, else null.
 // `let` (NOT const) — reassigned by withSlot() in 13b-view-slots.ts (#1351).
 // eslint-disable-next-line prefer-const
 let _activeSlot = null;
+/** Other modules cannot assign an import, so they call this. */
+function setActiveSlot(value) { _activeSlot = value; }
 // target_id -> the client's VDOM version for that slot's container.
 const _slotVersions = new Map();
 // target_id -> {viewPath}: the slots the server has mounted for this socket.
@@ -4260,6 +4462,9 @@ window.djust._getEventSeqState = function() {
 window.djust._pushTickBuffer = function(data, transport) {
     bufferServerUpdate(transport || _pendingEventOwners.values().next().value || liveViewWS, data);
 };
+
+
+
 
 // === Handler-level rate limiting: the client half of @debounce / @throttle ===
 //
@@ -4645,6 +4850,8 @@ function flushHandlerRateLimit(debounceOnly = false) {
 
 window.djust.flushHandlerRateLimit = flushHandlerRateLimit;
 
+
+
 /**
  * A password field (or one the page marks as holding a password) is never
  * read into a draft, an auto-recover envelope, `_collectFormData` or the
@@ -4764,6 +4971,10 @@ function _restoreFormData(container, data) {
         djLog('[DraftMode] Restored form data:', data);
     }
 }
+
+
+
+
 // Smart default rate limiting by input type
 // Prevents VDOM version mismatches from high-frequency events.
 // Click-fired widgets (radio/checkbox/select) commit one value per user
@@ -5338,6 +5549,21 @@ function _collectStrictEventParams(element, generated = {}, positional = [], acc
 // Export for global access
 window.djust = window.djust || {};
 window.djust.collectDjValues = collectDjValues;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 /**
  * Check if element has dj-confirm and show confirmation dialog.
  * @param {HTMLElement} element - Element with potential dj-confirm attribute
@@ -8106,6 +8332,14 @@ window.djust._captureFormRecovery = _captureFormRecovery;
 window.djust._restoreFormRecovery = _restoreFormRecovery;
 window.djust._isReconnect = false;
 
+
+
+
+
+
+
+
+
 // Global Loading Manager (Phase 5)
 // Handles dj-loading.disable, dj-loading.class, dj-loading.show, dj-loading.hide attributes
 const globalLoadingManager = {
@@ -8385,6 +8619,35 @@ const globalLoadingManager = {
 // Expose globalLoadingManager under djust namespace
 window.djust.globalLoadingManager = globalLoadingManager;
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // One-time guard so the actionable HTTP-fallback warning (#1674) fires once
 // per session, not on every degraded event. Function-scoped within the bundle
 // IIFE (#1635).
@@ -8554,7 +8817,7 @@ async function _httpFallbackResync() {
         if (typeof data.html !== 'string' || url !== window.location.href) throw new Error('no page');
         _receiveHttpAnswer(data);
         _noteRenderDigest(data, null);
-        clientVdomVersion = null;
+        setClientVdomVersion(null);
         await handleServerResponse(data, null, null, _localEventTransport);
     } catch (_e) {
         window.location.reload();
@@ -9119,7 +9382,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
         // version is still checked against the cursor.
         if (data.view_id === undefined && typeof data.html === 'string' &&
                 data.patches === undefined && data.version !== undefined) {
-            clientVdomVersion = null;
+            setClientVdomVersion(null);
         }
         // The answer is a `render` frame (#3658), applied as the socket
         // transports apply theirs: the DOM part (an embedded child's own HTML
@@ -9154,6 +9417,11 @@ window.djust._installPageParameterContracts = _installPageParameterContracts;
 window.djust._mirrorPageParameterContracts = _mirrorPageParameterContracts;
 window.djust._strictBinding = _strictBinding;
 window.djust._resolveParameterContract = _resolveParameterContract;
+
+
+
+
+
 
 // === VDOM Patch Application ===
 
@@ -10275,6 +10543,8 @@ function createNodeFromVNode(vnode, context = false) {
  */
 // eslint-disable-next-line prefer-const
 let _isBroadcastUpdate = false;
+/** Other modules cannot assign an import, so they call this. */
+function setBroadcastUpdate(value) { _isBroadcastUpdate = value; }
 
 /**
  * Broadcast textarea value-sync (#1601) with per-field opt-out (#1991).
@@ -10904,7 +11174,7 @@ function getSignificantChildren(node) {
 // all of that, in which case their order makes no difference. The children of
 // a dj-update="ignore" element are the client's and are left out (#4283). The server
 // computes the same value from its render (`dom_shape`,
-// python/djust/_render_digest.py); the page-POST fallback applies a patch
+// python/djust/_internal/render/render_digest.py); the page-POST fallback applies a patch
 // answer, which is addressed by path, only while the DOM has the shape of the
 // render the patches were computed from.
 const _SHAPE_CRC = (() => {
@@ -12977,6 +13247,20 @@ if (typeof globalThis !== 'undefined') {
     globalThis.djust._ambientReset = _ambientReset;
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // ============================================================================
 // Views mounted beside the page view (#3252)
 // ============================================================================
@@ -13141,7 +13425,7 @@ function clearSlots() {
     _slotsMountedBefore.clear();
     _mountedSlots.clear();
     _slotVersions.clear();
-    _activeSlot = null;
+    setActiveSlot(null);
 }
 
 /**
@@ -13155,14 +13439,14 @@ async function withSlot(targetId, fn) {
     if (!root) return undefined;
     const outerSlot = _activeSlot;
     const outerVersion = clientVdomVersion;
-    _activeSlot = { id: targetId, root: root, viewPath: root.getAttribute('dj-view') };
-    clientVdomVersion = _slotVersions.has(targetId) ? _slotVersions.get(targetId) : null;
+    setActiveSlot({ id: targetId, root: root, viewPath: root.getAttribute('dj-view') });
+    setClientVdomVersion(_slotVersions.has(targetId) ? _slotVersions.get(targetId) : null);
     try {
         return await fn(root);
     } finally {
         _slotVersions.set(targetId, clientVdomVersion);
-        _activeSlot = outerSlot;
-        clientVdomVersion = outerVersion;
+        setActiveSlot(outerSlot);
+        setClientVdomVersion(outerVersion);
     }
 }
 
@@ -13322,6 +13606,24 @@ window.djust.viewSlots = {
     clear: clearSlots,
     refuse: applyViewRefusal,
 };
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // ============================================================================
 // Client chunks (#4007): load optional feature modules only when used
 // ============================================================================
@@ -14085,10 +14387,10 @@ window.djust._chunkReady = function (name) {
     }
 };
 
-// PRIVATE: window.djust._chunkScope is not an API. It holds the core-scope
-// bindings a chunk reads; build-client.sh rewrites each name a chunk uses
-// (CHUNK_SPECS) to a read through this object, so a reassigned binding
-// (liveViewWS) is read live. Only the core bundle exposes it: the build calls
+// PRIVATE: window.djust._chunkScope is not an API. It holds what the chunks
+// import from the core. The build turns each of those names into a read through
+// this object, so a binding that changes needs a getter (liveViewWS). A test
+// compares this list with the chunks' imports (client-chunks-4007). Only the core bundle exposes it: the build calls
 // this from the core bundle's last line.
 //
 // It is reached through window.djust: the build adds that line, so tsc and
@@ -14096,13 +14398,12 @@ window.djust._chunkReady = function (name) {
 function _djustExposeChunkScope() {
     window.djust._chunkScope = Object.freeze({
         get liveViewWS() { return liveViewWS; },
-        set liveViewWS(v) { liveViewWS = v; },
+        setLiveViewWS: setLiveViewWS,
         isWSConnected: isWSConnected,
         slotIdFor: slotIdFor,
         slotFrameFields: slotFrameFields,
         _destroyDetachedHooks: _destroyDetachedHooks,
         get _djustOutsideFocus() { return _djustOutsideFocus; },
-        // #4519: bindings read by the trimmed chunks.
         LiveViewWebSocket: LiveViewWebSocket,
         UNSAFE_KEYS: UNSAFE_KEYS,
         _readControls: _readControls,
@@ -14110,7 +14411,6 @@ function _djustExposeChunkScope() {
         _startHttpOnlyTransport: _startHttpOnlyTransport,
         _warnDeadScripts: _warnDeadScripts,
         _writeControl: _writeControl,
-        djLog: window.djLog,
         djustQueryParams: djustQueryParams,
         findPageViewContainer: findPageViewContainer,
         handleEvent: handleEvent,
@@ -14125,6 +14425,21 @@ window.djust._exposeChunkScope = _djustExposeChunkScope;
 window.djust.loadClientChunk = loadClientChunk;
 window.djust._neededClientChunks = _djustNeededChunks;
 window.djust._loadWidgetAsset = _djustLoadWidgetAsset;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 // ============================================================================
 // SSE Transport Fallback
@@ -14154,7 +14469,7 @@ function _switchToSSETransport() {
     if (globalThis.djustDebug) console.log('[SSE] Switching to SSE transport for view:', viewPath);
 
     const sseInstance = new window.djust.LiveViewSSE();
-    liveViewWS = sseInstance;
+    setLiveViewWS(sseInstance);
     window.djust.liveViewInstance = sseInstance;
 
     const urlParams = djustQueryParams(window.location.search);
@@ -14216,10 +14531,11 @@ function _pageUsesHttpTransport(containers) {
 // HTTP-only mode: a disabled WS instance, so sendEvent() falls through to HTTP.
 // ``httpOnly`` marks the transport as chosen (no refused mount behind it).
 function _startHttpOnlyTransport() {
-    liveViewWS = new LiveViewWebSocket();
-    liveViewWS.enabled = false;
-    liveViewWS.httpOnly = true;
-    window.djust.liveViewInstance = liveViewWS;
+    const transport = new LiveViewWebSocket();
+    setLiveViewWS(transport);
+    transport.enabled = false;
+    transport.httpOnly = true;
+    window.djust.liveViewInstance = transport;
 }
 
 // Start the page's transport for its eager containers; false when there are none.
@@ -14232,15 +14548,16 @@ function _startPageTransport(eagerContainers) {
         if (globalThis.djustDebug) console.log('[LiveView] HTTP transport (data-djust-transport="http")');
         _startHttpOnlyTransport();
     } else if (wsEnabled) {
-        liveViewWS = new LiveViewWebSocket();
-        window.djust.liveViewInstance = liveViewWS;
+        const transport = new LiveViewWebSocket();
+        setLiveViewWS(transport);
+        window.djust.liveViewInstance = transport;
         // Wire SSE fallback: if WebSocket exhausts all reconnect attempts AND
         // the SSE transport is available, switch over automatically.
         if (sseAvailable) {
-            liveViewWS.onTransportFailed = () => _switchToSSETransport();
+            transport.onTransportFailed = () => _switchToSSETransport();
         }
-        liveViewWS.connect();
-        liveViewWS.startHeartbeat();
+        transport.connect();
+        transport.startHeartbeat();
     } else if (sseAvailable) {
         // use_websocket: false but SSE is available — skip WebSocket entirely
         if (globalThis.djustDebug) console.log('[LiveView] WebSocket disabled, using SSE transport directly');
@@ -14329,10 +14646,10 @@ function _djustInitNow() {
     // Check if we have a pending turbo reinit (turbo:load fired before we finished init)
     if (pendingTurboReinit) {
         if (globalThis.djustDebug) console.log('[LiveView] Processing pending turbo:load reinit');
-        pendingTurboReinit = false;
-        _djustTurboSwapping = true;
+        setPendingTurboReinit(false);
+        setTurboSwapping(true);
         _djustWithChunks(document, function () {
-            _djustTurboSwapping = false;
+            setTurboSwapping(false);
             reinitLiveViewForTurboNav();
         });
     }
@@ -14379,6 +14696,12 @@ if (document.readyState === 'loading') {
 // ============================================================================
 // Navigation — URL State Management (live_patch / live_redirect)
 // ============================================================================
+
+
+
+
+
+
 
 (function () {
 
@@ -15281,6 +15604,9 @@ if (document.readyState === 'loading') {
         window.djust._routeMap = {};
     }
 })();
+
+
+
 // ============================================================================
 // dj-hook — Client-Side JavaScript Hooks
 // ============================================================================
@@ -15880,6 +16206,10 @@ Object.defineProperty(window.djust, '_activeHooks', {
     get() { _ensureHooksInit(); return _activeHooks; },
     configurable: true,
 });
+
+
+
+
 // ============================================================================
 // dj-model — Two-Way Data Binding
 // ============================================================================

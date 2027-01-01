@@ -1,6 +1,10 @@
     // The panel's class. This file holds its state and start-up; each module
     // after it adds the methods of one part with extendPanel().
-    class DjustDebugPanel {
+    /** Each module adds methods to the panel, so its members are open-ended. */
+    export interface DjustDebugPanel {
+        [member: string]: any;
+    }
+    export class DjustDebugPanel {
         constructor(config = {}) {
             this.config = {
                 enabled: true,
@@ -92,7 +96,7 @@
 
     // Copy a module's methods onto the panel. `part` extends the panel only so
     // that TypeScript types `this` in its methods; it is never instantiated.
-    function extendPanel(part: typeof DjustDebugPanel) {
+    export function extendPanel(part: typeof DjustDebugPanel) {
         for (const name of Object.getOwnPropertyNames(part.prototype)) {
             if (name === 'constructor') continue;
             Object.defineProperty(DjustDebugPanel.prototype, name,

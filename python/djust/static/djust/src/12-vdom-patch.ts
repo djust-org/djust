@@ -1,3 +1,8 @@
+import { UNSAFE_KEYS } from './00b-core-constants.ts';
+import { _warnDeadScripts, findPageViewContainer } from './03-websocket.ts';
+import { _activeSlot } from './04-cache.ts';
+import { _cleanupScopedListeners, getLiveViewRoot } from './09-event-binding.ts';
+
 
 // === VDOM Patch Application ===
 
@@ -5,7 +10,7 @@
 // server-issued location metadata, never a client event-routing authority.
 let _ownedChildMount: any = null;
 
-function _withOwnedChildMount(bindings: Map<any, any> | null, callback: (...args: any[]) => any) {
+export function _withOwnedChildMount(bindings: Map<any, any> | null, callback: (...args: any[]) => any) {
     const previous = _ownedChildMount;
     _ownedChildMount = null;
     if (Array.isArray(bindings) && bindings.length <= 256 && bindings.every(
@@ -98,7 +103,7 @@ let _lastVirtualDiagnosisAt = -Infinity;
  *   server's `.trim()`).
  * @returns {boolean}
  */
-function isDjIfComment(text: string): boolean {
+export function isDjIfComment(text: string): boolean {
     if (typeof text !== 'string') return false;
     const trimmed = text.trim();
     if (trimmed === 'dj-if') return true;
@@ -119,7 +124,7 @@ function isDjIfComment(text: string): boolean {
  * been mounted (the server stamps every element it renders). Morphs, path
  * resolution and content replacement must leave them alone.
  */
-function pageRootIsBody() {
+export function pageRootIsBody() {
     const body = document.body;
     if (!body || !(body.hasAttribute('dj-view') || body.hasAttribute('dj-root'))) return false;
     // <body> is the root of LAST RESORT, as on the server: any root inside it
@@ -133,7 +138,7 @@ function pageRootIsBody() {
     return true;
 }
 
-function isForeignBodyChild(node: HTMLElement) {
+export function isForeignBodyChild(node: HTMLElement) {
     return !!node && node.nodeType === Node.ELEMENT_NODE &&
         node.parentNode === document.body &&
         !node.hasAttribute('dj-id') &&
@@ -153,7 +158,7 @@ function bodyHasStampedChildren() {
 }
 
 /** Record that the server's elements under `<body>` now carry their dj-id. */
-function markBodyStamped() {
+export function markBodyStamped() {
     if (window.djust) window.djust._bodyStamped = true;
 }
 
@@ -166,7 +171,7 @@ function markBodyStamped() {
 // poll whose element lost its attribute is still found. Kept in this module
 // (not 09-event-binding.ts, which binds polls) because every removal path
 // lives here, and some tests evaluate this file on its own.
-const _pollElements = new Set();
+export const _pollElements = new Set();
 
 /**
  * Stop one element's poll: clear its interval and visibilitychange handler
@@ -175,7 +180,7 @@ const _pollElements = new Set();
  * after navigation, say) is re-bound.
  * @param {Element} element
  */
-function _teardownPoll(element: HTMLElement) {
+export function _teardownPoll(element: HTMLElement) {
     if (element._djustPollIntervalId) clearInterval(element._djustPollIntervalId);
     if (element._djustPollVisibilityHandler) {
         document.removeEventListener('visibilitychange', element._djustPollVisibilityHandler);
@@ -196,7 +201,7 @@ function _teardownPoll(element: HTMLElement) {
  * @param {boolean} [childrenOnly=false] - keep `root`'s own poll: for a
  *   container whose CONTENT is replaced while the container survives.
  */
-function teardownPollsIn(root: Node, childrenOnly?: boolean) {
+export function teardownPollsIn(root: Node, childrenOnly?: boolean) {
     if (!root || _pollElements.size === 0) return;
     for (const element of Array.from(_pollElements)) {
         if (element === root) {
@@ -218,7 +223,7 @@ function teardownPollsIn(root: Node, childrenOnly?: boolean) {
  * stops a dropped poll and rebuilds a changed one; an unchanged one keeps its
  * phase (#2858).
  */
-function applyRootPoll(container: HTMLElement, rootPoll: any) {
+export function applyRootPoll(container: HTMLElement, rootPoll: any) {
     if (!container || !rootPoll || typeof rootPoll !== 'object') return;
     for (const name of ['dj-poll', 'dj-poll-interval']) {
         // eslint-disable-next-line security/detect-object-injection
@@ -233,7 +238,7 @@ function applyRootPoll(container: HTMLElement, rootPoll: any) {
 }
 
 /** Stop the polls whose element left the document or dropped `dj-poll`. */
-function _sweepOrphanedPolls() {
+export function _sweepOrphanedPolls() {
     for (const element of (Array.from(_pollElements) as Iterable<any>)) {
         if (!element.isConnected || !element.getAttribute('dj-poll')) _teardownPoll(element as HTMLElement);
     }
@@ -244,7 +249,7 @@ function _sweepOrphanedPolls() {
  * inserted scripts stay inert). For `<body>` the foreign children survive, in
  * place, and the server's nodes land before any trailing foreign ones.
  */
-function replaceContainerHtml(container: HTMLElement, html: string) {
+export function replaceContainerHtml(container: HTMLElement, html: string) {
     if (container !== document.body || !pageRootIsBody()) {
         teardownPollsIn(container, true);
         container.innerHTML = html;
@@ -287,7 +292,7 @@ function replaceContainerHtml(container: HTMLElement, html: string) {
  *   pre/code/textarea/script/style (isWhitespacePreserving).
  * @returns {boolean}
  */
-function isSignificantChild(child: Node, preserveWhitespace: boolean = false): boolean {
+export function isSignificantChild(child: Node, preserveWhitespace: boolean = false): boolean {
     // #3302: a <body> root's foreign children are not part of the VDOM.
     if (isForeignBodyChild(child as HTMLElement)) return false;
     if (child.nodeType === Node.ELEMENT_NODE) return true;
@@ -345,7 +350,7 @@ function _focusNamesakes(scope: Root, name: string) {
     return scope.querySelectorAll(`[name="${CSS.escape(name)}"]`);
 }
 
-function saveFocusState(rootEl = null) {
+export function saveFocusState(rootEl = null) {
     const active = document.activeElement;
     if (!active || active === document.body || active === document.documentElement) {
         return null;
@@ -414,7 +419,7 @@ function saveFocusState(rootEl = null) {
  *   ``document``, so sticky/child patches don't resurrect a matching
  *   id-carrying element outside their own subtree.
  */
-function restoreFocusState(state: Params|null, rootEl: HTMLElement|null = null) {
+export function restoreFocusState(state: Params|null, rootEl: HTMLElement|null = null) {
     if (!state) return;
 
     const scope = rootEl || document;
@@ -543,7 +548,7 @@ function _textNodeByParent(patch: Patch, rootEl: HTMLElement | null) {
     return null;
 }
 
-function getNodeByPath(path: number[], djustId: any = null, rootEl: any = null) {
+export function getNodeByPath(path: number[], djustId: any = null, rootEl: any = null) {
     // Strategy 1: ID-based resolution (fast, reliable)
     if (djustId) {
         const scope = rootEl || document;
@@ -953,7 +958,7 @@ function _foreignPlaceholderContext(namespace: string): Element {
  * `<math>` is SVG or MathML, as in the full render. A boolean (the older
  * "inside SVG" flag) keeps the name-based choice.
  */
-function createNodeFromVNode(vnode: any, context: any = false) {
+export function createNodeFromVNode(vnode: any, context: any = false) {
     // A template's contents fragment is an HTML context of its own.
     if (context && typeof context === 'object' && context.nodeType === 11) context = false;
     const parentEl = context && typeof context === 'object' ? context : null;
@@ -1119,6 +1124,8 @@ function createNodeFromVNode(vnode: any, context: any = false) {
  */
 // eslint-disable-next-line prefer-const
 let _isBroadcastUpdate = false;
+/** Other modules cannot assign an import, so they call this. */
+export function setBroadcastUpdate(value: typeof _isBroadcastUpdate) { _isBroadcastUpdate = value; }
 
 /**
  * Broadcast textarea value-sync (#1601) with per-field opt-out (#1991).
@@ -1138,7 +1145,7 @@ let _isBroadcastUpdate = false;
  *
  * @param {Element|null} root - The LiveView root (or container) to sweep.
  */
-function syncBroadcastTextareas(root: Element|null) {
+export function syncBroadcastTextareas(root: Element|null) {
     if (!root) return;
     root.querySelectorAll('textarea').forEach(el => {
         // dj-update="ignore" — client-owned; a broadcast must never
@@ -1158,7 +1165,7 @@ function syncBroadcastTextareas(root: Element|null) {
  *
  * Matching strategy: id → name → positional index within container.
  */
-function preserveFormValues(container: HTMLElement, updateFn: () => void) {
+export function preserveFormValues(container: HTMLElement, updateFn: () => void) {
     const active = document.activeElement;
     let saved: any = null;
 
@@ -1262,7 +1269,7 @@ function _withBeforeUpdateHooks(root: Root, mutate: () => any) {
  * @param {Element} existing - Current live DOM parent
  * @param {Element} desired  - Target DOM parent (parsed from server HTML)
  */
-function morphChildren(existing: Element, desired: Element) {
+export function morphChildren(existing: Element, desired: Element) {
     return _withBeforeUpdateHooks(existing as Root, () => _morphChildrenInner(existing as HTMLElement, desired as HTMLElement));
 }
 
@@ -1454,7 +1461,7 @@ function _morphChildrenInner(existing: HTMLElement, desired: HTMLElement) {
  * @param {Element} existing - Current live DOM element
  * @param {Element} desired  - Target element to match
  */
-function morphElement(existing: Element, desired: Element) {
+export function morphElement(existing: Element, desired: Element) {
     return _withBeforeUpdateHooks(existing as Root, () => _morphElementInner(existing as FormField, desired as FormField));
 }
 
@@ -1587,7 +1594,7 @@ function _morphElementInner(existing: FormField, desired: FormField) {
     }
 }
 
-function applyDjUpdateElements(existingRoot: HTMLElement, newRoot: HTMLElement) {
+export function applyDjUpdateElements(existingRoot: HTMLElement, newRoot: HTMLElement) {
     return _withBeforeUpdateHooks(existingRoot, () => _applyDjUpdateElementsInner(existingRoot, newRoot));
 }
 
@@ -1673,7 +1680,7 @@ function _applyDjUpdateElementsInner(existingRoot: HTMLElement, newRoot: HTMLEle
  * Walks both trees in parallel and copies dj-id from server elements to DOM elements.
  * Note: serverHtml is trusted (comes from our own WebSocket mount response).
  */
-function _stampDjIds(serverHtml: string, container?: HTMLElement | null) {
+export function _stampDjIds(serverHtml: string, container?: HTMLElement | null) {
     if (!container) {
         container = findPageViewContainer() as HTMLElement || // #2632
                     document.querySelector('[dj-root]:not(html):not(head)');
@@ -1727,7 +1734,7 @@ function _stampDjIds(serverHtml: string, container?: HTMLElement | null) {
  * Every text child of a <pre>, <code>, <textarea>, <script> or <style> counts
  * (see isWhitespacePreserving).
  */
-function getSignificantChildren(node: Node) {
+export function getSignificantChildren(node: Node) {
     const preserveWhitespace = isWhitespacePreserving(node as HTMLElement);
 
     // Shared significant-child predicate (#1655) — see getNodeByPath; passing
@@ -1953,7 +1960,7 @@ function _shapePiece(el: HTMLElement, keep: boolean) {
 }
 
 /** The shape of `root`'s tree as 16 hex digits, or null if it cannot be computed. */
-function domShape(root: Root) {
+export function domShape(root: Root) {
     if (!root) return null;
     const hash = new _ShapeHash();
     // The root's own children are walked every time: which of a <body> root's
@@ -2007,7 +2014,7 @@ function isWhitespacePreserving(node: HTMLElement) {
  *   the open marker family is matched via `isDjIfComment`).
  * @returns {string|null}
  */
-function _extractDjIfMarkerId(text: string): string|null {
+export function _extractDjIfMarkerId(text: string): string|null {
     if (typeof text !== 'string') return null;
     // Match id="..."  (only the open marker carries it; the close is /dj-if).
     // Quoted only — server emits double-quotes per parser.rs.
@@ -2030,7 +2037,7 @@ function _extractDjIfMarkerId(text: string): string|null {
  * @param {Node} [root=document.body] — scoping root for the search.
  * @returns {Comment|null}
  */
-function _findDjIfOpenMarker(targetId: string, root: Node): Comment|null {
+export function _findDjIfOpenMarker(targetId: string, root: Node): Comment|null {
     const scopeRoot = root || document.body;
     if (!scopeRoot) return null;
     const index = _djIfMarkerIndex;
@@ -2105,7 +2112,7 @@ function _registerDjIfMarkers(fragment: any) {
  * @returns {Comment|null} — the matching close marker, or null if
  *   none was found (malformed pairing — caller should warn + abort).
  */
-function _findDjIfCloseMarker(openMarker: Comment): Comment|null {
+export function _findDjIfCloseMarker(openMarker: Comment): Comment|null {
     if (!openMarker || !openMarker.parentNode) return null;
     // Walk only forward in document order — TreeWalker's currentNode
     // anchored at the open marker, then nextNode() until depth==0 on
@@ -2172,7 +2179,7 @@ function _removeDjIfBracketedRange(openMarker: Comment, closeMarker: Comment) {
  * @param {HTMLElement|null} rootEl — optional scoping root.
  * @returns {boolean} true on success, false if the marker wasn't found.
  */
-function applyRemoveSubtree(patch: Params, rootEl: HTMLElement|null = null): boolean {
+export function applyRemoveSubtree(patch: Params, rootEl: HTMLElement|null = null): boolean {
     const targetId = String(patch.id || '');
     if (!targetId) {
         console.warn('[LiveView] RemoveSubtree patch missing id, skipping');
@@ -2255,7 +2262,7 @@ function _foreignParseWrappers(parent: HTMLElement|null): string[]|null {
  * @param {Node|null} [parent]
  * @returns {DocumentFragment}
  */
-function _parseSubtreeHtml(html: string, parent: Node|null): DocumentFragment {
+export function _parseSubtreeHtml(html: string, parent: Node|null): DocumentFragment {
     const tpl = document.createElement('template');
     const wrappers = _foreignParseWrappers(parent as HTMLElement | null);
     if (!wrappers) {
@@ -2293,7 +2300,7 @@ function _parseSubtreeHtml(html: string, parent: Node|null): DocumentFragment {
  * @param {Element|null} root
  * @returns {Element} the element whose children are the root's new children
  */
-function _parseRootHtmlLive(html: string, root: Element|null): Element {
+export function _parseRootHtmlLive(html: string, root: Element|null): Element {
     let context;
     if (root && root.nodeType === 1 &&
         (root.namespaceURI === SVG_NAMESPACE || root.namespaceURI === MATHML_NAMESPACE)) {
@@ -2359,7 +2366,7 @@ function _holdsHtmlNoscript(scope: Root) {
  * @param {Element} root
  * @returns {Node}
  */
-function _parseRootFrameHtml(html: string, root: Element): Node {
+export function _parseRootFrameHtml(html: string, root: Element): Node {
     let scope;
     let parsed;
     if (_foreignParseWrappers(root as HTMLElement)) {
@@ -2402,7 +2409,7 @@ function _holdsDjIfMarker(parent: HTMLElement, id: string) {
  * @param {HTMLElement|null} rootEl — optional scoping root.
  * @returns {boolean}
  */
-function applyInsertSubtree(patch: Params, rootEl: HTMLElement|null = null): boolean {
+export function applyInsertSubtree(patch: Params, rootEl: HTMLElement|null = null): boolean {
     if (typeof patch.html !== 'string' || !patch.html) {
         console.warn('[LiveView] InsertSubtree patch missing html, skipping');
         return false;
@@ -2496,7 +2503,7 @@ function _moveNode(host: HTMLElement, node: Node, ref: any) {
  * @param {HTMLElement|null} rootEl — optional scoping root.
  * @returns {boolean}
  */
-function applyMoveSubtree(patch: Params, rootEl: HTMLElement|null = null): boolean {
+export function applyMoveSubtree(patch: Params, rootEl: HTMLElement|null = null): boolean {
     const targetId = String(patch.id || '');
     if (!targetId) {
         console.warn('[LiveView] MoveSubtree patch missing id, skipping');
@@ -2583,7 +2590,7 @@ window.djust._applyDjUpdateElements = applyDjUpdateElements; // for tests
  * because the path points to the node itself, and the parent is one level up.
  */
 const CHILD_OPS = new Set(['InsertChild', 'RemoveChild', 'MoveChild']);
-function groupPatchesByParent(patches: Patch[]) {
+export function groupPatchesByParent(patches: Patch[]) {
     const groups = new Map(); // Use Map to avoid prototype pollution
     for (const patch of patches) {
         const parentPath = CHILD_OPS.has(patch.type)
@@ -2607,7 +2614,7 @@ window.djust._groupPatchesByParent = groupPatchesByParent;
  * @param {Array} inserts - Array of InsertChild patches
  * @returns {Array<Array>} - Groups of consecutive inserts
  */
-function groupConsecutiveInserts(inserts: any[]): Array<any[]> {
+export function groupConsecutiveInserts(inserts: any[]): Array<any[]> {
     if (inserts.length === 0) return [];
 
     // Sort by index first
@@ -2686,7 +2693,7 @@ window.djust._groupConsecutiveInserts = groupConsecutiveInserts;
  * together by final index. This sort is kept for callers that apply single
  * patches themselves.
  */
-function _sortPatches(patches: Patch[]) {
+export function _sortPatches(patches: Patch[]) {
     function patchPhase(p: any) {
         switch (p.type) {
             case 'RemoveSubtree': return -2;
@@ -2906,7 +2913,7 @@ function _placeChildren(parent: FormField, ops: any[], movedChildOf: any, rootEl
  *
  * @returns {{ok: number, failed: number, failedIndices: number[]}}
  */
-function _applyPatchBatch(patches: Patch[], rootEl: HTMLElement | null): { ok: number; failed: number; failedIndices: number[]; } {
+export function _applyPatchBatch(patches: Patch[], rootEl: HTMLElement | null): { ok: number; failed: number; failedIndices: number[]; } {
     // One dj-if marker map for the batch when it has subtree ops (#3014).
     const needsIndex = patches.some((p) => p && (p.type === 'MoveSubtree' ||
         p.type === 'InsertSubtree' || p.type === 'RemoveSubtree'));
@@ -3024,7 +3031,7 @@ window.djust._applyPatchBatch = _applyPatchBatch;
  * - `path`: Index-based path (fallback)
  * - `d`: Compact djust ID for O(1) querySelector lookup
  */
-function applySinglePatch(patch: Patch, rootEl: any = null) {
+export function applySinglePatch(patch: Patch, rootEl: any = null) {
     // dj-if subtree patches (Foundation 2 of #1358) are dispatched by
     // marker id, not by path/d resolution. Short-circuit before the
     // generic `getNodeByPath` call so the dispatcher doesn't try to
@@ -3566,7 +3573,7 @@ function _shouldUseViewTransition() {
  * to abandon the animation and return false so the caller can trigger
  * a full re-render fallback. ADR-013.
  */
-async function applyPatches(patches: Patch[], rootEl: HTMLElement | null = null, applyIf: (() => boolean) | null = null, changes: any = null) {
+export async function applyPatches(patches: Patch[], rootEl: HTMLElement | null = null, applyIf: (() => boolean) | null = null, changes: any = null) {
     if (!patches || patches.length === 0) {
         return true;
     }
@@ -3684,7 +3691,7 @@ function _ambientStart() {
 }
 
 /** A full rescan is about to cover the page: start collecting afresh from here. */
-function _ambientReset() {
+export function _ambientReset() {
     if (!_ambientStart()) return;
     _ambientObserver!.takeRecords();
     _ambientAdded!.clear();
@@ -3725,7 +3732,7 @@ function _ambientMergeInto(changes: ChangeSet) {
  * - `scoped: true`: the record is complete, so a rescan may use it instead of
  *   walking the page. A caller without it scans the page as before.
  */
-function _summarizeMutations(records: MutationRecord[], out: any) {
+export function _summarizeMutations(records: MutationRecord[], out: any) {
     const added = new Set();
     const removed: any[] = [];
     const attrs = new Map();

@@ -1,3 +1,6 @@
+import { _destroyDetachedHooks } from './19-hooks.ts';
+import { _computeTransitionTiming } from './40a-transition-helpers.ts';
+
 
 // dj-remove — declarative CSS exit transitions (v0.6.0, phase 2a)
 //
@@ -202,7 +205,7 @@ function _runRemove(el: HTMLElement, spec: any) {
     });
 }
 
-function maybeDeferRemoval(el: HTMLElement) {
+export function maybeDeferRemoval(el: HTMLElement) {
     // Entry point for 12-vdom-patch.ts. Returns TRUE if removal was
     // deferred (caller should SKIP its normal removeChild/remove call);
     // FALSE otherwise (caller continues its normal removal path).

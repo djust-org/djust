@@ -1,7 +1,15 @@
+import {
+    _pendingAsyncBatches,
+    _pendingEventNames,
+    _pendingEventRefs,
+    _pendingTriggerEls,
+} from './04-cache.ts';
+import { _scanSet } from './09-event-binding.ts';
+
 
 // Global Loading Manager (Phase 5)
 // Handles dj-loading.disable, dj-loading.class, dj-loading.show, dj-loading.hide attributes
-const globalLoadingManager = {
+export const globalLoadingManager = {
     // Map of element -> { originalState, modifiers }
     registeredElements: new Map(),
     pendingEvents: new Set(),

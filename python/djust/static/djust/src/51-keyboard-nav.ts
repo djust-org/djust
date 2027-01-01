@@ -29,6 +29,8 @@
 // The Bootstrap-flavoured `_simple.py` component classes (data-bs-toggle
 // markup) are intentionally OUT OF SCOPE — those are Bootstrap-JS driven.
 
+
+import { _djustOutsideFocus } from './13c-chunk-loader.ts';
 (function () {
     // Selector for keyboard-reachable controls, in DOM order.
     const FOCUSABLE_SELECTOR = [

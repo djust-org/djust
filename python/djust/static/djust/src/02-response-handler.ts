@@ -1,3 +1,26 @@
+import { _warnDeadScripts, liveViewWS } from './03-websocket.ts';
+import {
+    _activeSlot,
+    _pendingEventOwners,
+    acknowledgeEventRequest,
+    clientVdomVersion,
+    setClientVdomVersion,
+} from './04-cache.ts';
+import { _invalidateRenderParameterContracts, _refreshRenderParameterContracts } from './08-event-parsing.ts';
+import { clearOptimisticState, getLiveViewRoot, reinitAfterDOMUpdate } from './09-event-binding.ts';
+import { globalLoadingManager } from './10-loading-states.ts';
+import { _httpFallbackResync, _localEventTransport } from './11-event-handler.ts';
+import {
+    _parseRootFrameHtml,
+    _withOwnedChildMount,
+    applyDjUpdateElements,
+    applyPatches,
+    morphChildren,
+    setBroadcastUpdate,
+    syncBroadcastTextareas,
+} from './12-vdom-patch.ts';
+import { slotFrameFields } from './13b-view-slots.ts';
+
 
 // ============================================================================
 // Centralized Response Handler (WebSocket + HTTP)
@@ -22,7 +45,7 @@
  * @param {object} data - Parsed inbound frame (mutated in place)
  * @returns {object} the same frame
  */
-function stripClientOwnedFrameFlags(data: Params): Params {
+export function stripClientOwnedFrameFlags(data: Params): Params {
     if (data && typeof data === 'object') {
         delete data._deferred;
         delete data._versionConsumed;
@@ -34,7 +57,7 @@ function stripClientOwnedFrameFlags(data: Params): Params {
  * Check whether the global WebSocket connection is open and ready.
  * @returns {boolean}
  */
-function isWSConnected() {
+export function isWSConnected() {
     return liveViewWS && liveViewWS.ws && liveViewWS.ws.readyState === WebSocket.OPEN;
 }
 
@@ -42,14 +65,14 @@ function isWSConnected() {
  * Remove the 'optimistic-pending' CSS class from all elements.
  * Called after server confirms state to clear optimistic UI indicators.
  */
-function clearOptimisticPending() {
+export function clearOptimisticPending() {
     document.querySelectorAll('.optimistic-pending').forEach(el => {
         el.classList.remove('optimistic-pending');
     });
 }
 
 /** Morph a server-rendered child subtree without replacing its owner wrapper. */
-function applyEmbeddedUpdate(data: ServerFrame, transport?: EventOwner) {
+export function applyEmbeddedUpdate(data: ServerFrame, transport?: EventOwner) {
     if (typeof data.view_id !== 'string' || !data.view_id || typeof data.html !== 'string') {
         if (globalThis.djustDebug) console.warn('[LiveView] Invalid embedded update');
         return false;
@@ -70,7 +93,7 @@ function applyEmbeddedUpdate(data: ServerFrame, transport?: EventOwner) {
 }
 
 /** A `render` frame's embedded-child part (`view_id`), on every wire; background frames cannot acknowledge an event. */
-async function handleEmbeddedResponse(data: ServerFrame, transport: EventOwner) {
+export async function handleEmbeddedResponse(data: ServerFrame, transport: EventOwner) {
     // Capture ownership before morphing: the response may remove its trigger.
     const tracked = data.ref != null && _pendingEventOwners.get(data.ref) === transport;
     if (tracked && !data.async_pending) _releaseControls();
@@ -129,7 +152,7 @@ function applyFormReset(data: Params, triggerElement: Element|null) {
     if (form) form.reset();
 }
 
-function formToReset(triggerElement: HTMLElement | null, root: Root) {
+export function formToReset(triggerElement: HTMLElement | null, root: Root) {
     if (triggerElement && triggerElement.isConnected && triggerElement.closest) {
         const own = triggerElement.closest('form');
         if (own) return own;
@@ -161,7 +184,7 @@ function _unlockLockedElements() {
  * connection and an embedded view's answer included, or the control stays
  * disabled for good.
  */
-function _releaseControls() {
+export function _releaseControls() {
     document.querySelectorAll('[data-djust-original-text]').forEach(el => {
         el.textContent = el.getAttribute('data-djust-original-text');
         el.removeAttribute('data-djust-original-text');
@@ -173,12 +196,12 @@ function _releaseControls() {
     _unlockLockedElements();
 }
 
-async function handleServerResponse(data: ServerFrame, eventName: string | null, triggerElement: HTMLElement | null, transport: any = null) {
+export async function handleServerResponse(data: ServerFrame, eventName: string | null, triggerElement: HTMLElement | null, transport: any = null) {
     try {
         // Handle version tracking and mismatch
         if (data.version !== undefined) {
             if (clientVdomVersion === null) {
-                clientVdomVersion = data.version;
+                setClientVdomVersion(data.version);
                 if (globalThis.djustDebug) console.log('[LiveView] Initialized VDOM version:', clientVdomVersion);
             } else if (data._deferred && data._versionConsumed) {
                 // A deferred frame whose version was ALREADY consumed at
@@ -194,7 +217,7 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
                 // between and swallow the drop permanently — which is exactly
                 // what an unconditional advance did on the noop-close path,
                 // where no strict check runs on the closing frame.
-                clientVdomVersion = Math.max(clientVdomVersion, data.version);
+                setClientVdomVersion(Math.max(clientVdomVersion, data.version));
             } else if (clientVdomVersion !== data.version - 1 && !data.hotreload) {
                 // Version mismatch - force full reload (skip check for hot reload)
                 if (globalThis.djustDebug) {
@@ -215,7 +238,7 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
                 return true;
             } else {
                 // Normal in-order frame: advance the cursor.
-                clientVdomVersion = data.version;
+                setClientVdomVersion(data.version);
             }
         }
 
@@ -250,7 +273,7 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
             // For broadcast patches (from other users via push_to_view),
             // tell preserveFormValues to accept remote content instead of
             // restoring the focused element's stale local value.
-            _isBroadcastUpdate = !!data.broadcast;
+            setBroadcastUpdate(!!data.broadcast);
             // Sticky LiveViews (Phase B): this path handles ROOT patches
             // only. Sticky-targeted patches arrive via the ``sticky_update``
             // frame and are routed through 45-child-view.ts's
@@ -264,7 +287,7 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
             const changes = {};
             const success = await applyPatches(data.patches, null,
                 typeof data._applyIf === 'function' ? data._applyIf : null, changes);
-            _isBroadcastUpdate = false;
+            setBroadcastUpdate(false);
 
             // For broadcast patches, sync textarea .value from .textContent.
             // VDOM patches update textContent directly (not via innerHTML),
@@ -293,7 +316,7 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
                 );
 
                 // Revert VDOM version — recovery response will set the correct version
-                if (data.version !== undefined) clientVdomVersion = data.version - 1;
+                if (data.version !== undefined) setClientVdomVersion(data.version - 1);
 
                 if (isWSConnected()) {
                     liveViewWS!.sendMessage({ type: 'request_html', ...slotFrameFields(_activeSlot && _activeSlot.id) });
@@ -323,7 +346,7 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
         // Apply full HTML update (fallback)
         else if (data.html) {
             if (globalThis.djustDebug) console.log('[LiveView] Applying full HTML update');
-            _isBroadcastUpdate = !!data.broadcast;
+            setBroadcastUpdate(!!data.broadcast);
             const liveviewRoot = getLiveViewRoot();
             if (!liveviewRoot) {
                 globalLoadingManager.stopLoading(eventName!, triggerElement);
@@ -348,7 +371,7 @@ async function handleServerResponse(data: ServerFrame, eventName: string | null,
 
             clearOptimisticPending();
 
-            _isBroadcastUpdate = false;
+            setBroadcastUpdate(false);
             // Ensure dj-mounted is active for elements added by HTML update
             if (!window.djust._mountReady) window.djust._mountReady = true;
             _refreshRenderParameterContracts(transport, data);

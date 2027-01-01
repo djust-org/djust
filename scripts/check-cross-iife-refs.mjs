@@ -217,7 +217,7 @@ function collectPatternNames(pattern, out) {
 //   (b) A double-load-guard `else {}` block. Until #4526 the guard was
 //       `if (window._djustClientLoaded) { … } else { … }` with modules 00–20
 //       INSIDE the `else` (block scope) and modules 22–51 OUTSIDE it. It is
-//       now an early `return` (00-double-load-guard.js) and all modules share
+//       now an early `return` (open_bundle in build-client.sh) and all modules share
 //       one function scope; the check still models the block, so bringing it
 //       back is caught. `function foo() {}` declared in the `else {}`
 //       block is block-scoped and NOT visible at program top level. (#1706)

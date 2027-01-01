@@ -1,3 +1,26 @@
+import { handleEmbeddedResponse, handleServerResponse } from './02-response-handler.ts';
+import { storeSignedSnapshot } from './03-websocket.ts';
+import {
+    _pendingAsyncBatches,
+    _pendingEventOwners,
+    _tickBuffer,
+    acknowledgeEventRequest,
+    cancelEventRequests,
+    completeAsyncBatch,
+    eventErrorOutcome,
+    flushServerUpdates,
+    hasPendingEventRequests,
+} from './04-cache.ts';
+import { globalLoadingManager } from './10-loading-states.ts';
+import {
+    _SLOT_FRAME_TYPES,
+    applySlotMount,
+    applyViewRefusal,
+    slotContainer,
+    withSlot,
+} from './13b-view-slots.ts';
+import { _djustDispatchPushEvent } from './13c-chunk-loader.ts';
+
 
 // ============================================================================
 // Shared inbound frame handling (WebSocket + SSE)
@@ -23,15 +46,15 @@
 // the live transport stops and the server-rendered page stays usable.
 const _PROTOCOL_RELOAD_KEY = 'djust:protocol-reload';
 // The frames that carry the client's protocol (the server checks it there).
-const _PROTOCOL_VERBS = new Set(['mount', 'mount_batch', 'live_redirect_mount']);
+export const _PROTOCOL_VERBS = new Set(['mount', 'mount_batch', 'live_redirect_mount']);
 let _protocolReloaded = false;
 
 /** True when `value` (a frame field or a header) is not this bundle's protocol. */
-function protocolDiffers(value: any) {
+export function protocolDiffers(value: any) {
     return Number(value) !== window.djust.PROTOCOL;
 }
 
-function protocolMismatch(transport: EventOwner | null) {
+export function protocolMismatch(transport: EventOwner | null) {
     const now = Date.now();
     let recent = _protocolReloaded;
     try {
@@ -65,7 +88,7 @@ function protocolMismatch(transport: EventOwner | null) {
  * Receipt-time routing shared by the socket transports. Returns true when the
  * frame was handled here and the transport must not dispatch it again.
  */
-async function routeInboundFrame(transport: EventOwner, data: ServerFrame) {
+export async function routeInboundFrame(transport: EventOwner, data: ServerFrame) {
     // #3658: a server that names no protocol on its handshake, or another one
     // anywhere, speaks other frames than this bundle. A mount that names none
     // follows a handshake that already did.
@@ -101,7 +124,7 @@ async function routeInboundFrame(transport: EventOwner, data: ServerFrame) {
  * ``markMounted``: the WebSocket counts a slot's mount reply as its own
  * ``viewMounted``; the SSE session is mounted by the page view alone.
  */
-async function handleSlotFrame(transport: EventOwner, data: ServerFrame, markMounted: boolean) {
+export async function handleSlotFrame(transport: EventOwner, data: ServerFrame, markMounted: boolean) {
     if (data.type === 'mount') {
         if (markMounted) transport.viewMounted = true;
         const container = slotContainer(data.target_id!);
@@ -144,14 +167,14 @@ async function handleSlotFrame(transport: EventOwner, data: ServerFrame, markMou
 // event was pending.
 
 /** Server-initiated frames the WebSocket holds while its own events are pending (#560). */
-const _SERVER_TURN_SOURCES = ['tick', 'broadcast', 'async', 'push', 'notify'];
+export const _SERVER_TURN_SOURCES = ['tick', 'broadcast', 'async', 'push', 'notify'];
 
 /**
  * Apply a frame's DOM part, with its acknowledgement and loading-state rules.
  * `event`: the request an HTTP answer settles ({eventName, trigger}); a socket
  * frame settles its own by `ref`.
  */
-async function applyRenderDom(transport: EventOwner, data: ServerFrame, event?: Params | null) {
+export async function applyRenderDom(transport: EventOwner, data: ServerFrame, event?: Params | null) {
     // An embedded child's HTML (#3104): its wrapper keeps its owner. Resolves
     // to whether it was applied (an HTTP lazy fill reads it).
     if (data.view_id !== undefined) return handleEmbeddedResponse(data, transport);
@@ -184,7 +207,7 @@ async function finishRenderFrame(transport: EventOwner, data: ServerFrame, event
 }
 
 /** Apply one `render` frame: the DOM part, then the effects. */
-async function applyRenderFrame(transport: EventOwner, data: ServerFrame, event?: Params) {
+export async function applyRenderFrame(transport: EventOwner, data: ServerFrame, event?: Params) {
     try {
         const applied = await applyRenderDom(transport, data, event);
         await finishRenderFrame(transport, data, event);
@@ -200,7 +223,7 @@ async function applyRenderFrame(transport: EventOwner, data: ServerFrame, event?
  * Each effect is the object its handler takes (the 1.x side-channel frame,
  * with `type` renamed `kind`). A `switch`, never a lookup keyed on `kind`.
  */
-function applyEffects(effects: any[]) {
+export function applyEffects(effects: any[]) {
     if (effects === undefined || effects === null) return;
     if (!Array.isArray(effects)) {
         if (globalThis.djustDebug) console.warn('[LiveView] render frame effects is not a list; ignored');
@@ -262,7 +285,7 @@ function applyEffect(effect: any) {
  * ``rate_limited``, end its loading state and apply what it held back.
  * Returns false when the frame names no request of this transport.
  */
-async function settleRateLimitedEvent(transport: EventOwner, data: ServerFrame) {
+export async function settleRateLimitedEvent(transport: EventOwner, data: ServerFrame) {
     if (data.ref == null || _pendingEventOwners.get(data.ref) !== transport) return false;
     cancelEventRequests(transport, data.ref, eventErrorOutcome({error: data.message, code: 'rate_limited'}));
     if (!hasPendingEventRequests(transport)) await flushServerUpdates(transport);
@@ -276,7 +299,7 @@ async function settleRateLimitedEvent(transport: EventOwner, data: ServerFrame) 
  * @param {Object} transport  The receiving transport.
  * @param {Object} data       The inbound frame.
  */
-async function dispatchCommonFrame(transport: EventOwner, data: Params) {
+export async function dispatchCommonFrame(transport: EventOwner, data: Params) {
     switch (data.type) {
         case 'rate_limit_exceeded':
             // SSE (and any transport without its own case, #4322): a

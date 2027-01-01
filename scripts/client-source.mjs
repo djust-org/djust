@@ -9,12 +9,18 @@
  * (enums, namespaces, parameter properties) is an error, which keeps it that
  * way.
  *
+ * The modules are ES modules. The build does not run a bundler: it puts them in
+ * one function, in file-name order, so an import only has to name something that
+ * another module declares there. `import` and `export` are therefore removed as
+ * well, and a name may be declared once only across the modules.
+ *
  * Used by the build (scripts/build-client.sh), the two bundle checks and the
  * tests that read a source module.
  *
  *   node scripts/client-source.mjs <src dir> <out dir>
  *
- * writes every module, and those in debug/, to <out dir> under its own name.
+ * writes every module, and those in debug/, to <out dir> under its own name,
+ * and what each one imports to <out dir>/imports.txt ("<module> <from> <name>").
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,10 +32,17 @@ const MODULE = /^[0-9].*\.(ts|js)$/;
 export const isClientModule = (name) => MODULE.test(name);
 
 let transformSync = null;
+let parse = null;
 try {
     ({ transformSync } = await import('amaro'));
 } catch (_e) {
     // Reported when a .ts module is read: `.js`-only trees (tests) need nothing.
+}
+
+try {
+    ({ parse } = await import('acorn'));
+} catch (_e) {
+    // Reported when a module with an import or export is read.
 }
 
 /** The module file names of `dir`, in bundle order. */
@@ -88,11 +101,63 @@ export function stripTypes(code, name = 'module.ts') {
     return out.split('\n').map((line, i) => closeGaps(line, before[i])).join('\n');
 }
 
-/** The JavaScript of one source module. */
-export function readClientSource(file) {
-    const code = fs.readFileSync(file, 'utf8');
-    return file.endsWith('.ts') ? stripTypes(code, path.basename(file)) : code;
+/**
+ * `code` as a part of the shared function: `{ code, imports, declares }`, without
+ * its `import` statements and `export` keywords, on the same lines. Only the forms
+ * that need no bundler are allowed: `import { a } from './module.ts'` and
+ * `export` before a declaration.
+ */
+export function unwrapModule(code, name = 'module.ts') {
+    const imports = [];
+    const declares = [];
+    if (!parse) throw new Error('acorn is not installed: run `npm ci` before building the client');
+    const fail = (node, why) => {
+        throw new Error(`${name}:${node.loc.start.line}: ${why}`);
+    };
+    let out = '';
+    let last = 0;
+    const cut = (from, to) => {
+        out += code.slice(last, from) + code.slice(from, to).replace(/[^\n]+/g, '');
+        last = to;
+    };
+    const options = { ecmaVersion: 2022, sourceType: 'module', locations: true };
+    for (const node of parse(code, options).body) {
+        const declared = node.declaration ?? node;
+        if (declared.id) declares.push(declared.id.name);
+        for (const d of declared.declarations ?? []) if (d.id.name) declares.push(d.id.name);
+        if (node.type === 'ImportDeclaration') {
+            if (!node.source.value.startsWith('./')) fail(node, 'import only from another client module (./name.ts)');
+            for (const s of node.specifiers) {
+                if (s.type !== 'ImportSpecifier' || s.imported.name !== s.local.name) {
+                    fail(node, 'import names as they are: import { name } from ...');
+                }
+                imports.push({ from: node.source.value.slice(2), name: s.local.name });
+            }
+            cut(node.start, node.end);
+        } else if (node.type === 'ExportNamedDeclaration' && node.declaration) {
+            cut(node.start, node.declaration.start);
+        } else if (node.type === 'EmptyStatement') {
+            cut(node.start, node.end); // what is left of an exported interface
+        } else if (node.type.startsWith('Export')) {
+            fail(node, 'put `export` in front of the declaration');
+        }
+    }
+    return { code: out + code.slice(last), imports, declares };
 }
+
+const plainModule = (file) => {
+    const code = fs.readFileSync(file, 'utf8');
+    const name = path.basename(file);
+    // A .js file (the synthetic trees in tests) may be a fragment: taken as it is.
+    if (!file.endsWith('.ts')) return { code, imports: [], declares: [] };
+    return unwrapModule(stripTypes(code, name), name);
+};
+
+/** The JavaScript of one source module, as it stands in the bundle. */
+export const readClientSource = (file) => plainModule(file).code;
+
+/** What one source module imports: `[{ from, name }]`. */
+export const clientImports = (file) => plainModule(file).imports;
 
 function main([srcDir, outDir]) {
     if (!srcDir || !outDir) {
@@ -104,9 +169,18 @@ function main([srcDir, outDir]) {
         if (!fs.existsSync(from)) continue;
         const to = path.join(outDir, sub);
         fs.mkdirSync(to, { recursive: true });
+        let imported = '';
+        const owner = new Map();
         for (const name of clientModules(from)) {
-            fs.writeFileSync(path.join(to, name), readClientSource(path.join(from, name)));
+            const { code, imports, declares } = plainModule(path.join(from, name));
+            fs.writeFileSync(path.join(to, name), code);
+            for (const d of declares) {
+                if (owner.has(d)) throw new Error(`${d} is declared in both ${owner.get(d)} and ${name}: rename one`);
+                owner.set(d, name);
+            }
+            for (const i of imports) imported += `${name} ${i.from} ${i.name}\n`;
         }
+        fs.writeFileSync(path.join(to, 'imports.txt'), imported);
     }
 }
 
