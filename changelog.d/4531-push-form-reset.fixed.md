@@ -1,0 +1,1 @@
+- **`reset_form()` outside an event resets the browser's form at once** (#4531). Called from a server push, a tick or background work, it was sent with the answer to the user's next event, and cleared what they had typed since.

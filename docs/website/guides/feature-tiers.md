@@ -42,7 +42,7 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 | A page that updates when the data it shows is saved | [Live Queries](live-queries.md) |
 | Updates when Postgres reports a change | [Database Notifications](database-notifications.md) |
 | Text or items that arrive bit by bit | [Streaming](streaming.md), [Streaming Markdown](streaming-markdown.md) |
-| Who else is on the page | [Presence](presence.md) |
+| Who else is on the page, and record locking for edit forms | [Presence](presence.md) |
 
 ### Bigger pages and lists
 

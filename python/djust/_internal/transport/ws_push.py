@@ -358,7 +358,7 @@ class _ConsumerPushMixin:
                 _exc_info=(None, None, None),
             )
             return None
-        if rendered.send_fields and runtime is not None:
+        if "parameter_contract_snapshot" in rendered.send_fields and runtime is not None:
             runtime._parameter_contracts_active = True
         if snapshot_fields:
             from dataclasses import replace
@@ -794,7 +794,7 @@ class _ConsumerPushMixin:
                 _exc_info=(None, None, None),
             )
             return None
-        if rendered.send_fields and runtime is not None:
+        if "parameter_contract_snapshot" in rendered.send_fields and runtime is not None:
             runtime._parameter_contracts_active = True
         if snapshot_fields:
             from dataclasses import replace

@@ -44,7 +44,7 @@ How to build specific features. There are many, and most apps need few: [Core, E
 | **[Virtual Lists (`dj-virtual`)](guides/virtual-lists.md)** | Render 1000s of items with only the visible window in the DOM (fixed + variable height) |
 | **[Flash Messages](guides/flash-messages.md)**         | Transient notifications with `put_flash` (Phoenix-style)  |
 | **[Shared Room Clocks](guides/shared-room-clock.md)** | Experimental process-local steps/polls shared by tenant and room |
-| **[Presence](guides/presence.md)**                     | Track online users, live cursors, typing indicators       |
+| **[Presence](guides/presence.md)**                     | Track online users, live cursors, typing indicators, and lock records while they are edited |
 | **[Uploads](guides/uploads.md)**                       | Chunked binary file uploads via WebSocket                 |
 | **[Paste Events](guides/dj-paste.md)**                 | `dj-paste` — structured clipboard payloads + upload routing |
 | **[Declarative UX Attributes](guides/declarative-ux-attrs.md)** | `dj-mutation`, `dj-sticky-scroll`, `dj-track-static` — small attrs that replace custom hooks |

@@ -1035,6 +1035,8 @@ HOOKS: Dict[str, str] = {
     "PresenceMixin.get_presence_user_id": "inside:mount@presence.py::PresenceMixin.track_presence",
     "PresenceMixin.handle_presence_join": "inside:mount@presence.py::PresenceMixin.track_presence",
     "PresenceMixin.handle_presence_leave": "inside:hook@presence.py::PresenceMixin.untrack_presence",
+    "RecordLockMixin.get_editor_display_name": "inside:mount|event@record_locking.py::RecordLockMixin.get_editor_meta",
+    "RecordLockMixin.can_take_over_lock": "inside:mount|render|event@record_locking.py::RecordLockMixin.get_record_lock_state",
     "PresenceMixin._on_presence_change": "inside:hook@presence.py::PresenceMixin._broadcast_presence_change",
     # ---- tenancy ----
     "TenantMixin.resolve_tenant": (

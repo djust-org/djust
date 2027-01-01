@@ -840,6 +840,46 @@ def _generic_modal_form_valid(mp):
 
 
 # --------------------------------------------------------------------------- #
+# Record locking (#4531)
+# --------------------------------------------------------------------------- #
+
+from djust.presence import PresenceManager  # noqa: E402
+from djust.record_locking import RecordLockMixin  # noqa: E402
+
+
+class _AuditRecordLockView(RecordLockMixin, LiveView):
+    exposure_policy = "explicit"
+    record_lock_mode = "exclusive"
+    allow_lock_takeover = True
+    presence_key = "audit:record-lock:1"
+    template = "<div dj-root><span>{{ record_lock.message }}</span></div>"
+
+    def mount(self, request, **kwargs):
+        self.object = type("Obj", (), {"pk": 1})()
+        super().mount(request, **kwargs)
+
+
+@scenario("RecordLockMixin.can_take_over_lock", "RecordLockMixin.get_editor_display_name")
+def _record_lock_hooks(mp):
+    key = "audit:record-lock:1"
+    # Another editor already holds the exclusive lock with higher priority.
+    PresenceManager.join_connection(
+        key,
+        "other-editor",
+        "conn-other",
+        {"name": "Other Editor", "lock_priority": 10.0},
+    )
+    try:
+        for hook in ("can_take_over_lock", "get_editor_display_name"):
+            watch(mp, _AuditRecordLockView, hook, "RecordLockMixin.%s" % hook)
+        get(_AuditRecordLockView)
+        post(_AuditRecordLockView, "take_over_lock", after_get=False)
+    finally:
+        for rec in list(PresenceManager.list_presences(key)):
+            PresenceManager.leave_presence(key, str(rec.get("id", "")))
+
+
+# --------------------------------------------------------------------------- #
 # get_template (template-time), and the teardown hooks (covered by the lifecycle tests)
 # --------------------------------------------------------------------------- #
 

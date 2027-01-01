@@ -179,4 +179,9 @@ def render_background_sync(
     # Failure and cancellation re-arm it when discarding the unseen baseline.
     if getattr(view, "_force_full_html", False):
         view._force_full_html = False
+    # A form reset outside an event (a push, a tick, a background result) goes
+    # out with its own frame, not with the answer to the user's next event.
+    if getattr(view, "_should_reset_form", False) is True:
+        view._should_reset_form = False
+        fields = {**fields, "reset_form": True}
     return BackgroundRender(html, patches, content, fields)

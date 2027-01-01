@@ -519,6 +519,9 @@ class _RuntimeAsyncMixin:
         # or events (#4286).
         if getattr(view, "_force_full_html", False):
             view._force_full_html = False
+        reset_form = getattr(view, "_should_reset_form", False) is True
+        if reset_form:
+            view._should_reset_form = False
 
         if patches is not None:
             patch_list = fast_json_loads(patches) if isinstance(patches, str) else patches
@@ -543,6 +546,9 @@ class _RuntimeAsyncMixin:
             # A server push (#3809) is tagged as the WebSocket's push turn tags
             # its frames, so the client treats both transports alike.
             msg["broadcast"] = True
+        if reset_form:
+            # As the WebSocket's background frames do (background_render.py).
+            msg["reset_form"] = True
         if snapshot_fields:
             # An explicit root's refreshed signed snapshot (ADR-038 E3).
             msg.update(snapshot_fields)
