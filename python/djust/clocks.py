@@ -1,7 +1,9 @@
-"""Experimental process-local shared clocks (ADR-042, phases 1–3).
+"""Shared room clocks — process-local and multi-process Redis-backed (ADR-042).
 
 No session owns a clock. Publish a doorbell and read authoritative state in the
-view. Multiple processes require room routing; Redis transport is not ownership.
+view. Use :class:`RoomClock` for single-process deployments and
+:class:`SharedRoomClock` for multi-process / multi-pod deployments backed by
+Redis leases and monotonic fencing tokens (#4531).
 """
 
 from __future__ import annotations
@@ -13,7 +15,9 @@ import inspect
 import itertools
 import logging
 import math
+import os
 import re
+import socket
 import threading
 import time
 import uuid
@@ -27,20 +31,36 @@ from asgiref.sync import async_to_sync
 from django.db import close_old_connections
 
 from ._clock_loops import is_serving_loop
-from djust._internal.exposure.diagnostics import log_failure
-from djust._internal.exposure.diagnostics import diagnostic_scope, _details_allowed
+from ._clock_redis import (
+    ClockLeaseBackend,
+    InMemoryClockLease,
+    RedisClockLease,
+    resolve_default_clock_redis_url,
+)
+from djust._internal.exposure.diagnostics import _details_allowed, diagnostic_scope, log_failure
 from .presence import PresenceManager, tenant_scoped_presence_key
 from .push import apush_to_view
 from .tenants.middleware import tenant_context
 
 logger = logging.getLogger(__name__)
-__all__ = ["RoomClock", "ClockTick", "Publish", "Stop", "SharedPoll"]
+__all__ = [
+    "RoomClock",
+    "SharedRoomClock",
+    "ClockTick",
+    "Publish",
+    "Stop",
+    "SharedPoll",
+    "ClockLeaseBackend",
+    "RedisClockLease",
+    "InMemoryClockLease",
+]
+_CONTROL_KEYS = ("paused", "interval")
 _disabled = contextvars.ContextVar("djust_clocks_disabled", default=False)
 
 
 @dataclass(frozen=True)
 class ClockTick:
-    """One step's timing; sequence is local to run_id, fence is reserved."""
+    """One step's timing; sequence is local to run_id, fence is monotonic under a lease."""
 
     key: str
     scope: str
@@ -50,7 +70,7 @@ class ClockTick:
     skipped: int
     scheduled_at: float
     started_at: float
-    fence: None = None
+    fence: int | None = None
 
 
 @dataclass(frozen=True)
@@ -147,7 +167,10 @@ def _worker_pool() -> _Pool:
         if _pool is None:
             from django.conf import settings
 
-            size = (getattr(settings, "DJUST_CONFIG", {}) or {}).get("clock_workers", 10)
+            if settings.configured:
+                size = (getattr(settings, "DJUST_CONFIG", {}) or {}).get("clock_workers", 10)
+            else:
+                size = 10
             if not isinstance(size, int) or isinstance(size, bool) or size < 2:
                 raise ValueError("clock_workers must be an integer >= 2")
             _pool = _Pool(size)
@@ -187,6 +210,19 @@ class _Run:
     done: Future = field(default_factory=Future)
     ready: Future = field(default_factory=Future)
     payload_factory: Any = None
+    is_leader: bool = True
+    fence: int | None = None
+    lease_renew_at: float = -math.inf
+    lease_expires_at: float = -math.inf
+    lease_poll_at: float = -math.inf
+    lease_acquisitions: int = 0
+    lease_losses: int = 0
+    # Room-wide control requests (#4531): what this process still has to
+    # publish, the stop request it started after, and the next read.
+    control_out: dict[str, Any] = field(default_factory=dict)
+    control_ready: bool = False
+    control_stop: str | None = None
+    control_poll_at: float = -math.inf
 
     def living(self) -> bool:
         # A closed loop cannot cancel a worker thread. Do not overlap that work
@@ -233,6 +269,12 @@ class RoomClock:
         log_details: bool = False,
         time_source: Any = None,
         executor: Any = None,
+        lease: ClockLeaseBackend | None = None,
+        lease_ttl: float = 5.0,
+        renew_interval: float | None = None,
+        takeover_poll: float = 1.0,
+        owner_id: str | None = None,
+        registry: dict[tuple[str, str], _Run] | None = None,
     ) -> None:
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", name):
             raise ValueError("clock name must be a nonempty slug")
@@ -247,6 +289,13 @@ class RoomClock:
                 raise ValueError("clock durations must be finite and nonnegative")
         if step_timeout is not None and (not math.isfinite(step_timeout) or step_timeout <= 0):
             raise ValueError("step_timeout must be finite and positive")
+        if not math.isfinite(lease_ttl) or lease_ttl < 0.2:
+            raise ValueError("lease_ttl must be finite and >= 0.2 seconds")
+        resolved_renew = (lease_ttl / 3.0) if renew_interval is None else renew_interval
+        if not math.isfinite(resolved_renew) or resolved_renew <= 0 or resolved_renew >= lease_ttl:
+            raise ValueError("renew_interval must be finite, > 0, and < lease_ttl")
+        if not math.isfinite(takeover_poll) or takeover_poll < 0.05:
+            raise ValueError("takeover_poll must be finite and >= 0.05 seconds")
         self.name, self.interval, self.step = name, interval, step
         self.publish, self.alive = publish, alive
         self.idle_stop, self.trailing = idle_stop, trailing
@@ -257,6 +306,14 @@ class RoomClock:
         self.on_stop, self.log_details = on_stop, log_details
         self._time = time_source or _Time()
         self._executor = executor
+        self._lease = lease
+        self.lease_ttl = float(lease_ttl)
+        self.renew_interval = float(resolved_renew)
+        self.takeover_poll = float(takeover_poll)
+        self.owner_id = (
+            owner_id if owner_id else f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+        )
+        self._reg = _registry if registry is None else registry
         self._history = OrderedDict()
         self._last_limit_log = -math.inf
         self._presence_retries: set[tuple[Future, str]] = set()
@@ -380,7 +437,7 @@ class RoomClock:
 
     def _ensure_on_loop(self, loop, view, key, scope, tenant, tenant_id, now, presence_key):
         with _registry_lock:
-            existing = _registry.get((self.name, scope))
+            existing = self._reg.get((self.name, scope))
             if existing is not None and existing.living():
                 if existing.clock is not self:
                     raise ValueError("a different RoomClock already owns this name and scope")
@@ -394,7 +451,7 @@ class RoomClock:
                 if existing.stop_reason == "idle":
                     existing.stop_reason = None
                 return existing
-            runs = [r for (name, _), r in _registry.items() if name == self.name and r.living()]
+            runs = [r for (name, _), r in self._reg.items() if name == self.name and r.living()]
             if len(runs) >= self.max_clocks or (
                 tenant_id is not None
                 and sum(r.tenant_id == tenant_id for r in runs) >= self.max_clocks_per_tenant
@@ -421,13 +478,15 @@ class RoomClock:
                 {},
                 alive,
                 payload_factory=self.publish.payload if self.publish else None,
+                is_leader=self._lease is None,
+                lease_poll_at=now,
             )
-            _registry[(self.name, scope)] = run
+            self._reg[(self.name, scope)] = run
             coro = self._run(run)
             try:
                 run.task = contextvars.Context().run(loop.create_task, coro)
             except BaseException:
-                del _registry[(self.name, scope)]
+                del self._reg[(self.name, scope)]
                 coro.close()
                 raise
             run.task.add_done_callback(lambda task: self._task_finished(run, task))
@@ -439,7 +498,7 @@ class RoomClock:
             if run.done.done():
                 return
             if self._lookup(run.scope) is run:
-                del _registry[(self.name, run.scope)]
+                del self._reg[(self.name, run.scope)]
             self._history[run.scope] = self._snapshot(run)
             self._history.move_to_end(run.scope)
             while len(self._history) > self.max_clocks:
@@ -460,7 +519,7 @@ class RoomClock:
             self._retire(run)
 
     def _lookup(self, scope: str) -> _Run | None:
-        return _registry.get((self.name, scope))
+        return self._reg.get((self.name, scope))
 
     def running(self, scope: str) -> bool:
         """Whether the scoped run has a live owner or an unfinished sync step."""
@@ -473,17 +532,30 @@ class RoomClock:
             run = self._lookup(scope)
             if run is None or not run.living():
                 return False
-            if changes.get("paused") is False and run.paused:
-                run.resumed_at = self._time.now() + run.interval
-            for key, value in changes.items():
-                setattr(run, key, value)
+            if self._lease is not None:
+                # Another process may be stepping this room: tell it too.
+                shared = {k: v for k, v in changes.items() if k in _CONTROL_KEYS}
+                if changes.get("stopping"):
+                    shared = {"stop": uuid.uuid4().hex, "stop_reason": changes["stop_reason"]}
+                run.control_out.update(shared)
+            self._apply(run, changes)
             loop = run.task.get_loop()
             if loop.is_running() and not loop.is_closed():
                 loop.call_soon_threadsafe(run.wake.set)
             return True
 
+    def _apply(self, run: _Run, changes: dict[str, Any]) -> None:
+        if changes.get("paused") is False and run.paused:
+            run.resumed_at = self._time.now() + run.interval
+        for key, value in changes.items():
+            setattr(run, key, value)
+
     def stop(self, scope: str, reason: str = "requested") -> bool:
-        """Request graceful stop from any thread; an in-flight step finishes."""
+        """Request graceful stop from any thread; an in-flight step finishes.
+
+        With a lease, the other processes running the room stop too, within
+        ``takeover_poll`` seconds. The same holds for the three methods below.
+        """
         return self._change(scope, stop_reason=reason, stopping=True)
 
     def _presence_empty(self, scope: str) -> None:
@@ -508,7 +580,7 @@ class RoomClock:
         return self._change(scope, interval=seconds)
 
     def _snapshot(self, run: _Run) -> dict[str, Any]:
-        return dict(
+        snap: dict[str, Any] = dict(
             steps=run.seq,
             seq=run.seq,
             run_id=run.run_id,
@@ -522,6 +594,15 @@ class RoomClock:
             stop_reason=run.stop_reason,
             paused=run.paused,
         )
+        if self._lease is not None:
+            snap.update(
+                is_leader=run.is_leader,
+                fence=run.fence,
+                owner_id=self.owner_id,
+                lease_acquisitions=run.lease_acquisitions,
+                lease_losses=run.lease_losses,
+            )
+        return snap
 
     def stats(self) -> dict[str, dict[str, Any]]:
         """Snapshot live stats and bounded recent stop records, keyed by scope."""
@@ -530,7 +611,7 @@ class RoomClock:
             result.update(
                 {
                     scope: self._snapshot(r)
-                    for (name, scope), r in _registry.items()
+                    for (name, scope), r in self._reg.items()
                     if name == self.name and r.clock is self
                 }
             )
@@ -575,6 +656,63 @@ class RoomClock:
                 work.cancel()
                 await asyncio.gather(work, return_exceptions=True)
 
+    def _retired(self, run: _Run, cancelled: bool) -> None:
+        self._retire(run)
+        logger.info("Clock %s stopped (%s)", self.name, "cancelled" if cancelled else "graceful")
+
+    async def _sync_control(self, run: _Run) -> None:
+        """Publish this process's room requests and apply those of the others.
+
+        ``stop``, ``pause``, ``resume`` and ``set_interval`` are called on
+        whichever process served the request, which is often not the one that
+        steps the room (#4531).
+        """
+        lease = self._lease
+        if lease is None:
+            return
+        ttl = max(self.lease_ttl, self.takeover_poll) * 3
+        try:
+            if not run.control_ready:
+                # A stop requested before this run began is not for this run.
+                first = await self._call(run, lambda s: lease.read_control(s, ttl), run.scope)
+                run.control_stop = first.get("stop")
+                run.control_ready = True
+                self._apply_control(run, first)
+            with _registry_lock:
+                out, run.control_out = run.control_out, {}
+            if out:
+                try:
+                    await self._call(run, lambda s: lease.write_control(s, out, ttl), run.scope)
+                except BaseException:
+                    with _registry_lock:
+                        run.control_out = {**out, **run.control_out}
+                    raise
+                if "stop" in out:
+                    run.control_stop = out["stop"]
+            now = self._time.now()
+            if now + 1e-9 >= run.control_poll_at:
+                state = await self._call(run, lambda s: lease.read_control(s, ttl), run.scope)
+                self._apply_control(run, state)
+        except Exception as exc:
+            self._failure(run, exc, "lease_control")
+        run.control_poll_at = self._time.now() + self.takeover_poll
+
+    def _apply_control(self, run: _Run, state: dict[str, Any]) -> None:
+        with _registry_lock:
+            # A request made here since the read wins over what was read.
+            changes = {
+                k: state[k] for k in _CONTROL_KEYS if k in state and k not in run.control_out
+            }
+            if changes:
+                self._apply(run, {k: v for k, v in changes.items() if getattr(run, k) != v})
+            stop = state.get("stop")
+            if stop is not None and stop != run.control_stop and "stop" not in run.control_out:
+                run.control_stop = stop
+                self._apply(
+                    run,
+                    {"stop_reason": str(state.get("stop_reason") or "requested"), "stopping": True},
+                )
+
     async def _call(self, run: _Run, fn: Callable, arg: Any, *, timed: bool = False) -> Any:
         if inspect.iscoroutinefunction(fn):
             with tenant_context(run.tenant):
@@ -585,12 +723,17 @@ class RoomClock:
         ctx = contextvars.copy_context()
 
         def call():
+            from django.conf import settings as dj_settings
+
+            configured = dj_settings.configured
             with tenant_context(run.tenant):
-                close_old_connections()
+                if configured:
+                    close_old_connections()
                 try:
                     return fn(arg)
                 finally:
-                    close_old_connections()
+                    if configured:
+                        close_old_connections()
 
         due = arg.scheduled_at if isinstance(arg, ClockTick) else self._time.now()
         future = (self._executor or _worker_pool()).submit(self.name, due, lambda: ctx.run(call))
@@ -685,6 +828,11 @@ class RoomClock:
                 run.ready.set_result(None)
                 while True:
                     now = self._time.now()
+                    if self._lease is not None and (
+                        run.control_out or now + 1e-9 >= run.control_poll_at
+                    ):
+                        await self._sync_control(run)
+                        now = self._time.now()
                     if now >= check_at:
                         alive = None
                         if run.alive is not None:
@@ -734,14 +882,79 @@ class RoomClock:
                             else:
                                 run.stopping = True
                                 break
-                    if run.trailing_at is not None and now >= run.trailing_at:
+                    if self._lease is not None:
+                        lease = self._lease
+                        owner_id = self.owner_id
+                        lease_ttl = self.lease_ttl
+                        if not run.is_leader:
+                            if now + 1e-9 >= run.lease_poll_at:
+                                # Count the lease from before the request: Redis
+                                # started it no earlier, whatever the reply took.
+                                asked = self._time.now()
+                                try:
+                                    fence = await self._call(
+                                        run,
+                                        lambda s: lease.acquire(s, owner_id, lease_ttl),
+                                        run.scope,
+                                    )
+                                except Exception as exc:
+                                    self._failure(run, exc, "lease_acquire")
+                                    fence = None
+                                now = self._time.now()
+                                if fence is not None:
+                                    run.is_leader = True
+                                    run.fence = int(fence)
+                                    run.lease_acquisitions += 1
+                                    run.lease_expires_at = asked + lease_ttl
+                                    run.lease_renew_at = asked + self.renew_interval
+                                    next_at = now + run.interval
+                                    logger.info("Clock %s acquired lease", self.name)
+                                else:
+                                    run.lease_poll_at = now + self.takeover_poll
+                        else:
+                            if now >= run.lease_expires_at:
+                                # Fail-stopped: local clock advanced past lease TTL
+                                # (e.g. SIGSTOP / GC pause). Never step without renewal.
+                                run.is_leader = False
+                                run.fence = None
+                                run.lease_losses += 1
+                                run.lease_poll_at = now + self.takeover_poll
+                                logger.warning("Clock %s lease expired locally", self.name)
+                            elif now + 1e-9 >= run.lease_renew_at:
+                                asked = self._time.now()
+                                try:
+                                    renewed = await self._call(
+                                        run,
+                                        lambda s: lease.renew(s, owner_id, lease_ttl),
+                                        run.scope,
+                                    )
+                                except Exception as exc:
+                                    self._failure(run, exc, "lease_renew")
+                                    renewed = False
+                                now = self._time.now()
+                                if renewed:
+                                    run.lease_expires_at = asked + lease_ttl
+                                    run.lease_renew_at = asked + self.renew_interval
+                                else:
+                                    run.is_leader = False
+                                    run.fence = None
+                                    run.lease_losses += 1
+                                    run.lease_poll_at = now + self.takeover_poll
+                                    logger.warning("Clock %s lost lease ownership", self.name)
+
+                    if run.trailing_at is not None and now >= run.trailing_at and run.is_leader:
                         await self._send(run)
                         run.trailing_at = None
                     interval = run.interval
                     if run.resumed_at is not None:
                         next_at = max(next_at, run.resumed_at)
                         run.resumed_at = None
-                    if now + 1e-9 >= next_at and now >= backoff_until:
+                    if (
+                        run.is_leader
+                        and (self._lease is None or now < run.lease_expires_at)
+                        and now + 1e-9 >= next_at
+                        and now >= backoff_until
+                    ):
                         due = max(1, int((now - next_at + 1e-9) / interval) + 1)
                         count = 1 if self.on_overrun == "skip" else min(due, self.max_catch_up)
                         skipped = due - count
@@ -768,6 +981,7 @@ class RoomClock:
                                     dropped,
                                     scheduled,
                                     self._time.now(),
+                                    fence=run.fence,
                                 )
                                 start = self._time.now()
                                 run.seq += 1
@@ -779,6 +993,13 @@ class RoomClock:
                                         with _registry_lock:
                                             run.stop_reason = result.reason
                                             run.stopping = True
+                                            if self._lease is not None:
+                                                # The room is over, so no other
+                                                # process may take it over.
+                                                run.control_out.update(
+                                                    stop=uuid.uuid4().hex,
+                                                    stop_reason=result.reason,
+                                                )
                                         break
                                     if result:
                                         await self._send(run)
@@ -821,13 +1042,27 @@ class RoomClock:
                         with _registry_lock:
                             run.stopping = True
                         break
+                    lease_deadline = math.inf
+                    if self._lease is not None:
+                        lease_deadline = min(
+                            run.lease_renew_at if run.is_leader else run.lease_poll_at,
+                            run.control_poll_at,
+                        )
+                    beat_deadline = max(next_at, backoff_until) if run.is_leader else math.inf
                     deadline = min(
-                        max(next_at, backoff_until),
+                        beat_deadline,
+                        lease_deadline,
                         check_at,
                         inactive_at + self.idle_stop if inactive_at is not None else math.inf,
-                        run.trailing_at if run.trailing_at is not None else math.inf,
+                        run.trailing_at
+                        if (run.trailing_at is not None and run.is_leader)
+                        else math.inf,
                     )
                     await self._wait(run, deadline)
+        except GeneratorExit:
+            # The loop is gone and nothing can be awaited: the lease expires.
+            run.is_leader = False
+            raise
         except asyncio.CancelledError:
             cancelled = True
             run.stop_reason = "cancelled"
@@ -840,7 +1075,9 @@ class RoomClock:
                 run.stopping = True
             try:
                 if not cancelled:
-                    if run.trailing_at is not None:
+                    if run.control_out:
+                        await self._sync_control(run)
+                    if run.trailing_at is not None and run.is_leader:
                         await self._send(run)
                     if self.on_stop is not None:
                         try:
@@ -854,10 +1091,88 @@ class RoomClock:
                 run.stop_reason = "cancelled"
                 raise
             finally:
-                self._retire(run)
-                logger.info(
-                    "Clock %s stopped (%s)", self.name, "cancelled" if cancelled else "graceful"
+                if self._lease is not None and run.is_leader:
+                    lease = self._lease
+                    owner_id = self.owner_id
+                    run.is_leader = False
+                    run.fence = None
+                    try:
+                        # In a worker thread: a slow Redis must not hold up the
+                        # server's event loop. An unreleased lease expires.
+                        await self._call(run, lambda s: lease.release(s, owner_id), run.scope)
+                    except Exception as exc:
+                        self._failure(run, exc, "lease_release")
+                    finally:
+                        self._retired(run, cancelled)
+                else:
+                    self._retired(run, cancelled)
+
+
+class SharedRoomClock(RoomClock):
+    """Multi-process Redis-backed shared room clock with monotonic fencing (#4531).
+
+    Coordinates room leadership across multiple worker processes / pods using
+    atomic Redis Lua lease scripts (:class:`RedisClockLease`). One leader at a
+    time holds a room's lease. It receives a strictly increasing
+    ``tick.fence`` token, renews its lease ahead of expiry, fails stopped if
+    Redis becomes unreachable or the process pauses past ``lease_ttl``, and
+    releases ownership when its last viewer leaves or the process shuts down, so
+    that another process takes over. ``stop()``, ``pause()``, ``resume()`` and
+    ``set_interval()`` reach every process running the room. A step that outlasts
+    ``lease_ttl`` can overlap the next leader's: guard its writes with the fence.
+
+    Configure Redis via ``redis_url``, ``redis_client``, ``lease``, or Django
+    settings (``DJUST_CONFIG["CLOCK_REDIS_URL"]``,
+    ``DJUST_CONFIG["PRESENCE_REDIS_URL"]``, or ``CHANNEL_LAYERS["default"]``).
+    """
+
+    def __init__(
+        self,
+        *,
+        redis_url: str | None = None,
+        redis_client: Any = None,
+        key_prefix: str = "djust:clock",
+        lease: ClockLeaseBackend | None = None,
+        lease_ttl: float = 5.0,
+        renew_interval: float | None = None,
+        takeover_poll: float = 1.0,
+        owner_id: str | None = None,
+        **kwargs: Any,
+    ) -> None:
+        if lease is None:
+            resolved_url = redis_url or (
+                None if redis_client is not None else resolve_default_clock_redis_url()
+            )
+            if redis_client is None and not resolved_url:
+                raise ValueError(
+                    "SharedRoomClock requires a Redis backend: pass redis_url=, "
+                    "redis_client=, or lease=, or set DJUST_CONFIG['CLOCK_REDIS_URL'] / "
+                    "PRESENCE_REDIS_URL / Redis CHANNEL_LAYERS."
                 )
+            lease = RedisClockLease(
+                resolved_url,
+                client=redis_client,
+                key_prefix=key_prefix,
+            )
+        super().__init__(
+            lease=lease,
+            lease_ttl=lease_ttl,
+            renew_interval=renew_interval,
+            takeover_poll=takeover_poll,
+            owner_id=owner_id,
+            **kwargs,
+        )
+
+    @property
+    def lease_backend(self) -> ClockLeaseBackend:
+        """Return the active distributed lease backend."""
+        assert self._lease is not None
+        return self._lease
+
+    def check_fence(self, scope: str, fence: int) -> bool:
+        """Return ``True`` iff ``fence`` is still authoritative for ``scope``."""
+        assert self._lease is not None
+        return self._lease.check_fence(scope, fence)
 
 
 class SharedPoll(RoomClock):
@@ -891,7 +1206,7 @@ class SharedPoll(RoomClock):
             self._results.move_to_end(scope)
             with _registry_lock:
                 active = {
-                    s for (name, s), r in _registry.items() if name == self.name and r.living()
+                    s for (name, s), r in self._reg.items() if name == self.name and r.living()
                 }
             while len(self._results) > self.max_clocks:
                 expired = next((s for s in self._results if s not in active), None)

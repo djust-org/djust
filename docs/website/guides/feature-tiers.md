@@ -43,6 +43,7 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 | Updates when Postgres reports a change | [Database Notifications](database-notifications.md) |
 | Text or items that arrive bit by bit | [Streaming](streaming.md), [Streaming Markdown](streaming-markdown.md) |
 | Who else is on the page | [Presence](presence.md) |
+| One clock or shared poll per room across processes | [Shared Room Clocks](shared-room-clock.md) |
 
 ### Bigger pages and lists
 
@@ -105,4 +106,3 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 | Feature | What may change |
 |---|---|
 | [LiveViews in AI Chat Apps (MCP Apps)](mcp-apps.md) | The API, and what clients allow. No uploads or navigation yet. |
-| [Shared Room Clocks](shared-room-clock.md) | The API. Clocks run inside one process; sharing one between processes is not built. |

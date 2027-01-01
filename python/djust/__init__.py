@@ -78,6 +78,7 @@ if TYPE_CHECKING:
     from .drafts import DraftModeMixin
     from .push import push_to_view, apush_to_view
     from .presence import PresenceMixin, LiveCursorMixin, PresenceManager, CursorTracker
+    from .clocks import SharedRoomClock
     from .live_tasks import (
         LiveTaskMixin,
         LiveTaskTrayView,
@@ -153,6 +154,7 @@ _LAZY: dict[str, tuple[str, str]] = {
     "LiveCursorMixin": ("djust.presence", "LiveCursorMixin"),
     "PresenceManager": ("djust.presence", "PresenceManager"),
     "CursorTracker": ("djust.presence", "CursorTracker"),
+    "SharedRoomClock": ("djust.clocks", "SharedRoomClock"),
     "LiveTaskMixin": ("djust.live_tasks", "LiveTaskMixin"),
     "LiveTaskTrayView": ("djust.live_tasks", "LiveTaskTrayView"),
     "TaskArtifact": ("djust.live_tasks", "TaskArtifact"),
@@ -464,6 +466,7 @@ __all__ = [
     "LiveCursorMixin",
     "PresenceManager",
     "CursorTracker",
+    "SharedRoomClock",
     "LiveTaskMixin",
     "LiveTaskTrayView",
     "TaskArtifact",

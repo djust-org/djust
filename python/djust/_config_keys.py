@@ -51,6 +51,8 @@ SUBSYSTEM_KEYS: frozenset[str] = frozenset(
         "PRESENCE_CLEANUP_INTERVAL",
         "PRESENCE_REDIS_PREFIX",
         "PRESENCE_REDIS_URL",
+        # Shared Room Clocks (#4531)
+        "CLOCK_REDIS_URL",
         # Tenancy
         "TENANT_AUDIT_BACKEND",
         "TENANT_AUDIT_CALLBACK",

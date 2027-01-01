@@ -4,14 +4,16 @@ slug: clocks
 section: api-reference
 order: 5
 level: reference
-description: "Experimental process-local RoomClock and SharedPoll API."
+description: "RoomClock, SharedRoomClock, RedisClockLease, and SharedPoll API reference."
 ---
 
 # Clocks API
 
-Import from `djust.clocks`. **Experimental in 1.3.x for at least one minor
-release**; see [API stability](../guides/api-stability.md).
-Phases 1–3 are process-local; there is no distributed lease or ownership API.
+Import from `djust.clocks` (or `from djust import SharedRoomClock`). Graduated
+from experimental to the stable **Extra** tier in 2.0.0; see
+[API stability](../guides/api-stability.md). `RoomClock` runs process-locally;
+`SharedRoomClock` adds multi-process Redis lease ownership with strictly
+monotonic fencing tokens (`tick.fence`).
 The [guide](../guides/shared-room-clock.md) explains authorization, delivery,
 tenants, membership and testing.
 
@@ -38,6 +40,11 @@ characters. All intervals are seconds. The constructor creates no tasks or pool.
 | `validate_key` | `None` | Optional server-side predicate of raw key; rejection raises `ValueError`. |
 | `on_stop` | `None` | Sync/async `(scope, reason)` callback, skipped on cancellation. |
 | `log_details` | `False` | Opt-in exception text and traceback. |
+| `lease` | `None` | Optional `ClockLeaseBackend` (`RedisClockLease` or `InMemoryClockLease`) for multi-process ownership. |
+| `lease_ttl` | `5.0` | Lease TTL in seconds when `lease` is configured (minimum `0.2`). |
+| `renew_interval` | `lease_ttl / 3` | How often the leader renews its lease (strictly less than `lease_ttl`). |
+| `takeover_poll` | `1.0` | How often standby nodes poll to acquire a released or expired lease. |
+| `owner_id` | unique per instance | Identifier stored in the Redis lease key. |
 | `time_source`, `executor` | production implementations | Injection seams for deterministic tests. |
 
 The interval floor is 0.02 seconds. A process-wide pool uses ten threads by
@@ -72,8 +79,37 @@ actual tenant-scoped presence key.
 
 `ClockTick` is immutable: `key` (raw), `scope` (tenant-scoped namespace), `seq`
 (attempted steps within the run), `run_id`, `dt`, `skipped`, `scheduled_at`,
-`started_at`, and `fence` (`None`, the deferred ownership seam). Monotonic
+`started_at`, and `fence` (`None` on a process-local `RoomClock`, or a strictly
+monotonic positive integer on `SharedRoomClock` / distributed leases). Monotonic
 scheduled/start times are process-local seconds.
+
+## SharedRoomClock & RedisClockLease
+
+`SharedRoomClock(*, name, interval, step, redis_url=None, redis_client=None, key_prefix="djust:clock", lease=None, lease_ttl=5.0, renew_interval=None, takeover_poll=1.0, owner_id=None, **clock_options)`
+subclasses `RoomClock` with multi-process Redis lease election enabled by
+default.
+
+- When neither `lease`, `redis_client`, nor `redis_url` is passed, `redis_url`
+  resolves from `DJUST_CONFIG["CLOCK_REDIS_URL"]`, then
+  `DJUST_CONFIG["PRESENCE_REDIS_URL"]`, then `DJUST_CONFIG["REDIS_URL"]`, then
+  `CHANNEL_LAYERS["default"]["CONFIG"]["hosts"]`.
+- `RedisClockLease` uses atomic Redis Lua scripts (`acquire`, `renew`,
+  `release`, `fenced_set`) with an automatic `WATCH`/`MULTI` transaction
+  fallback on `fakeredis` without `lupa`.
+- Standby processes do not step while another leader holds the lease. If the
+  leader's process shuts down, its last viewer leaves, or it loses Redis or
+  crashes past `lease_ttl`, a standby acquires the lease with `fence + 1`.
+- `stop`, `pause`, `resume` and `set_interval` reach every process running the
+  room within `takeover_poll` seconds. They return `False` in a process that
+  does not run the room.
+- Redis keeps one small counter per room (`<key_prefix>:fence:<scope>`) without
+  an expiry, so that fences never go backwards. Use
+  `lease.fenced_set(tick.scope, tick.fence, key, value)` or compare `tick.fence`
+  against your stored version to reject stale writes from a paused leader.
+- `clock.stats()` includes distributed fields `is_leader`, `fence`, `owner_id`,
+  `lease_acquisitions`, and `lease_losses`.
+- `InMemoryClockLease(time_source=...)` implements the same `ClockLeaseBackend`
+  protocol in-process for deterministic multi-node tests with `ManualClock`.
 
 `Stop(reason="step stopped")` ends a run when returned by step. The reason is
 stored in stats; exception and reason values are not interpolated into default
