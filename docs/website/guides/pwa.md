@@ -224,18 +224,21 @@ closed and opened again. Mark the handlers with `@offline_safe`, and put the
 `dj-offline-queue` attribute around the controls that may be used offline:
 
 ```python
-from djust import LiveView, OfflineQueueMixin, event_handler, offline_safe
+from djust import LiveView, OfflineQueueMixin, event_handler, offline_safe, state
 
 class TaskView(OfflineQueueMixin, LiveView):
     template_name = "task.html"
+    done = state(False)
+    version = state(1, persist="server")
 
     def get_offline_version(self):
-        return self.get_object().version
+        return self.version
 
     @offline_safe
     @event_handler
     def set_done(self, task_id: int, done: bool):
-        ...
+        self.done = done
+        self.version += 1
 ```
 
 ```html
@@ -270,7 +273,8 @@ may have been rebuilt since the user acted. A handler that starts
 ### Conflicts
 
 `get_offline_version()` returns something that changes with every saved change,
-such as a counter or `updated_at`. When a queued change was made against
+such as a counter or
+`self.object.updated_at` of the record on the page. When a queued change was made against
 another version, `handle_offline_conflict()` decides:
 
 ```python
