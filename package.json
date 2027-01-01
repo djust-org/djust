@@ -19,7 +19,7 @@
     "@vitest/istanbul-lib-source-maps": "^2.1.2",
     "@vitest/ui": "^5.1.2",
     "amaro": "^2.0.1",
-    "chart.js": "4.6.3",
+    "chart.js": "4.6.4",
     "eslint": "^10.17.0",
     "eslint-plugin-security": "^4.2.1",
     "happy-dom": "^21.0.4",
