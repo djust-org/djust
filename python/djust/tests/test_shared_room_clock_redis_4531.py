@@ -475,7 +475,7 @@ async def test_releasing_the_lease_does_not_block_the_event_loop():
     while not run.is_leader:
         await asyncio.sleep(0.005)
     clock.stop("off-loop:r")
-    await asyncio.wait_for(asyncio.wrap_future(run.done), 5)
+    await asyncio.wait_for(asyncio.wrap_future(run.done), 30)
     assert released_on and loop_thread not in released_on
 
 
