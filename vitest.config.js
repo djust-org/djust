@@ -97,6 +97,8 @@ const SPLIT_BUILD_TESTS = [
   'tests/js/http-side-channels-push-layout-3541.test.js',
   'tests/js/state_snapshot_signed.test.js',
   'tests/js/hvr.test.js',
+  // #4531: the offline queue chunk.
+  'tests/js/offline-queue-4531.test.js',
   // #3656: the hook lifecycle contract is core, but it must hold with chunks loaded too.
   'tests/js/hook-lifecycle-contract-3656.test.js',
 ];

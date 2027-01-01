@@ -1456,6 +1456,14 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
         # Strip internal params (matches WS handler)
         cache_request_id = params.pop("_cacheRequestId", None)
         positional_args = params.pop("_args", [])
+        # A change the browser queued while offline (#4531). The queue belongs to
+        # the page view: one aimed at a component or an embedded view is refused.
+        offline = params.pop("_offline", None)
+        if offline is not None and any(
+            source.get(name) for source in (data, params) for name in ("view_id", "component_id")
+        ):
+            await self.transport.send_error("Event rejected")
+            return
 
         # Embedded-child routing (ADR-022 Iter 2 Phase 2.1).
         #
@@ -1559,7 +1567,12 @@ class ViewRuntime(_RuntimeChildrenMixin, _RuntimeAsyncMixin, RuntimeTurnPort):
         call_args, call_kwargs = validated_call_arguments(validation)
 
         # A repeated ``@cache`` call puts the kept result back instead (#4501).
+        plain_handler = handler
         handler = cached(view, handler, call_args, call_kwargs)
+        if offline is not None:
+            from .pwa.offline_queue import replayed
+
+            handler = replayed(view, handler, event_name, offline, plain_handler)
 
         # Snapshot pre-handler assigns for change detection.
         from .websocket import _compute_changed_keys, _resolve_skip_render, _snapshot_assigns

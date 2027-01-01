@@ -191,6 +191,8 @@ CHUNK_SPECS=(
     "flash|23-flash.ts"
     "server-functions|48-server-functions.ts"
     "dj-layout|40-dj-layout.ts"
+    # #4531
+    "offline-queue|52b-offline-queue.ts"
 )
 CHUNK_DIR="$STATIC_DIR/chunks"
 

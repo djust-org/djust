@@ -78,6 +78,12 @@ if TYPE_CHECKING:
     from .drafts import DraftModeMixin
     from .push import push_to_view, apush_to_view
     from .presence import PresenceMixin, LiveCursorMixin, PresenceManager, CursorTracker
+    from .pwa.offline_queue import (
+        OfflineConflictError,
+        OfflineConflictResolution,
+        OfflineQueueMixin,
+        offline_safe,
+    )
     from .live_tasks import (
         LiveTaskMixin,
         LiveTaskTrayView,
@@ -153,6 +159,10 @@ _LAZY: dict[str, tuple[str, str]] = {
     "LiveCursorMixin": ("djust.presence", "LiveCursorMixin"),
     "PresenceManager": ("djust.presence", "PresenceManager"),
     "CursorTracker": ("djust.presence", "CursorTracker"),
+    "OfflineQueueMixin": ("djust.pwa.offline_queue", "OfflineQueueMixin"),
+    "OfflineConflictError": ("djust.pwa.offline_queue", "OfflineConflictError"),
+    "OfflineConflictResolution": ("djust.pwa.offline_queue", "OfflineConflictResolution"),
+    "offline_safe": ("djust.pwa.offline_queue", "offline_safe"),
     "LiveTaskMixin": ("djust.live_tasks", "LiveTaskMixin"),
     "LiveTaskTrayView": ("djust.live_tasks", "LiveTaskTrayView"),
     "TaskArtifact": ("djust.live_tasks", "TaskArtifact"),
@@ -464,6 +474,11 @@ __all__ = [
     "LiveCursorMixin",
     "PresenceManager",
     "CursorTracker",
+    # Offline changes
+    "OfflineQueueMixin",
+    "OfflineConflictError",
+    "OfflineConflictResolution",
+    "offline_safe",
     "LiveTaskMixin",
     "LiveTaskTrayView",
     "TaskArtifact",

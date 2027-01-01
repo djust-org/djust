@@ -53,9 +53,9 @@ FRAMEWORK_ARGUMENT_NAMES = frozenset({"view_id", "component_id"})
 # of the component names the owner class declares.
 ROUTED_COMPONENT_PARAMETER = "component_id"
 # Per-event client bookkeeping read by the transport (the @cache round-trip id,
-# the dj_activity gate). Strict validation drops them on every path, so the
+# the dj_activity gate, the offline queue's record of a change). Strict validation drops them on every path, so the
 # application payload is identical whichever transport delivered it.
-TRANSPORT_METADATA_KEYS = frozenset({"_cacheRequestId", "_activity"})
+TRANSPORT_METADATA_KEYS = frozenset({"_cacheRequestId", "_activity", "_offline"})
 
 
 class ContractError(ValueError):

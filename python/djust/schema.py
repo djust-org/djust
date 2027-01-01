@@ -699,6 +699,14 @@ DIRECTIVES: List[Dict[str, Any]] = [
         "example": '<form dj-submit="save" dj-no-submit="enter">...</form>',
     },
     {
+        "name": "dj-offline-queue",
+        "category": "recovery",
+        "description": "Let the controls inside queue @offline_safe events while the "
+        "browser is offline and send them when it is back (OfflineQueueMixin).",
+        "value": "{{ offline_queue }}",
+        "example": '<div dj-offline-queue="{{ offline_queue }}">...</div>',
+    },
+    {
         "name": "dj-trigger-action",
         "category": "modifier",
         "description": "Native POST bridge: marks a form the server may submit natively (full "

@@ -62,6 +62,14 @@ Service Worker registration::
 """
 
 from .mixins import PWAMixin, OfflineMixin, SyncMixin
+from .offline_queue import (
+    OFFLINE_QUEUE_PROVIDER,
+    OfflineConflictError,
+    OfflineConflictResolution,
+    OfflineQueueMixin,
+    is_offline_safe,
+    offline_safe,
+)
 from .manifest import PWAManifestGenerator, manifest_view
 from .service_worker import ServiceWorkerGenerator, service_worker_view
 from .storage import (
@@ -92,6 +100,12 @@ __all__ = [
     "PWAMixin",
     "OfflineMixin",
     "SyncMixin",
+    "OfflineQueueMixin",
+    "OfflineConflictError",
+    "OfflineConflictResolution",
+    "OFFLINE_QUEUE_PROVIDER",
+    "offline_safe",
+    "is_offline_safe",
     # Manifest
     "PWAManifestGenerator",
     "manifest_view",

@@ -43,6 +43,7 @@ djust injects its client runtime into every LiveView page; you never add a
 | `flash` | `#dj-flash-container` |
 | `server-functions` | `djust.call()` (loaded on first call) |
 | `dj-layout` | a server `layout` frame from `LayoutMixin.set_layout()` (loaded on demand) |
+| `offline-queue` | `dj-offline-queue` ([PWA](pwa.md#changes-made-offline)) |
 
 `client-sizes.json` (next to the bundles) lists the current gzipped size of the
 core, the full bundle and every chunk; `make sizes` prints them.

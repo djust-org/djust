@@ -69,6 +69,7 @@ import { _destroyDetachedHooks, dispatchPushEventToHooks, mountHooks } from './1
 //   flash                #dj-flash-container
 //   server-functions     djust.call()
 //   dj-layout            a server layout frame (LayoutMixin.set_layout)
+//   offline-queue        [dj-offline-queue]
 //
 // The SSE transport (03b-sse.ts) stays in core: see
 // docs/website/guides/client-bundle.md, "What stays in core".
@@ -123,6 +124,8 @@ const _DJUST_CHUNK_SELECTORS: Params = {
     'audio': '[dj-audio]',
     'sticky-scroll': '[dj-sticky-scroll]',
     'flash': '#dj-flash-container',
+    // #4531
+    'offline-queue': '[dj-offline-queue]',
 };
 
 function _djustSwControlled() {
@@ -760,6 +763,7 @@ const _DJUST_CHUNK_READY: Params = {
     'flash': function () {},
     'server-functions': function () {},
     'dj-layout': function () {},
+    'offline-queue': function () {},
 };
 
 window.djust._chunkShouldRun = function (name: string) {

@@ -1043,6 +1043,8 @@ jobs:
           .venv/bin/python tests/playwright/test_loading_attribute.py
           echo "Running @cache decorator tests..."
           .venv/bin/python tests/playwright/test_cache_decorator.py
+          echo "Running offline queue tests (#4531)..."
+          .venv/bin/python tests/playwright/test_offline_queue_4531.py
           echo "Running DraftMode tests..."
           .venv/bin/python tests/playwright/test_draft_mode.py
           echo "Running nav + dj-hook regression guard (#1742)..."

@@ -21,7 +21,9 @@ const CHUNKS = ['uploads', 'virtual-list', 'cursor-overlay', 'tutorial', 'servic
     // #4519
     'js-commands', 'local-bindings', 'lazy-hydration', 'drafts', 'widgets', 'streaming',
     'child-view', 'dj-mutation', 'form-polish', 'activity', 'lazy-fill', 'colocated-hooks',
-    'audio', 'sticky-scroll', 'flash', 'server-functions', 'dj-layout'];
+    'audio', 'sticky-scroll', 'flash', 'server-functions', 'dj-layout',
+    // #4531
+    'offline-queue'];
 
 const realRead = fs.readFileSync;
 let splitSource = null;

@@ -104,7 +104,7 @@ How to build specific features. There are many, and most apps need few: [Core, E
 | **[The State Store](state/state-store.md)** | Keep saved view state out of the plain session: the sealed store, or your own |
 | **[How Often State Is Saved](state/save-frequency.md)** | `DJUST_STATE_SAVE_INTERVAL`: answer a socket turn first, save its state soon after |
 | **[Template Cheat Sheet](guides/template-cheatsheet.md)** | Quick reference for all directives and filters     |
-| **[PWA](guides/pwa.md)**                                  | Build offline-first Progressive Web Apps           |
+| **[PWA](guides/pwa.md)**                                  | Build offline-first Progressive Web Apps, and keep changes made offline |
 | **[Service Worker](guides/service-worker.md)**            | Instant page shell + WebSocket reconnection bridge |
 | **[Vendoring third-party JS](guides/vendored-assets.md)** | Declare bundled JS/CSS with `djust_assets.json`, render it with Subresource Integrity |
 | **[Scanning a djust app](guides/scanning.md)**            | Publish a CycloneDX SBOM and scan it with Trivy, Syft, grype and OSV-Scanner |

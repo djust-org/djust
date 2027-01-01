@@ -64,6 +64,8 @@ CLIENT_CHUNKS: Tuple[str, ...] = (
     "flash",
     "server-functions",
     "dj-layout",
+    # #4531
+    "offline-queue",
 )
 
 
@@ -211,6 +213,8 @@ _HTML_COMMENT_RE = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 _COLOCATED_HOOK_RE = re.compile(
     r"""<script\b[^<>]*\stype\s*=\s*["']?djust/hook(?=["'\s/>])""", re.I
 )
+# #4531
+_OFFLINE_QUEUE = _attr("dj-offline-queue")
 
 # name -> (the marker as a whole word anywhere in the page, as a regex source,
 # test on (lower-cased tag name, attrs)). The regex documents the marker; the
@@ -293,6 +297,11 @@ _MARKERS: Dict[str, Tuple[str, _Matcher]] = {
         _words(["dj-flash-container"]),
         lambda tag, attrs: bool(_FLASH.search(attrs)),
     ),
+    # #4531
+    "offline-queue": (
+        _words(["dj-offline-queue"]),
+        lambda tag, attrs: bool(_OFFLINE_QUEUE.search(attrs)),
+    ),
 }
 
 # The pre-check (#4363): per chunk, literal words, any of which the page must
@@ -330,6 +339,8 @@ _NEEDLES: Dict[str, Tuple[str, ...]] = {
     "audio": ("dj-audio",),
     "sticky-scroll": ("dj-sticky-scroll",),
     "flash": ("dj-flash-container",),
+    # #4531
+    "offline-queue": ("dj-offline-queue",),
 }
 
 

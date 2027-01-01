@@ -1910,6 +1910,8 @@ class RequestMixin:
                 # Preserve _cacheRequestId for @cache decorator support
                 if "_cacheRequestId" in data:
                     params["_cacheRequestId"] = data["_cacheRequestId"]
+            # A change the browser queued while offline (#4531).
+            offline = (params if "event" in data else data).get("_offline")
 
             if not event_name:
                 logger.warning("HTTP fallback POST with no event name from %s", request.path)
@@ -2282,6 +2284,13 @@ class RequestMixin:
                     )
 
                 call_args, call_kwargs = validated_call_arguments(validation)
+                if offline is not None:
+                    # The queue belongs to the page view, as on the socket.
+                    if owner is not self:
+                        return JsonResponse({"error": "Event rejected"}, status=400)
+                    from ..pwa.offline_queue import replayed
+
+                    handler = replayed(self, handler, event_name, offline, handler)
                 # Every refusal above has passed: the reads the page makes after
                 # its first render (``assign_async``, ``start_async`` in mount()
                 # or handle_params()) finish now, so the event meets the loaded

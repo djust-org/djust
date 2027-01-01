@@ -911,6 +911,7 @@ module = [
     "djust.pwa.__init__",
     "djust.pwa.manifest",
     "djust.pwa.mixins",
+    "djust.pwa.offline_queue",
     "djust.pwa.service_worker",
     "djust.pwa.storage",
     "djust.pwa.sync",
