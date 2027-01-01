@@ -430,6 +430,7 @@ module = [
     "djust.performance",
     "djust.profiler",
     "djust.presence",
+    "djust._clock_redis",
 ]
 ignore_errors = false
 disallow_untyped_defs = true

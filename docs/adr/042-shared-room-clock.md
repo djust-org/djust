@@ -1,7 +1,7 @@
 # ADR-042: A shared room clock
 
-**Status**: Partially Accepted — process-local Phases 1–3; Phase 4 deferred
-**Target version**: v1.3.x experimental (unreleased); distributed ownership deferred
+**Status**: Accepted — Phases 1–4 implemented (`SharedRoomClock` + Redis leases graduated to Extra in v2.0.0)
+**Shipped in**: v1.3.x experimental (Phases 1–3); v2.0.0 GA Extra tier (Phase 4 multi-process Redis leases, #4531)
 **Date**: 2026-10-04
 **Deciders**: Project maintainers
 **Related**:
@@ -929,6 +929,12 @@ never reads it.
 
 ### Phase 4: cross-process ownership (only after open questions 9 and 10)
 
+**As built (#4531):** `SharedRoomClock` leads each room from one process under a
+Redis lease with a fence. Room requests (`stop`, `pause`, `resume`,
+`set_interval`, and `Stop` from a step) go through a Redis hash that every
+process running the room reads once per `takeover_poll`, because they are called
+on whichever process served the request. The text below is the original plan.
+
 Acceptance, on the scaling lab's setup (2 to 4 pods, Redis, no sticky routing),
 reported as lab results and not CI gates:
 
@@ -1023,7 +1029,7 @@ historical illustrative snippets. No Phase 4 code is included.
    dispatch in due-time order. Refuse excess keys and rate-limit capacity
    logging. No automatic stop for persistent errors or stuck sync steps:
    stopping cannot reclaim their threads, and errors must not kill the clock.
-9. **Q9 — Multi-process scope:** Phase 4 explicitly deferred. Room routing to
+9. **Q9 — Multi-process scope:** Phase 4 was deferred here and built later (#4531). Room routing to
    one process remains the supported model for in-memory state. Redis
    transport alone is not ownership. Do not add a startup heuristic that
    implies it can detect multi-worker/pod topology.
