@@ -346,6 +346,20 @@ def test_over_http_the_same_rules_apply():
     assert LOG == [5, ("async", 1)]
 
 
+def test_over_http_parameters_that_are_no_object_are_still_a_client_error():
+    user, key = _login("ann")
+    request = RequestFactory().post(
+        "/",
+        data=json.dumps({"event": "add", "params": ["_offline"]}),
+        content_type="application/json",
+        HTTP_X_DJUST_PROTOCOL="2",
+    )
+    request.user, request.session = user, SessionStore(key)
+    request._dont_enforce_csrf_checks = True
+    assert QueueView.as_view()(request).status_code == 400
+    assert LOG == []
+
+
 def test_the_page_names_events_user_and_version_without_the_users_id():
     user, key = _login("ann")
     request = RequestFactory().get("/")

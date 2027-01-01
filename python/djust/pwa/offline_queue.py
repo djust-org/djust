@@ -201,7 +201,7 @@ def _user_token(view: Any) -> str:
     user = getattr(getattr(view, "request", None), "user", None)
     signed_in = user is not None and getattr(user, "is_authenticated", False)
     who = "user:%s" % user.pk if signed_in and user is not None else "anonymous"
-    return salted_hmac("djust.offline_queue", who, algorithm="sha256").hexdigest()[:32]
+    return str(salted_hmac("djust.offline_queue", who, algorithm="sha256").hexdigest())[:32]
 
 
 def _version(view: Any) -> Any:

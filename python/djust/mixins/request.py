@@ -1911,7 +1911,8 @@ class RequestMixin:
                 if "_cacheRequestId" in data:
                     params["_cacheRequestId"] = data["_cacheRequestId"]
             # A change the browser queued while offline (#4531).
-            offline = (params if "event" in data else data).get("_offline")
+            body: Any = params if "event" in data else data
+            offline = body.get("_offline") if isinstance(body, dict) else None
 
             if not event_name:
                 logger.warning("HTTP fallback POST with no event name from %s", request.path)
