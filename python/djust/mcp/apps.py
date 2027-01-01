@@ -10,8 +10,10 @@ MCP tool calls, so this module carries the socket over it:
 * the page is djust's ordinary client, inlined, plus a small bridge
   (``static/djust/mcp-app-bridge.js``) that stands in for ``WebSocket``;
 * every frame the client sends goes to an app-only MCP tool, which feeds it to
-  an ordinary :class:`~djust.websocket.LiveViewConsumer` in this process and
-  returns the frames the consumer answered with.
+  an ordinary :class:`~djust.websocket.LiveViewConsumer` and returns the frames
+  the consumer answered with. The view stays in the process that opened it; a
+  call that reaches another one is handed over, or the view moves there
+  (:mod:`djust.mcp._app_sessions`).
 
 The view, its handlers and its template are unchanged, and events go through
 the same authorization, validation and rate limits as on a web page::
@@ -38,6 +40,7 @@ import logging
 import re
 import secrets
 import time
+import weakref
 from collections import deque
 from html.parser import HTMLParser
 from typing import (
@@ -57,6 +60,7 @@ from asgiref.sync import sync_to_async
 
 from djust._internal.exposure.diagnostics import log_failure
 from djust._internal.transport.protocol import PROTOCOL_VERSION
+from ._app_sessions import AppRecord, answer, ask_holder
 
 logger = logging.getLogger(__name__)
 
@@ -79,10 +83,15 @@ _PENDING_POLL_MS = 250
 #: A connection nobody used for this long is closed. The client pings every
 #: 30 s, so only a page that is gone (or suspended) reaches it.
 _IDLE_TIMEOUT_S = 300.0
+#: How long a reply waits for the save while the view is still working.
+_BUSY_SAVE_WAIT_S = 0.1
 #: Frames kept for a page that does not collect them, before it is closed.
 _MAX_QUEUED_FRAMES = 1000
 
 _ABNORMAL_CLOSE = 1006
+#: The tab id of every app view. Its session holds one view, so one name does;
+#: a fixed one finds the saved state again from any process.
+_TAB = "mcp-app-view"
 
 _REFUSAL = json.dumps(
     {
@@ -93,6 +102,14 @@ _REFUSAL = json.dumps(
 )
 
 
+#: The answer for a view that is not open (any more): the client reconnects.
+_LOST: Dict[str, Any] = {"connection": "", "frames": [], "closed": _ABNORMAL_CLOSE, "poll": None}
+
+
+class _Gone(Exception):
+    """The view was closed, or its session ended, while a call was for it."""
+
+
 class _Refused(ValueError):
     """A refusal whose message the chat client may see."""
 
@@ -100,10 +117,13 @@ class _Refused(ValueError):
 class _Connection:
     """One in-process LiveView socket, driven by tool calls instead of a network."""
 
-    def __init__(self, scope: Dict[str, Any], owner: Any, params: Dict[str, Any]) -> None:
+    def __init__(self, scope: Dict[str, Any], owner: Optional[str], params: Dict[str, Any]) -> None:
         self.scope = scope
         self.owner = owner
         self.params = params
+        #: Answers a call another process handed over; set by the app.
+        self.on_call: Optional[Callable[[Dict[str, Any]], Any]] = None
+        self._consumer: Any = None
         self.closed: Optional[int] = None
         self.last_used = time.monotonic()
         self._accepted = False
@@ -118,7 +138,16 @@ class _Connection:
     async def open(self) -> None:
         from ..websocket import LiveViewConsumer
 
-        app = LiveViewConsumer.as_asgi()
+        connection = self
+
+        class AppConsumer(LiveViewConsumer):
+            async def mcp_app_call(self, message: Dict[str, Any]) -> None:
+                # Not awaited: the consumer handles one message at a time, and
+                # the call is answered by the frames it handles next.
+                if connection.on_call is not None:
+                    connection.on_call(message)
+
+        app = self._consumer = AppConsumer()
         self._inbox.put_nowait({"type": "websocket.connect"})
         # A context of its own, as a server gives each socket: nothing bound
         # for the MCP request that opened it leaks into the view.
@@ -199,6 +228,40 @@ class _Connection:
             await self._wait(lambda: not self._awaiting)
             await asyncio.sleep(_SETTLE_S)
         self.last_used = time.monotonic()
+
+    @property
+    def channel(self) -> str:
+        """The channel-layer name this connection is reached by; "" without a layer."""
+        return getattr(self._consumer, "channel_name", None) or ""
+
+    async def save_view(self) -> None:
+        """Store the view's unsaved state: the next call may reach another process."""
+        runtime = getattr(self._consumer, "_runtime", None)
+        if runtime is None or self.closed is not None:
+            return
+        # Background work may occupy the thread the save needs: the page is not
+        # kept waiting for it, and the save follows.
+        saving = _in_background(runtime.flush_state())
+        await asyncio.wait({saving}, timeout=_BUSY_SAVE_WAIT_S if self.busy else None)
+
+    async def restore(self, mount: Dict[str, Any]) -> bool:
+        """Mount the view from its saved state, for a page that shows it already.
+
+        The page gets the new render as a recovery frame, which it morphs into
+        what it shows: this view's patches do not apply to the old one's.
+        """
+        await self.exchange([mount])
+        for raw in self.take():
+            frame = json.loads(raw)
+            if frame.get("type") == "mount" and self.closed is None:
+                recovery = {"type": "html_recovery", "html": frame.get("html") or ""}
+                recovery["version"] = frame.get("version")
+                if frame.get("parameter_contracts") is not None:
+                    recovery["parameter_contracts"] = frame["parameter_contracts"]
+                    recovery["parameter_contract_view"] = frame.get("view")
+                self._outbox.appendleft(json.dumps(recovery))
+                return True
+        return False
 
     def take(self) -> List[str]:
         frames = list(self._outbox)
@@ -304,8 +367,27 @@ def _open_session(user: Any) -> Tuple[Any, Any]:
     return session, get_user(SimpleNamespace(session=session))
 
 
-def _delete_session(session: Any) -> None:
-    session.delete()
+def _session_for(user: Any, session_key: str) -> Tuple[Any, Any]:
+    return _stored_session(session_key) if session_key else _open_session(user)
+
+
+def _stored_session(key: str) -> Tuple[Any, Any]:
+    """The session of an open view, and the user it holds now; no session when
+    it is gone (logged out, expired)."""
+    from types import SimpleNamespace
+
+    from django.contrib.auth import get_user
+
+    from ..utils import get_session_store_class
+
+    session = get_session_store_class()(key)
+    if not session.exists(key):
+        return None, None
+    return session, get_user(SimpleNamespace(session=session))
+
+
+def _owner_of(user: Any) -> Optional[str]:
+    return None if user.pk is None else str(user.pk)
 
 
 class _App:
@@ -338,6 +420,12 @@ class _App:
         self._arguments = self._arguments_model()
         self._connections: Dict[str, _Connection] = {}
         self._opening = 0
+        #: One call at a time for each connection, whichever process it came to.
+        self._locks: "weakref.WeakValueDictionary[str, asyncio.Lock]" = (
+            weakref.WeakValueDictionary()
+        )
+        #: What the shared records of this app's views are kept under.
+        self._record_scope = "%s:%s" % (self.socket_tool, view_path)
 
     # -- the tool's arguments, taken from the view's mount() ----------------
 
@@ -403,14 +491,28 @@ class _App:
         return user if user is not None else AnonymousUser()
 
     async def connect(self, context: Any, arguments: Mapping[str, Any]) -> _Connection:
+        """A new view, with a session of its own."""
         params = self.mount_params(arguments)
         user = await self._user(context)
+        return await self._connect(_owner_of(user), params, user=user)
+
+    async def _connect(
+        self,
+        owner: Optional[str],
+        params: Dict[str, Any],
+        *,
+        user: Any = None,
+        session_key: str = "",
+    ) -> _Connection:
+        """Open a socket, in a new session of ``user`` or in the stored one."""
         self._expire()
         if len(self._connections) + self._opening >= self.max_connections:
             raise _Refused("too many open views; close one and try again")
         self._opening += 1
         try:
-            session, principal = await sync_to_async(_open_session)(user)
+            session, principal = await sync_to_async(_session_for)(user, session_key)
+            if session is None:
+                raise _Gone()
             host = self.host.encode("ascii")
             scope = {
                 "type": "websocket",
@@ -425,36 +527,55 @@ class _App:
                 "user": principal,
                 "session": session,
             }
-            connection = _Connection(scope, user.pk, params)
+            connection = _Connection(scope, owner, params)
             try:
                 await connection.open()
             except BaseException:
-                self._disconnect(connection)
+                self._disconnect(connection, delete=not session_key)
                 raise
         finally:
             self._opening -= 1
         return connection
 
-    def _disconnect(self, connection: _Connection) -> "asyncio.Task[None]":
+    def _disconnect(
+        self, connection: _Connection, key: str = "", *, delete: bool = True
+    ) -> "asyncio.Task[None]":
         """Close ``connection`` and delete the session made for it.
 
-        A task of its own, so a cancelled tool call does not cut it short.
+        With ``key``, that of a shared view, also its record; both only while
+        this process still holds the view. A task of its own, so a cancelled
+        tool call does not cut it short.
         """
 
+        def forget() -> None:
+            if key:
+                record = AppRecord.load_record(self._record_scope, key)
+                if record is not None and record.holder != connection.channel:
+                    return  # moved to another process, which uses the session
+                if record is not None:
+                    record.delete()
+            connection.scope["session"].delete()
+
         async def disconnect() -> None:
+            connection.on_call = None
             connection.close()
             await connection.finished()
-            await sync_to_async(_delete_session)(connection.scope["session"])
+            if delete:
+                await sync_to_async(forget)()
 
         task = asyncio.get_running_loop().create_task(disconnect())
         _closing.add(task)
         task.add_done_callback(_closed)
         return task
 
-    def _drop(self, key: str) -> None:
+    def _drop(self, key: str) -> "Optional[asyncio.Task[None]]":
         connection = self._connections.pop(key, None)
-        if connection is not None:
-            self._disconnect(connection)
+        return None if connection is None else self._disconnect(connection, key)
+
+    def _keep(self, key: str, connection: _Connection) -> None:
+        self._connections[key] = connection
+        connection.on_call = lambda call: _in_background(self._answer(key, connection, call))
+        self._watch(key)
 
     def _expire(self) -> None:
         oldest = time.monotonic() - _IDLE_TIMEOUT_S
@@ -473,9 +594,82 @@ class _App:
             return
         asyncio.get_running_loop().call_later(remaining + 1, self._watch, key)
 
+    # -- one view, several processes -------------------------------------------
+
+    def _lock(self, key: str) -> asyncio.Lock:
+        lock = self._locks.get(key)
+        if lock is None:
+            lock = self._locks[key] = asyncio.Lock()
+        return lock
+
+    async def _record(self, key: str) -> Optional[AppRecord]:
+        return await sync_to_async(AppRecord.load_record)(self._record_scope, key)
+
+    async def _answer(self, key: str, connection: _Connection, call: Dict[str, Any]) -> None:
+        """Run a call another process handed over, if this one still holds the view."""
+        async with self._lock(key):
+            record = await self._record(key)
+            if (
+                call.get("connection") != key
+                or self._connections.get(key) is not connection
+                or record is None
+                or record.holder != connection.channel
+            ):
+                return  # the other process waits, then takes the view over
+            await answer(call)
+            reply = None
+            try:
+                reply = await self._run(key, connection, record, call["frames"], call["close"])
+            except Exception as exc:
+                log_failure(logger, exc, "MCP App call failed", traceback=True)
+            await answer(call, reply=json.dumps(reply))
+
+    async def _take_over(
+        self, key: str, record: AppRecord, frames: Sequence[Dict[str, Any]]
+    ) -> _Connection:
+        """Hold the view here from now on, in the state it was last saved."""
+        stale = self._connections.pop(key, None)
+        if stale is not None:  # held here once, moved, and now comes back
+            await asyncio.shield(self._disconnect(stale, delete=False))
+        connection = await self._connect(
+            record.owner,
+            record.params,
+            session_key=record.session_key,
+        )
+        try:
+            if not await sync_to_async(record.update_record)(holder=connection.channel):
+                raise _Gone()
+            connection.take()  # the page had its greeting from the first holder
+            # A page that mounts now shows nothing yet, so nothing to restore.
+            if not (frames and frames[0]["type"] == "mount"):
+                mount = {"type": "mount", "protocol": PROTOCOL_VERSION, "reconnect": True}
+                if record.timezone:
+                    mount["client_timezone"] = record.timezone
+                if not await connection.restore({**mount, **self._mount_fields(connection)}):
+                    raise _Gone()
+        except BaseException:
+            self._disconnect(connection, delete=False)
+            raise
+        self._keep(key, connection)
+        return connection
+
     # -- the tools -----------------------------------------------------------
 
-    def _frame(self, raw: str, connection: _Connection) -> Optional[Dict[str, Any]]:
+    def _checked(
+        self, frames: Sequence[str], params: Dict[str, Any]
+    ) -> Tuple[List[Dict[str, Any]], List[str]]:
+        """The frames to deliver, and a refusal for each of the others.
+
+        Refused as the consumer refuses a message, not by failing the call: the
+        page would take that for a lost connection and mount again.
+        """
+        checked = [self._frame(raw, params) for raw in frames]
+        return (
+            [frame for frame in checked if frame is not None],
+            [_REFUSAL for frame in checked if frame is None],
+        )
+
+    def _frame(self, raw: str, params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """A client frame, held to this app's view and arguments; ``None`` for
         one an MCP App does not carry."""
         frame = json.loads(raw)
@@ -487,11 +681,14 @@ class _App:
             # The page names neither the view nor its URL, and its arguments
             # are those the connection was opened with, validated as the
             # model's are: it reaches only what the model's tool could show.
-            frame.update(self._mount_fields(connection))
+            frame.update(self._fields(params))
         return frame
 
+    def _fields(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        return {"view": self.view_path, "url": self.url, "params": params, "tab": _TAB}
+
     def _mount_fields(self, connection: _Connection) -> Dict[str, Any]:
-        return {"view": self.view_path, "url": self.url, "params": connection.params}
+        return self._fields(connection.params)
 
     async def socket(
         self,
@@ -503,30 +700,85 @@ class _App:
     ) -> Dict[str, Any]:
         """One bridge call: open, exchange frames, poll or close."""
         if not connection:
-            opened = await self.connect(context, arguments)
-            connection = secrets.token_urlsafe(24)
-            self._connections[connection] = opened
-            self._watch(connection)
-        current = self._connections.get(connection)
-        if current is None or current.owner != (await self._user(context)).pk:
-            # Expired, or this process restarted: the client reconnects.
-            return {"connection": "", "frames": [], "closed": _ABNORMAL_CLOSE, "poll": None}
+            connection = await self._open(context, arguments)
+        async with self._lock(connection):
+            # Read on every call: a view closed in any process is closed here.
+            record = await self._record(connection)
+            if record is None or record.owner != _owner_of(await self._user(context)):
+                if record is None:
+                    self._drop(connection)
+                return dict(_LOST)
+            current = self._connections.get(connection)
+            if current is None or current.channel != record.holder:
+                reply = await ask_holder(record.holder, connection, frames, close)
+                if reply is not None:
+                    return reply
+                if close:
+                    await sync_to_async(self._forget)(record)
+                    return dict(_LOST, closed=1000)
+                try:
+                    current = await self._take_over(
+                        connection, record, self._checked(frames, record.params)[0]
+                    )
+                except _Gone:
+                    return dict(_LOST)
+            return await self._run(connection, current, record, frames, close)
+
+    async def _open(self, context: Any, arguments: Mapping[str, Any]) -> str:
+        opened = await self.connect(context, arguments)
+        key = secrets.token_urlsafe(24)
+        data = {
+            "owner": opened.owner,
+            "params": opened.params,
+            "session": opened.scope["session"].session_key,
+            "holder": opened.channel,
+        }
+        try:
+            await sync_to_async(AppRecord.create_record)(self._record_scope, key, data)
+        except BaseException:
+            self._disconnect(opened)
+            raise
+        self._keep(key, opened)
+        return key
+
+    @staticmethod
+    def _forget(record: AppRecord) -> None:
+        """Close a view whose holder is out of reach."""
+        session, _ = _stored_session(record.session_key)
+        if session is not None:
+            session.delete()
+        record.delete()
+
+    async def _run(
+        self,
+        key: str,
+        current: _Connection,
+        record: AppRecord,
+        frames: Sequence[str],
+        close: bool,
+    ) -> Dict[str, Any]:
+        """One bridge call, in the process that holds the view."""
         if close:
-            self._drop(connection)
-            return {"connection": "", "frames": [], "closed": 1000, "poll": None}
-        checked = [self._frame(raw, current) for raw in frames]
-        await current.exchange([frame for frame in checked if frame is not None])
-        # Refused as the consumer refuses a message, not by failing the call:
-        # the page would take that for a lost connection and mount again.
-        refused = [_REFUSAL for frame in checked if frame is None]
+            dropped = self._drop(key)
+            if dropped is not None:
+                await asyncio.shield(dropped)
+            return dict(_LOST, closed=1000)
+        checked, refusals = self._checked(frames, current.params)
+        await current.exchange(checked)
+        await current.save_view()
+        for frame in checked:
+            timezone = frame.get("client_timezone")
+            if frame["type"] == "mount" and timezone != record.timezone:
+                if isinstance(timezone, str) and len(timezone) <= 64:
+                    await sync_to_async(record.update_record)(timezone=timezone)
         result = {
-            "connection": connection,
-            "frames": current.take() + refused,
+            "connection": key,
+            "frames": current.take() + refusals,
             "closed": current.closed,
             "poll": _PENDING_POLL_MS if current.busy else self.poll_ms,
         }
         if current.closed is not None:
-            self._drop(connection)
+            self._drop(key)
         return result
 
     async def text(self, context: Any, arguments: Mapping[str, Any]) -> str:
@@ -535,7 +787,14 @@ class _App:
         connection = await self.connect(context, arguments)
         try:
             await connection.exchange(
-                [{"type": "mount", "protocol": PROTOCOL_VERSION, **self._mount_fields(connection)}]
+                [
+                    {
+                        "type": "mount",
+                        "protocol": PROTOCOL_VERSION,
+                        **self._mount_fields(connection),
+                        "tab": "",  # nobody comes back to it: its state is not saved
+                    }
+                ]
             )
             for raw in connection.take():
                 frame = json.loads(raw)
@@ -567,14 +826,21 @@ class _App:
         )
 
 
-#: Disconnects in progress: the event loop keeps only weak references to tasks.
+#: Tasks in progress: the event loop keeps only weak references to them.
 _closing: Set["asyncio.Task[None]"] = set()
+
+
+def _in_background(coroutine: Any) -> "asyncio.Task[Any]":
+    task = asyncio.get_running_loop().create_task(coroutine)
+    _closing.add(task)
+    task.add_done_callback(_closed)
+    return task
 
 
 def _closed(task: "asyncio.Task[None]") -> None:
     _closing.discard(task)
     if not task.cancelled() and task.exception() is not None:
-        logger.warning("MCP App cleanup failed: %s", type(task.exception()).__name__)
+        logger.warning("MCP App task failed: %s", type(task.exception()).__name__)
 
 
 def add_live_view(
@@ -598,8 +864,10 @@ def add_live_view(
     after ``request``; annotate them, because the annotations become the
     schema the model sees. Each must be a single value (no lists).
 
-    Views are held in this process, like WebSocket views: serve the MCP server
-    from one process, or route each client to the same one.
+    A view is held by the process that opened it, like a WebSocket view. The
+    MCP server may run as several processes that share the session store and the
+    ``SECRET_KEY``; give them a shared channel layer (Redis) too, so that a call
+    reaches the process holding the view instead of moving the view.
 
     Args:
         server: The MCP server to add the tool to: an ``MCPServer``, or a

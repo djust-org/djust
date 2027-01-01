@@ -2,19 +2,21 @@
 
 import asyncio
 import json
+import time
 from contextlib import asynccontextmanager
 
 import pytest
 
 pytest.importorskip("mcp")
 
+from asgiref.sync import sync_to_async  # noqa: E402
 from django.contrib.auth import get_user_model  # noqa: E402
 from django.contrib.sessions.models import Session  # noqa: E402
 
 from djust import LiveView, state  # noqa: E402
 from djust._internal.transport.protocol import PROTOCOL_VERSION  # noqa: E402
 from djust.decorators import event_handler  # noqa: E402
-from djust.mcp import apps  # noqa: E402
+from djust.mcp import _app_sessions, apps  # noqa: E402
 from djust.mcp._sdk import load_sdk  # noqa: E402
 from djust.mcp.apps import add_live_view  # noqa: E402
 
@@ -51,6 +53,14 @@ class CounterApp(LiveView):
 
     def _later(self):
         self.note = "finished"
+
+    @event_handler()
+    def slow(self):
+        self.start_async(self._slow)
+
+    def _slow(self):
+        time.sleep(0.3)
+        self.note = "slow work done"
 
     def disconnected(self):
         DISCONNECTED.append(self.who)
@@ -345,3 +355,198 @@ class TestUsers:
             current["user"] = users[1]
             reply = await _socket(client, connection=connection, frames=[_event("click", 1)])
         assert reply["closed"] == 1006 and not reply["frames"]
+
+
+def _texts(reply):
+    """Every text a reply's patches and recovered pages put on the page."""
+    found = []
+    for frame in reply["frames"]:
+        for patch in frame.get("patches") or []:
+            found.append(patch.get("text") or (patch.get("node") or {}).get("text"))
+        found += apps._html_text(frame.get("html") or "").split("\n")
+    return [text for text in found if text]
+
+
+class TestSeveralProcesses:
+    """Two servers with nothing in common but the database play two processes.
+
+    ``shared`` gives them a channel layer that reaches both, as Redis does;
+    without it a call for a view held elsewhere moves the view.
+    """
+
+    @pytest.fixture(params=["shared", "none"])
+    def layer(self, request, monkeypatch):
+        from channels.layers import channel_layers, get_channel_layer
+
+        channel_layers.backends.clear()  # its queues belong to one event loop
+        if request.param == "shared":
+            monkeypatch.setattr(_app_sessions, "_shared_layer", get_channel_layer)
+        yield request.param
+        channel_layers.backends.clear()
+
+    @pytest.fixture
+    def moves(self, monkeypatch):
+        """How many times a view moved to another process."""
+        moved = []
+        take_over = apps._App._take_over
+
+        async def counted(app, *args):
+            moved.append(app)
+            return await take_over(app, *args)
+
+        monkeypatch.setattr(apps._App, "_take_over", counted)
+        return moved
+
+    async def test_every_event_counts_whichever_process_gets_it(self, layer, moves):
+        async with _client(_server()) as one, _client(_server()) as two:
+            connection, _ = await _open(one, who="Ada", start=0)
+            for ref, client in enumerate([one, two, one, two, two, one], start=1):
+                reply = await _socket(client, connection=connection, frames=[_event("add", ref)])
+                assert reply["closed"] is None
+                assert str(ref) in _texts(reply)
+                assert ref in [frame.get("ref") for frame in reply["frames"]]
+        assert len(moves) == (0 if layer == "shared" else 4)
+
+    async def test_a_moved_view_sends_the_page_a_whole_render_first(self):
+        async with _client(_server()) as one, _client(_server()) as two:
+            connection, _ = await _open(one, who="Ada", start=1)
+            await _socket(one, connection=connection, frames=[_event("add", 1)])
+            reply = await _socket(two, connection=connection, frames=[_event("add", 2)])
+        recovery, event = [f for f in reply["frames"] if f["type"] != "pong"][:2]
+        assert recovery["type"] == "html_recovery"
+        assert "Hello Ada" in recovery["html"] and ">2<" in recovery["html"]
+        assert event["ref"] == 2 and event["version"] == recovery["version"] + 1
+
+    async def test_the_first_mount_may_reach_another_process(self, layer):
+        async with _client(_server()) as one, _client(_server()) as two:
+            opened = await _socket(one, arguments={"who": "Ada"})
+            reply = await _socket(two, connection=opened["connection"], frames=[_mount()])
+        assert [f["type"] for f in reply["frames"]][0] == "mount"
+        assert "Hello Ada" in reply["frames"][0]["html"]
+
+    @pytest.mark.parametrize("layer", ["shared"], indirect=True)
+    async def test_background_work_is_collected_through_the_other_process(self, layer, moves):
+        async with _client(_server()) as one, _client(_server()) as two:
+            connection, _ = await _open(one)
+            reply = await _socket(one, connection=connection, frames=[_event("slow", 1)])
+            texts = _texts(reply)
+            for _ in range(200):
+                if reply["poll"] is None:
+                    break
+                await asyncio.sleep(0.02)
+                reply = await _socket(two, connection=connection)
+                texts += _texts(reply)
+        assert "slow work done" in texts and not moves
+
+    async def test_a_view_outlives_its_process(self, layer, monkeypatch):
+        monkeypatch.setattr(_app_sessions, "ACCEPT_TIMEOUT_S", 0.2)
+        async with _client(_server()) as one:
+            connection, _ = await _open(one, who="Ada", start=5)
+            await _socket(one, connection=connection, frames=[_event("add", 1)])
+        for held in _HELD:
+            held.on_call = None  # killed: it answers nothing
+        async with _client(_server()) as two:
+            reply = await _socket(two, connection=connection, frames=[_event("add", 2)])
+        assert "7" in _texts(reply)
+
+    async def test_closed_in_one_process_is_closed_in_all(self, layer):
+        async with _client(_server()) as one, _client(_server()) as two:
+            connection, _ = await _open(one)
+            closed = await _socket(two, connection=connection, close=True)
+            assert closed["closed"] == 1000
+            for client in (one, two):
+                after = await _socket(client, connection=connection, frames=[_event("add", 1)])
+                assert after["closed"] == 1006 and not after["frames"]
+            await _eventually(lambda: not apps._closing)
+        assert not await Session.objects.aexists()
+
+    async def test_an_idle_copy_does_not_close_the_view_that_moved(self, monkeypatch):
+        async with _client(_server()) as one, _client(_server()) as two:
+            connection, _ = await _open(one)
+            await _socket(two, connection=connection, frames=[_event("add", 1)])
+            copies = [c for c in _HELD if c.closed is None]
+            holder = (await _record(connection)).holder
+            idle = next(c for c in copies if c.channel != holder)
+            idle.last_used -= apps._IDLE_TIMEOUT_S + 1
+            await _socket(one)  # any new view makes the process look for idle ones
+            await _eventually(lambda: idle.closed is not None and not apps._closing)
+            reply = await _socket(two, connection=connection, frames=[_event("add", 2)])
+        assert "2" in _texts(reply)
+
+    async def test_users_are_checked_by_the_process_that_gets_the_call(self, layer):
+        users = [await TestUsers._user("ada"), await TestUsers._user("eve")]
+        servers = [_server(MembersApp, get_user=lambda context, u=user: u) for user in users]
+        async with _client(servers[0]) as ada, _client(servers[1]) as eve:
+            connection, _ = await _open(ada)
+            for payload in ({"frames": [_event("click", 1)]}, {"close": True}):
+                reply = await _socket(eve, connection=connection, **payload)
+                assert reply["closed"] == 1006 and not reply["frames"]
+            reply = await _socket(ada, connection=connection, frames=[_event("click", 1)])
+        assert "1" in _texts(reply)
+
+    async def test_a_deactivated_user_loses_the_view_everywhere(self, layer):
+        user = await TestUsers._user("ada")
+        servers = [_server(MembersApp, get_user=lambda context: user) for _ in range(2)]
+        async with _client(servers[0]) as one, _client(servers[1]) as two:
+            connection, _ = await _open(one)
+            await get_user_model().objects.filter(pk=user.pk).aupdate(is_active=False)
+            replies = [
+                await _socket(client, connection=connection, frames=[_event("click", 1)])
+                for client in (two, one)
+            ]
+        assert "1" not in _texts(replies[0]) + _texts(replies[1])
+        assert replies[0]["closed"] is not None
+
+    async def test_a_connection_belongs_to_one_app(self):
+        async with _client(_server()) as one, _client(_server(OtherApp)) as two:
+            connection, _ = await _open(one)
+            reply = await _socket(two, connection=connection)
+        assert reply["closed"] == 1006
+
+    async def test_the_page_is_never_given_a_session_key(self):
+        async with _client(_server()) as client:
+            connection, mount = await _open(client)
+            keys = [session.session_key async for session in Session.objects.all()]
+        assert len(keys) == 2
+        assert not [key for key in keys if key in connection or key in json.dumps(mount)]
+
+    async def test_a_call_the_holder_took_is_not_run_again(self, monkeypatch, moves):
+        """An answer that never comes fails the call: the event may have run."""
+        from channels.layers import channel_layers, get_channel_layer
+
+        channel_layers.backends.clear()
+        monkeypatch.setattr(_app_sessions, "_shared_layer", get_channel_layer)
+        monkeypatch.setattr(_app_sessions, "ANSWER_TIMEOUT_S", 0.2)
+
+        async def accept_only(call, **fields):
+            if not fields:
+                await answer(call)
+
+        answer = apps.answer
+        async with _client(_server()) as one, _client(_server()) as two:
+            connection, _ = await _open(one)
+            monkeypatch.setattr(apps, "answer", accept_only)
+            with pytest.raises(RuntimeError):
+                await _socket(two, connection=connection, frames=[_event("add", 1)])
+        assert not moves
+
+
+_HELD = []
+
+
+@pytest.fixture(autouse=True)
+def _held(monkeypatch):
+    """The connections the test opened, in every "process"."""
+    _HELD.clear()
+    keep = apps._App._keep
+
+    def kept(app, key, connection):
+        _HELD.append(connection)
+        keep(app, key, connection)
+
+    monkeypatch.setattr(apps._App, "_keep", kept)
+
+
+async def _record(connection):
+    scope = "show_socket:%s.CounterApp" % __name__
+    return await sync_to_async(_app_sessions.AppRecord.load_record)(scope, connection)

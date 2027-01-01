@@ -617,8 +617,14 @@ ALLOWED: Dict[Tuple[str, str, str], Entry] = {
         "the project's own MCP callback that names the caller, before any view or turn "
         "exists; " + _SCOPE_INPUT
     ),
-    ("mcp/apps.py", "_App.connect", "_open_session"): plumbing(_SESSION),
-    ("mcp/apps.py", "_App._disconnect.disconnect", "_delete_session"): plumbing(_SESSION),
+    # The shared record of an open view: rows in the session store.
+    ("mcp/apps.py", "_App._connect", "_session_for"): plumbing(_SESSION),
+    ("mcp/apps.py", "_App._disconnect.disconnect", "forget"): plumbing(_SESSION),
+    ("mcp/apps.py", "_App._record", "AppRecord.load_record"): plumbing(_SESSION),
+    ("mcp/apps.py", "_App._open", "AppRecord.create_record"): plumbing(_SESSION),
+    ("mcp/apps.py", "_App._take_over", "record.update_record"): plumbing(_SESSION),
+    ("mcp/apps.py", "_App._run", "record.update_record"): plumbing(_SESSION),
+    ("mcp/apps.py", "_App.socket", "self._forget"): plumbing(_SESSION),
     ("mixins/request.py", "_start_background_run", "body"): entry(_HTTP_BACKGROUND),
     ("mixins/request.py", "RequestMixin._aget_turn_body", "self.get"): entry(_HTTP_ENTRY),
     ("multiloop.py", "_Runner.__init__", "self._run"): outside(

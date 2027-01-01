@@ -22,7 +22,10 @@ Self-contained: builds a project in a temp directory and serves it::
 ``CHROMIUM_EXECUTABLE`` optionally points at a Chromium binary, and
 ``SHOTS_DIR`` at a directory for screenshots. ``MCP_APP_HOST_JS`` replaces the
 host below with another script that defines ``startHost``, for example a bundle
-around ``AppBridge`` of ``@modelcontextprotocol/ext-apps``. Exits 0 on success,
+around ``AppBridge`` of ``@modelcontextprotocol/ext-apps``. ``MCP_APP_SERVERS=2``
+runs two server processes that take the calls in turn, and at the end kills one
+of them; ``MCP_APP_REDIS`` is the URL of the channel layer they share (without
+one the view moves with each call, and background work is not checked). Exits 0 on success,
 non-zero with the failures. Not part of the CI suite (see README.md).
 """
 
@@ -35,6 +38,7 @@ import tempfile
 import textwrap
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -57,6 +61,12 @@ PROJECT = {
         DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db"}}
         STATIC_URL = "/static/"
         CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+        import os
+        if os.environ.get("MCP_APP_REDIS"):
+            CHANNEL_LAYERS["default"] = {
+                "BACKEND": "channels_redis.core.RedisChannelLayer",
+                "CONFIG": {"hosts": [os.environ["MCP_APP_REDIS"]]},
+            }
         DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
     """,
     "mcpapp/urls.py": "urlpatterns = []",
@@ -243,6 +253,33 @@ class Sandbox(BaseHTTPRequestHandler):
         pass
 
 
+class Balancer(BaseHTTPRequestHandler):
+    """Gives each request to the next server that is up, whoever sent it."""
+
+    ports = []
+
+    def _forward(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) or None
+        kept = {k: self.headers[k] for k in ("Content-Type", "Accept") if self.headers[k]}
+        self.ports.append(self.ports.pop(0))
+        url = "http://127.0.0.1:%d%s" % (self.ports[0], self.path)
+        try:
+            reply = urllib.request.urlopen(urllib.request.Request(url, body, kept), timeout=60)
+        except urllib.error.HTTPError as error:
+            reply = error
+        data = reply.read()
+        self.send_response(reply.status)
+        self.send_header("Content-Type", reply.headers.get("Content-Type", "text/plain"))
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    do_GET = do_POST = _forward
+
+    def log_message(self, *args):
+        pass
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -265,30 +302,36 @@ def main():
     other_host = os.environ.get("MCP_APP_HOST_JS")
     (root / "host.js").write_text(Path(other_host).read_text() if other_host else HOST_JS)
 
-    port = free_port()
-    base = f"http://127.0.0.1:{port}"
+    count = int(os.environ.get("MCP_APP_SERVERS", "1"))
+    redis = os.environ.get("MCP_APP_REDIS")
     env = {
         **os.environ,
         "PYTHONPATH": os.pathsep.join([str(root), os.environ.get("PYTHONPATH", "")]),
     }
-    server = subprocess.Popen(
-        [
-            os.path.abspath(os.environ.get("DJUST_SERVER_PYTHON", sys.executable)),
-            "serve.py",
-            str(port),
-        ],
-        cwd=root,
-        env=env,
-    )
+    python = os.path.abspath(os.environ.get("DJUST_SERVER_PYTHON", sys.executable))
+    servers = {}
+
+    def start():
+        port = free_port()
+        servers[port] = subprocess.Popen([python, "serve.py", str(port)], cwd=root, env=env)
+        for _ in range(150):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/host.html", timeout=1)
+                return port
+            except OSError:
+                time.sleep(0.2)
+        raise SystemExit("the server did not start")
+
     sandbox = ThreadingHTTPServer(("127.0.0.1", 0), Sandbox)
     threading.Thread(target=sandbox.serve_forever, daemon=True).start()
     try:
-        for _ in range(150):
-            try:
-                urllib.request.urlopen(base + "/host.html", timeout=1)
-                break
-            except OSError:
-                time.sleep(0.2)
+        ports = [start() for _ in range(count)]
+        base = f"http://127.0.0.1:{ports[0]}"
+        if count > 1:
+            Balancer.ports = ports
+            balancer = ThreadingHTTPServer(("127.0.0.1", 0), Balancer)
+            threading.Thread(target=balancer.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{balancer.server_port}"
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE"))
             page = browser.new_page()
@@ -337,9 +380,10 @@ def main():
             expect("a form submits", "li", "First")
             # The typed value itself triggers no render; the submit's render shows it.
             expect("a dj-model field reached the server", "#echo", "late")
-            app.locator("#work").click()
-            expect("the loading state shows", "#status", "working")
-            expect("background work arrives", "#status", "finished")
+            if count == 1 or redis:
+                app.locator("#work").click()
+                expect("the loading state shows", "#status", "working")
+                expect("background work arrives", "#status", "finished")
             shot("mcp-app")
 
             inner = page.frames[-1]
@@ -380,6 +424,20 @@ def main():
             app.locator("#add").click()
             expect("the new connection works", "#count", "1")
 
+            if count > 1:
+                for port in ports[1:]:  # whichever held the view, one round loses it
+                    servers[port].kill()
+                    servers[port].wait()
+                    ports.remove(port)
+                app.locator("#add").click()
+                expect("the view outlives a killed process", "#count", "2")
+                ports.append(start())
+                gone = ports.pop(0)
+                servers[gone].kill()
+                servers[gone].wait()
+                app.locator("#add").click()
+                expect("and the other one", "#count", "3")
+
             log = root / "mcpapp" / "log"
             before = log.read_text().split() if log.exists() else []
             check("teardown is answered", page.evaluate("() => teardown()") is True)
@@ -390,13 +448,14 @@ def main():
                 time.sleep(0.1)
             check(
                 "teardown disconnects the view",
-                after[len(before) :] == ["1"],
+                after[len(before) :] == ["1" if count == 1 else "3"],
                 json.dumps([before, after]),
             )
             browser.close()
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        for server in servers.values():
+            server.terminate()
+            server.wait(timeout=10)
         sandbox.shutdown()
     if failures:
         print(f"\n{len(failures)} failure(s): " + "; ".join(failures))
