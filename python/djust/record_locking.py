@@ -33,7 +33,6 @@ Features:
 from __future__ import annotations
 
 import hashlib
-import logging
 import re
 import time
 from typing import Any, Dict, List, Optional
@@ -46,8 +45,6 @@ from ._internal.exposure.core import ProviderContract
 from ._internal.exposure.providers import provide_context
 from .decorators import event_handler
 from .presence import PresenceManager, PresenceMixin, tenant_scoped_presence_key
-
-logger = logging.getLogger(__name__)
 
 #: ADR-038 render-only context contract for record-lock banner data.
 RECORD_LOCK_PROVIDER = ProviderContract(
