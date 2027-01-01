@@ -67,6 +67,8 @@ REQUIRED_CHUNKS = (
     "flash",
     "server-functions",
     "dj-layout",
+    # #4531
+    "offline-queue",
     # #4526
     "hooks",
     "model-binding",

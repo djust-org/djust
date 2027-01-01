@@ -216,6 +216,113 @@ elements always visible, online or not.)
 </div>
 ```
 
+## Changes Made Offline
+
+`OfflineQueueMixin` lets chosen events wait in the browser while it is offline.
+They are sent, in order, when the connection is back, also after the page was
+closed and opened again. Mark the handlers with `@offline_safe`, and put the
+`dj-offline-queue` attribute around the controls that may be used offline:
+
+```python
+from djust import LiveView, OfflineQueueMixin, event_handler, offline_safe, state
+
+class TaskView(OfflineQueueMixin, LiveView):
+    template_name = "task.html"
+    done = state(False)
+    version = state(1, persist="server")
+
+    def get_offline_version(self):
+        return self.version
+
+    @offline_safe
+    @event_handler
+    def set_done(self, task_id: int, done: bool):
+        self.done = done
+        self.version += 1
+```
+
+```html
+<div dj-offline-queue="{{ offline_queue }}">
+    <button dj-click="set_done(7, true)">Done</button>
+    <p>Waiting: <span data-dj-offline-queue-count>0</span></p>
+</div>
+```
+
+`{{ offline_queue }}` tells the browser which events may wait, who is signed in
+(as a keyed hash, not the user's id) and the version of the data on the page.
+Without the attribute nothing is queued. Only events of the page's own view can
+wait, not those of a component or an embedded view.
+
+**What the server checks.** A queued change is sent as the event it is, so
+`@permission_required`, object permissions, `@rate_limit` and parameter
+validation apply to it, over WebSocket, SSE and HTTP. Besides that:
+
+- The handler must be marked `@offline_safe` (or be named in
+  `offline_safe_events`).
+- The change runs only for the user who made it. A change of another user of
+  the same browser stays there until that user opens the page again.
+- Each change is applied once, also with two tabs open or after a lost answer.
+  The record of applied changes is in Django's default cache, so use one that
+  all server processes share, such as Redis.
+- A handler that raises is not run again for the same change.
+
+**Write handlers for it.** Pass what the handler needs as parameters: the view
+may have been rebuilt since the user acted. A handler that starts
+[background work](loading-states.md) counts as applied when it returns.
+
+### Conflicts
+
+`get_offline_version()` returns something that changes with every saved change,
+such as a counter or
+`self.object.updated_at` of the record on the page. When a queued change was made against
+another version, `handle_offline_conflict()` decides:
+
+```python
+def handle_offline_conflict(
+    self, *, event, params, base_version, current_version, mutation_id, reason
+):
+    if event == "add_note":
+        return "apply"
+    return {"action": "reject", "message": "Someone else changed this task."}
+```
+
+| Answer | Effect |
+|--------|--------|
+| `"reject"` (default) | The change is dropped and its [optimistic display](tutorial-optimistic-updates.md) is undone |
+| `"apply"` | The handler runs anyway |
+| `{"action": "apply", "params": {...}}` | The handler runs with these parameters, which are validated again |
+| `"retry"` | The browser sends it again later, at most five times |
+
+A handler can also raise `OfflineConflictError("reason")` before it changes
+anything. A second offline change is not in conflict with the first one of the
+same queue. The check and the handler are two steps: where two users can save
+at the same moment, lock the row in the handler.
+
+### In the browser
+
+| Event on `window` | When |
+|-------------------|------|
+| `djust:offline-queued` | A change was stored |
+| `djust:offline-synced` | The server applied it |
+| `djust:offline-conflict` | It was not applied; `detail.reason` and `detail.message` say why |
+
+Each `detail` has `id`, `event`, `params` and `pending`, the number still
+waiting. After a conflict the change is gone from the queue, so use `params` if
+the user should be able to get the input back. The number is also in
+`data-dj-offline-pending` on `<body>`.
+
+Changes are stored unencrypted in IndexedDB until they are sent, for at most
+`offline_max_age` (seven days). Do not mark a handler that takes a password or
+other secret. On a shared computer, clear the queue at logout:
+
+```html
+<script>
+djust.loadClientChunk('offline-queue').then(() => djust.offlineQueue.clear());
+</script>
+```
+
+`OfflineMixin` above is something else: it queues model changes on the server.
+
 ## Service Worker Configuration
 
 An explicit-exposure page is not written to the worker's shell or VDOM cache

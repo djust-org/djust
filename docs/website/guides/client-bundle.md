@@ -43,6 +43,7 @@ djust injects its client runtime into every LiveView page; you never add a
 | `flash` | `#dj-flash-container` |
 | `server-functions` | `djust.call()` (loaded on first call) |
 | `dj-layout` | a server `layout` frame from `LayoutMixin.set_layout()` (loaded on demand) |
+| `offline-queue` | `dj-offline-queue` ([PWA](pwa.md#changes-made-offline)) |
 | `hooks` | `dj-hook` |
 | `model-binding` | `dj-model`, `dj-model.lazy`, `dj-model.debounce` or `dj-model.debounce-N` |
 | `loading-states` | `dj-loading`, or `dj-loading.disable`, `.show`, `.hide`, `.class` or `.for` |

@@ -64,6 +64,8 @@ CLIENT_CHUNKS: Tuple[str, ...] = (
     "flash",
     "server-functions",
     "dj-layout",
+    # #4531
+    "offline-queue",
     # #4526
     "hooks",
     "model-binding",
@@ -230,6 +232,8 @@ _HTML_COMMENT_RE = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 _COLOCATED_HOOK_RE = re.compile(
     r"""<script\b[^<>]*\stype\s*=\s*["']?djust/hook(?=["'\s/>])""", re.I
 )
+# #4531
+_OFFLINE_QUEUE = _attr("dj-offline-queue")
 
 # name -> (the marker as a whole word anywhere in the page, as a regex source,
 # test on (lower-cased tag name, attrs)). The regex documents the marker; the
@@ -312,6 +316,11 @@ _MARKERS: Dict[str, Tuple[str, _Matcher]] = {
         _words(["dj-flash-container"]),
         lambda tag, attrs: bool(_FLASH.search(attrs)),
     ),
+    # #4531
+    "offline-queue": (
+        _words(["dj-offline-queue"]),
+        lambda tag, attrs: bool(_OFFLINE_QUEUE.search(attrs)),
+    ),
     # #4526
     "hooks": (_words(["dj-hook"]), lambda tag, attrs: bool(_HOOK.search(attrs))),
     "model-binding": (_words(["dj-model"]), lambda tag, attrs: bool(_MODEL.search(attrs))),
@@ -359,6 +368,8 @@ _NEEDLES: Dict[str, Tuple[str, ...]] = {
     "audio": ("dj-audio",),
     "sticky-scroll": ("dj-sticky-scroll",),
     "flash": ("dj-flash-container",),
+    # #4531
+    "offline-queue": ("dj-offline-queue",),
     # #4526
     "hooks": ("dj-hook",),
     "model-binding": ("dj-model",),

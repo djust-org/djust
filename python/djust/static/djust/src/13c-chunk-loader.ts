@@ -70,6 +70,7 @@ import { _startHttpOnlyTransport } from './14-init.ts';
 //   flash                #dj-flash-container
 //   server-functions     djust.call()
 //   dj-layout            a server layout frame (LayoutMixin.set_layout)
+//   offline-queue        [dj-offline-queue]
 //   hooks                [dj-hook]
 //   model-binding        [dj-model], .lazy, .debounce, .debounce-N
 //   loading-states       [dj-loading], .disable, .show, .hide, .class, .for
@@ -131,6 +132,8 @@ const _DJUST_CHUNK_SELECTORS: Params = {
     'audio': '[dj-audio]',
     'sticky-scroll': '[dj-sticky-scroll]',
     'flash': '#dj-flash-container',
+    // #4531
+    'offline-queue': '[dj-offline-queue]',
     // #4526
     'hooks': '[dj-hook]',
     // and dj-model.debounce-N: see _djustHasNumberedModel().
@@ -890,6 +893,7 @@ const _DJUST_CHUNK_READY: Params = {
     'flash': function () {},
     'server-functions': function () {},
     'dj-layout': function () {},
+    'offline-queue': function () {},
     // #4526
     'hooks': function () {
         if (_djustHooksOffline) window.djust.notifyHooksDisconnected();

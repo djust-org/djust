@@ -83,7 +83,7 @@ The [stability promise](api-stability.md) covers core and extra features alike. 
 | An HTTP API or calls without a render | [HTTP API](http-api.md), [Server Functions](server-functions.md) |
 | Jobs that outlive a deploy or a reload, with progress and cancel | [Background Tasks with Progress](live-tasks.md) |
 | Other services | [External Services](services.md) |
-| An installable app | [PWA](pwa.md), [Service Worker](service-worker.md) |
+| An installable app, and changes made offline | [PWA](pwa.md), [Service Worker](service-worker.md) |
 | Live parts in a page that uses htmx | [Add a LiveView to an htmx Page](htmx.md) |
 | Code that runs around every event | [Turn Middleware](turn-middleware.md), [on_mount Hooks](on-mount-hooks.md) |
 

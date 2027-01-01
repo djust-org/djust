@@ -530,6 +530,11 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
         serverParams._activity = _activityName;
     }
 
+    // #4531: an event the page may queue offline waits for the connection. A
+    // queued event on its way out carries `_offline` and is not queued again.
+    const offlineQueue = teardown || serverParams._offline ? null : window.djust.offlineQueue;
+    if (offlineQueue?.takeOffline(eventName, serverParams, params)) return;
+
     // DEP-002: Apply optimistic UI rule if one exists for this event
     const optimisticRules = window.djust._optimisticRules || {};
     // eslint-disable-next-line security/detect-object-injection
@@ -576,6 +581,7 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
         : liveViewWS.sendEvent(eventName, serverParams, triggerElement, params._slotId));
     if (wsPromise) {
         _trackGuesses(params, wsPromise.ref);
+        if (typeof params._onRequest === 'function') params._onRequest(wsPromise.outcome);
         await wsPromise;
         return;
     }
@@ -624,6 +630,10 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
         );
     }
     if (globalThis.djustDebug) console.log('[LiveView] WebSocket unavailable, falling back to HTTP');
+
+    // #4531: named before it leaves, so that sending it again after a network
+    // failure cannot apply it twice.
+    offlineQueue?.name(eventName, serverParams, params);
 
     const httpRequest = teardown ? null
         : registerEventRequest(_localEventTransport, eventName, triggerElement);
@@ -781,6 +791,7 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
             console.error('[LiveView] HTTP fallback failed:', error);
             // Not delivered (a network failure), or a broken answer.
             if (!httpOutcome && ownsHttpResponse()) {
+                if (error?.name === 'TypeError') offlineQueue?.keep(serverParams._offline?.id);
                 httpOutcome = error && error.name === 'TypeError' ? {status: 'disconnected'}
                     : eventErrorOutcome({error: String(error && error.message)});
             }

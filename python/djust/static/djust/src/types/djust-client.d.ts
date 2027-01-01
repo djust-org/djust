@@ -159,6 +159,7 @@ interface DjustClient {
     navigation: any;
     notifyHooksDisconnected: typeof import('../19-hooks.ts').notifyHooksDisconnected;
     notifyHooksReconnected: typeof import('../19-hooks.ts').notifyHooksReconnected;
+    offlineQueue: any;
     pageLoading: { start: () => void; finish: () => void; enabled: boolean; };
     pageMetadata: { handlePageMetadata: (data: ServerFrame) => void; };
     parseEventHandler: typeof import('../08-event-parsing.ts').parseEventHandler;
