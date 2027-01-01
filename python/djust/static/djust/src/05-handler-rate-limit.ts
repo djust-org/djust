@@ -1,5 +1,4 @@
 import { debounceTimers, optimisticUpdates, throttleState } from './04-cache.ts';
-import { cancelModelUpdates, flushModelUpdates } from './20-model-binding.ts';
 
 
 // === Handler-level rate limiting: the client half of @debounce / @throttle ===
@@ -38,7 +37,7 @@ export let teardownEventTransport: any = null;
 
 export function cancelPendingRateLimits() {
     pendingElementRateLimits.forEach((wrapper: any) => wrapper.cancel());
-    cancelModelUpdates();
+    window.djust._modelBinding?.cancel();
     const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
     debounceTimers.forEach(state => clearTimeout(state.timerId));
     throttleState.forEach(state => clearTimeout(state.timeoutId));
@@ -58,7 +57,7 @@ export function flushPendingRateLimits() {
         // requests for both.
         flushHandlerRateLimit();
         Array.from(pendingElementRateLimits).forEach((wrapper: any) => wrapper.flush());
-        flushModelUpdates();
+        window.djust._modelBinding?.flush();
         teardownEventTransport.collecting = false;
         teardownEventTransport.pending.forEach(([eventName, params]: [string, Params]) => {
             window.djust.handleEvent(eventName, params, true);

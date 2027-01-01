@@ -10,8 +10,6 @@ import { _resolveParameterContract, _strictBinding, handleEvent } from './11-eve
 import { _ambientReset, _pollElements, _sweepOrphanedPolls, _teardownPoll } from './12-vdom-patch.ts';
 import { markSlotOf } from './13b-view-slots.ts';
 import { _djustLoadChunksFor } from './13c-chunk-loader.ts';
-import { updateHooks } from './19-hooks.ts';
-import { flushModelUpdates } from './20-model-binding.ts';
 
 /**
  * Check if element has dj-confirm and show confirmation dialog.
@@ -2323,7 +2321,7 @@ function _flushPendingEdits(debounceOnly = false) {
     Array.from(pendingElementRateLimits).forEach((wrapper: any) => {
         if (wrapper._djustDebounced && _editRateLimitWrappers.has(wrapper as HTMLElement)) wrapper.flush();
     });
-    flushModelUpdates();
+    window.djust._modelBinding?.flush();
     flushHandlerRateLimit(debounceOnly);
 }
 
@@ -2473,13 +2471,13 @@ export function reinitAfterDOMUpdate(scope?: Root, changes?: ChangeSet) {
     // updated() / mounted() in document order. A separate mount sweep here
     // gave a nested hook inserted by the update mounted() AND updated() in
     // the same update (#3656).
-    updateHooks(undefined, scoped);
+    window.djust.updateHooks(undefined, scoped);
 
     // dj-model: an input this update inserted (or whose dj-model attributes it
     // changed) is bound here, not only at init (#3334). Idempotent: the bind
     // guard is a JS property on the element, never a DOM attribute a morph
     // would strip, so an unchanged input is skipped on every pass.
-    if (window.djust.bindModelElements) window.djust.bindModelElements(scope || document, scoped);
+    window.djust._modelBinding?.bind(scope || document, scoped);
     // A lazy view this update inserted; the ones in the first page are found at init.
     if (window.djustInitialized) window.djust.lazyHydration?.registerNew(scope, scoped);
 

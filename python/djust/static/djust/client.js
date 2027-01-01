@@ -1450,7 +1450,6 @@ async function dispatchCommonFrame(transport, data) {
 
 
 
-
 // ============================================================================
 // WebSocket LiveView Client
 // ============================================================================
@@ -2084,7 +2083,7 @@ class LiveViewWebSocket {
             // first one included: a failed first handshake or a socket that
             // dropped before a navigation reset connectedAt still left them
             // offline (#3656). A no-op for hooks that are not offline.
-            notifyHooksReconnected();
+            window.djust.notifyHooksReconnected();
 
             // Track reconnections (Phase 2.1: WebSocket Inspector)
             if (this.stats.connectedAt !== null) {
@@ -2123,7 +2122,7 @@ class LiveViewWebSocket {
             document.body.classList.remove('dj-connected');
 
             // Notify hooks of disconnection
-            notifyHooksDisconnected();
+            window.djust.notifyHooksDisconnected();
 
             // An abnormal close cannot use this socket, but the normal
             // same-origin HTTP fallback still accepts events with CSRF checks.
@@ -3493,7 +3492,6 @@ window.addEventListener('pageshow', (event) => {
 
 
 
-
 // ============================================================================
 // SSE (Server-Sent Events) Transport for djust LiveView
 //
@@ -3648,7 +3646,7 @@ class LiveViewSSE {
 
             // Hooks that got disconnected() (this stream dropped, or the
             // WebSocket did before this fallback opened) get reconnected().
-            notifyHooksReconnected();
+            window.djust.notifyHooksReconnected();
 
             // Track reconnections for form recovery
             if (this._hasConnectedBefore) {
@@ -3740,7 +3738,7 @@ class LiveViewSSE {
             }
             // The stream dropped (EventSource retries by itself) or closed:
             // hooks get disconnected() once, as over WebSocket (#3656).
-            notifyHooksDisconnected();
+            window.djust.notifyHooksDisconnected();
         };
     }
 
@@ -4465,7 +4463,6 @@ window.djust._pushTickBuffer = function(data, transport) {
 
 
 
-
 // === Handler-level rate limiting: the client half of @debounce / @throttle ===
 //
 // #2656. Until this module existed, `@debounce` and `@throttle` stamped
@@ -4502,7 +4499,7 @@ let teardownEventTransport = null;
 
 function cancelPendingRateLimits() {
     pendingElementRateLimits.forEach((wrapper) => wrapper.cancel());
-    cancelModelUpdates();
+    window.djust._modelBinding?.cancel();
     const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
     debounceTimers.forEach(state => clearTimeout(state.timerId));
     throttleState.forEach(state => clearTimeout(state.timeoutId));
@@ -4522,7 +4519,7 @@ function flushPendingRateLimits() {
         // requests for both.
         flushHandlerRateLimit();
         Array.from(pendingElementRateLimits).forEach((wrapper) => wrapper.flush());
-        flushModelUpdates();
+        window.djust._modelBinding?.flush();
         teardownEventTransport.collecting = false;
         teardownEventTransport.pending.forEach(([eventName, params]) => {
             window.djust.handleEvent(eventName, params, true);
@@ -5895,8 +5892,6 @@ function _collectStrictEventParams(element, generated = {}, positional = [], acc
 // Export for global access
 window.djust = window.djust || {};
 window.djust.collectDjValues = collectDjValues;
-
-
 
 
 
@@ -8220,7 +8215,7 @@ function _flushPendingEdits(debounceOnly = false) {
     Array.from(pendingElementRateLimits).forEach((wrapper) => {
         if (wrapper._djustDebounced && _editRateLimitWrappers.has(wrapper)) wrapper.flush();
     });
-    flushModelUpdates();
+    window.djust._modelBinding?.flush();
     flushHandlerRateLimit(debounceOnly);
 }
 
@@ -8370,13 +8365,13 @@ function reinitAfterDOMUpdate(scope, changes) {
     // updated() / mounted() in document order. A separate mount sweep here
     // gave a nested hook inserted by the update mounted() AND updated() in
     // the same update (#3656).
-    updateHooks(undefined, scoped);
+    window.djust.updateHooks(undefined, scoped);
 
     // dj-model: an input this update inserted (or whose dj-model attributes it
     // changed) is bound here, not only at init (#3334). Idempotent: the bind
     // guard is a JS property on the element, never a DOM attribute a morph
     // would strip, so an unchanged input is skipped on every pass.
-    if (window.djust.bindModelElements) window.djust.bindModelElements(scope || document, scoped);
+    window.djust._modelBinding?.bind(scope || document, scoped);
     // A lazy view this update inserted; the ones in the first page are found at init.
     if (window.djustInitialized) window.djust.lazyHydration?.registerNew(scope, scoped);
 
@@ -8685,11 +8680,14 @@ window.djust._isReconnect = false;
 
 
 
-
 // Global Loading Manager (Phase 5)
-// Handles dj-loading.disable, dj-loading.class, dj-loading.show, dj-loading.hide attributes
+//
+// This module, on every page, tracks which events are in flight and marks the
+// body (djust-global-loading) and the element that sent the event
+// (djust-loading, dj-loading.disable). The elements that watch an event
+// (dj-loading="...", .show, .hide, .class, .for) are 10b-loading-elements.ts.
 const globalLoadingManager = {
-    // Map of element -> { originalState, modifiers }
+    // Map of element -> { originalState, modifiers }, filled by 10b.
     registeredElements: new Map(),
     pendingEvents: new Set(),
     // event name -> owner element (null for page scope) -> triggering elements.
@@ -8718,119 +8716,11 @@ const globalLoadingManager = {
         document.body.classList.toggle('djust-global-loading', this.pendingEvents.size > 0);
     },
 
-    // Register an element with dj-loading attributes
-    register(element, eventName) {
-        const modifiers = [];
-        const originalState = {};
-
-        // Shorthand form: ``dj-loading="event_name"`` (v0.5.1). Treat as an
-        // implicit ``.show`` modifier — the element is hidden by default and
-        // becomes visible (display:block) while the named event is in-flight.
-        // Auto-hide on register so authors don't need inline ``style="display:none"``.
-        if (element.hasAttribute('dj-loading')) {
-            modifiers.push({ type: 'show' });
-            // Record the ORIGINAL display (if the author set one explicitly,
-            // use it for the visible phase); then force display:none so the
-            // element starts hidden.
-            const priorDisplay = element.style.display;
-            originalState.display = 'none';
-            originalState.visibleDisplay = (priorDisplay && priorDisplay !== 'none') ? priorDisplay : 'block';
-            element.style.display = 'none';
-        }
-
-        // Parse dj-loading.* attributes
-        Array.from(element.attributes).forEach(attr => {
-            const match = attr.name.match(/^dj-loading\.(.+)$/);
-            if (match) {
-                const modifier = match[1];
-                if (modifier === 'disable') {
-                    modifiers.push({ type: 'disable' });
-                    originalState.disabled = element.disabled;
-                } else if (modifier === 'show') {
-                    modifiers.push({ type: 'show' });
-                    // Store original inline display to restore when loading stops
-                    originalState.display = element.style.display;
-                    // Determine display value to use when showing:
-                    // 1. Use attribute value if specified (e.g., dj-loading.show="flex")
-                    // 2. Otherwise default to 'block'
-                    originalState.visibleDisplay = attr.value || 'block';
-                } else if (modifier === 'hide') {
-                    modifiers.push({ type: 'hide' });
-                    // Store computed display to properly restore when loading stops
-                    const computedDisplay = getComputedStyle(element).display;
-                    originalState.display = computedDisplay !== 'none' ? computedDisplay : (element.style.display || 'block');
-                } else if (modifier === 'class') {
-                    const className = attr.value;
-                    if (className) {
-                        modifiers.push({ type: 'class', value: className });
-                    }
-                }
-            }
-        });
-
-        if (modifiers.length > 0) {
-            this.registeredElements.set(element, { eventName, modifiers, originalState });
-            if (globalThis.djustDebug) {
-                djLog(`[Loading] Registered element for "${eventName}":`, modifiers);
-            }
-        }
-    },
-
-    // Scan and register all elements with dj-loading attributes
-    // `changes` (#4001): after a patch, only the elements it inserted or
-    // re-attributed; one it left alone is registered already.
+    // Scan for dj-loading elements. What does it is 10b-loading-elements.ts,
+    // which runs only on pages that have some (#4526).
     scanAndRegister(changes) {
         this.syncPending();
-        // Clean up entries for elements no longer in the DOM (e.g. after morphdom/patches)
-        this.registeredElements.forEach((_config, element) => {
-            if (!element.isConnected) {
-                this.registeredElements.delete(element);
-            }
-        });
-
-        // Use targeted attribute selectors for better performance on large pages
-        const selectors = [
-            '[dj-loading]',
-            '[dj-loading\\.disable]',
-            '[dj-loading\\.show]',
-            '[dj-loading\\.hide]',
-            '[dj-loading\\.class]',
-            '[dj-loading\\.for]'
-        ].join(',');
-
-        const loadingElements = _scanSet(selectors, changes);
-        loadingElements.forEach((element) => {
-            // Skip elements already registered — preserves originalState captured
-            // before loading started (client-side loading modifies DOM styles,
-            // and re-registering would capture the loading state as "original")
-            if (this.registeredElements.has(element)) return;
-            // Determine associated event name:
-            // 1. Shorthand: dj-loading="event_name" (v0.5.1)
-            // 2. Explicit: dj-loading.for="event_name" (works on any element)
-            // 3. Implicit: from the element's own dj-click, dj-submit, etc.
-            let eventName = element.getAttribute('dj-loading') || element.getAttribute('dj-loading.for');
-            if (!eventName) {
-                const eventAttr = Array.from(element.attributes).find(
-                    (attr) => attr.name.startsWith('dj-') && !attr.name.startsWith('dj-loading')
-                );
-                eventName = eventAttr ? eventAttr.value : null;
-            }
-            if (eventName) {
-                this.register(element, eventName);
-            }
-        });
-        this.registeredElements.forEach((config, element) => {
-            if (this.pendingScopes.get(config.eventName)?.has(this.scopeFor(element))) {
-                this.applyLoadingState(element, config);
-            } else if (config.modifiers.some((modifier) => modifier.type === 'show')) {
-                // The server's HTML knows nothing of the inline style that
-                // hides an idle indicator, so an update can take it away.
-                this.hideIdle(element, config);
-            }
-        });
-        if (globalThis.djustDebug) {
-            djLog(`[Loading] Scanned ${this.registeredElements.size} elements with dj-loading attributes`);
-        }
+        this._scanElements?.(changes);
     },
 
     startLoading(eventName, triggerElement) {
@@ -8926,6 +8816,137 @@ const globalLoadingManager = {
             djLog(`[Loading] Stopped: ${eventName}`);
         }
     },
+};
+
+// Expose globalLoadingManager under djust namespace
+window.djust.globalLoadingManager = globalLoadingManager;
+
+
+
+// ============================================================================
+// dj-loading — the elements that show, hide or change while an event runs
+// ============================================================================
+//
+// Handles dj-loading="event", dj-loading.disable, .class, .show, .hide and .for.
+// Adds its methods to the manager of 10-loading-states.ts, which knows what is
+// in flight and calls them.
+
+const _loadingElements = {
+    // Register an element with dj-loading attributes
+    register(element, eventName) {
+        const modifiers = [];
+        const originalState = {};
+
+        // Shorthand form: ``dj-loading="event_name"`` (v0.5.1). Treat as an
+        // implicit ``.show`` modifier — the element is hidden by default and
+        // becomes visible (display:block) while the named event is in-flight.
+        // Auto-hide on register so authors don't need inline ``style="display:none"``.
+        if (element.hasAttribute('dj-loading')) {
+            modifiers.push({ type: 'show' });
+            // Record the ORIGINAL display (if the author set one explicitly,
+            // use it for the visible phase); then force display:none so the
+            // element starts hidden.
+            const priorDisplay = element.style.display;
+            originalState.display = 'none';
+            originalState.visibleDisplay = (priorDisplay && priorDisplay !== 'none') ? priorDisplay : 'block';
+            element.style.display = 'none';
+        }
+
+        // Parse dj-loading.* attributes
+        Array.from(element.attributes).forEach(attr => {
+            const match = attr.name.match(/^dj-loading\.(.+)$/);
+            if (match) {
+                const modifier = match[1];
+                if (modifier === 'disable') {
+                    modifiers.push({ type: 'disable' });
+                    // djust-loading: 10-loading-states.ts disabled it, for an
+                    // event sent before this module had loaded.
+                    originalState.disabled = element.disabled && !element.classList.contains('djust-loading');
+                } else if (modifier === 'show') {
+                    modifiers.push({ type: 'show' });
+                    // Store original inline display to restore when loading stops
+                    originalState.display = element.style.display;
+                    // Determine display value to use when showing:
+                    // 1. Use attribute value if specified (e.g., dj-loading.show="flex")
+                    // 2. Otherwise default to 'block'
+                    originalState.visibleDisplay = attr.value || 'block';
+                } else if (modifier === 'hide') {
+                    modifiers.push({ type: 'hide' });
+                    // Store computed display to properly restore when loading stops
+                    const computedDisplay = getComputedStyle(element).display;
+                    originalState.display = computedDisplay !== 'none' ? computedDisplay : (element.style.display || 'block');
+                } else if (modifier === 'class') {
+                    const className = attr.value;
+                    if (className) {
+                        modifiers.push({ type: 'class', value: className });
+                    }
+                }
+            }
+        });
+
+        if (modifiers.length > 0) {
+            this.registeredElements.set(element, { eventName, modifiers, originalState });
+            if (globalThis.djustDebug) {
+                djLog(`[Loading] Registered element for "${eventName}":`, modifiers);
+            }
+        }
+    },
+
+    // Scan and register all elements with dj-loading attributes
+    // `changes` (#4001): after a patch, only the elements it inserted or
+    // re-attributed; one it left alone is registered already.
+    _scanElements(changes) {
+        // Clean up entries for elements no longer in the DOM (e.g. after morphdom/patches)
+        this.registeredElements.forEach((_config, element) => {
+            if (!element.isConnected) {
+                this.registeredElements.delete(element);
+            }
+        });
+
+        // Use targeted attribute selectors for better performance on large pages
+        const selectors = [
+            '[dj-loading]',
+            '[dj-loading\\.disable]',
+            '[dj-loading\\.show]',
+            '[dj-loading\\.hide]',
+            '[dj-loading\\.class]',
+            '[dj-loading\\.for]'
+        ].join(',');
+
+        const loadingElements = _scanSet(selectors, changes);
+        loadingElements.forEach((element) => {
+            // Skip elements already registered — preserves originalState captured
+            // before loading started (client-side loading modifies DOM styles,
+            // and re-registering would capture the loading state as "original")
+            if (this.registeredElements.has(element)) return;
+            // Determine associated event name:
+            // 1. Shorthand: dj-loading="event_name" (v0.5.1)
+            // 2. Explicit: dj-loading.for="event_name" (works on any element)
+            // 3. Implicit: from the element's own dj-click, dj-submit, etc.
+            let eventName = element.getAttribute('dj-loading') || element.getAttribute('dj-loading.for');
+            if (!eventName) {
+                const eventAttr = Array.from(element.attributes).find(
+                    (attr) => attr.name.startsWith('dj-') && !attr.name.startsWith('dj-loading')
+                );
+                eventName = eventAttr ? eventAttr.value : null;
+            }
+            if (eventName) {
+                this.register(element, eventName);
+            }
+        });
+        this.registeredElements.forEach((config, element) => {
+            if (this.pendingScopes.get(config.eventName)?.has(this.scopeFor(element))) {
+                this.applyLoadingState(element, config);
+            } else if (config.modifiers.some((modifier) => modifier.type === 'show')) {
+                // The server's HTML knows nothing of the inline style that
+                // hides an idle indicator, so an update can take it away.
+                this.hideIdle(element, config);
+            }
+        });
+        if (globalThis.djustDebug) {
+            djLog(`[Loading] Scanned ${this.registeredElements.size} elements with dj-loading attributes`);
+        }
+    },
 
     applyLoadingState(element, config) {
         config.modifiers.forEach((modifier) => {
@@ -8961,10 +8982,7 @@ const globalLoadingManager = {
         });
     }
 };
-
-// Expose globalLoadingManager under djust namespace
-window.djust.globalLoadingManager = globalLoadingManager;
-
+Object.assign(globalLoadingManager, _loadingElements);
 
 
 
@@ -9690,7 +9708,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
 
         // A working page-POST fallback is a connection: hooks left offline by
         // a socket that never came back get reconnected() (#3656).
-        if (!teardown) notifyHooksReconnected();
+        if (!teardown) window.djust.notifyHooksReconnected();
         // This response belongs to the outgoing view; never patch the new one.
         if (teardown || !ownsHttpResponse()) return;
         // #3658: an answer in another protocol's frames is not applied.
@@ -14357,6 +14375,7 @@ window.djust.viewSlots = {
 
 
 
+
 // ============================================================================
 // Client chunks (#4007): load optional feature modules only when used
 // ============================================================================
@@ -14410,6 +14429,13 @@ window.djust.viewSlots = {
 //   flash                #dj-flash-container
 //   server-functions     djust.call()
 //   dj-layout            a server layout frame (LayoutMixin.set_layout)
+//   hooks                [dj-hook]
+//   model-binding        [dj-model], .lazy, .debounce, .debounce-N
+//   loading-states       [dj-loading], .disable, .show, .hide, .class, .for
+//   navigation           [dj-patch], [dj-navigate], [hx-boost]; links on a page
+//                        with auto_navigate on; an entry djust pushed in the
+//                        history; a live_patch / live_redirect from the server;
+//                        the back and forward buttons
 //
 // The SSE transport (03b-sse.ts) stays in core: see
 // docs/website/guides/client-bundle.md, "What stays in core".
@@ -14464,7 +14490,28 @@ const _DJUST_CHUNK_SELECTORS = {
     'audio': '[dj-audio]',
     'sticky-scroll': '[dj-sticky-scroll]',
     'flash': '#dj-flash-container',
+    // #4526
+    'hooks': '[dj-hook]',
+    // and dj-model.debounce-N: see _djustHasNumberedModel().
+    'model-binding': '[dj-model],[dj-model\\.lazy],[dj-model\\.debounce]',
+    'loading-states': '[dj-loading],[dj-loading\\.disable],[dj-loading\\.show],' +
+        '[dj-loading\\.hide],[dj-loading\\.class],[dj-loading\\.for]',
+    'navigation': '[dj-patch],[dj-navigate],[hx-boost],[data-hx-boost]',
 };
+
+// dj-model.debounce-300 has its number in the attribute name, which no
+// selector can match: look at the names on the elements 20-model-binding.ts
+// considers for it.
+const _DJUST_MODEL_CONTROLS = 'input,textarea,select,[contenteditable]';
+function _djustHasNumberedModel(scope, changes) {
+    const els = changes ? _changedMatches(changes, _DJUST_MODEL_CONTROLS)
+        : [scope, ...Array.from(scope.querySelectorAll ? scope.querySelectorAll(_DJUST_MODEL_CONTROLS) : [])];
+    return els.some(function (el) {
+        return el.getAttributeNames && el.getAttributeNames().some(function (n) {
+            return n.startsWith('dj-model.debounce');
+        });
+    });
+}
 
 function _djustSwControlled() {
     return typeof navigator !== 'undefined' && !!navigator.serviceWorker &&
@@ -14483,6 +14530,13 @@ const _DJUST_CHUNK_PAGE_TRIGGERS = {
     'dj-style': function () {
         return !!(document.head &&
             document.head.querySelector('meta[name="djust-styles"][content="attrs"]'));
+    },
+    // Plain links navigate under auto_navigate. A page reloaded on an entry
+    // that djust pushed has djust entries behind it.
+    'navigation': function () {
+        return !!(window.history.state && window.history.state.djust) ||
+            !!(document.querySelector('meta[name="djust-auto-navigate"][content="1"]') &&
+                document.querySelector('a[href]'));
     },
 };
 
@@ -14660,6 +14714,8 @@ function _djustNeededChunks(root, changes) {
             if (matches(_DJUST_CHUNK_SELECTORS[name])) needed.push(name);
         }
     }
+    if (pending.indexOf('model-binding') !== -1 && needed.indexOf('model-binding') === -1 &&
+        _djustHasNumberedModel(scope, changes)) needed.push('model-binding');
     for (const name of Object.keys(_DJUST_CHUNK_PAGE_TRIGGERS)) {
         // eslint-disable-next-line security/detect-object-injection
         if (_djustChunkLoaded[name] || _djustChunkFailed[name] || needed.indexOf(name) !== -1) continue;
@@ -14722,6 +14778,8 @@ function _djustForwardAfterLoad(chunk, getTarget, method) {
 function _djustBackgroundLoad(chunk) {
     loadClientChunk(chunk).catch(function (err) {
         _djustReportChunkFailure(chunk, err);
+        // The other hooks were waiting for this chunk's definitions.
+        if (_DJUST_HOOK_DEFINITIONS.indexOf(chunk) !== -1) _djustMountNewHooks();
         _djustFlushHeldPushEvents(chunk);
     });
 }
@@ -14744,13 +14802,14 @@ const _djustHeldPushEvents = {
     'js-commands': [],
     'drafts': [],
     'form-polish': [],
+    'hooks': [],
 };
 
 function _djustDispatchPushEventNow(event, payload) {
     window.dispatchEvent(new CustomEvent('djust:push_event', {
         detail: { event: event, payload: payload }
     }));
-    dispatchPushEventToHooks(event, payload);
+    window.djust.dispatchPushEventToHooks(event, payload);
 }
 
 function _djustHeldChunkForPushEvent(event) {
@@ -14770,6 +14829,9 @@ function _djustHeldChunkForPushEvent(event) {
     if (event === 'djust:trigger-submit' && !window.djust.formPolish && !_djustChunkFailed['form-polish']) {
         return 'form-polish';
     }
+    // A hook the same answer put in the page has yet to be mounted.
+    // eslint-disable-next-line dot-notation
+    if (_djustChunkPromises['hooks'] && !_djustChunkLoaded['hooks']) return 'hooks';
     return null;
 }
 
@@ -14788,7 +14850,8 @@ function _djustFlushHeldPushEvents(chunk) {
     if (!Object.prototype.hasOwnProperty.call(_djustHeldPushEvents, chunk)) return;
     // eslint-disable-next-line security/detect-object-injection
     const held = _djustHeldPushEvents[chunk].splice(0);
-    for (const entry of held) _djustDispatchPushEventNow(entry[0], entry[1]);
+    // Through the check again: a hook can still be waiting for its chunk.
+    for (const entry of held) _djustDispatchPushEvent(entry[0], entry[1]);
 }
 
 if (!window.djust.uploads) {
@@ -14976,6 +15039,93 @@ if (!window.djust.flash) {
     };
 }
 
+// ---- hooks, dj-model and navigation (#4526) ----
+
+// The chunks that define hooks of their own.
+const _DJUST_HOOK_DEFINITIONS = ['cursor-overlay', 'widgets', 'colocated-hooks'];
+let _djustHooksOffline = false;
+
+/** Mount the hooks a chunk makes possible, once every definition asked for is there. */
+function _djustMountNewHooks() {
+    // Before init and during a TurboNav swap the page's own pass mounts them.
+    if (!window.djustInitialized || _djustTurboSwapping) return;
+    for (const name of _DJUST_HOOK_DEFINITIONS) {
+        // eslint-disable-next-line security/detect-object-injection
+        if (_djustChunkPromises[name] && !_djustChunkLoaded[name]) return;
+    }
+    window.djust.mountHooks(document);
+}
+
+// For an app that adds markup of its own and then asks djust to set it up.
+function _djustLoadForMarkup(root) {
+    for (const name of _djustNeededChunks(root || document)) _djustBackgroundLoad(name);
+}
+
+if (!window.djust.mountHooks) {
+    const none = function () {};
+    Object.assign(window.djust, {
+        mountHooks: _djustLoadForMarkup,
+        getHook: function () { return null; },
+        beforeUpdateHooks: none,
+        updateHooks: none,
+        destroyAllHooks: none,
+        dispatchPushEventToHooks: none,
+        // A hook mounted while the connection is down is told so.
+        notifyHooksDisconnected: function () { _djustHooksOffline = true; },
+        notifyHooksReconnected: function () { _djustHooksOffline = false; },
+    });
+}
+
+if (!window.djust.bindModelElements) window.djust.bindModelElements = _djustLoadForMarkup;
+
+// The page's URL when the client script ran. 18-navigation.ts compares the
+// address bar with it after a back or forward.
+const _djustFirstUrl = window.djust._firstUrl = { pathname: window.location.pathname, search: window.location.search };
+
+if (!window.djust.navigation) {
+    const none = function () {};
+    window.djust.navigation = {
+        _djustStub: true,
+        handleNavigation: function (data) {
+            loadClientChunk('navigation').then(function () {
+                window.djust.navigation.handleNavigation(data);
+            }, function (err) {
+                _djustReportChunkFailure('navigation', err);
+                if (data.action !== 'live_redirect') return;
+                // Without the chunk the browser can still go there.
+                const url = new URL(data.path, window.location.origin);
+                for (const [key, value] of Object.entries(data.params || {})) {
+                    for (const item of ([]).concat(value)) {
+                        if (item !== null && item !== undefined && item !== '') url.searchParams.append(key, String(item));
+                    }
+                }
+                const safe = window.djust.safeNavigationTarget(url.toString());
+                if (safe) window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
+            });
+        },
+        scrollToPendingHash: none,
+        bindDirectives: none,
+        updateAriaCurrent: none,
+    };
+}
+
+// The back and forward buttons: here for every bundle, handled in
+// 18-navigation.ts.
+window.addEventListener('popstate', function (event) {
+    if (window.djust.navigation._handlePopstate) {
+        window.djust.navigation._handlePopstate(event);
+        return;
+    }
+    loadClientChunk('navigation').then(function () {
+        window.djust.navigation._handlePopstate?.(event);
+    }, function (err) {
+        _djustReportChunkFailure('navigation', err);
+        // The address bar names another page than the one shown.
+        if (window.location.pathname + window.location.search !==
+            _djustFirstUrl.pathname + _djustFirstUrl.search) window.location.reload();
+    });
+});
+
 if (!window.djust.call) {
     window.djust.call = _djustForwardAfterLoad('server-functions', function () { return window.djust; }, 'call');
 }
@@ -15022,9 +15172,7 @@ const _DJUST_CHUNK_READY = {
     'virtual-list': function () {
         if (window.djustInitialized) window.djust.initVirtualLists(document);
     },
-    'cursor-overlay': function () {
-        if (window.djustInitialized) mountHooks(document);
-    },
+    'cursor-overlay': _djustMountNewHooks,
     'tutorial': function () {},
     'service-worker': function () {
         if (_djustSwMountData) window.djust._sw.applyMountMetadata(_djustSwMountData);
@@ -15076,7 +15224,7 @@ const _DJUST_CHUNK_READY = {
         for (const entry of _djustPendingWidgets.splice(0)) {
             window.djust.widgets.register(entry[0], entry[1]);
         }
-        if (window.djustInitialized) mountHooks(document);
+        _djustMountNewHooks();
     },
     'streaming': function () {
         for (const frame of _djustHeldStreamFrames.splice(0)) {
@@ -15093,7 +15241,7 @@ const _DJUST_CHUNK_READY = {
     'colocated-hooks': function () {
         if (window.djustInitialized) {
             window.djust.extractColocatedHooks(document);
-            mountHooks(document);
+            _djustMountNewHooks();
         }
     },
     'audio': function () {},
@@ -15101,6 +15249,21 @@ const _DJUST_CHUNK_READY = {
     'flash': function () {},
     'server-functions': function () {},
     'dj-layout': function () {},
+    // #4526
+    'hooks': function () {
+        if (_djustHooksOffline) window.djust.notifyHooksDisconnected();
+        _djustMountNewHooks();
+        _djustFlushHeldPushEvents('hooks');
+    },
+    'model-binding': function () {
+        if (window.djustInitialized) window.djust.bindModelElements(document);
+    },
+    'loading-states': function () {
+        if (window.djustInitialized) globalLoadingManager.scanAndRegister();
+    },
+    'navigation': function () {
+        if (window.djustInitialized) window.djust.navigation.bindDirectives(document);
+    },
 };
 
 window.djust._chunkShouldRun = function (name) {
@@ -15135,7 +15298,12 @@ function _djustExposeChunkScope() {
         isWSConnected: isWSConnected,
         slotIdFor: slotIdFor,
         slotFrameFields: slotFrameFields,
-        _destroyDetachedHooks: _destroyDetachedHooks,
+        // Reassigned around the send that leaves the page, so read live.
+        get teardownEventTransport() { return teardownEventTransport; },
+        _changedMatches: _changedMatches,
+        globalLoadingManager: globalLoadingManager,
+        markSlotOf: markSlotOf,
+        replaceContainerHtml: replaceContainerHtml,
         get _djustOutsideFocus() { return _djustOutsideFocus; },
         LiveViewWebSocket: LiveViewWebSocket,
         UNSAFE_KEYS: UNSAFE_KEYS,
@@ -15158,8 +15326,6 @@ window.djust._exposeChunkScope = _djustExposeChunkScope;
 window.djust.loadClientChunk = loadClientChunk;
 window.djust._neededClientChunks = _djustNeededChunks;
 window.djust._loadWidgetAsset = _djustLoadWidgetAsset;
-
-
 
 
 
@@ -15357,10 +15523,10 @@ function _djustInitNow() {
 
     // Mount dj-hook elements. A hook a later script registers is retried once
     // the document's deferred scripts have run, not warned about now (#3992).
-    mountHooks(document, { deferMissing: true });
+    window.djust.mountHooks(document, { deferMissing: true });
 
     // Bind dj-model elements
-    bindModelElements();
+    window.djust._modelBinding?.bind();
 
     // Initialize Draft Mode
     window.djust._drafts?.init();
@@ -17435,7 +17601,11 @@ window.djust.getActiveStreams = getActiveStreams;
     }
 
     /**
-     * Listen for browser back/forward (popstate) and send url_change to server.
+     * Answer the browser's back/forward (popstate): send url_change to server.
+     *
+     * 13c-chunk-loader.ts listens for the event and calls this, loading this
+     * module first when it has to. The listener is the core's so that it runs
+     * before the one of 46-state-snapshot.ts, whichever chunk loaded first.
      *
      * Fix #2: the handler is async so the state-snapshot lookup can be
      * awaited BEFORE sending ``live_redirect_mount`` — the synchronous
@@ -17448,7 +17618,7 @@ window.djust.getActiveStreams = getActiveStreams;
      * something instantly on back-nav; the live WS reply reconciles
      * afterwards via the normal mount handler.
      */
-    window.addEventListener('popstate', async function (event) {
+    async function handlePopstate(event) {
         // Keep the active-nav highlight in sync on back/forward (the URL is
         // already current here), regardless of WS state. (#1756)
         updateAriaCurrent();
@@ -17566,7 +17736,7 @@ window.djust.getActiveStreams = getActiveStreams;
                 uri: url.pathname + url.search,
             });
         }
-    });
+    }
 
     /**
      * Bind dj-patch and dj-navigate directives.
@@ -17873,14 +18043,13 @@ window.djust.getActiveStreams = getActiveStreams;
      * was right. So track the pathname and compare, which is what the
      * handler's own comment always said it was doing.
      */
-    let _renderedPathname =
-        typeof window !== 'undefined' && window.location ? window.location.pathname : '';
+    // Starts as the URL the client script ran under, not the current one: this
+    // module can load later than that, even for the popstate that moved the URL.
+    const _firstUrl = window.djust._firstUrl || window.location;
+    let _renderedPathname = _firstUrl.pathname;
     // ADR-038 E3-8: pathname + query of the rendered page, the key its
     // service-worker cache entries are stored under.
-    let _renderedCacheKey =
-        typeof window !== 'undefined' && window.location
-            ? window.location.pathname + window.location.search
-            : '';
+    let _renderedCacheKey = _firstUrl.pathname + _firstUrl.search;
 
     function _setRenderedPathname(pathname, search) {
         const moved = pathname !== _renderedPathname;
@@ -17929,6 +18098,7 @@ window.djust.getActiveStreams = getActiveStreams;
     // Expose to djust namespace
     window.djust.navigation = {
         handleNavigation: handleNavigation,
+        _handlePopstate: handlePopstate,
         scrollToPendingHash: scrollToPendingHash,
         bindDirectives: bindNavigationDirectives,
         resolveViewPath: resolveViewPath,
@@ -18542,6 +18712,7 @@ window.djust.notifyHooksDisconnected = notifyHooksDisconnected;
 window.djust.notifyHooksReconnected = notifyHooksReconnected;
 window.djust.dispatchPushEventToHooks = dispatchPushEventToHooks;
 window.djust.destroyAllHooks = destroyAllHooks;
+window.djust._destroyDetachedHooks = _destroyDetachedHooks;
 // Use a getter so callers always see the live Map (initialized lazily)
 Object.defineProperty(window.djust, '_activeHooks', {
     get() { _ensureHooksInit(); return _activeHooks; },
@@ -18850,6 +19021,8 @@ function _bindModelIn(root) {
 
 // Export
 window.djust.bindModelElements = bindModelElements;
+// What the core calls; absent until this module has run (#4526).
+window.djust._modelBinding = { bind: bindModelElements, flush: flushModelUpdates, cancel: cancelModelUpdates };
 // ============================================================================
 // Prefetch on Hover
 // ============================================================================
@@ -23668,7 +23841,6 @@ globalThis.djust.djTransition = {
 
 
 
-
 // dj-remove — declarative CSS exit transitions (v0.6.0, phase 2a)
 //
 // Phoenix JS.hide / phx-remove parity. When a VDOM patch, morph loop,
@@ -23776,7 +23948,7 @@ function _finalizeRemoval(el) {
     }
     // A hook on or inside the element is destroyed now, not at the next
     // update (#3656): no update follows the end of an exit transition.
-    if (typeof _destroyDetachedHooks === 'function') _destroyDetachedHooks();
+    window.djust._destroyDetachedHooks?.();
 }
 
 // #4108: end every exit still playing under `root` now. A whole-page answer

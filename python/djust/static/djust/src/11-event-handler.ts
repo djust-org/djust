@@ -25,7 +25,6 @@ import { UNTICKED_BOX, addEventContext, getLiveViewRoot } from './09-event-bindi
 import { globalLoadingManager } from './10-loading-states.ts';
 import { domShape } from './12-vdom-patch.ts';
 import { slotContainer, slotIdFor } from './13b-view-slots.ts';
-import { notifyHooksReconnected } from './19-hooks.ts';
 
 
 // One-time guard so the actionable HTTP-fallback warning (#1674) fires once
@@ -724,7 +723,7 @@ async function _handleEvent(eventName: string, params: Params, _rateBypass: bool
 
         // A working page-POST fallback is a connection: hooks left offline by
         // a socket that never came back get reconnected() (#3656).
-        if (!teardown) notifyHooksReconnected();
+        if (!teardown) window.djust.notifyHooksReconnected();
         // This response belongs to the outgoing view; never patch the new one.
         if (teardown || !ownsHttpResponse()) return;
         // #3658: an answer in another protocol's frames is not applied.

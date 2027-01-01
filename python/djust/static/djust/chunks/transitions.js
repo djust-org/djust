@@ -2,7 +2,6 @@
 // Loaded by the core bundle (client-core.js) when the page needs it.
 ;(function () {
 if (!window.djust || typeof window.djust._chunkShouldRun !== 'function' || !window.djust._chunkShouldRun('transitions')) return;
-const __djScope = window.djust._chunkScope;
 
 // transition-helpers — shared CSS-timing helpers for dj-transition + dj-remove
 //
@@ -303,7 +302,6 @@ globalThis.djust.djTransition = {
 
 
 
-
 // dj-remove — declarative CSS exit transitions (v0.6.0, phase 2a)
 //
 // Phoenix JS.hide / phx-remove parity. When a VDOM patch, morph loop,
@@ -411,7 +409,7 @@ function _finalizeRemoval(el) {
     }
     // A hook on or inside the element is destroyed now, not at the next
     // update (#3656): no update follows the end of an exit transition.
-    if (typeof __djScope._destroyDetachedHooks === 'function') __djScope._destroyDetachedHooks();
+    window.djust._destroyDetachedHooks?.();
 }
 
 // #4108: end every exit still playing under `root` now. A whole-page answer

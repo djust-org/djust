@@ -400,7 +400,11 @@ import { replaceContainerHtml } from './12-vdom-patch.ts';
     }
 
     /**
-     * Listen for browser back/forward (popstate) and send url_change to server.
+     * Answer the browser's back/forward (popstate): send url_change to server.
+     *
+     * 13c-chunk-loader.ts listens for the event and calls this, loading this
+     * module first when it has to. The listener is the core's so that it runs
+     * before the one of 46-state-snapshot.ts, whichever chunk loaded first.
      *
      * Fix #2: the handler is async so the state-snapshot lookup can be
      * awaited BEFORE sending ``live_redirect_mount`` — the synchronous
@@ -413,7 +417,7 @@ import { replaceContainerHtml } from './12-vdom-patch.ts';
      * something instantly on back-nav; the live WS reply reconciles
      * afterwards via the normal mount handler.
      */
-    window.addEventListener('popstate', async function (event) {
+    async function handlePopstate(event: PopStateEvent) {
         // Keep the active-nav highlight in sync on back/forward (the URL is
         // already current here), regardless of WS state. (#1756)
         updateAriaCurrent();
@@ -531,7 +535,7 @@ import { replaceContainerHtml } from './12-vdom-patch.ts';
                 uri: url.pathname + url.search,
             });
         }
-    });
+    }
 
     /**
      * Bind dj-patch and dj-navigate directives.
@@ -838,14 +842,13 @@ import { replaceContainerHtml } from './12-vdom-patch.ts';
      * was right. So track the pathname and compare, which is what the
      * handler's own comment always said it was doing.
      */
-    let _renderedPathname =
-        typeof window !== 'undefined' && window.location ? window.location.pathname : '';
+    // Starts as the URL the client script ran under, not the current one: this
+    // module can load later than that, even for the popstate that moved the URL.
+    const _firstUrl = window.djust._firstUrl || window.location;
+    let _renderedPathname = _firstUrl.pathname;
     // ADR-038 E3-8: pathname + query of the rendered page, the key its
     // service-worker cache entries are stored under.
-    let _renderedCacheKey =
-        typeof window !== 'undefined' && window.location
-            ? window.location.pathname + window.location.search
-            : '';
+    let _renderedCacheKey = _firstUrl.pathname + _firstUrl.search;
 
     function _setRenderedPathname(pathname: string, search: string) {
         const moved = pathname !== _renderedPathname;
@@ -894,6 +897,7 @@ import { replaceContainerHtml } from './12-vdom-patch.ts';
     // Expose to djust namespace
     window.djust.navigation = {
         handleNavigation: handleNavigation,
+        _handlePopstate: handlePopstate,
         scrollToPendingHash: scrollToPendingHash,
         bindDirectives: bindNavigationDirectives,
         resolveViewPath: resolveViewPath,

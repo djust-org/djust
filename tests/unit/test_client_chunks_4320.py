@@ -208,10 +208,24 @@ def test_no_head_no_preload():
         ('<div dj-audio="{}"></div>', "audio"),
         ("<div dj-sticky-scroll></div>", "sticky-scroll"),
         ('<div id="dj-flash-container"></div>', "flash"),
+        # #4526
+        ('<canvas dj-hook="Chart"></canvas>', "hooks"),
+        ('<input dj-model="q">', "model-binding"),
+        ('<input dj-model.lazy="q">', "model-binding"),
+        ('<input dj-model.debounce-300="q">', "model-binding"),
+        ('<p dj-loading="save"></p>', "loading-states"),
+        ('<button dj-click="save" dj-loading.disable>Save</button>', "loading-states"),
+        ('<p dj-loading.for="save" dj-loading.class="busy"></p>', "loading-states"),
+        ('<a dj-patch="?p=2">2</a>', "navigation"),
+        ('<a dj-navigate="/b/">b</a>', "navigation"),
+        ('<body hx-boost="true"></body>', "navigation"),
+        ('<meta name="djust-auto-navigate" content="1">', "navigation"),
     ],
 )
 def test_each_element_marker_names_its_chunk(markup, chunk):
-    assert chunks_in_markup(_mask_document_text(markup)) == {chunk}
+    # A hook that a chunk defines needs the hook code as well.
+    also = {"hooks"} if chunk in ("cursor-overlay", "widgets") else set()
+    assert chunks_in_markup(_mask_document_text(markup)) == {chunk} | also
 
 
 @pytest.mark.parametrize(
@@ -227,6 +241,10 @@ def test_each_element_marker_names_its_chunk(markup, chunk):
         '<div dj-lazy="click"></div>',  # dj-lazy without dj-view
         '<div dj-no-submit="enter"></div>',  # form-polish serves <form> only
         '<input data-draft="false">',  # only data-draft="true"
+        '<div dj-hook-target="x"></div>',  # belongs to a dj-hook element
+        '<input name="dj-model">',
+        "<a dj-patch-reload>x</a>",
+        '<input name="djust-auto-navigate">',  # the head's <meta> only
     ],
 )
 def test_near_misses_are_not_markers(markup):

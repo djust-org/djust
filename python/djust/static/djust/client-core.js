@@ -1450,7 +1450,6 @@ async function dispatchCommonFrame(transport, data) {
 
 
 
-
 // ============================================================================
 // WebSocket LiveView Client
 // ============================================================================
@@ -2084,7 +2083,7 @@ class LiveViewWebSocket {
             // first one included: a failed first handshake or a socket that
             // dropped before a navigation reset connectedAt still left them
             // offline (#3656). A no-op for hooks that are not offline.
-            notifyHooksReconnected();
+            window.djust.notifyHooksReconnected();
 
             // Track reconnections (Phase 2.1: WebSocket Inspector)
             if (this.stats.connectedAt !== null) {
@@ -2123,7 +2122,7 @@ class LiveViewWebSocket {
             document.body.classList.remove('dj-connected');
 
             // Notify hooks of disconnection
-            notifyHooksDisconnected();
+            window.djust.notifyHooksDisconnected();
 
             // An abnormal close cannot use this socket, but the normal
             // same-origin HTTP fallback still accepts events with CSRF checks.
@@ -3493,7 +3492,6 @@ window.addEventListener('pageshow', (event) => {
 
 
 
-
 // ============================================================================
 // SSE (Server-Sent Events) Transport for djust LiveView
 //
@@ -3648,7 +3646,7 @@ class LiveViewSSE {
 
             // Hooks that got disconnected() (this stream dropped, or the
             // WebSocket did before this fallback opened) get reconnected().
-            notifyHooksReconnected();
+            window.djust.notifyHooksReconnected();
 
             // Track reconnections for form recovery
             if (this._hasConnectedBefore) {
@@ -3740,7 +3738,7 @@ class LiveViewSSE {
             }
             // The stream dropped (EventSource retries by itself) or closed:
             // hooks get disconnected() once, as over WebSocket (#3656).
-            notifyHooksDisconnected();
+            window.djust.notifyHooksDisconnected();
         };
     }
 
@@ -4465,7 +4463,6 @@ window.djust._pushTickBuffer = function(data, transport) {
 
 
 
-
 // === Handler-level rate limiting: the client half of @debounce / @throttle ===
 //
 // #2656. Until this module existed, `@debounce` and `@throttle` stamped
@@ -4502,7 +4499,7 @@ let teardownEventTransport = null;
 
 function cancelPendingRateLimits() {
     pendingElementRateLimits.forEach((wrapper) => wrapper.cancel());
-    cancelModelUpdates();
+    window.djust._modelBinding?.cancel();
     const held = [...debounceTimers.values(), ...throttleState.values()].map(state => state.pendingData);
     debounceTimers.forEach(state => clearTimeout(state.timerId));
     throttleState.forEach(state => clearTimeout(state.timeoutId));
@@ -4522,7 +4519,7 @@ function flushPendingRateLimits() {
         // requests for both.
         flushHandlerRateLimit();
         Array.from(pendingElementRateLimits).forEach((wrapper) => wrapper.flush());
-        flushModelUpdates();
+        window.djust._modelBinding?.flush();
         teardownEventTransport.collecting = false;
         teardownEventTransport.pending.forEach(([eventName, params]) => {
             window.djust.handleEvent(eventName, params, true);
@@ -5549,8 +5546,6 @@ function _collectStrictEventParams(element, generated = {}, positional = [], acc
 // Export for global access
 window.djust = window.djust || {};
 window.djust.collectDjValues = collectDjValues;
-
-
 
 
 
@@ -7874,7 +7869,7 @@ function _flushPendingEdits(debounceOnly = false) {
     Array.from(pendingElementRateLimits).forEach((wrapper) => {
         if (wrapper._djustDebounced && _editRateLimitWrappers.has(wrapper)) wrapper.flush();
     });
-    flushModelUpdates();
+    window.djust._modelBinding?.flush();
     flushHandlerRateLimit(debounceOnly);
 }
 
@@ -8024,13 +8019,13 @@ function reinitAfterDOMUpdate(scope, changes) {
     // updated() / mounted() in document order. A separate mount sweep here
     // gave a nested hook inserted by the update mounted() AND updated() in
     // the same update (#3656).
-    updateHooks(undefined, scoped);
+    window.djust.updateHooks(undefined, scoped);
 
     // dj-model: an input this update inserted (or whose dj-model attributes it
     // changed) is bound here, not only at init (#3334). Idempotent: the bind
     // guard is a JS property on the element, never a DOM attribute a morph
     // would strip, so an unchanged input is skipped on every pass.
-    if (window.djust.bindModelElements) window.djust.bindModelElements(scope || document, scoped);
+    window.djust._modelBinding?.bind(scope || document, scoped);
     // A lazy view this update inserted; the ones in the first page are found at init.
     if (window.djustInitialized) window.djust.lazyHydration?.registerNew(scope, scoped);
 
@@ -8339,11 +8334,14 @@ window.djust._isReconnect = false;
 
 
 
-
 // Global Loading Manager (Phase 5)
-// Handles dj-loading.disable, dj-loading.class, dj-loading.show, dj-loading.hide attributes
+//
+// This module, on every page, tracks which events are in flight and marks the
+// body (djust-global-loading) and the element that sent the event
+// (djust-loading, dj-loading.disable). The elements that watch an event
+// (dj-loading="...", .show, .hide, .class, .for) are 10b-loading-elements.ts.
 const globalLoadingManager = {
-    // Map of element -> { originalState, modifiers }
+    // Map of element -> { originalState, modifiers }, filled by 10b.
     registeredElements: new Map(),
     pendingEvents: new Set(),
     // event name -> owner element (null for page scope) -> triggering elements.
@@ -8372,119 +8370,11 @@ const globalLoadingManager = {
         document.body.classList.toggle('djust-global-loading', this.pendingEvents.size > 0);
     },
 
-    // Register an element with dj-loading attributes
-    register(element, eventName) {
-        const modifiers = [];
-        const originalState = {};
-
-        // Shorthand form: ``dj-loading="event_name"`` (v0.5.1). Treat as an
-        // implicit ``.show`` modifier — the element is hidden by default and
-        // becomes visible (display:block) while the named event is in-flight.
-        // Auto-hide on register so authors don't need inline ``style="display:none"``.
-        if (element.hasAttribute('dj-loading')) {
-            modifiers.push({ type: 'show' });
-            // Record the ORIGINAL display (if the author set one explicitly,
-            // use it for the visible phase); then force display:none so the
-            // element starts hidden.
-            const priorDisplay = element.style.display;
-            originalState.display = 'none';
-            originalState.visibleDisplay = (priorDisplay && priorDisplay !== 'none') ? priorDisplay : 'block';
-            element.style.display = 'none';
-        }
-
-        // Parse dj-loading.* attributes
-        Array.from(element.attributes).forEach(attr => {
-            const match = attr.name.match(/^dj-loading\.(.+)$/);
-            if (match) {
-                const modifier = match[1];
-                if (modifier === 'disable') {
-                    modifiers.push({ type: 'disable' });
-                    originalState.disabled = element.disabled;
-                } else if (modifier === 'show') {
-                    modifiers.push({ type: 'show' });
-                    // Store original inline display to restore when loading stops
-                    originalState.display = element.style.display;
-                    // Determine display value to use when showing:
-                    // 1. Use attribute value if specified (e.g., dj-loading.show="flex")
-                    // 2. Otherwise default to 'block'
-                    originalState.visibleDisplay = attr.value || 'block';
-                } else if (modifier === 'hide') {
-                    modifiers.push({ type: 'hide' });
-                    // Store computed display to properly restore when loading stops
-                    const computedDisplay = getComputedStyle(element).display;
-                    originalState.display = computedDisplay !== 'none' ? computedDisplay : (element.style.display || 'block');
-                } else if (modifier === 'class') {
-                    const className = attr.value;
-                    if (className) {
-                        modifiers.push({ type: 'class', value: className });
-                    }
-                }
-            }
-        });
-
-        if (modifiers.length > 0) {
-            this.registeredElements.set(element, { eventName, modifiers, originalState });
-            if (globalThis.djustDebug) {
-                djLog(`[Loading] Registered element for "${eventName}":`, modifiers);
-            }
-        }
-    },
-
-    // Scan and register all elements with dj-loading attributes
-    // `changes` (#4001): after a patch, only the elements it inserted or
-    // re-attributed; one it left alone is registered already.
+    // Scan for dj-loading elements. What does it is 10b-loading-elements.ts,
+    // which runs only on pages that have some (#4526).
     scanAndRegister(changes) {
         this.syncPending();
-        // Clean up entries for elements no longer in the DOM (e.g. after morphdom/patches)
-        this.registeredElements.forEach((_config, element) => {
-            if (!element.isConnected) {
-                this.registeredElements.delete(element);
-            }
-        });
-
-        // Use targeted attribute selectors for better performance on large pages
-        const selectors = [
-            '[dj-loading]',
-            '[dj-loading\\.disable]',
-            '[dj-loading\\.show]',
-            '[dj-loading\\.hide]',
-            '[dj-loading\\.class]',
-            '[dj-loading\\.for]'
-        ].join(',');
-
-        const loadingElements = _scanSet(selectors, changes);
-        loadingElements.forEach((element) => {
-            // Skip elements already registered — preserves originalState captured
-            // before loading started (client-side loading modifies DOM styles,
-            // and re-registering would capture the loading state as "original")
-            if (this.registeredElements.has(element)) return;
-            // Determine associated event name:
-            // 1. Shorthand: dj-loading="event_name" (v0.5.1)
-            // 2. Explicit: dj-loading.for="event_name" (works on any element)
-            // 3. Implicit: from the element's own dj-click, dj-submit, etc.
-            let eventName = element.getAttribute('dj-loading') || element.getAttribute('dj-loading.for');
-            if (!eventName) {
-                const eventAttr = Array.from(element.attributes).find(
-                    (attr) => attr.name.startsWith('dj-') && !attr.name.startsWith('dj-loading')
-                );
-                eventName = eventAttr ? eventAttr.value : null;
-            }
-            if (eventName) {
-                this.register(element, eventName);
-            }
-        });
-        this.registeredElements.forEach((config, element) => {
-            if (this.pendingScopes.get(config.eventName)?.has(this.scopeFor(element))) {
-                this.applyLoadingState(element, config);
-            } else if (config.modifiers.some((modifier) => modifier.type === 'show')) {
-                // The server's HTML knows nothing of the inline style that
-                // hides an idle indicator, so an update can take it away.
-                this.hideIdle(element, config);
-            }
-        });
-        if (globalThis.djustDebug) {
-            djLog(`[Loading] Scanned ${this.registeredElements.size} elements with dj-loading attributes`);
-        }
+        this._scanElements?.(changes);
     },
 
     startLoading(eventName, triggerElement) {
@@ -8580,45 +8470,10 @@ const globalLoadingManager = {
             djLog(`[Loading] Stopped: ${eventName}`);
         }
     },
-
-    applyLoadingState(element, config) {
-        config.modifiers.forEach((modifier) => {
-            if (modifier.type === 'disable') {
-                element.disabled = true;
-            } else if (modifier.type === 'show') {
-                // Use stored visible display value (supports dj-loading.show="flex" etc.)
-                element.style.display = config.originalState.visibleDisplay || 'block';
-            } else if (modifier.type === 'hide') {
-                element.style.display = 'none';
-            } else if (modifier.type === 'class') {
-                element.classList.add(modifier.value);
-            }
-        });
-    },
-
-    hideIdle(element, config) {
-        const idle = config.originalState.display || 'none';
-        if (element.style.display !== idle) element.style.display = idle;
-    },
-
-    removeLoadingState(element, config) {
-        config.modifiers.forEach((modifier) => {
-            if (modifier.type === 'disable') {
-                element.disabled = config.originalState.disabled || false;
-            } else if (modifier.type === 'show') {
-                this.hideIdle(element, config);
-            } else if (modifier.type === 'hide') {
-                element.style.display = config.originalState.display || '';
-            } else if (modifier.type === 'class') {
-                element.classList.remove(modifier.value);
-            }
-        });
-    }
 };
 
 // Expose globalLoadingManager under djust namespace
 window.djust.globalLoadingManager = globalLoadingManager;
-
 
 
 
@@ -9344,7 +9199,7 @@ async function _handleEvent(eventName, params, _rateBypass) {
 
         // A working page-POST fallback is a connection: hooks left offline by
         // a socket that never came back get reconnected() (#3656).
-        if (!teardown) notifyHooksReconnected();
+        if (!teardown) window.djust.notifyHooksReconnected();
         // This response belongs to the outgoing view; never patch the new one.
         if (teardown || !ownsHttpResponse()) return;
         // #3658: an answer in another protocol's frames is not applied.
@@ -13624,6 +13479,7 @@ window.djust.viewSlots = {
 
 
 
+
 // ============================================================================
 // Client chunks (#4007): load optional feature modules only when used
 // ============================================================================
@@ -13677,6 +13533,13 @@ window.djust.viewSlots = {
 //   flash                #dj-flash-container
 //   server-functions     djust.call()
 //   dj-layout            a server layout frame (LayoutMixin.set_layout)
+//   hooks                [dj-hook]
+//   model-binding        [dj-model], .lazy, .debounce, .debounce-N
+//   loading-states       [dj-loading], .disable, .show, .hide, .class, .for
+//   navigation           [dj-patch], [dj-navigate], [hx-boost]; links on a page
+//                        with auto_navigate on; an entry djust pushed in the
+//                        history; a live_patch / live_redirect from the server;
+//                        the back and forward buttons
 //
 // The SSE transport (03b-sse.ts) stays in core: see
 // docs/website/guides/client-bundle.md, "What stays in core".
@@ -13731,7 +13594,28 @@ const _DJUST_CHUNK_SELECTORS = {
     'audio': '[dj-audio]',
     'sticky-scroll': '[dj-sticky-scroll]',
     'flash': '#dj-flash-container',
+    // #4526
+    'hooks': '[dj-hook]',
+    // and dj-model.debounce-N: see _djustHasNumberedModel().
+    'model-binding': '[dj-model],[dj-model\\.lazy],[dj-model\\.debounce]',
+    'loading-states': '[dj-loading],[dj-loading\\.disable],[dj-loading\\.show],' +
+        '[dj-loading\\.hide],[dj-loading\\.class],[dj-loading\\.for]',
+    'navigation': '[dj-patch],[dj-navigate],[hx-boost],[data-hx-boost]',
 };
+
+// dj-model.debounce-300 has its number in the attribute name, which no
+// selector can match: look at the names on the elements 20-model-binding.ts
+// considers for it.
+const _DJUST_MODEL_CONTROLS = 'input,textarea,select,[contenteditable]';
+function _djustHasNumberedModel(scope, changes) {
+    const els = changes ? _changedMatches(changes, _DJUST_MODEL_CONTROLS)
+        : [scope, ...Array.from(scope.querySelectorAll ? scope.querySelectorAll(_DJUST_MODEL_CONTROLS) : [])];
+    return els.some(function (el) {
+        return el.getAttributeNames && el.getAttributeNames().some(function (n) {
+            return n.startsWith('dj-model.debounce');
+        });
+    });
+}
 
 function _djustSwControlled() {
     return typeof navigator !== 'undefined' && !!navigator.serviceWorker &&
@@ -13750,6 +13634,13 @@ const _DJUST_CHUNK_PAGE_TRIGGERS = {
     'dj-style': function () {
         return !!(document.head &&
             document.head.querySelector('meta[name="djust-styles"][content="attrs"]'));
+    },
+    // Plain links navigate under auto_navigate. A page reloaded on an entry
+    // that djust pushed has djust entries behind it.
+    'navigation': function () {
+        return !!(window.history.state && window.history.state.djust) ||
+            !!(document.querySelector('meta[name="djust-auto-navigate"][content="1"]') &&
+                document.querySelector('a[href]'));
     },
 };
 
@@ -13927,6 +13818,8 @@ function _djustNeededChunks(root, changes) {
             if (matches(_DJUST_CHUNK_SELECTORS[name])) needed.push(name);
         }
     }
+    if (pending.indexOf('model-binding') !== -1 && needed.indexOf('model-binding') === -1 &&
+        _djustHasNumberedModel(scope, changes)) needed.push('model-binding');
     for (const name of Object.keys(_DJUST_CHUNK_PAGE_TRIGGERS)) {
         // eslint-disable-next-line security/detect-object-injection
         if (_djustChunkLoaded[name] || _djustChunkFailed[name] || needed.indexOf(name) !== -1) continue;
@@ -13989,6 +13882,8 @@ function _djustForwardAfterLoad(chunk, getTarget, method) {
 function _djustBackgroundLoad(chunk) {
     loadClientChunk(chunk).catch(function (err) {
         _djustReportChunkFailure(chunk, err);
+        // The other hooks were waiting for this chunk's definitions.
+        if (_DJUST_HOOK_DEFINITIONS.indexOf(chunk) !== -1) _djustMountNewHooks();
         _djustFlushHeldPushEvents(chunk);
     });
 }
@@ -14011,13 +13906,14 @@ const _djustHeldPushEvents = {
     'js-commands': [],
     'drafts': [],
     'form-polish': [],
+    'hooks': [],
 };
 
 function _djustDispatchPushEventNow(event, payload) {
     window.dispatchEvent(new CustomEvent('djust:push_event', {
         detail: { event: event, payload: payload }
     }));
-    dispatchPushEventToHooks(event, payload);
+    window.djust.dispatchPushEventToHooks(event, payload);
 }
 
 function _djustHeldChunkForPushEvent(event) {
@@ -14037,6 +13933,9 @@ function _djustHeldChunkForPushEvent(event) {
     if (event === 'djust:trigger-submit' && !window.djust.formPolish && !_djustChunkFailed['form-polish']) {
         return 'form-polish';
     }
+    // A hook the same answer put in the page has yet to be mounted.
+    // eslint-disable-next-line dot-notation
+    if (_djustChunkPromises['hooks'] && !_djustChunkLoaded['hooks']) return 'hooks';
     return null;
 }
 
@@ -14055,7 +13954,8 @@ function _djustFlushHeldPushEvents(chunk) {
     if (!Object.prototype.hasOwnProperty.call(_djustHeldPushEvents, chunk)) return;
     // eslint-disable-next-line security/detect-object-injection
     const held = _djustHeldPushEvents[chunk].splice(0);
-    for (const entry of held) _djustDispatchPushEventNow(entry[0], entry[1]);
+    // Through the check again: a hook can still be waiting for its chunk.
+    for (const entry of held) _djustDispatchPushEvent(entry[0], entry[1]);
 }
 
 if (!window.djust.uploads) {
@@ -14243,6 +14143,93 @@ if (!window.djust.flash) {
     };
 }
 
+// ---- hooks, dj-model and navigation (#4526) ----
+
+// The chunks that define hooks of their own.
+const _DJUST_HOOK_DEFINITIONS = ['cursor-overlay', 'widgets', 'colocated-hooks'];
+let _djustHooksOffline = false;
+
+/** Mount the hooks a chunk makes possible, once every definition asked for is there. */
+function _djustMountNewHooks() {
+    // Before init and during a TurboNav swap the page's own pass mounts them.
+    if (!window.djustInitialized || _djustTurboSwapping) return;
+    for (const name of _DJUST_HOOK_DEFINITIONS) {
+        // eslint-disable-next-line security/detect-object-injection
+        if (_djustChunkPromises[name] && !_djustChunkLoaded[name]) return;
+    }
+    window.djust.mountHooks(document);
+}
+
+// For an app that adds markup of its own and then asks djust to set it up.
+function _djustLoadForMarkup(root) {
+    for (const name of _djustNeededChunks(root || document)) _djustBackgroundLoad(name);
+}
+
+if (!window.djust.mountHooks) {
+    const none = function () {};
+    Object.assign(window.djust, {
+        mountHooks: _djustLoadForMarkup,
+        getHook: function () { return null; },
+        beforeUpdateHooks: none,
+        updateHooks: none,
+        destroyAllHooks: none,
+        dispatchPushEventToHooks: none,
+        // A hook mounted while the connection is down is told so.
+        notifyHooksDisconnected: function () { _djustHooksOffline = true; },
+        notifyHooksReconnected: function () { _djustHooksOffline = false; },
+    });
+}
+
+if (!window.djust.bindModelElements) window.djust.bindModelElements = _djustLoadForMarkup;
+
+// The page's URL when the client script ran. 18-navigation.ts compares the
+// address bar with it after a back or forward.
+const _djustFirstUrl = window.djust._firstUrl = { pathname: window.location.pathname, search: window.location.search };
+
+if (!window.djust.navigation) {
+    const none = function () {};
+    window.djust.navigation = {
+        _djustStub: true,
+        handleNavigation: function (data) {
+            loadClientChunk('navigation').then(function () {
+                window.djust.navigation.handleNavigation(data);
+            }, function (err) {
+                _djustReportChunkFailure('navigation', err);
+                if (data.action !== 'live_redirect') return;
+                // Without the chunk the browser can still go there.
+                const url = new URL(data.path, window.location.origin);
+                for (const [key, value] of Object.entries(data.params || {})) {
+                    for (const item of ([]).concat(value)) {
+                        if (item !== null && item !== undefined && item !== '') url.searchParams.append(key, String(item));
+                    }
+                }
+                const safe = window.djust.safeNavigationTarget(url.toString());
+                if (safe) window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
+            });
+        },
+        scrollToPendingHash: none,
+        bindDirectives: none,
+        updateAriaCurrent: none,
+    };
+}
+
+// The back and forward buttons: here for every bundle, handled in
+// 18-navigation.ts.
+window.addEventListener('popstate', function (event) {
+    if (window.djust.navigation._handlePopstate) {
+        window.djust.navigation._handlePopstate(event);
+        return;
+    }
+    loadClientChunk('navigation').then(function () {
+        window.djust.navigation._handlePopstate?.(event);
+    }, function (err) {
+        _djustReportChunkFailure('navigation', err);
+        // The address bar names another page than the one shown.
+        if (window.location.pathname + window.location.search !==
+            _djustFirstUrl.pathname + _djustFirstUrl.search) window.location.reload();
+    });
+});
+
 if (!window.djust.call) {
     window.djust.call = _djustForwardAfterLoad('server-functions', function () { return window.djust; }, 'call');
 }
@@ -14289,9 +14276,7 @@ const _DJUST_CHUNK_READY = {
     'virtual-list': function () {
         if (window.djustInitialized) window.djust.initVirtualLists(document);
     },
-    'cursor-overlay': function () {
-        if (window.djustInitialized) mountHooks(document);
-    },
+    'cursor-overlay': _djustMountNewHooks,
     'tutorial': function () {},
     'service-worker': function () {
         if (_djustSwMountData) window.djust._sw.applyMountMetadata(_djustSwMountData);
@@ -14343,7 +14328,7 @@ const _DJUST_CHUNK_READY = {
         for (const entry of _djustPendingWidgets.splice(0)) {
             window.djust.widgets.register(entry[0], entry[1]);
         }
-        if (window.djustInitialized) mountHooks(document);
+        _djustMountNewHooks();
     },
     'streaming': function () {
         for (const frame of _djustHeldStreamFrames.splice(0)) {
@@ -14360,7 +14345,7 @@ const _DJUST_CHUNK_READY = {
     'colocated-hooks': function () {
         if (window.djustInitialized) {
             window.djust.extractColocatedHooks(document);
-            mountHooks(document);
+            _djustMountNewHooks();
         }
     },
     'audio': function () {},
@@ -14368,6 +14353,21 @@ const _DJUST_CHUNK_READY = {
     'flash': function () {},
     'server-functions': function () {},
     'dj-layout': function () {},
+    // #4526
+    'hooks': function () {
+        if (_djustHooksOffline) window.djust.notifyHooksDisconnected();
+        _djustMountNewHooks();
+        _djustFlushHeldPushEvents('hooks');
+    },
+    'model-binding': function () {
+        if (window.djustInitialized) window.djust.bindModelElements(document);
+    },
+    'loading-states': function () {
+        if (window.djustInitialized) globalLoadingManager.scanAndRegister();
+    },
+    'navigation': function () {
+        if (window.djustInitialized) window.djust.navigation.bindDirectives(document);
+    },
 };
 
 window.djust._chunkShouldRun = function (name) {
@@ -14402,7 +14402,12 @@ function _djustExposeChunkScope() {
         isWSConnected: isWSConnected,
         slotIdFor: slotIdFor,
         slotFrameFields: slotFrameFields,
-        _destroyDetachedHooks: _destroyDetachedHooks,
+        // Reassigned around the send that leaves the page, so read live.
+        get teardownEventTransport() { return teardownEventTransport; },
+        _changedMatches: _changedMatches,
+        globalLoadingManager: globalLoadingManager,
+        markSlotOf: markSlotOf,
+        replaceContainerHtml: replaceContainerHtml,
         get _djustOutsideFocus() { return _djustOutsideFocus; },
         LiveViewWebSocket: LiveViewWebSocket,
         UNSAFE_KEYS: UNSAFE_KEYS,
@@ -14425,8 +14430,6 @@ window.djust._exposeChunkScope = _djustExposeChunkScope;
 window.djust.loadClientChunk = loadClientChunk;
 window.djust._neededClientChunks = _djustNeededChunks;
 window.djust._loadWidgetAsset = _djustLoadWidgetAsset;
-
-
 
 
 
@@ -14624,10 +14627,10 @@ function _djustInitNow() {
 
     // Mount dj-hook elements. A hook a later script registers is retried once
     // the document's deferred scripts have run, not warned about now (#3992).
-    mountHooks(document, { deferMissing: true });
+    window.djust.mountHooks(document, { deferMissing: true });
 
     // Bind dj-model elements
-    bindModelElements();
+    window.djust._modelBinding?.bind();
 
     // Initialize Draft Mode
     window.djust._drafts?.init();
@@ -14692,1823 +14695,6 @@ if (document.readyState === 'loading') {
     // catch that class. Swallowing it would disarm that guard.
     queueMicrotask(djustInit);
 }
-
-// ============================================================================
-// Navigation — URL State Management (live_patch / live_redirect)
-// ============================================================================
-
-
-
-
-
-
-
-(function () {
-
-    function isNavigationConnected() {
-        return isWSConnected() || (liveViewWS && liveViewWS.enabled && liveViewWS.viewMounted &&
-            liveViewWS.eventSource && liveViewWS.eventSource.readyState === EventSource.OPEN);
-    }
-
-    /** Whether this page is a LiveView, and not only a page with lazy views in it. */
-    function _hasPageView() {
-        return !!findPageViewContainer() || Array.from(
-            document.querySelectorAll('[dj-root]:not(html):not(head)')
-        ).some((el) => !el.closest('[dj-lazy], [data-djust-target]'));
-    }
-
-    // hx-boost swaps the page body, which can neither start nor end a page
-    // view. A boosted link to or from a LiveView page loads the page instead.
-    document.addEventListener('htmx:beforeRequest', function (event) {
-        const detail = event.detail || {};
-        const config = detail.requestConfig || {};
-        if (!config.boosted || config.verb !== 'get' || !detail.pathInfo) return;
-        const url = new URL(detail.pathInfo.finalRequestPath, window.location.href);
-        if (!_hasPageView() && !resolveLiveViewPath(url.pathname)) return;
-        const safe = window.djust.safeNavigationTarget(url.toString());
-        if (!safe) return;
-        event.preventDefault();
-        window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
-    });
-
-    /** Set a query parameter; a list becomes a repeated key, as Django reads it. */
-    function _setParam(searchParams, key, value) {
-        const values = (Array.isArray(value) ? value : [value])
-            .filter((item) => item !== null && item !== undefined && item !== '');
-        if (!values.length) return;
-        searchParams.delete(key);
-        values.forEach((item) => searchParams.append(key, String(item)));
-    }
-
-    let _pendingHash = '';
-
-    /** Scroll to `hash`'s element. False when the page has none. */
-    function _scrollToHash(hash) {
-        let id = hash.slice(1);
-        try {
-            id = decodeURIComponent(id);
-        } catch (_e) { /* not percent-encoded: use it as written */ }
-        const target = id && document.getElementById(id);
-        if (target) target.scrollIntoView({ behavior: 'instant' });
-        return !!target;
-    }
-
-    /** The new view is in the page: scroll to the anchor its URL named. */
-    function scrollToPendingHash() {
-        const hash = _pendingHash;
-        _pendingHash = '';
-        if (hash && hash === window.location.hash) _scrollToHash(hash);
-    }
-
-    /**
-     * Handle navigation commands from the server.
-     *
-     * Called when the server sends a { type: "navigation", ... } message
-     * after a handler calls live_patch() or live_redirect().
-     */
-    function handleNavigation(data) {
-        // data.action (sent alongside type:"navigation") distinguishes
-        // live_patch from live_redirect.
-        const action = data.action;
-        if (action === 'live_patch') {
-            handleLivePatch(data);
-        } else if (action === 'live_redirect') {
-            handleLiveRedirect(data);
-        }
-    }
-
-    /**
-     * live_patch: Update URL without remounting the view.
-     * Uses history.pushState/replaceState.
-     */
-    function handleLivePatch(data) {
-        const currentUrl = new URL(window.location.href);
-        let newUrl;
-
-        if (data.path) {
-            newUrl = new URL(data.path, window.location.origin);
-        } else {
-            newUrl = new URL(currentUrl);
-        }
-
-        // Set query params
-        if (data.params !== undefined) {
-            // Clear existing params and set new ones
-            newUrl.search = '';
-            for (const [key, value] of Object.entries(data.params || {})) {
-                _setParam(newUrl.searchParams, key, value);
-            }
-        }
-
-        // pushState forbids cross-origin URLs (the browser throws
-        // SecurityError). When data.path is an absolute URL whose origin
-        // differs from the current page, fall back to a full-page
-        // navigation — that's the caller's intent. (#1599)
-        if (newUrl.origin !== window.location.origin) {
-            // Validate scheme/origin before the hard navigation. A
-            // `javascript:`/`data:` data.path parses to an opaque origin that
-            // is `!== location.origin`, so it lands here — reject it (finding
-            // #16, #1646). Legit absolute http(s) sister-site URLs pass.
-            const safe = window.djust.safeNavigationTarget(newUrl.toString());
-            if (!safe) {
-                if (globalThis.djustDebug) {
-                    console.warn('[LiveView] live_patch rejected unsafe target: %s', newUrl.toString());
-                }
-                return;
-            }
-            if (globalThis.djustDebug) {
-                console.log(
-                    '[LiveView] live_patch cross-origin → full-page nav: %s',
-                    safe,
-                );
-            }
-            window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
-            return;
-        }
-
-        const method = data.replace ? 'replaceState' : 'pushState';
-        // eslint-disable-next-line security/detect-object-injection
-        window.history[method]({ djust: true }, '', newUrl.toString());
-        _setRenderedPathname(newUrl.pathname, newUrl.search);
-
-        if (globalThis.djustDebug) console.log(`[LiveView] live_patch: ${method} → ${newUrl.toString()}`);
-    }
-
-    /**
-     * live_redirect: Navigate to a different view over the same WebSocket.
-     * Updates URL, then sends a mount message for the new view.
-     */
-    function handleLiveRedirect(data) {
-        // Start page loading bar for live_redirect navigation
-        if (window.djust.pageLoading && window.djust.pageLoading.enabled) {
-            window.djust.pageLoading.start();
-        }
-
-        const newUrl = new URL(data.path, window.location.origin);
-
-        if (data.params) {
-            for (const [key, value] of Object.entries(data.params)) {
-                _setParam(newUrl.searchParams, key, value);
-            }
-        }
-
-        // pushState forbids cross-origin URLs (the browser throws
-        // SecurityError). When data.path is an absolute URL whose origin
-        // differs from the current page (e.g. a dj-navigate link pointing
-        // at a sister site), fall back to a full-page navigation. (#1599)
-        if (newUrl.origin !== window.location.origin) {
-            // Validate scheme/origin before the hard navigation. A
-            // `javascript:`/`data:` data.path parses to an opaque origin that
-            // is `!== location.origin`, so it lands here — reject it (finding
-            // #16, #1646). Legit absolute http(s) sister-site URLs pass.
-            const safe = window.djust.safeNavigationTarget(newUrl.toString());
-            if (!safe) {
-                if (globalThis.djustDebug) {
-                    console.warn('[LiveView] live_redirect rejected unsafe target: %s', newUrl.toString());
-                }
-                // Stop the page-loading bar we started above.
-                if (window.djust.pageLoading && window.djust.pageLoading.enabled) {
-                    window.djust.pageLoading.finish?.(); // no stop() exists (#2965)
-                }
-                return;
-            }
-            if (globalThis.djustDebug) {
-                console.log(
-                    '[LiveView] live_redirect cross-origin → full-page nav: %s',
-                    safe,
-                );
-            }
-            // Stop the page-loading bar we started above; the full nav
-            // will trigger the browser's own progress indicator.
-            if (window.djust.pageLoading && window.djust.pageLoading.enabled) {
-                window.djust.pageLoading.finish?.(); // no stop() exists (#2965)
-            }
-            window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
-            return;
-        }
-
-        // Clear the prefetch set so links on the new view are re-eligible for
-        // prefetching. Done here (same-origin, both the SPA-mount and the
-        // full-page-nav branch) — on a full nav the JS context is torn down
-        // anyway so this is harmless; on the SPA mount it frees the previous
-        // view's prefetched URLs. (Kept unconditional for same-origin to match
-        // the pre-#1934 contract; the strand fix below must not gate it.)
-        window.djust._prefetch?.clear();
-
-        // Resolve the LiveView for the target path FIRST, BEFORE touching
-        // history. (#1934) The route map (auth-filtered, derived from the
-        // Django URLconf) only contains LiveView routes — a plain Django view
-        // (TemplateView, etc.) is correctly excluded by
-        // `_walk_liveview_routes` (routing.py: `if not issubclass(view_cls,
-        // LiveView): continue`). So a route-map miss means "this target is NOT
-        // a LiveView" and must be a full-page navigation. If we pushState
-        // before this check, a non-LiveView target strands the page: the URL
-        // bar moves but no DOM swap happens and the previous LiveView stays
-        // mounted.
-        //
-        // CRITICAL (#1934, symptom-up): use the STRICT resolver
-        // (route map only) here, NOT resolveViewPath(). resolveViewPath() has a
-        // container fallback (returns the CURRENT [dj-view]'s view when the
-        // route map misses) that is documented "only works for live_patch, not
-        // cross-view navigation". For a cross-view live_redirect to a
-        // non-LiveView, that fallback returns the SOURCE view (truthy), so the
-        // SPA branch would re-mount the OLD view under the NEW URL — the exact
-        // strand the reporter saw (URL=/onboarding/, but the jira view mounts).
-        // The server's #1647 guard (_resolve_view_path_from_url) also returns
-        // None for a non-LiveView URL and keeps the stale client-supplied view,
-        // so the client must make the full-nav decision here.
-        // A page that only holds lazy views (an ordinary Django page) has no
-        // page view to replace, so it loads the target as a new page too.
-        const viewPath = isNavigationConnected() && _hasPageView()
-            ? resolveLiveViewPath(newUrl.pathname) : null;
-
-        if (!viewPath) {
-            // Non-LiveView target (or no WS connection) → full-page
-            // navigation. The URL was NEVER changed (pushState is deferred
-            // into the SPA branch below), so the browser load is the single
-            // source of truth — no stranded "URL moved, DOM stale" state.
-            // newUrl is same-origin here (cross-origin returned above) but is
-            // still data.path-derived — validate via the shared guard, exactly
-            // as the cross-origin branch does (finding #16).
-            const safe = window.djust.safeNavigationTarget(newUrl.toString());
-            if (safe) {
-                if (globalThis.djustDebug) {
-                    console.log('[LiveView] live_redirect non-LiveView target → full-page nav: %s', safe);
-                }
-                // Stop the page-loading bar we started above; the full nav
-                // will trigger the browser's own progress indicator (matches
-                // the cross-origin branch's stop semantics).
-                if (window.djust.pageLoading && window.djust.pageLoading.enabled) {
-                    window.djust.pageLoading.finish?.(); // no stop() exists (#2965)
-                }
-                window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
-            } else {
-                if (globalThis.djustDebug) {
-                    console.warn('[LiveView] live_redirect fallback rejected unsafe target: %s', newUrl.toString());
-                }
-                // Stop the page-loading bar — we are not navigating.
-                if (window.djust.pageLoading && window.djust.pageLoading.enabled) {
-                    window.djust.pageLoading.finish?.(); // no stop() exists (#2965)
-                }
-            }
-            return;
-        }
-
-        // Target IS a LiveView and the WS is connected → SPA mount over the
-        // existing WebSocket. Now (and only now) it is safe to change history,
-        // since the DOM swap will follow via the mount frame.
-        // The page being left, read BEFORE pushState moves location to the
-        // destination: its state snapshot is captured under this key
-        // (pathname + query, #2949 / ADR-038 E3-8). Read after pushState it
-        // named the destination, so the capture below found no snapshot to store.
-        const fromUrl = window.location.pathname + window.location.search;
-        const method = data.replace ? 'replaceState' : 'pushState';
-        // eslint-disable-next-line security/detect-object-injection
-        window.history[method]({ djust: true, redirect: true }, '', newUrl.toString());
-        _setRenderedPathname(newUrl.pathname, newUrl.search);
-
-        // Move the active-nav highlight immediately (the URL is now current),
-        // rather than waiting for the WS mount round-trip. (#1756)
-        updateAriaCurrent();
-
-        // Scroll to top on navigation. An anchor is in the page being mounted,
-        // so it waits for that (scrollToPendingHash).
-        _pendingHash = newUrl.hash;
-        window.scrollTo({ top: 0, behavior: 'instant' });
-
-        if (globalThis.djustDebug) console.log(`[LiveView] live_redirect: ${method} → ${newUrl.toString()}`);
-
-        // Send a mount request for the new view path over the existing WebSocket
-        // The server will unmount the old view and mount the new one.
-        //
-        // Sticky LiveViews (Phase B): BEFORE the outbound
-        // live_redirect_mount message, detach any [dj-sticky-view]
-        // subtrees into the module-local stash so they survive the
-        // mount-frame innerHTML replacement. If stashing happens AFTER
-        // the mount frame arrives, the subtree has already been destroyed.
-        if (window.djust.stickyPreserve && window.djust.stickyPreserve.stashStickySubtrees) {
-            window.djust.stickyPreserve.stashStickySubtrees();
-        }
-
-        // State-snapshot capture (v0.6.0) — fire the public event
-        // so 46-state-snapshot.ts can post the current view's
-        // public state to the SW cache BEFORE this URL leaves.
-        try {
-            window.dispatchEvent(new CustomEvent('djust:before-navigate', {
-                detail: { fromUrl: fromUrl, toUrl: newUrl.pathname },
-            }));
-        } catch (_e) { /* CustomEvent may fail in old environments */ }
-
-        const urlParams = djustQueryParams(newUrl.search);
-        const outgoing = {
-            type: 'live_redirect_mount',
-            view: viewPath,
-            params: urlParams,
-            url: newUrl.pathname,
-        };
-        // Attach pending state-snapshot (populated by popstate
-        // handler in 46-state-snapshot.ts when the user hits back).
-        if (window.djust && window.djust._pendingStateSnapshot) {
-            outgoing.state_snapshot = window.djust._pendingStateSnapshot;
-            window.djust._pendingStateSnapshot = null;
-        }
-        liveViewWS.liveRedirectMount(outgoing); // #2705: the view-replacement boundary
-    }
-
-    /**
-     * Resolve a URL path to a view path using the route map.
-     *
-     * The route map is populated by live_session() via a <script> tag
-     * or by data attributes on the container.
-     */
-    /**
-     * STRICT resolution: look up ``pathname`` in the route map ONLY (exact
-     * match, then ``:param`` pattern match). Returns ``null`` on a miss —
-     * NO container fallback.
-     *
-     * The route map (auto-derived from the Django URLconf, #1733, and merged
-     * with ``live_session()`` entries) contains ONLY djust LiveView routes —
-     * ``_walk_liveview_routes`` (routing.py) excludes non-LiveViews. So a miss
-     * authoritatively means "not a LiveView".
-     *
-     * Use this for the CROSS-VIEW live_redirect decision (#1934): a non-LiveView
-     * target must fall through to a full-page navigation, never re-mount the
-     * current (source) view. ``resolveViewPath`` (below) adds a container
-     * fallback for the live_patch same-view case, which is WRONG for cross-view
-     * navigation.
-     */
-    function resolveLiveViewPath(pathname) {
-        // As of #1733 the route map is auto-derived from the Django URLconf and
-        // auto-emitted by {% djust_client_config %}; live_session() entries are
-        // merged in as well.
-        const routeMap = window.djust._routeMap || {};
-
-        // #1361 — `pathname` is user-controllable (URL path). With the route
-        // map now populated on EVERY page by default (#1733), the lookup must
-        // be prototype-pollution-immune. We walk OWN enumerable entries via
-        // `Object.entries` (never `routeMap[pathname]` bracket-indexing), so
-        // a polluted `Object.prototype` (e.g. `Object.prototype.toString`)
-        // and inherited keys like `constructor` can never resolve to a view.
-        // Do NOT reintroduce `routeMap[pathname]` here — it would reopen #1361.
-        for (const [routePath, viewPath] of Object.entries(routeMap)) {
-            if (routePath === pathname) return viewPath;
-        }
-
-        // Try pattern matching (for paths with parameters like /items/42/)
-        for (const [pattern, viewPath] of Object.entries(routeMap)) {
-            if (pattern.includes(':')) {
-                // Convert Django-style pattern to regex
-                // e.g., "/items/:id/" → /^\/items\/([^\/]+)\/$/
-                // Pattern source is the route map populated server-side by
-                // `live_session()` (developer-authored URL config), not
-                // user input. The transformation always replaces `:name`
-                // with the literal `([^/]+)` group — no nested
-                // quantifiers, no user-supplied alternation, no ReDoS
-                // surface. Safe to construct.
-                const regexStr = pattern.replace(/:([^/]+)/g, '([^/]+)');
-                // eslint-disable-next-line security/detect-non-literal-regexp
-                const regex = new RegExp('^' + regexStr + '$');
-                if (regex.test(pathname)) {
-                    return viewPath;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    function resolveViewPath(pathname) {
-        // Strict route-map resolution first.
-        const fromRouteMap = resolveLiveViewPath(pathname);
-        if (fromRouteMap) return fromRouteMap;
-
-        // Fallback: check the current container's dj-view
-        // (only works for live_patch, not cross-view navigation — cross-view
-        // callers must use resolveLiveViewPath, #1934).
-        const container = findPageViewContainer(); // #2632: never a sticky root's ""
-        if (container) {
-            return container.getAttribute('dj-view');
-        }
-
-        return null;
-    }
-
-    /**
-     * Listen for browser back/forward (popstate) and send url_change to server.
-     *
-     * Fix #2: the handler is async so the state-snapshot lookup can be
-     * awaited BEFORE sending ``live_redirect_mount`` — the synchronous
-     * version captured ``_pendingStateSnapshot`` before the async
-     * lookup populated it, causing the first popstate to go out without
-     * its cached snapshot.
-     *
-     * Fix #3: before the live_redirect_mount goes out we also fast-paint
-     * cached HTML via ``djust._sw.lookupVdom`` so the user sees
-     * something instantly on back-nav; the live WS reply reconciles
-     * afterwards via the normal mount handler.
-     */
-    window.addEventListener('popstate', async function (event) {
-        // Keep the active-nav highlight in sync on back/forward (the URL is
-        // already current here), regardless of WS state. (#1756)
-        updateAriaCurrent();
-        // An ordinary page with lazy views in it: its history is not djust's.
-        if (!_hasPageView()) return;
-        // Back can race an SSE replacement before its mount reply. The URL
-        // has already changed; do not leave the pending page under that URL.
-        if (liveViewWS && liveViewWS.eventSource && !liveViewWS.viewMounted) {
-            window.location.reload();
-            return;
-        }
-        // Nothing mounted to answer (HTTP-only mode, or a dropped connection):
-        // load the page the address bar now names, or the old one would stay
-        // under it. A change of the anchor alone needs neither.
-        if (!liveViewWS || !liveViewWS.viewMounted || !isNavigationConnected()) {
-            if (window.location.pathname + window.location.search !== _renderedCacheKey) {
-                window.location.reload();
-            }
-            return;
-        }
-        _pendingHash = '';
-
-        const url = new URL(window.location.href);
-        const params = djustQueryParams(url.search);
-
-        // Redirect (different path → remount) vs patch (same path, different
-        // params → url_change). The pathname is the thing that decides it. The
-        // `redirect` flag is still honoured so an explicit same-path
-        // live_redirect still remounts, but it is no longer the only signal:
-        // the entry the browser created on load has no state at all.
-        const cameFrom = _renderedPathname;
-        // ADR-038 E3-8: the cache key of the page being left includes its query.
-        const cameFromKey = _renderedCacheKey;
-        const destinationKey = url.pathname + url.search;
-        _setRenderedPathname(url.pathname, url.search);
-        const isRedirect = (event.state && event.state.redirect) || url.pathname !== cameFrom;
-
-        if (isRedirect) {
-            // Different view — need to remount. STRICT resolution (#1934): the
-            // container fallback would return the CURRENT view on a route-map
-            // miss, re-mounting the source view under a non-LiveView URL (the
-            // back-nav twin of the live_redirect strand, #1646). On a miss we
-            // fall through to window.location.reload() below, which loads the
-            // (now-current) non-LiveView URL correctly.
-            const viewPath = resolveLiveViewPath(url.pathname);
-            if (viewPath) {
-                // Popstate has already changed location. Capture/invalidate
-                // the page we are leaving before looking up the destination.
-                window.dispatchEvent(new CustomEvent('djust:before-navigate', {
-                    detail: { fromUrl: cameFromKey, toUrl: url.pathname },
-                }));
-                // Sticky LiveViews (Phase B): detach sticky subtrees
-                // into the stash BEFORE the outbound
-                // live_redirect_mount message.
-                if (window.djust.stickyPreserve && window.djust.stickyPreserve.stashStickySubtrees) {
-                    window.djust.stickyPreserve.stashStickySubtrees();
-                }
-
-                // Fix #3 — VDOM cache fast-paint. If the SW has a
-                // recently-cached HTML snapshot for this URL, paint it
-                // into the existing ``[dj-view]`` container NOW so the
-                // user sees something instantly. The incoming
-                // ``mount`` frame's innerHTML replacement reconciles
-                // the DOM shortly after.
-                try {
-                    if (window.djust && window.djust._sw && typeof window.djust._sw.lookupVdom === 'function') {
-                        const vdomReply = await window.djust._sw.lookupVdom(destinationKey);
-                        if (vdomReply && vdomReply.hit && !vdomReply.stale && typeof vdomReply.html === 'string') {
-                            let fastContainer = findPageViewContainer(); // #2632
-                            if (!fastContainer) fastContainer = document.querySelector('[dj-root]:not(html):not(head)');
-                            if (fastContainer) {
-                                // codeql[js/xss] -- html is server-rendered; only reads from SW cache keyed by same-origin url
-                                replaceContainerHtml(fastContainer, vdomReply.html);
-                                window.dispatchEvent(new CustomEvent('djust:vdom-cache-applied', {
-                                    detail: { url: url.pathname, version: vdomReply.version },
-                                }));
-                            }
-                        }
-                    }
-                } catch (_e) { /* fast-paint is best-effort */ }
-
-                // Fix #2 — await the state-snapshot lookup before we
-                // send the outbound ``live_redirect_mount`` frame.
-                let stateSnapshot = null;
-                try {
-                    if (window.djust && window.djust._stateSnapshot && typeof window.djust._stateSnapshot.lookupStateForUrl === 'function') {
-                        stateSnapshot = await window.djust._stateSnapshot.lookupStateForUrl(destinationKey);
-                    } else if (window.djust && window.djust._pendingStateSnapshot) {
-                        // Back-compat fallback — if the older async-race
-                        // slot happens to be populated, honor it.
-                        stateSnapshot = window.djust._pendingStateSnapshot;
-                        window.djust._pendingStateSnapshot = null;
-                    }
-                } catch (_e) { stateSnapshot = null; }
-
-                const outgoing = {
-                    type: 'live_redirect_mount',
-                    view: viewPath,
-                    params: params,
-                    url: url.pathname,
-                };
-                if (stateSnapshot) {
-                    outgoing.state_snapshot = stateSnapshot;
-                }
-                liveViewWS.liveRedirectMount(outgoing); // #2705: the view-replacement boundary
-            } else {
-                // Fallback
-                window.location.reload();
-            }
-        } else {
-            // Same view, different params — send url_change
-            liveViewWS.sendMessage({
-                type: 'url_change',
-                params: params,
-                uri: url.pathname + url.search,
-            });
-        }
-    });
-
-    /**
-     * Bind dj-patch and dj-navigate directives.
-     *
-     * Called from bindLiveViewEvents() after DOM updates.
-     */
-    function _executePatch(el, patchValue, selectValue) {
-        // Replace {value} placeholder with the actual value (for selects)
-        if (selectValue !== undefined) {
-            patchValue = patchValue.replace(/\{value\}/g, encodeURIComponent(selectValue));
-        }
-
-        const url = new URL(patchValue, window.location.href);
-
-        // Build new URL by merging params into current URL
-        const newUrl = new URL(window.location.href);
-        const patchKeys = new Set(url.searchParams.keys());
-        patchKeys.forEach((k) => {
-            newUrl.searchParams.delete(k);
-            url.searchParams.getAll(k).forEach((v) => newUrl.searchParams.append(k, v));
-        });
-        if (patchValue.startsWith('/')) {
-            newUrl.pathname = url.pathname;
-        }
-
-        // dj-patch-reload attribute forces full page navigation (opt-in escape hatch).
-        // Without a mounted socket or SSE stream (HTTP-only mode, or a click before
-        // the mount) nothing could answer a url_change, and the click's default was
-        // already prevented: load the URL, whose GET runs handle_params.
-        if (el.hasAttribute('dj-patch-reload') || !liveViewWS || !liveViewWS.viewMounted) {
-            // newUrl is derived from the dj-patch attribute value — validate via
-            // the shared guard so an attacker-influenced dj-patch can't pivot to
-            // javascript:/data: DOM-XSS or open-redirect (finding #16).
-            const safe = window.djust.safeNavigationTarget(newUrl.toString());
-            if (safe) {
-                window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
-            } else if (globalThis.djustDebug) {
-                console.warn('[LiveView] dj-patch-reload rejected unsafe target: %s', newUrl.toString());
-            }
-            return;
-        }
-
-        // WebSocket patch — pushState + url_change for selects, inputs, links, buttons
-        window.history.pushState({ djust: true }, '', newUrl.toString());
-        _setRenderedPathname(newUrl.pathname, newUrl.search);
-
-        const allParams = djustQueryParams(newUrl.search);
-        liveViewWS.sendMessage({
-            type: 'url_change',
-            params: allParams,
-            uri: newUrl.pathname + newUrl.search,
-        });
-    }
-
-    // Delegated change handler for dj-patch on select/input elements.
-    // Bound once on document so it survives DOM replacement by morphdom.
-    (function () {
-        let _djPatchChangeHandlerInstalled = false;
-        function installDjPatchChangeHandler() {
-            if (_djPatchChangeHandlerInstalled) return;
-            _djPatchChangeHandlerInstalled = true;
-            document.addEventListener('change', function (e) {
-                const el = e.target.closest('[dj-patch]');
-                if (!el) return;
-                if (el.tagName === 'SELECT' || el.tagName === 'INPUT') {
-                    _executePatch(el, el.getAttribute('dj-patch'), el.value);
-                }
-            });
-        }
-        installDjPatchChangeHandler();
-    })();
-
-    /**
-     * Which elements already carry a click listener from this module.
-     *
-     * This used to be a data attribute on the element, and that is wrong for
-     * anything inside the mount root. The server's HTML never contains the
-     * attribute, so a morph or a patch that reuses the DOM node strips the
-     * flag while the listener it recorded stays attached. The next bind pass
-     * then saw an unflagged element and added a SECOND listener, so one click
-     * pushed two identical history entries and the back button looked dead —
-     * it was stepping between duplicates of the same page. Every further
-     * patch added another. Element identity is the thing being tracked, so
-     * track it by identity: a WeakSet survives attribute stripping, and a
-     * node the morph genuinely replaces is a different key and binds once.
-     */
-    const _patchBound = new WeakSet();
-    const _navigateBound = new WeakSet();
-
-    /**
-     * A click the browser should handle itself: any mouse button but the
-     * primary one, or a modifier that means open-in-new-tab / new-window /
-     * download. Intercepting these is how an SPA router breaks Cmd+click.
-     */
-    function _isModifiedClick(e) {
-        return e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
-    }
-
-    // `changes` (#4001): a patch's change record; then only the elements it
-    // inserted or re-attributed are bound (a bound one keeps its listener).
-    function bindNavigationDirectives(_scope, changes) {
-        const scan = (sel) => (changes ? _scanSet(sel, changes) : document.querySelectorAll(sel));
-        // dj-patch: Update URL params without remount
-        // Select/input elements are handled by the delegated document listener above.
-        scan('[dj-patch]').forEach(function (el) {
-            if (_patchBound.has(el)) return;
-            _patchBound.add(el);
-
-            // Only bind click for non-select elements (links/buttons)
-            if (el.tagName !== 'SELECT' && el.tagName !== 'INPUT') {
-                el.addEventListener('click', function (e) {
-                    if (_isModifiedClick(e)) return;
-                    e.preventDefault();
-                    // When dj-patch is used as a boolean attribute on <a> tags
-                    // (e.g. <a href="?tab=docs" dj-patch>), the attribute value
-                    // is "" and the navigation target is the href.  Fall back to
-                    // href so the link destination is respected.
-                    let patchValue = el.getAttribute('dj-patch');
-                    if (!patchValue && el.tagName === 'A') {
-                        patchValue = el.getAttribute('href') || '';
-                    }
-                    _executePatch(el, patchValue);
-                });
-            }
-        });
-
-        // dj-navigate: Navigate to a different view
-        scan('[dj-navigate]').forEach(function (el) {
-            if (_navigateBound.has(el)) return;
-            _navigateBound.add(el);
-
-            el.addEventListener('click', function (e) {
-                // A modified or middle click means "open this somewhere else",
-                // and the browser can only honour that if we leave the default
-                // alone. This used to call preventDefault() first and swallow
-                // it, so Cmd/Ctrl+click opened nothing. The delegated
-                // auto-navigate listener has always got this right; the
-                // directive now uses the same rule.
-                if (_isModifiedClick(e) || !el.getAttribute('dj-navigate')) return;
-                e.preventDefault();
-                const path = el.getAttribute('dj-navigate');
-                handleLiveRedirect({ path: path, replace: false });
-            });
-        });
-
-        // Keep aria-current="page" in sync with the current URL. A persistent
-        // nav usually lives OUTSIDE [dj-root], so dj-navigate's dj-root-only
-        // swap never updates a server-rendered active state — this re-derives
-        // it client-side. Runs on each call because bindNavigationDirectives is
-        // invoked from reinitAfterDOMUpdate (initial load + every SPA mount and
-        // patch), so the highlight tracks the current page. (#1756)
-        updateAriaCurrent(changes);
-    }
-
-    /**
-     * Set ``aria-current="page"`` on the ``[dj-navigate]`` link whose path
-     * matches the current URL and remove it from the others. Only manages the
-     * ``"page"`` value this module sets (never clobbers an app-authored
-     * ``aria-current`` of a different value). Cross-origin dj-navigate targets
-     * (e.g. a sister-site link) are never "current". Apps style the active link
-     * via ``[dj-navigate][aria-current="page"]``.
-     */
-    // The path the last full sync ran for: while it holds, only links a patch
-    // inserted or re-attributed can be out of sync (#4001).
-    // `var`: a navigation handler above may run before this line has.
-    var _ariaSyncedPath = null; // eslint-disable-line no-var
-    function updateAriaCurrent(changes) {
-        const here = window.location.pathname;
-        const links = changes && here === _ariaSyncedPath
-            ? _scanSet('[dj-navigate]', changes) : document.querySelectorAll('[dj-navigate]');
-        if (!changes || here !== _ariaSyncedPath) _ariaSyncedPath = here;
-        links.forEach(function (el) {
-            // A link that carries ``data-dj-nav`` has its own active rule
-            // (theme_nav_item: path PREFIX, not equality, and an ``active``
-            // class) managed by the theme's components.js, when that script is
-            // loaded (it registers window.djustComponents). Applying this exact
-            // match too would strip the prefix-active link's aria-current on
-            // every patch; without the script (include_js=False) this exact
-            // match stays the only sync. (#3318)
-            if (el.hasAttribute('data-dj-nav') && window.djustComponents &&
-                window.djustComponents.updateNavActive) return;
-            let dest;
-            try {
-                dest = new URL(el.getAttribute('dj-navigate'), window.location.origin);
-            } catch (_e) {
-                return;
-            }
-            const isCurrent =
-                dest.origin === window.location.origin && dest.pathname === here;
-            if (isCurrent) {
-                el.setAttribute('aria-current', 'page');
-            } else if (el.getAttribute('aria-current') === 'page') {
-                el.removeAttribute('aria-current');
-            }
-        });
-    }
-
-    /**
-     * auto_navigate (#1734, ADR-021 Stage 2): opt-in Turbo-Drive-style link
-     * interception. When enabled (server emits
-     * ``<meta name="djust-auto-navigate" content="1">`` from
-     * ``DJUST_CONFIG['auto_navigate']``, default ON since v1.1), a SINGLE delegated
-     * click listener on ``document`` SPA-navigates plain ``<a href>`` links —
-     * but ONLY when the path resolves in the (auth-filtered, #1758) route map.
-     * Everything else falls through to normal browser navigation, so non-djust
-     * links (admin, logout, external, downloads) and routes the user can't
-     * access just load normally.
-     *
-     * The skip matrix below is correctness-critical (ADR-021): a wrong skip
-     * either breaks expected browser behavior (new-tab, downloads) or hijacks a
-     * link that should reload. Returning early === "let the browser handle it".
-     */
-    function _shouldSkipAutoNavigate(e, link) {
-        // Another handler already took it (e.g. dj-navigate/dj-patch above).
-        if (e.defaultPrevented) return true;
-        // Only plain left-clicks; modified clicks mean new tab/window/download.
-        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return true;
-        if (!link) return true;
-        // Explicit opt-outs on the link or any ancestor.
-        if (link.hasAttribute('download')) return true;
-        if (link.closest('[data-no-navigate]')) return true;
-        const target = link.getAttribute('target');
-        if (target && target !== '_self') return true;
-        const rel = (link.getAttribute('rel') || '').toLowerCase();
-        if (rel.split(/\s+/).indexOf('external') !== -1) return true;
-        return false;
-    }
-
-    function _handleAutoNavigateClick(e) {
-        const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-        if (_shouldSkipAutoNavigate(e, link)) return;
-
-        let url;
-        try {
-            url = new URL(link.getAttribute('href'), window.location.href);
-        } catch (_e) {
-            return; // unparseable href → let the browser deal with it
-        }
-        // External origin or non-http(s) scheme (mailto:, tel:, …) → browser.
-        if (url.origin !== window.location.origin) return;
-        if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-        // Same-document hash-only jump → let the browser scroll, don't hijack.
-        if (
-            url.pathname === window.location.pathname &&
-            url.search === window.location.search &&
-            url.hash
-        ) {
-            return;
-        }
-        // Only intercept paths the (auth-filtered) route map knows are LiveView
-        // routes. Unknown paths (admin, plain Django views, routes the user
-        // can't access) fall through to a normal navigation the server gates.
-        if (!resolveLiveViewPath(url.pathname)) return;
-        if (!isNavigationConnected()) return; // no transport → normal nav
-
-        e.preventDefault();
-        if (url.pathname === window.location.pathname) {
-            // Same view, query-only change → state-preserving url_change (no
-            // remount), mirroring the dj-patch wire shape but navigating to the
-            // link's EXACT query (replace, not dj-patch's param-merge — a full
-            // <a href> is the complete intended target). Falls back to a normal
-            // load if the view isn't mounted yet.
-            if (!liveViewWS.viewMounted) {
-                // url is already same-origin http(s) (validated at the top of
-                // this handler), but route through the shared guard for
-                // consistency across all location.href sinks (finding #16).
-                const safe = window.djust.safeNavigationTarget(url.toString());
-                if (safe) {
-                    window.location.href = safe; // codeql[js/xss] -- validated via safeNavigationTarget
-                } else if (globalThis.djustDebug) {
-                    console.warn('[LiveView] auto-navigate rejected unsafe target: %s', url.toString());
-                }
-                return;
-            }
-            window.history.pushState({ djust: true }, '', url.pathname + url.search + url.hash);
-            _setRenderedPathname(url.pathname, url.search);
-            liveViewWS.sendMessage({
-                type: 'url_change',
-                params: djustQueryParams(url.search),
-                uri: url.pathname + url.search,
-            });
-            if (url.hash) _scrollToHash(url.hash);
-        } else {
-            // Cross-view → live_redirect over the existing WebSocket.
-            handleLiveRedirect({ path: url.pathname + url.search + url.hash, replace: false });
-        }
-    }
-
-    /**
-     * The pathname the mounted view is currently showing.
-     *
-     * `popstate` fires AFTER the address bar has changed, so the handler
-     * cannot read where it came from — and that is the one thing it needs, to
-     * tell "back to a different view, remount" from "back to different query
-     * parameters on this view, patch". It used to read a `redirect` flag off
-     * the history entry instead, which fails for the entry the BROWSER
-     * created on load: that one carries `null`, so the first back after a
-     * navigation took the patch branch and left the old view on screen.
-     *
-     * Stamping that entry would have fixed the symptom and broken `dj-patch`:
-     * a patch pushes `{djust: true}` with no `redirect`, so a back from a
-     * patched URL to a stamped load entry would take the REMOUNT branch and
-     * throw away scroll, inputs and view state where a cheap `url_change`
-     * was right. So track the pathname and compare, which is what the
-     * handler's own comment always said it was doing.
-     */
-    let _renderedPathname =
-        typeof window !== 'undefined' && window.location ? window.location.pathname : '';
-    // ADR-038 E3-8: pathname + query of the rendered page, the key its
-    // service-worker cache entries are stored under.
-    let _renderedCacheKey =
-        typeof window !== 'undefined' && window.location
-            ? window.location.pathname + window.location.search
-            : '';
-
-    function _setRenderedPathname(pathname, search) {
-        const moved = pathname !== _renderedPathname;
-        _renderedPathname = pathname;
-        _renderedCacheKey = pathname + (typeof search === 'string' ? search : '');
-        // Every path that changes what the address bar shows calls this right
-        // after history is updated, so it is the one place to announce it. A
-        // persistent nav outside [dj-root] (theme_nav_item) re-derives its
-        // active state from this; djust:navigate-end is not enough, since the
-        // page-loading bar only dispatches it for a cross-view live_redirect
-        // with the bar enabled (#3318).
-        if (moved && typeof document !== 'undefined') {
-            document.dispatchEvent(
-                new CustomEvent('djust:path-changed', { detail: { pathname: pathname, search: search } })
-            );
-        }
-    }
-
-    let _autoNavigateInstalled = false;
-
-    function installAutoNavigate() {
-        if (_autoNavigateInstalled) return;
-        if (typeof document === 'undefined') return;
-        const meta = document.querySelector('meta[name="djust-auto-navigate"]');
-        if (!meta || meta.getAttribute('content') !== '1') return;
-        // One delegated listener for the whole document — survives SPA mounts
-        // (no per-element binding to re-run on reinit). Default (bubble) phase
-        // so app/dj-navigate handlers that call preventDefault run first and
-        // set e.defaultPrevented, which the skip matrix honors.
-        document.addEventListener('click', _handleAutoNavigateClick);
-        _autoNavigateInstalled = true;
-    }
-
-    function _installNavigation() {
-        installAutoNavigate();
-    }
-
-    if (typeof document !== 'undefined') {
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', _installNavigation);
-        } else {
-            _installNavigation();
-        }
-    }
-
-    // Expose to djust namespace
-    window.djust.navigation = {
-        handleNavigation: handleNavigation,
-        scrollToPendingHash: scrollToPendingHash,
-        bindDirectives: bindNavigationDirectives,
-        resolveViewPath: resolveViewPath,
-        updateAriaCurrent: updateAriaCurrent,
-        installAutoNavigate: installAutoNavigate,
-        // Exposed for tests + advanced callers; the delegated listener is the
-        // supported entry point.
-        _handleAutoNavigateClick: _handleAutoNavigateClick,
-        _shouldSkipAutoNavigate: _shouldSkipAutoNavigate,
-    };
-
-    // Initialize route map
-    if (!window.djust._routeMap) {
-        window.djust._routeMap = {};
-    }
-})();
-
-
-
-// ============================================================================
-// dj-hook — Client-Side JavaScript Hooks
-// ============================================================================
-//
-// Allows custom JavaScript to run when elements with dj-hook="HookName"
-// are mounted, updated, or destroyed in the DOM.
-//
-// Usage:
-//   1. Register hooks:
-//      window.djust.hooks = {
-//        MyChart: {
-//          mounted() { /* this.el is the DOM element */ },
-//          updated() { /* called after server re-render */ },
-//          destroyed() { /* cleanup */ },
-//          disconnected() { /* WebSocket lost */ },
-//          reconnected() { /* WebSocket restored */ },
-//        }
-//      };
-//
-//   2. In template:
-//      <canvas dj-hook="MyChart" data-values="1,2,3"></canvas>
-//
-//   The hook instance has access to:
-//     this.el       — the DOM element
-//     this.viewName — the LiveView name
-//     this.pushEvent(event, payload) — send event to server
-//     this.handleEvent(event, callback) — listen for server push_events
-//
-// ============================================================================
-
-/**
- * Registry of hook definitions provided by the user.
- * Users set this via:
- *   window.djust.hooks = { HookName: { mounted(){}, ... } }
- * or (Phoenix LiveView-compatible):
- *   window.DjustHooks = { HookName: { mounted(){}, ... } }
- */
-
-/**
- * Get the merged hook registry (window.djust.hooks + window.DjustHooks).
- */
-function _getHookDefs() {
-    return Object.assign({}, window.DjustHooks || {}, window.djust.hooks || {});
-}
-
-/**
- * Map of active hook instances keyed by element id.
- * Each entry: { hookName, instance, el }
- */
-// var (not let): module 19 is concatenated after the bootstrap call;
-// let would TDZ when _ensureHooksInit() is invoked from earlier modules.
-// The lazy-init pattern below relies on hoisted-undefined semantics.
-// eslint-disable-next-line no-var
-var _activeHooks;
-// eslint-disable-next-line no-var
-var _hookIdCounter;
-
-/**
- * Lazy-initialize hook state.  Called at the top of every public function
- * so the Map/counter exist regardless of source-file concatenation order.
- */
-function _ensureHooksInit() {
-    if (!_activeHooks) {
-        _activeHooks = new Map();
-        _hookIdCounter = 0;
-    }
-}
-
-/**
- * Get a stable ID for an element, creating one if needed.
- */
-function _getHookElId(el) {
-    _ensureHooksInit();
-    if (!el._djustHookId) {
-        el._djustHookId = `djust-hook-${++_hookIdCounter}`;
-    }
-    return el._djustHookId;
-}
-
-/**
- * Create a hook instance with the standard API.
- */
-function _createHookInstance(hookDef, el) {
-    const instance = Object.create(hookDef);
-
-    instance.el = el;
-    instance.viewName = el.closest('[dj-view]')?.getAttribute('dj-view') || '';
-
-    // pushEvent: send a custom event to the server.
-    //
-    // #3990: through the transport's own event path (`sendEvent`), not a frame
-    // built here. The hand-built frame had no `ref`, so the server's reply
-    // could not be told from the reply to another event: with one other event
-    // pending it resolved THAT event's promise, and the hook itself got no
-    // acknowledgment at all. The promise resolves with the server's reply
-    // frame, or `null` when the event did not succeed (an error, a refusal,
-    // cancelled, or no live connection to send it on).
-    //
-    // #4322: `{outcome: true}` resolves with how the event ended instead:
-    // {status, reply, error}, status one of ok / error / rejected /
-    // rate_limited / cancelled / disconnected, after the reply frame has been
-    // applied. Never rejects. On a page that chose the HTTP transport the
-    // event is a page POST, like a dj-click; a WebSocket or SSE page whose
-    // connection is down does not fall back to POSTs (status disconnected).
-    instance.pushEvent = function(event, payload = {}, options = null) {
-        const transport = window.djust.liveViewInstance;
-        const slot = slotIdFor(el);
-        let outcome;
-        if (transport && transport.httpOnly === true && !slot) {
-            outcome = new Promise((resolve) => {
-                const done = () => resolve({ status: 'cancelled', reply: null, error: null });
-                // _rateBypass: a hook's event is sent as asked, over every
-                // transport (no handler debounce on the socket path either).
-                window.djust.handleEvent(event, Object.assign({}, payload, {
-                    _skipLoading: true,
-                    _onRequest: (settled) => settled.then(resolve),
-                }), true).then(done, done);
-            });
-        } else {
-            // A hook inside a view mounted beside the page view talks to that
-            // view, not the page view (#3252): its slot is named explicitly,
-            // and the hook's element is not passed as the trigger, so it takes
-            // no loading state from its own events.
-            let sent = false;
-            try {
-                sent = transport && typeof transport.sendEvent === 'function'
-                    ? transport.sendEvent(event, payload, null, slot)
-                    : false;
-            } catch (_err) {
-                // The socket refused the send (#4322): the transport settled
-                // the request as disconnected; the hook's promise never rejects.
-                sent = false;
-            }
-            if (!sent) {
-                console.warn(`[dj-hook] Cannot pushEvent "${event}" — no live connection`);
-                outcome = Promise.resolve({ status: 'disconnected', reply: null, error: null });
-            } else if (!(options && options.outcome)) {
-                // The reply frame when the event succeeded, else null (a
-                // refusal acknowledges with a frame too), as over HTTP.
-                return sent.outcome ? sent.outcome.then((o) => (o.status === 'ok' ? o.reply : null)) : sent;
-            } else {
-                // Settled once the frames received so far are applied, so the
-                // reply's DOM change and effects are in the page.
-                outcome = (sent.outcome || sent.then((reply) => ({
-                    status: reply ? 'ok' : 'cancelled', reply: reply || null, error: null,
-                }))).then((o) => Promise.resolve(transport._inflight).then(() => o, () => o));
-            }
-        }
-        return options && options.outcome ? outcome : outcome.then((o) => (o.status === 'ok' ? o.reply : null));
-    };
-
-    // handleEvent: register a callback for server-pushed events
-    instance._eventHandlers = {};
-    instance.handleEvent = function(eventName, callback) {
-        // eslint-disable-next-line security/detect-object-injection
-        if (!instance._eventHandlers[eventName]) {
-            // eslint-disable-next-line security/detect-object-injection
-            instance._eventHandlers[eventName] = [];
-        }
-        // eslint-disable-next-line security/detect-object-injection
-        instance._eventHandlers[eventName].push(callback);
-    };
-
-    // js(): programmable JS Commands from hook callbacks (Phoenix 1.0 parity).
-    // Returns a fresh JSChain bound (via exec()) to this hook's element.
-    // Usage inside a hook method:
-    //   this.js().show('#modal').addClass('active', {to: '#overlay'}).exec();
-    instance.js = function() {
-        return (window.djust.js && window.djust.js.chain)
-            ? window.djust.js.chain()
-            : null;
-    };
-
-    // Typed values (ADR-025): dj-hook-value-<kebab> attributes exposed as
-    // this.values.<camelCase>. JSON-first coercion with raw-string fallback;
-    // a literal string that looks like JSON is written JSON-quoted
-    // (dj-hook-value-code='"007"'). LIVE reads: each access re-reads the
-    // element's CURRENT attribute, so after a server morph updates
-    // attributes, updated() sees fresh values with no staleness machinery.
-    // Read-only in v1 — write the attribute server-side instead.
-    function _valueAttrName(prop) {
-        return 'dj-hook-value-' + prop.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
-    }
-    instance.values = new Proxy({}, {
-        get(_t, prop) {
-            if (typeof prop !== 'string') return undefined;
-            const raw = el.getAttribute(_valueAttrName(prop));
-            if (raw === null) return undefined;
-            try {
-                return JSON.parse(raw);
-            } catch (_err) {
-                return raw;
-            }
-        },
-        set(_t, prop) {
-            throw new TypeError(
-                `[dj-hook] this.values.${String(prop)} is read-only (ADR-025); ` +
-                'update the dj-hook-value-* attribute server-side instead'
-            );
-        },
-        has(_t, prop) {
-            return typeof prop === 'string' && el.hasAttribute(_valueAttrName(prop));
-        },
-    });
-
-    // Scoped targets (ADR-025): descendants marked dj-hook-target="name".
-    // Live subtree queries; nested hooks are NOT excluded in v1 (documented).
-    function _targetSelector(name) {
-        const esc = (window.CSS && window.CSS.escape) ? window.CSS.escape(name) : name;
-        return `[dj-hook-target="${esc}"]`;
-    }
-    instance.target = function(name) {
-        return el.querySelector(_targetSelector(name));
-    };
-    instance.targets = function(name) {
-        return Array.from(el.querySelectorAll(_targetSelector(name)));
-    };
-
-    return instance;
-}
-
-/**
- * Safely invoke a hook lifecycle method. Tolerates both sync and async
- * implementations (v0.8.6 async-hooks enhancement, leveraging PR-A's
- * async patch path + #1098's queued handleMessage):
- *
- * - Sync return: errors caught and logged immediately.
- * - Async return (Promise): errors caught via ``.catch`` and logged when
- *   the Promise rejects. The dispatcher does NOT await — hooks fire-and-
- *   forget on the lifecycle path so user I/O in a hook can't block the
- *   render loop. User code that needs sequencing across hook completion
- *   should coordinate that explicitly.
- *
- * No API signature change for hook authors — sync hooks behave exactly
- * as before. Async hooks now have safe error reporting instead of
- * Unhandled Promise Rejection logs.
- */
-function _safeCallHook(fn, label, ...args) {
-    // Use %s placeholders for ``label`` so the format string is constant
-    // and ``label`` (which derives from a user-controlled ``dj-hook``
-    // attribute) is passed as a parameter — silences CodeQL's tainted-
-    // format-string warning. console.error doesn't reach an exploitable
-    // sink, but the parameterized form is the canonical safe pattern.
-    try {
-        const result = fn(...args);
-        if (result && typeof result.then === 'function') {
-            result.catch((e) =>
-                console.error('[dj-hook] Error in %s:', label, e),
-            );
-        }
-    } catch (e) {
-        console.error('[dj-hook] Error in %s:', label, e);
-    }
-}
-
-
-/**
- * Scan the DOM for elements with dj-hook and mount their hooks.
- * Called on init. For post-patch and post-navigation updates, use updateHooks().
- */
-// #3992: the page's first sweep runs as soon as the client script has, and a
-// script after it (an official adapter under ext/, or the app's own
-// deferred script) registers its hook a moment later. That sweep used to warn
-// "No hook registered" for it on every load and leave the element unmounted
-// until some later patch swept again. The first sweep now waits instead: one
-// retry when the document's deferred scripts have run, which mounts the hook or,
-// if it is still missing, says so. `var`, read during init (#1370).
-var _missingHookRetryArmed = false; // eslint-disable-line no-var
-
-function _deferMissingHookSweep() {
-    if (document.readyState === 'complete') return false;
-    if (!_missingHookRetryArmed) {
-        _missingHookRetryArmed = true;
-        let done = false;
-        const retry = () => {
-            if (done) return;
-            done = true;
-            mountHooks(document);
-        };
-        // DOMContentLoaded follows the deferred scripts; `load` covers a client
-        // script that was itself added after DOMContentLoaded.
-        document.addEventListener('DOMContentLoaded', retry, { once: true });
-        window.addEventListener('load', retry, { once: true });
-    }
-    return true;
-}
-
-// The lifecycle contract (#3656), documented in docs/website/guides/hooks.md
-// ("The lifecycle contract"); tests/js/hook-lifecycle-contract-3656.test.js has
-// one test per rule.
-//
-//   - An instance belongs to one element node for its whole life. A patch that
-//     keeps the node (attributes, text, a keyed move) keeps the instance; a
-//     node that is replaced, removed or loses/changes its dj-hook gets
-//     destroyed(), and a replacement node a fresh instance with mounted().
-//   - mounted() and destroyed() run exactly once per instance. A hook mounted
-//     by an update gets no updated() for that update.
-//   - After an update: first destroyed() for every hook that left, then
-//     mounted() / updated() in document order (parents before children).
-//   - disconnected() / reconnected() pair per instance: one disconnected() per
-//     lost connection (not one per failed retry), and reconnected() only after
-//     it. A hook mounted while offline gets disconnected() after mounted().
-//   - Every callback is isolated: a throw or a rejected promise is logged and
-//     the patch, the other hooks and the rest of the update go on.
-
-// True between a lost connection and the next open one. `var` with no
-// initializer, as _activeHooks above: an earlier module may run first.
-var _hooksOffline; // eslint-disable-line no-var
-// The hooks mounted by the updateHooks() pass in progress, nested passes
-// (a mounted() that re-enters updateHooks()) included: none of them gets
-// updated() in that update. Null outside a pass.
-var _hooksMountedInPass; // eslint-disable-line no-var
-
-function _callHook(entry, name) {
-    // `name` is one of the fixed lifecycle names, never page input.
-    // eslint-disable-next-line security/detect-object-injection
-    const fn = entry.instance[name];
-    if (typeof fn === 'function') {
-        _safeCallHook(fn.bind(entry.instance), `${entry.hookName}.${name}()`);
-    }
-}
-
-/** `root` itself (when it carries dj-hook) and its dj-hook descendants, in document order. */
-function _hookElements(root) {
-    const els = Array.from(root.querySelectorAll('[dj-hook]'));
-    if (root.nodeType === 1 && root.hasAttribute('dj-hook')) els.unshift(root);
-    return els;
-}
-
-function _mountHookEl(el, hooks, deferMissing) {
-    const hookName = el.getAttribute('dj-hook');
-    // eslint-disable-next-line security/detect-object-injection
-    const hookDef = hooks[hookName];
-    if (!hookDef || (typeof hookDef !== 'object' && typeof hookDef !== 'function')) {
-        if (!hookDef) _unmountedHooks().add(el);
-        if (!hookDef && deferMissing && _deferMissingHookSweep()) return;
-        console.warn(`[dj-hook] No hook registered for "${hookName}"`);
-        return;
-    }
-    _unmountedHooks().delete(el);
-    const entry = { hookName, instance: _createHookInstance(hookDef, el), el };
-    _activeHooks.set(_getHookElId(el), entry);
-    if (_hooksMountedInPass) _hooksMountedInPass.add(entry);
-    _callHook(entry, 'mounted');
-    if (_hooksOffline) {
-        entry.offline = true;
-        _callHook(entry, 'disconnected');
-    }
-}
-
-/** Visit the dj-hook elements under `root`; a throw for one does not stop the others. */
-function _eachHookEl(root, visit) {
-    _hookElements(root).forEach((el) => {
-        try {
-            visit(el);
-        } catch (e) {
-            console.error('[dj-hook] Error in %s:', el.getAttribute('dj-hook'), e);
-        }
-    });
-}
-
-function _destroyHookEntry(elId, entry) {
-    // Deleted first: destroyed() runs once even if it re-enters updateHooks().
-    _activeHooks.delete(elId);
-    _callHook(entry, 'destroyed');
-}
-
-/**
- * destroyed() for every hook whose element left the document, and for every
- * hook under `root` whose element dropped or changed its dj-hook.
- */
-function _destroyDetachedHooks(root) {
-    _ensureHooksInit();
-    root = root || document;
-    for (const [elId, entry] of _activeHooks) {
-        const el = entry.el;
-        if (!el.isConnected || (root.contains(el) && el.getAttribute('dj-hook') !== entry.hookName)) {
-            _destroyHookEntry(elId, entry);
-        }
-    }
-}
-
-/**
- * Mount the hooks under `root` that are not mounted yet. Called on init.
- * After a DOM update use updateHooks(), which also updates and destroys.
- */
-function mountHooks(root, options) {
-    _ensureHooksInit();
-    const deferMissing = Boolean(options && options.deferMissing);
-    const hooks = _getHookDefs();
-    _eachHookEl(root || document, (el) => {
-        if (!_activeHooks.has(_getHookElId(el))) _mountHookEl(el, hooks, deferMissing);
-    });
-}
-
-/**
- * Notify active hooks that a DOM update is about to happen.
- * Called BEFORE the first DOM change of an update (12-vdom-patch.ts), for the
- * hooks whose element is inside the updated root.
- */
-function beforeUpdateHooks(root) {
-    _ensureHooksInit();
-    root = root || document;
-    for (const [, entry] of _activeHooks) {
-        if (root.contains(entry.el)) _callHook(entry, 'beforeUpdate');
-    }
-}
-
-function _updateHookEntry(entry) {
-    const instance = entry.instance;
-    if (typeof instance.updated !== 'function') return;
-    if (typeof instance.shouldUpdate === 'function') {
-        try {
-            // Only an explicit synchronous false suppresses the callback.
-            // Exceptions and async predicates fail open so an update is
-            // never silently lost; observe rejected promises as well.
-            const decision = instance.shouldUpdate();
-            if (decision === false) return;
-            if (decision && typeof decision.then === 'function') {
-                Promise.resolve(decision).catch((e) =>
-                    console.error('[dj-hook] Error in %s:', `${entry.hookName}.shouldUpdate()`, e),
-                );
-            }
-        } catch (e) {
-            console.error('[dj-hook] Error in %s:', `${entry.hookName}.shouldUpdate()`, e);
-        }
-    }
-    _callHook(entry, 'updated');
-}
-
-/**
- * The dj-hook elements a patch's change record (#4001) concerns, in document
- * order: the ones it inserted or whose attributes it changed (new or renamed
- * hooks), the mounted ones whose element or subtree it changed (an element in
- * `touched` is the hook element or inside it), and the mounted ones whose
- * definition asks for every render (`updateOn: 'render'`). Cost follows the
- * change and the number of mounted hooks, not the page.
- */
-// dj-hook elements seen while their hook was not registered (#4001 review): a
-// hook registered later (a dynamic import, after the #3992 retry) is mounted by
-// the next update, as the page-wide sweep did, without a page-wide sweep.
-// `var`, filled on first use: the init sweep can run before this module (#1370).
-var _unmountedHookEls; // eslint-disable-line no-var
-function _unmountedHooks() {
-    return _unmountedHookEls || (_unmountedHookEls = new Set());
-}
-
-function _changedHookElements(changes) {
-    const els = new Set(_changedMatches(changes, '[dj-hook]'));
-    const waiting = _unmountedHooks();
-    if (waiting.size) {
-        const hooks = _getHookDefs();
-        waiting.forEach((el) => {
-            if (!el.isConnected) waiting.delete(el);
-            else if (hooks[el.getAttribute('dj-hook')]) els.add(el);
-        });
-    }
-    changes.touched.forEach((node) => {
-        for (let el = node; el && el.nodeType === 1; el = el.parentNode) {
-            const entry = el._djustHookId && _activeHooks.get(el._djustHookId);
-            if (entry && entry.el === el) els.add(el);
-        }
-    });
-    for (const [, entry] of _activeHooks) {
-        if (entry.instance.updateOn === 'render' && entry.el.isConnected) els.add(entry.el);
-    }
-    return Array.from(els).sort((a, b) =>
-        (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-}
-
-/**
- * Called after a DOM update: destroy the hooks that left, then update the
- * hooks that stayed and mount the new ones, in document order.
- *
- * `changes` (#4001): the change record of an incremental patch. Then only the
- * hooks it concerns are visited (see _changedHookElements): a hook whose
- * element and subtree the patch left alone gets no updated(). Disposal still
- * checks every mounted hook (detached, or its dj-hook renamed). Without a
- * record (mount, morph, navigation, child or sticky updates) every hook under
- * `root` is visited and updated, as before.
- */
-function updateHooks(root, changes) {
-    _ensureHooksInit();
-    root = root || document;
-    const hooks = _getHookDefs();
-    const outermost = !_hooksMountedInPass;
-    if (outermost) _hooksMountedInPass = new Set();
-    try {
-        _destroyDetachedHooks(root);
-        const visit = (el) => {
-            const elId = _getHookElId(el);
-            const entry = _activeHooks.get(elId);
-            if (entry && entry.el === el) {
-                if (!_hooksMountedInPass.has(entry)) _updateHookEntry(entry);
-                return;
-            }
-            // Another node carrying this node's hook id (a copied expando): the
-            // instance belongs to that node, so this one gets a fresh instance.
-            if (entry) _destroyHookEntry(elId, entry);
-            _mountHookEl(el, hooks, false);
-        };
-        if (!changes) {
-            _eachHookEl(root, visit);
-            return;
-        }
-        _changedHookElements(changes).forEach((el) => {
-            if (!el.isConnected) return;
-            try {
-                visit(el);
-            } catch (e) {
-                console.error('[dj-hook] Error in %s:', el.getAttribute('dj-hook'), e);
-            }
-        });
-    } finally {
-        if (outermost) _hooksMountedInPass = null;
-    }
-}
-
-/**
- * Notify hooks that the live connection (WebSocket or SSE) dropped. Once per
- * lost connection: the failed retries that follow call this again and are
- * ignored until notifyHooksReconnected().
- */
-function notifyHooksDisconnected() {
-    _ensureHooksInit();
-    _hooksOffline = true;
-    for (const [, entry] of _activeHooks) {
-        if (entry.offline) continue;
-        entry.offline = true;
-        _callHook(entry, 'disconnected');
-    }
-}
-
-/** Notify the hooks that got disconnected() that a connection is open again. */
-function notifyHooksReconnected() {
-    _ensureHooksInit();
-    _hooksOffline = false;
-    for (const [, entry] of _activeHooks) {
-        if (!entry.offline) continue;
-        entry.offline = false;
-        _callHook(entry, 'reconnected');
-    }
-}
-
-/**
- * Dispatch a push_event to hooks that registered handleEvent listeners.
- */
-function dispatchPushEventToHooks(eventName, payload) {
-    _ensureHooksInit();
-    for (const [, entry] of _activeHooks) {
-        // eslint-disable-next-line security/detect-object-injection
-        const handlers = entry.instance._eventHandlers[eventName];
-        if (handlers) {
-            handlers.forEach((cb) => {
-                _safeCallHook(
-                    () => cb(payload),
-                    `${entry.hookName}.handleEvent("${eventName}")`,
-                );
-            });
-        }
-    }
-}
-
-/**
- * Destroy all hooks (cleanup).
- */
-function destroyAllHooks() {
-    _ensureHooksInit();
-    for (const [elId, entry] of _activeHooks) _destroyHookEntry(elId, entry);
-}
-
-/**
- * Public accessor (#3107): the hook instance mounted on `el`, or null.
- * `el` is an Element or a CSS selector (first match). Returns null for an
- * element with no mounted hook, including one whose hook was destroyed.
- * The instance is the same `this` the hook's callbacks receive.
- */
-function getHook(el) {
-    _ensureHooksInit();
-    if (typeof el === 'string') el = document.querySelector(el);
-    if (!el || !el._djustHookId) return null;
-    const entry = _activeHooks.get(el._djustHookId);
-    return entry && entry.el === el ? entry.instance : null;
-}
-
-// Export to namespace
-window.djust.getHook = getHook;
-window.djust.mountHooks = mountHooks;
-window.djust.beforeUpdateHooks = beforeUpdateHooks;
-window.djust.updateHooks = updateHooks;
-window.djust.notifyHooksDisconnected = notifyHooksDisconnected;
-window.djust.notifyHooksReconnected = notifyHooksReconnected;
-window.djust.dispatchPushEventToHooks = dispatchPushEventToHooks;
-window.djust.destroyAllHooks = destroyAllHooks;
-// Use a getter so callers always see the live Map (initialized lazily)
-Object.defineProperty(window.djust, '_activeHooks', {
-    get() { _ensureHooksInit(); return _activeHooks; },
-    configurable: true,
-});
-
-
-
-
-// ============================================================================
-// dj-model — Two-Way Data Binding
-// ============================================================================
-//
-// Automatically syncs form input values with server-side view attributes.
-//
-// Usage in template:
-//   <input type="text" dj-model="search_query" />
-//   <textarea dj-model="description"></textarea>
-//   <select dj-model="category">...</select>
-//   <input type="checkbox" dj-model="is_active" />
-//
-// Options:
-//   dj-model="field_name"              — sync on 'input' event (default)
-//   dj-model.lazy="field_name"         — sync on 'change' event (blur)
-//   dj-model.debounce-300="field_name" — debounce by 300ms
-//
-// The bound element is a form control (input, textarea, select) or a
-// contenteditable element, whose text is the value. Any other element is bound
-// by the plain and unnumbered forms only (dj-model, dj-model.lazy,
-// dj-model.debounce).
-//
-// The server-side ModelBindingMixin handles the 'update_model' event
-// and sets the attribute on the view instance.
-//
-// ============================================================================
-
-// timer key -> {timer, field, value, el}
-const _modelDebounceTimers = new Map();
-
-/** Send every debounced dj-model edit still waiting, in the order it was made. */
-function flushModelUpdates() {
-    const waiting = Array.from(_modelDebounceTimers.values());
-    cancelModelUpdates();
-    waiting.forEach(({ field, value, el }) => _sendModelUpdate(field, value, el));
-}
-
-/** Drop them: the view they belong to is gone. */
-function cancelModelUpdates() {
-    _modelDebounceTimers.forEach(({ timer }) => clearTimeout(timer));
-    _modelDebounceTimers.clear();
-}
-
-/**
- * Parse dj-model attribute value and modifiers.
- * "field_name" → { field: "field_name", lazy: false, debounce: 0 }
- * With attribute dj-model.lazy="field_name" → { field: "field_name", lazy: true }
- */
-function _parseModelAttr(el) {
-    // Check for dj-model.lazy and dj-model.debounce-N
-    const attrs = el.attributes;
-    let field = null;
-    let source = null;
-    let lazy = false;
-    let debounce = 0;
-
-    for (let i = 0; i < attrs.length; i++) {
-        // eslint-disable-next-line security/detect-object-injection
-        const name = attrs[i].name;
-        if (name === 'dj-model') {
-            // eslint-disable-next-line security/detect-object-injection
-            field = attrs[i].value;
-            source = name;
-        } else if (name === 'dj-model.lazy') {
-            // eslint-disable-next-line security/detect-object-injection
-            field = attrs[i].value;
-            source = name;
-            lazy = true;
-        } else if (name.startsWith('dj-model.debounce')) {
-            // eslint-disable-next-line security/detect-object-injection
-            field = attrs[i].value;
-            source = name;
-            const match = name.match(/debounce-?(\d+)/);
-            debounce = match ? parseInt(match[1], 10) : 300;
-        }
-    }
-
-    return { field, lazy, debounce, source };
-}
-
-/**
- * Get the current value from a form element.
- */
-function _isContentEditable(el) {
-    // A control inside an editable container reports isContentEditable too, but
-    // its value is its own.
-    if (el.matches('input, textarea, select')) return false;
-    if (el.isContentEditable === true) return true;
-    const attr = el.getAttribute('contenteditable');
-    return attr !== null && attr.toLowerCase() !== 'false';
-}
-
-function _getElementValue(el, field) {
-    if (_isContentEditable(el)) {
-        // innerText keeps the line breaks the user typed; jsdom has none.
-        return typeof el.innerText === 'string' ? el.innerText : el.textContent;
-    }
-    if (el.type === 'checkbox') {
-        // A group of same-named checkboxes bound to the same field is one list
-        // value, the checked boxes' values, as a <select multiple> is (#3978).
-        // Each box writing its own boolean made the last one clicked win.
-        if (el.name && field) {
-            const scope = el.closest('form') || document;
-            const group = Array.from(scope.querySelectorAll('input[type="checkbox"]')).filter(
-                box => box.name === el.name && _parseModelAttr(box).field === field);
-            if (group.length > 1) return group.filter(box => box.checked).map(box => box.value);
-        }
-        return el.checked;
-    }
-    if (el.type === 'radio') {
-        // For radio buttons, find the checked one in the same group
-        const form = el.closest('form') || document;
-        const checked = form.querySelector(`input[name="${el.name}"]:checked`);
-        return checked ? checked.value : null;
-    }
-    if (el.tagName === 'SELECT' && el.multiple) {
-        return Array.from(el.selectedOptions).map(o => o.value);
-    }
-    return el.value;
-}
-
-/**
- * Send update_model event to server.
- * Tries direct WebSocket first (synchronous, no loading states needed for model
- * binding), then falls back to handleEvent for HTTP-only scenarios.
- */
-function _sendModelUpdate(field, value, el) {
-    // Fast path: send directly via WebSocket (synchronous)
-    const inst = window.djust.liveViewInstance;
-    // The element addresses the event to the view it lives in (#3252).
-    // While the page is being left only the HTTP path in handleEvent gets through.
-    if (!teardownEventTransport && inst && inst.sendEvent && inst.sendEvent('update_model', { field, value }, null, slotIdFor(el))) {
-        return;
-    }
-    // Fallback: handleEvent (includes HTTP fallback, loading states)
-    handleEvent('update_model', markSlotOf({ field, value }, el));
-}
-
-/**
- * True when `el` is bound and its dj-model attribute is as it was at bind time,
- * so re-parsing it would change nothing. Two property reads and one attribute
- * lookup instead of the attribute walk _bindModel does; anything that does not
- * match (a changed value, a renamed or removed attribute, an attribute added)
- * falls through to _bindModel, which rebuilds the handler (#2858).
- */
-function _modelUnchanged(el) {
-    const source = el._djustModelSource;
-    return el._djustModelBound === true
-        && typeof source === 'string'
-        && el.attributes.length === el._djustModelAttrCount
-        && el.getAttribute(source) === el._djustModelSourceValue;
-}
-
-/**
- * Bind dj-model to a single element.
- */
-function _bindModel(el) {
-    const { field, lazy, debounce, source } = _parseModelAttr(el);
-
-    // #2858 — the handler closure captures field / lazy / debounce parsed
-    // from the attribute NAME + VALUE at bind time, and an element that
-    // survives a morphdom patch keeps BOTH its listener and the
-    // `_djustModelBound` marker, so the marker alone cannot justify the
-    // skip (#2845/#2855 shape): skip only when the whole parsed tuple is
-    // unchanged; evict the old listeners and rebuild from the current
-    // attrs otherwise. Re-mark unconditionally after the eviction branch.
-    const boundKey = (field || '') + '\u0000' + (lazy ? 'lazy' : '') + '\u0000' + debounce;
-    if (el._djustModelBound) {
-        if (el._djustModelBoundKey === boundKey) {
-            // Same binding; an unrelated attribute came or went.
-            el._djustModelAttrCount = el.attributes.length;
-            return;
-        }
-        if (el._djustModelHandler) {
-            const staleTypes = el._djustModelEventTypes || [];
-            for (const t of staleTypes) {
-                el.removeEventListener(t, el._djustModelHandler);
-            }
-        }
-    }
-    el._djustModelBound = true;
-    el._djustModelBoundKey = boundKey;
-    // What _modelUnchanged() compares against.
-    el._djustModelSource = source;
-    el._djustModelSourceValue = field;
-    el._djustModelAttrCount = el.attributes.length;
-    if (!field) return;
-
-    // A contenteditable element fires `input` as it is typed in but no
-    // `change`; leaving it is its commit point.
-    const eventType = lazy ? (_isContentEditable(el) ? 'focusout' : 'change') : 'input';
-
-    const handler = () => {
-        const value = _getElementValue(el, field);
-
-        if (debounce > 0) {
-            // Keyed by the view the element lives in as well as the field: two
-            // views binding the same field name must not drop each other's
-            // pending update (#3355).
-            const timerKey = `model:${slotIdFor(el) || ''}:${field}`;
-            clearTimeout(_modelDebounceTimers.get(timerKey)?.timer);
-            const timer = setTimeout(() => {
-                _modelDebounceTimers.delete(timerKey);
-                _sendModelUpdate(field, value, el);
-            }, debounce);
-            _modelDebounceTimers.set(timerKey, { timer, field, value, el });
-        } else {
-            _sendModelUpdate(field, value, el);
-        }
-    };
-
-    el._djustModelHandler = handler;
-    el._djustModelEventTypes = [eventType];
-    el.addEventListener(eventType, handler);
-
-    // For checkboxes and radios, also listen on change
-    if (el.type === 'checkbox' || el.type === 'radio') {
-        el.addEventListener('change', handler);
-        el._djustModelEventTypes.push('change');
-    }
-}
-
-// The spellings a selector can name outright. Queried one selector at a time:
-// a comma group is several times slower than its parts in some selector engines
-// (jsdom's), and this runs after every DOM update.
-const _MODEL_EXACT = ['[dj-model]', '[dj-model\\.lazy]', '[dj-model\\.debounce]'];
-// `dj-model.debounce-N` carries its N in the attribute NAME, which no selector
-// can match, so these elements are searched by attribute name instead.
-const _MODEL_NUMBERED_CANDIDATES = ['input', 'textarea', 'select', '[contenteditable]'];
-
-/**
- * Scan and bind all dj-model elements; with a patch's `changes` (#4001), only
- * those the patch inserted or whose attributes it changed.
- *
- * Runs after every DOM update (#3334), so the common case must be cheap: a page
- * of already-bound inputs costs the native selector matches and a few property
- * reads per element, not an attribute walk (#3355).
- */
-function bindModelElements(root, changes) {
-    if (changes && changes.scoped) {
-        // #4001: after a patch batch, only what it inserted or re-attributed
-        // can hold a new or changed binding.
-        changes.inserted.forEach((el) => {
-            _bindModelCandidate(el);
-            _bindModelIn(el);
-        });
-        changes.attrs.forEach((_names, el) => {
-            if (el.isConnected) _bindModelCandidate(el);
-        });
-        return;
-    }
-    _bindModelIn(root || document);
-}
-
-/**
- * Bind `el` itself when it carries a dj-model attribute it is not bound by:
- * any element for the spellings a selector names, and for dj-model.debounce-N
- * only the elements the full scan considers (_MODEL_NUMBERED_CANDIDATES).
- */
-function _bindModelCandidate(el) {
-    if (_modelUnchanged(el)) return;
-    if (!_MODEL_EXACT.some(sel => el.matches(sel)) &&
-        !_MODEL_NUMBERED_CANDIDATES.some(sel => el.matches(sel))) return;
-    const names = el.getAttributeNames();
-    for (let i = 0; i < names.length; i++) {
-        // eslint-disable-next-line security/detect-object-injection
-        if (names[i].startsWith('dj-model')) {
-            _bindModel(el);
-            return;
-        }
-    }
-}
-
-/** The dj-model elements under `root` (descendants; not `root` itself). */
-function _bindModelIn(root) {
-    _MODEL_EXACT.forEach(selector => {
-        root.querySelectorAll(selector).forEach((el) => {
-            if (!_modelUnchanged(el)) _bindModel(el);
-        });
-    });
-
-    // dj-model.debounce-N on a control (or contenteditable element)
-    _MODEL_NUMBERED_CANDIDATES.forEach(selector => {
-        root.querySelectorAll(selector).forEach((el) => {
-            if (_modelUnchanged(el)) return;
-            const names = el.getAttributeNames();
-            for (let i = 0; i < names.length; i++) {
-                // eslint-disable-next-line security/detect-object-injection
-                if (names[i].startsWith('dj-model')) {
-                    _bindModel(el);
-                    break;
-                }
-            }
-        });
-    });
-}
-
-// Export
-window.djust.bindModelElements = bindModelElements;
 
 // ============================================================================
 // Page Loading Bar — NProgress-style loading indicator for navigation
