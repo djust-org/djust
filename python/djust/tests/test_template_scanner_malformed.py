@@ -4,7 +4,7 @@ import pytest
 from django.template import Engine
 
 from djust import LiveView
-from djust._template_bindings import recovery_scan, scan_source
+from djust._internal.render.template_bindings import recovery_scan, scan_source
 from djust.checks import bindings
 
 
@@ -54,7 +54,7 @@ def test_malformed_inline_template_does_not_abort_checks(monkeypatch, malformed)
 @pytest.mark.parametrize("error", [AssertionError, ValueError])
 @pytest.mark.parametrize("method", ["feed", "close"])
 def test_parser_failure_is_a_nonfatal_scan_gap(monkeypatch, error, method):
-    from djust._template_bindings import _Markup
+    from djust._internal.render.template_bindings import _Markup
 
     def fail(*args):
         raise error("malformed declaration")
@@ -70,7 +70,7 @@ def test_parser_failure_is_a_nonfatal_scan_gap(monkeypatch, error, method):
 
 @pytest.mark.parametrize("malformed", ["<![\ue000CDATA[ >", "<!x"])
 def test_page_shell_scanner_does_not_abort(monkeypatch, malformed):
-    from djust._page_shell import shell_fingerprint
+    from djust._internal.render.page_shell import shell_fingerprint
 
     _marked_sections_raise(monkeypatch)
 
@@ -79,7 +79,7 @@ def test_page_shell_scanner_does_not_abort(monkeypatch, malformed):
 
 
 def test_child_slot_scanner_accepts_html5_recoverable_declarations():
-    from djust._child_rendering import _Render
+    from djust._internal.render.child_rendering import _Render
 
     render = _Render(object(), whole_page=True, owner_wrapper=False)
     render.candidates["child"] = object()
@@ -89,8 +89,8 @@ def test_child_slot_scanner_accepts_html5_recoverable_declarations():
 
 def test_child_slot_parser_failure_rejects_entire_render(monkeypatch):
     from djust import _rust
-    from djust._child_rendering import _Render
-    from djust._exposure import ExposureError
+    from djust._internal.render.child_rendering import _Render
+    from djust._internal.exposure.core import ExposureError
 
     def fail(*args):
         raise ValueError("invalid HTML5 child tree")
@@ -118,7 +118,7 @@ def test_other_scanners_handle_parser_failures(monkeypatch, error, method):
     # R1 (#4178): recovery targets no longer change a handler's policy.
     from html.parser import HTMLParser
 
-    from djust._page_shell import _entries
+    from djust._internal.render.page_shell import _entries
 
     def fail(*args):
         raise error("malformed declaration")
@@ -129,7 +129,7 @@ def test_other_scanners_handle_parser_failures(monkeypatch, error, method):
 
 def test_token_fallback_records_malformed_markup_gap(monkeypatch):
     _marked_sections_raise(monkeypatch)
-    from djust._template_bindings import scan_tokens
+    from djust._internal.render.template_bindings import scan_tokens
 
     scan = scan_tokens(
         '<![\ue000CDATA[ ><!x<button dj-click="after"></button>', "inline", "inline", "syntax"

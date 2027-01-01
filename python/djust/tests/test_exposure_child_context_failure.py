@@ -14,7 +14,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.template import Context, Template
 
 from djust import LiveView
-from djust._exposure import ExposureError
+from djust._internal.exposure.core import ExposureError
 from djust.decorators import state
 
 CALLS = []

@@ -20,7 +20,7 @@ from django.test import override_settings
 from django.urls import include, path
 
 from djust import LiveView
-from djust._exposure import service_worker_cache_eligible
+from djust._internal.exposure.core import service_worker_cache_eligible
 from djust.checks.components import check_sw_cacheable_views
 from djust.decorators import state
 from djust.security.service_worker import SW_CACHE_HEADER

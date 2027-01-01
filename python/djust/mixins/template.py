@@ -13,8 +13,8 @@ import threading
 from html import escape as _html_escape
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple, TYPE_CHECKING, cast
 
-from .._held_rows import recorded_render
-from .._child_rendering import reconcile_child_render
+from djust._internal.state.held_rows import recorded_render
+from djust._internal.render.child_rendering import reconcile_child_render
 from ..template_libraries import library_render_scope
 from ..utils import get_template_dirs
 from .context import _drop_request_scoped_values
@@ -32,7 +32,7 @@ def _render_step(method: Callable[..., Any]) -> Callable[..., Any]:
     ``"render"`` step (#4276): the Rust render walks the sidecar's models (a
     relation the template reads is a query), which ran outside the wrapper.
 
-    Applied UNDER :func:`~djust._held_rows.recorded_render`: that decorator must
+    Applied UNDER :func:`~djust._internal.state.held_rows.recorded_render`: that decorator must
     stay outermost, or its ``reading(view)`` would make it take its nested branch
     and skip ``render_completed()`` (#4112). The ``_sync_state_to_rust`` and
     ``get_context_data()`` steps inside nest and enter the wrapper no second time.
@@ -851,7 +851,7 @@ def _shell_reads(
     ``{% csrf_token %}`` reads it without naming it.
     """
     from .. import _rust
-    from .._render_caches import render_caches_enabled
+    from djust._internal.render.render_caches import render_caches_enabled
     from .jit import _remember_shell_reads, _shell_reads_cache
 
     extract = getattr(_rust, "extract_context_reads", None)
@@ -870,7 +870,7 @@ def _shell_reads(
     try:
         names = extract(shell_source, template_dirs, template_name)
     except Exception as exc:  # noqa: BLE001 - not a reason to fail the page
-        from .._exposure_diagnostics import log_failure_for
+        from djust._internal.exposure.diagnostics import log_failure_for
 
         # The shell then gets every name, as before #4408. Not kept: a
         # template fixed on disk is read again on the next page load.
@@ -990,7 +990,7 @@ class TemplateMixin:
         ``TEMPLATES`` or ``INSTALLED_APPS``) clears them with the other render
         caches.
         """
-        from .._render_caches import render_caches_enabled
+        from djust._internal.render.render_caches import render_caches_enabled
         from .jit import _get_template_cache, _remember_get_template
 
         # A class that overrides a helper of the build may read instance state
@@ -1008,7 +1008,7 @@ class TemplateMixin:
                 for helper in _GET_TEMPLATE_HELPERS
             )
         ):
-            from .._render_caches import request_template
+            from djust._internal.render.render_caches import request_template
 
             template = request_template(getattr(self, "request", None), name)
             source = getattr(getattr(template, "template", None), "source", None)
@@ -1046,7 +1046,7 @@ class TemplateMixin:
 
         base_name, separator, partial_name = template_name.partition("#")
         if django.VERSION >= (6, 0) and separator and partial_name:
-            from .._named_partials import selected_partial_source
+            from djust._internal.render.named_partials import selected_partial_source
 
             base = template.backend.get_template(base_name)
             base_source = base.template.source
@@ -1195,7 +1195,7 @@ class TemplateMixin:
         return template_needs_authenticated_partial_root(source, get_template_dirs(), template_name)
 
     def _normalize_source_for_render(self, source: str) -> str:
-        from .._render_provenance import _needs_provenance
+        from djust._internal.render.render_provenance import _needs_provenance
 
         # Grant authority only to original literals. Normalize tracked OUTPUT
         # later, where replacements can invalidate their exact byte intervals.
@@ -1251,7 +1251,7 @@ class TemplateMixin:
         from ..templatetags.live_tags import active_parent_view
 
         with active_parent_view(self), library_render_scope():
-            from .._render_provenance import render_html
+            from djust._internal.render.render_provenance import render_html
 
             page_root = _page_root_render(self)
             html = render_html(self._rust_view, self.get_template(), page_root=page_root)
@@ -1265,7 +1265,7 @@ class TemplateMixin:
         # Inject handler metadata for client-side decorators
         html = self._inject_handler_metadata(html, request=request)
 
-        from .._lazy_containers import register_lazy_containers
+        from djust._internal.state.lazy_containers import register_lazy_containers
 
         html = register_lazy_containers(self, request, html)
         # Reset temporary assigns and streams to free memory after rendering
@@ -1381,7 +1381,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         (:meth:`_strip_comments_and_whitespace_py`). The two are held to
         identical bytes by ``tests/unit/test_egress_normalizer_rust_parity.py``.
         """
-        from .._render_provenance import RenderedHTML
+        from djust._internal.render.render_provenance import RenderedHTML
 
         if not isinstance(html, RenderedHTML):
             from .._rust import strip_html_comments_and_whitespace
@@ -1397,7 +1397,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         Runs for provenance-tracking renders and the inputs the Rust port
         declines; the parity test compares the two over its corpus.
         """
-        from .._render_provenance import sub, collapse, fold, RenderedHTML
+        from djust._internal.render.render_provenance import sub, collapse, fold, RenderedHTML
 
         if isinstance(html, RenderedHTML):
             # Authenticated-root pages need both root and binding provenance,
@@ -1417,7 +1417,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
                     return RenderedHTML(self._strip_comments_and_whitespace(str(html)))
                 html = RenderedHTML(html, spans, html.held, html.origins)
 
-        from .._render_provenance import join
+        from djust._internal.render.render_provenance import join
 
         is_rendered = isinstance(html, RenderedHTML)
 
@@ -1436,7 +1436,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         def preserve_block(match: "re.Match[str]") -> str:
             preserved_blocks.append(html[match.start() : match.end()])
             token = f"__PRESERVED_BLOCK_{len(preserved_blocks) - 1}__"
-            from .._render_provenance import RenderedHTML
+            from djust._internal.render.render_provenance import RenderedHTML
 
             if isinstance(html, RenderedHTML):
                 return RenderedHTML(token, held=((0, len(token), preserved_blocks[-1]),))
@@ -1539,7 +1539,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         # block swallowed (a <script> inside a <pre> is hidden first, so the
         # <pre> block holds its placeholder): expand those recursively. Only
         # the normalizer's own placeholders are left unescaped at this point.
-        from .._render_provenance import restore_preserved
+        from djust._internal.render.render_provenance import restore_preserved
 
         if isinstance(html, RenderedHTML):
             html = restore_preserved(html)
@@ -1769,7 +1769,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
                     # branch. Re-raising here would short-circuit that.
                     continue
                 if exc is not None:
-                    from .._exposure_diagnostics import log_failure_for
+                    from djust._internal.exposure.diagnostics import log_failure_for
 
                     log_failure_for(
                         logger,
@@ -2220,8 +2220,8 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
                 # Prepare page, selected root and pending VDOM from one template
                 # evaluation. A stateful include selector must not be read again
                 # between the delivered page and its future diff baseline.
-                from .._render_provenance import RenderedHTML
-                from .._lazy_containers import register_lazy_containers
+                from djust._internal.render.render_provenance import RenderedHTML
+                from djust._internal.state.lazy_containers import register_lazy_containers
 
                 self._pending_authenticated_page = False
                 self._prepared_authenticated_partial_root = False
@@ -2265,7 +2265,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
                     self._record_dj_model_fields_from_rust(self._rust_view)
                 return rendered_page
             with library_render_scope():
-                from .._render_provenance import render_html
+                from djust._internal.render.render_provenance import render_html
 
                 page_root, full = _page_root_render(self), self._full_template
                 liveview_html = render_html(self._rust_view, full, page_root=page_root)
@@ -2416,7 +2416,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
             shell_html: str
             with library_render_scope():
                 if self._rust_view.authenticated_partial_root():
-                    from .._render_provenance import RenderedHTML
+                    from djust._internal.render.render_provenance import RenderedHTML
 
                     rendered, spans, origins, root_spans = temp_rust.render_full_root_provenance()
                     shell_html = RenderedHTML(
@@ -2483,7 +2483,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
                 root_start, root_end = span[0], span[3]
                 if root_end is not None:
                     result = shell_html[:root_start] + liveview_html + shell_html[root_end:]
-                    from .._lazy_containers import register_lazy_containers
+                    from djust._internal.state.lazy_containers import register_lazy_containers
 
                     result = register_lazy_containers(self, request, result)
                     result = self._inject_handler_metadata(result, request=request)
@@ -2494,7 +2494,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
             # normalisation was skipped and every patch will miss (#2892) —
             # say so instead of degrading silently.
             self._warn_unmatched_root(shell_html, found=span is not None)
-            from .._lazy_containers import register_lazy_containers
+            from djust._internal.state.lazy_containers import register_lazy_containers
 
             shell_html = register_lazy_containers(self, request, shell_html)
             shell_html = self._inject_handler_metadata(shell_html, request=request)
@@ -2532,7 +2532,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         # child's, not this view's (#3155) — stamping this view's path there
         # would tell the client to mount the page a second time inside the
         # child — and `<body dj-root>` only when it IS the page's root (#3302).
-        from .._render_provenance import RenderedHTML
+        from djust._internal.render.render_provenance import RenderedHTML
 
         # A generated attribute is authoritative only after the caller has
         # authenticated the page root. Other output retains its own provenance.
@@ -2640,7 +2640,7 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
 
             temp_rust.set_raw_py_values(build_render_sidecar(source))
         except Exception as exc:
-            from .._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             # The sidecar is built from template-context values; a serialization
             # error can carry them into the log (ADR-038).
@@ -2748,14 +2748,14 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         from ..templatetags.live_tags import active_parent_view
 
         renderer = getattr(self, "_djust_renderer", None) or HtmlRenderer(self)
-        from .._deferred_children import defer_root_children
+        from djust._internal.render.deferred_children import defer_root_children
 
         defer_children = (
             isinstance(renderer, HtmlRenderer)
             and getattr(self._rust_view, "potential_authenticated_partial_root", lambda: False)()
         )
-        from .. import _deferred_html
-        from .._static_render import is_static_render
+        from djust._internal.render import deferred_html as _deferred_html
+        from djust._internal.render.static_render import is_static_render
 
         # A WebSocket event turn sends patches only: the page HTML is
         # serialized on a later recovery, if one comes (``_deferred_html``).
@@ -2791,16 +2791,16 @@ Object.assign(window.handlerMetadata, {escape_json_for_script(json.dumps(metadat
         html, patches_json, version = result
         if defer_html and self._rust_view.html_deferred():
             self.__dict__[_deferred_html.DEFERRED_VERSION_ATTR] = version
-            from .._child_rendering import rendering_has_candidates
+            from djust._internal.render.child_rendering import rendering_has_candidates
 
             if rendering_has_candidates():
                 # Embedded children are reconciled against the markup.
                 html = _deferred_html.materialize(self, html, version)
         # ``static_render`` (#3626): keep no diff baseline.
-        from .._static_render import release_render_baseline
+        from djust._internal.render.static_render import release_render_baseline
 
         release_render_baseline(self)
-        from .._render_provenance import RenderedDiffHTML
+        from djust._internal.render.render_provenance import RenderedDiffHTML
 
         from ..observability.tracing import record_diff
 

@@ -198,7 +198,7 @@ class WaiterMixin:
         This method is a no-op if no waiters are registered for the
         given name — the common case on every handler call.
         """
-        from .._exposure_diagnostics import diagnostic_scope, restrict_diagnostics
+        from djust._internal.exposure.diagnostics import diagnostic_scope, restrict_diagnostics
 
         with diagnostic_scope():
             restrict_diagnostics(self)
@@ -206,7 +206,7 @@ class WaiterMixin:
 
     def _notify_waiters_inner(self, event_name: str, kwargs: Dict[str, Any]) -> None:
         """Run the notification pass inside its owner's diagnostic scope."""
-        from .._exposure_diagnostics import diagnostics_allowed, restrict_diagnostics
+        from djust._internal.exposure.diagnostics import diagnostics_allowed, restrict_diagnostics
 
         if not getattr(self, "_waiters", None):
             return

@@ -18,7 +18,7 @@ from django.test import override_settings
 
 from djust import LiveView, event_handler
 from djust.decorators import state
-from djust._exposure import ExposureError, provider_owners
+from djust._internal.exposure.core import ExposureError, provider_owners
 from djust.components.mixins.data_table import DataTableMixin
 from djust.formsets import FormSetHelpersMixin
 from djust.presence import PresenceMixin

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path
@@ -181,34 +182,47 @@ def path_to_file_uri(path: Path | str) -> str:
     return resolved.as_uri()
 
 
+class MalformedMessage(ValueError):
+    """A message that could not be read. The stream is at the start of the next one."""
+
+
 def read_message(stream: BinaryIO) -> Optional[Dict[str, Any]]:
     """Read one LSP JSON-RPC 2.0 message framed with ``Content-Length`` headers.
 
-    Returns ``None`` on EOF.
+    Returns ``None`` on EOF. Raises :class:`MalformedMessage` for a header or a
+    body that is not a JSON-RPC message; the caller can go on reading.
     """
     content_length: Optional[int] = None
+    bad_header = ""
+    started = False
     while True:
         raw_line = stream.readline()
         if not raw_line:
             return None
         line = raw_line.decode("ascii", errors="replace").strip()
         if not line:
-            if content_length is not None:
+            if started:
                 break
             continue
-        lower = line.lower()
-        if lower.startswith("content-length:"):
-            try:
-                content_length = int(line.split(":", 1)[1].strip())
-            except ValueError:
-                return None
-    if content_length is None or content_length < 0:
-        return None
+        started = True
+        if line.lower().startswith("content-length:"):
+            value = line.split(":", 1)[1].strip()
+            if value.isdecimal():
+                content_length = int(value)
+            else:
+                bad_header = line
+    if content_length is None:
+        raise MalformedMessage(bad_header or "message without Content-Length")
     body = stream.read(content_length)
-    if not body or len(body) < content_length:
+    if len(body) < content_length:
         return None
-    decoded = json.loads(body.decode("utf-8"))
-    return decoded if isinstance(decoded, dict) else None
+    try:
+        decoded = json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise MalformedMessage("body is not JSON") from exc
+    if not isinstance(decoded, dict):
+        raise MalformedMessage("body is not a JSON object")
+    return decoded
 
 
 def write_message(stream: BinaryIO, payload: Dict[str, Any]) -> None:
@@ -223,3 +237,31 @@ def write_message(stream: BinaryIO, payload: Dict[str, Any]) -> None:
 def normalize_path(path: Path | str) -> str:
     """Canonical string path suitable as a dictionary key."""
     return os.path.normcase(str(Path(path).resolve()))
+
+
+_LINE_RE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+")
+
+
+def split_lines(text: str) -> List[str]:
+    """``text`` as lines with their ends, broken only where LSP breaks them.
+
+    ``str.splitlines()`` also breaks at form feeds and Unicode separators, which
+    shifts every later line number.
+    """
+    return _LINE_RE.findall(text)
+
+
+def utf16_length(text: str) -> int:
+    """Length in UTF-16 code units, which LSP columns count."""
+    return len(text) if text.isascii() else len(text) + sum(1 for c in text if ord(c) > 0xFFFF)
+
+
+def utf16_index(text: str, units: int) -> int:
+    """The string index ``units`` UTF-16 code units into ``text``, at most its length."""
+    if text.isascii():
+        return min(units, len(text))
+    for index, char in enumerate(text):
+        if units <= 0:
+            return index
+        units -= 2 if ord(char) > 0xFFFF else 1
+    return len(text)

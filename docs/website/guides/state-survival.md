@@ -176,7 +176,7 @@ than what the other saved overwrites it.
 
 The persisted envelope records when it was written, in whole seconds of the
 writing process's clock. A reader accepts one written up to 30 seconds "in the
-future" by its own clock (`CLOCK_SKEW_TOLERANCE` in `djust._exposure_sessions`),
+future" by its own clock (`CLOCK_SKEW_TOLERANCE` in `djust._internal.exposure.sessions`),
 so small differences between servers' clocks do not lose state. A process whose
 clock is further behind the writer's discards the state, mounts the view from
 its defaults and logs a warning naming the skew; keep the clocks in sync.

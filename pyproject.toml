@@ -314,9 +314,9 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = [
     "djust.security.*",
-    "djust._exposure",
-    "djust._exposure_sessions",
-    "djust._component_subscriptions",
+    "djust._internal.exposure.core",
+    "djust._internal.exposure.sessions",
+    "djust._internal.state.component_subscriptions",
     "djust.components._interactive",
     "djust._rust",
 ]
@@ -352,7 +352,7 @@ module = [
     "djust.signals",
     "djust.async_result",
     "djust.test_isolation",
-    "djust._client_ip",
+    "djust._internal.transport.client_ip",
     "djust._log_utils",
     "djust._html",
     "djust._deprecation",
@@ -387,7 +387,16 @@ warn_return_any = true
 [[tool.mypy.overrides]]
 module = [
     "djust.runtime",
+    "djust._internal.transport.adapters",
+    "djust._internal.transport.component_scope",
+    "djust._internal.transport.runtime_async",
+    "djust._internal.transport.runtime_children",
+    "djust._internal.transport.save_executor",
     "djust.websocket",
+    "djust._internal.transport.ws_helpers",
+    "djust._internal.transport.ws_push",
+    "djust._internal.transport.ws_slots",
+    "djust._internal.transport.ws_uploads",
     "djust.websocket_utils",
     "djust.sse",
     "djust.streaming",
@@ -405,6 +414,9 @@ warn_return_any = true
 [[tool.mypy.overrides]]
 module = [
     "djust.serialization",
+    "djust._internal.state.json_encoder",
+    "djust._internal.state.normalizer",
+    "djust._internal.state.sidecar",
     "djust.config",
     "djust.__init__",
     "djust.routing",
@@ -701,6 +713,12 @@ module = [
     "djust.components.templatetags._charts",
     "djust.components.templatetags._forms",
     "djust.components.templatetags.djust_components",
+    "djust.components.templatetags._core_helpers",
+    "djust.components.templatetags._data_display",
+    "djust.components.templatetags._inputs",
+    "djust.components.templatetags._layout",
+    "djust.components.templatetags._overlays",
+    "djust.components.templatetags._workflows",
     "djust.components.ttyd.terminal",
     "djust.components.ui.button_group_simple",
     "djust.components.ui.checkbox_simple",

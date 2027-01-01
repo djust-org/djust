@@ -7,7 +7,7 @@ so its ``{% if %}`` blocks carry boundary markers. The id is
 ordinal restarts at 0 — so two instances of one component class in one parent
 both emit ``if-<hash>-0``. The client resolves ``RemoveSubtree`` /
 ``InsertSubtree`` / ``MoveSubtree`` by FIRST matching id
-(``static/djust/src/12-vdom-patch.js``), so a toggle inside the SECOND instance
+(``static/djust/src/12-vdom-patch.ts``), so a toggle inside the SECOND instance
 lands on the first.
 
 Same failure class as #1832 (one parsed ``{% if %}`` rendered once per ``{% for %}``

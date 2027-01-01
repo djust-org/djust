@@ -162,7 +162,7 @@ def _hammer(make_base: Callable[[], type], read: Callable[[type], Any]) -> list[
 
 
 def _base_view() -> type:
-    from djust._state import state
+    from djust._internal.state.state import state
 
     attrs: dict[str, Any] = {f"field_{i}": state(i) for i in range(40)}
     attrs.update({f"plain_{i}": i for i in range(40)})
@@ -195,13 +195,13 @@ def _context_walk(leaf: type) -> None:
 
 
 def _exposure_contract(leaf: type) -> None:
-    from djust._exposure import ExposureContract
+    from djust._internal.exposure.core import ExposureContract
 
     ExposureContract.from_view_class(leaf)
 
 
 def _handler_plan(leaf: type) -> None:
-    from djust._parameter_metadata import _event_methods
+    from djust._internal.transport.parameter_metadata import _event_methods
 
     methods = _event_methods(leaf())
     assert "search" in methods
@@ -319,7 +319,7 @@ def test_held_rows_walk_survives_a_view_written_from_another_thread():
     (meaningful with the GIL off; run in the 3.14t CI job)."""
     from django.contrib.auth.models import Group
 
-    from djust import _held_rows
+    from djust._internal.state import held_rows as _held_rows
 
     held = Group.objects.all()
     held._result_cache = []  # evaluated, without a database

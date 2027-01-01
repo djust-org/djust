@@ -779,7 +779,7 @@ def _contains(outer: ast.AST, inner: ast.AST) -> bool:
 
 
 def _rewrite_policies(planner: _Planner, views: list[type]) -> None:
-    from djust._exposure_unsupplied import context_processor_names
+    from djust._internal.exposure.unsupplied import context_processor_names
     from djust.checks.templates import _get_context_data_reaches_base, held_template_reads
     from djust.management._exposure_inventory import inventory_view
     from djust.management._introspect import is_user_class, walk_subclasses
@@ -969,8 +969,12 @@ def _any_import(source: SourceFile) -> "tuple[bool, Optional[int]]":
 
 def _rewrite_parameters(planner: _Planner, owners: list[tuple[type, str]]) -> None:
     from djust._framework_code import is_djust_module
-    from djust._parameter_contract import FRAMEWORK_ARGUMENT_NAMES
-    from djust._parameter_metadata import component_stop, declared_handlers, view_stop
+    from djust._internal.transport.parameter_contract import FRAMEWORK_ARGUMENT_NAMES
+    from djust._internal.transport.parameter_metadata import (
+        component_stop,
+        declared_handlers,
+        view_stop,
+    )
 
     seen: set[Any] = set()
     import_added: dict[Path, bool] = {}
@@ -1164,7 +1168,7 @@ def _locate_tag(
 
 
 def _rename_in_tag(tag: str, renames: list[tuple[str, str]]) -> Optional[str]:
-    from djust._template_bindings import _Markup
+    from djust._internal.render.template_bindings import _Markup
 
     new = tag
     for old, replacement in renames:
@@ -1234,8 +1238,12 @@ def _inline_template_spans(planner: _Planner, owners: list[tuple[type, str]]) ->
 
 
 def _rewrite_markup(planner: _Planner, owners: list[tuple[type, str]], scoped: bool) -> None:
-    from djust._parameter_metadata import component_stop, declared_handlers, view_stop
-    from djust._template_bindings import django_engine
+    from djust._internal.transport.parameter_metadata import (
+        component_stop,
+        declared_handlers,
+        view_stop,
+    )
+    from djust._internal.render.template_bindings import django_engine
     from djust.checks.bindings import _owners, scan_owner
     from djust.management._introspect import is_user_class
 

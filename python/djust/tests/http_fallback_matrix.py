@@ -25,7 +25,7 @@ from djust.tests._frames import legacy_type
 
 PAGE = "<!DOCTYPE html><html><head><title>t</title></head><body>\n<div dj-root>%s</div>\n</body></html>"
 
-#: Sent by the client with each fallback POST (``11-event-handler.js``).
+#: Sent by the client with each fallback POST (``11-event-handler.ts``).
 DIGEST_HEADER = "HTTP_X_DJUST_RENDER_DIGEST"
 
 
@@ -321,13 +321,13 @@ class RenderLog:
     """Records the root HTML of every diff render (``render_view_with_diff``)."""
 
     def __init__(self, monkeypatch: Any) -> None:
-        from djust import _child_rendering
+        from djust._internal.render import child_rendering as _child_rendering
 
         self.htmls: list[str] = []
         original = _child_rendering.render_view_with_diff
 
         def recording(view: Any, *args: Any, **kwargs: Any) -> Any:
-            from djust._deferred_html import materialize
+            from djust._internal.render.deferred_html import materialize
 
             result = original(view, *args, **kwargs)
             # A socket patch turn leaves the page unserialized (``_deferred_html``).
@@ -352,7 +352,7 @@ def meta_digest(document: str) -> str | None:
 
 
 class DigestEcho:
-    """The client's rule for echoing the render digest (``11-event-handler.js``).
+    """The client's rule for echoing the render digest (``11-event-handler.ts``).
 
     Kept in step with the client by the jsdom replay, which asserts that the
     built client sends exactly the digests recorded here.
@@ -422,7 +422,7 @@ def run_fallback(
     document = got.content.decode()
     token = meta_digest(document)
     # The page load's tab id, which the client sends with every fallback POST
-    # (``11-event-handler.js``): it selects the tab's saved state (#4107).
+    # (``11-event-handler.ts``): it selects the tab's saved state (#4107).
     tab = re.search(r'<meta name="djust-tab" content="([^"]+)">', document)
     tab_headers = {"HTTP_X_DJUST_TAB": tab.group(1)} if tab else {}
     send_tokens = echo

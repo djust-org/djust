@@ -11,8 +11,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { openContracts } from './_open_contracts.js';
+import { clientModules, readClientSource } from '../../scripts/client-source.mjs';
 
 const source = readFileSync('./python/djust/static/djust/client.js', 'utf8');
 
@@ -116,8 +117,8 @@ describe('reconnect form recovery skips password fields (#4078)', () => {
 describe('one password predicate for every keeping path (#4078)', () => {
     const SRC_DIR = './python/djust/static/djust/src';
     const callers = new Map();
-    for (const file of readdirSync(SRC_DIR).filter(f => f.endsWith('.js'))) {
-        const text = readFileSync(`${SRC_DIR}/${file}`, 'utf8');
+    for (const file of clientModules(SRC_DIR)) {
+        const text = readClientSource(`${SRC_DIR}/${file}`);
         // Name of the enclosing top-level function for each call site.
         const lines = text.split('\n');
         let current = null;
@@ -132,20 +133,20 @@ describe('one password predicate for every keeping path (#4078)', () => {
 
     it('_isSecretControl is called by exactly the value-keeping readers and writers', () => {
         expect(Array.from(callers.keys()).sort()).toEqual([
-            '07-form-data.js:_readControls',
-            '07-form-data.js:_writeControl',
-            '09-event-binding.js:_formRecoveryFields',
+            '07-form-data.ts:_readControls',
+            '07-form-data.ts:_writeControl',
+            '09-event-binding.ts:_formRecoveryFields',
         ]);
     });
 
     it('drafts, dj-auto-recover and _collectFormData read controls through _readControls', () => {
-        const read = name => readFileSync(`${SRC_DIR}/${name}`, 'utf8');
-        expect(read('06-draft-manager.js')).toMatch(/_readControls\(/);
-        expect(read('07-form-data.js')).toMatch(/function _collectFormData[\s\S]*?_readControls\(/);
-        expect(read('09-event-binding.js')).toMatch(/function _processAutoRecover[\s\S]*?_readControls\(/);
+        const read = name => readClientSource(`${SRC_DIR}/${name}`);
+        expect(read('06-draft-manager.ts')).toMatch(/_readControls\(/);
+        expect(read('07-form-data.ts')).toMatch(/function _collectFormData[\s\S]*?_readControls\(/);
+        expect(read('09-event-binding.ts')).toMatch(/function _processAutoRecover[\s\S]*?_readControls\(/);
         // The reconnect capture, restore and replay all enumerate through
         // _formRecoveryFields.
-        const binding = read('09-event-binding.js');
+        const binding = read('09-event-binding.ts');
         for (const fn of ['_captureFormRecovery', '_restoreFormRecovery', '_processFormRecovery']) {
             const body = new RegExp(`function ${fn}\\([\\s\\S]*?\\n}`).exec(binding)[0];
             expect(body, fn).toMatch(/_formRecoveryFields\(/);

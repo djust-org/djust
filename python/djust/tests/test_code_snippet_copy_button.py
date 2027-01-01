@@ -7,7 +7,7 @@ is the worst version of this — there is no error, no console warning, and no
 visual difference from a working one.
 
 The fix uses the framework's own `dj-copy` attribute, which does the copy
-client-side (`09-event-binding.js:_handleDjCopy`): it reads a CSS selector off
+client-side (`09-event-binding.ts:_handleDjCopy`): it reads a CSS selector off
 the attribute, copies the named element's `textContent`, and runs the
 `dj-copy-feedback` / `dj-copy-class` feedback. That is deliberately not a server
 event — a clipboard write is a browser API, so there is nothing for the server

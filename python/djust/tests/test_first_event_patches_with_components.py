@@ -91,7 +91,7 @@ async def test_a_changed_component_state_still_answers_with_the_whole_page():
     """The comparison still sees a real difference: state the page saved that
     the socket mount does not build (here, a component label changed after the
     GET) makes the first event a whole page, as #1977 requires."""
-    from djust import _automatic_state
+    from djust._internal.state import automatic_state as _automatic_state
 
     page = await sync_to_async(open_live_page)("/t-rendered/")
     real = _automatic_state._encoded_components

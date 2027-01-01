@@ -9,13 +9,18 @@ Go-to-Definition, autocomplete, and hover reflect edits immediately.
 from __future__ import annotations
 
 import ast
+import inspect
 import logging
 import os
-from dataclasses import dataclass, field
+import sys
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Mapping, Optional, Set, Tuple, Union
 
-from .protocol import file_uri_to_path, normalize_path
+from djust.checks._ast_bindings import _dotted_parts, import_bindings
+
+from .framework import FrameworkClass, FrameworkHandler, framework_class, processor_names
+from .protocol import file_uri_to_path, normalize_path, split_lines, utf16_length
 
 logger = logging.getLogger(__name__)
 
@@ -39,81 +44,9 @@ _SKIP_DIRS = frozenset(
     }
 )
 
-_VIEW_BASE_NAMES = frozenset(
-    {
-        "LiveView",
-        "LiveComponent",
-        "SimpleLiveView",
-        "LiveListView",
-        "LiveDetailView",
-        "LiveFormView",
-        "LiveCreateView",
-        "LiveUpdateView",
-    }
-)
-
-# Built-in mixin render-only provider keys (ADR-038).
-_MIXIN_PROVIDER_KEYS: Dict[str, Tuple[str, ...]] = {
-    "LiveListView": ("object_list", "page_obj", "paginator", "is_paginated", "ui"),
-    "LiveDetailView": ("object", "ui"),
-    "LiveFormView": ("form", "form_errors", "success_message", "error_message", "ui"),
-    "LiveCreateView": ("form", "form_errors", "success_message", "error_message", "ui"),
-    "LiveUpdateView": ("form", "form_errors", "success_message", "error_message", "object", "ui"),
-    "FormMixin": ("form", "form_errors", "success_message", "error_message"),
-    "ModelFormMixin": ("form", "form_errors", "success_message", "error_message", "object"),
-    "PresenceMixin": ("presences", "presence_count"),
-    "RecordLockMixin": ("record_lock", "presences", "presence_count"),
-    "OfflineQueueMixin": ("offline_queue",),
-    "LiveTaskMixin": ("live_tasks",),
-    "TenantMixin": ("tenant",),
-}
-
-# Built-in mixin event handlers (always available when inheriting from the mixin).
-_MIXIN_BUILT_IN_HANDLERS: Dict[str, Dict[str, Tuple[str, ...]]] = {
-    "FormMixin": {
-        "validate_field": ("field_name", "value"),
-        "submit_form": (),
-        "reset_form": (),
-    },
-    "ModelFormMixin": {
-        "validate_field": ("field_name", "value"),
-        "submit_form": (),
-        "reset_form": (),
-    },
-    "LiveFormView": {
-        "validate_field": ("field_name", "value"),
-        "submit_form": (),
-        "reset_form": (),
-    },
-    "LiveCreateView": {
-        "validate_field": ("field_name", "value"),
-        "submit_form": (),
-        "reset_form": (),
-    },
-    "LiveUpdateView": {
-        "validate_field": ("field_name", "value"),
-        "submit_form": (),
-        "reset_form": (),
-    },
-    "LiveListView": {
-        "sort": ("by",),
-        "filter": (),
-        "search": ("q",),
-        "go_to_page": ("page",),
-    },
-    "RecordLockMixin": {
-        "take_over_lock": (),
-        "set_editing_field": ("field",),
-    },
-    "OfflineQueueMixin": {
-        "offline_replay": ("mutation_id", "event", "params", "base_version", "queued_at"),
-    },
-}
-
-_EVENT_DECORATOR_NAMES = frozenset({"event_handler", "event"})
+_EVENT_DECORATOR_NAMES = frozenset({"event_handler", "event", "action"})
 _EXTRA_DECORATOR_NAMES = frozenset(
     {
-        "offline_safe",
         "debounce",
         "throttle",
         "cache",
@@ -182,13 +115,19 @@ class ViewInfo:
     line: int  # 0-based
     character: int  # 0-based
     bases: Tuple[str, ...] = ()
+    #: Dotted import target of each base, or "" for a class of this file or an
+    #: import the parser cannot place.
+    base_targets: Tuple[str, ...] = ()
+    #: The view can have context names, or handlers, that the parser cannot see
+    #: (a base from another package, a context built at run time).
+    open_context: bool = False
+    open_handlers: bool = False
     template_name: Optional[str] = None
     template_name_line: int = 0
     template_name_col: int = 0
     inline_template: Optional[str] = None
     inline_template_line: int = 0  # 0-based line of string content start
     inline_template_col: int = 0
-    exposure_policy: str = "explicit"
     handlers: Dict[str, HandlerInfo] = field(default_factory=dict)
     private_methods: Set[str] = field(default_factory=set)
     undecorated_methods: Dict[str, HandlerInfo] = field(default_factory=dict)
@@ -200,8 +139,6 @@ class ViewInfo:
     def all_exposed_context(self) -> Dict[str, StateFieldInfo]:
         """All statically known template context names exposed by this view."""
         out: Dict[str, StateFieldInfo] = {}
-        if self.exposure_policy == "legacy":
-            out.update(self.mount_attrs)
         out.update(self.state_fields)
         out.update(self.context_keys)
         return out
@@ -240,69 +177,249 @@ def _is_state_call(node: Optional[ast.AST]) -> bool:
     if not isinstance(node, ast.Call):
         return False
     name = _decorator_name(node.func)
-    return name in ("state", "live_query", "computed")
+    return name in ("state", "live_query")
 
 
-def _extract_dict_keys_from_expr(
-    node: ast.AST,
-    file_path: Path,
-    owner_class: str,
-    out: Dict[str, StateFieldInfo],
-) -> None:
-    if isinstance(node, ast.Dict):
-        for k_node in node.keys:
-            if isinstance(k_node, ast.Constant) and isinstance(k_node.value, str):
-                out[k_node.value] = StateFieldInfo(
-                    name=k_node.value,
-                    kind="context",
-                    file_path=file_path,
-                    line=max(0, k_node.lineno - 1),
-                    character=max(0, k_node.col_offset),
-                    owner_class=owner_class,
-                )
+def _own_nodes(func: ast.AST) -> List[ast.AST]:
+    """Every node of ``func`` but those inside a nested function or class."""
+    found: List[ast.AST] = []
+    stack = list(ast.iter_child_nodes(func))
+    while stack:
+        node = stack.pop()
+        found.append(node)
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            stack.extend(ast.iter_child_nodes(node))
+    return found
 
 
-def _extract_get_context_keys(
-    func: ast.FunctionDef | ast.AsyncFunctionDef,
-    file_path: Path,
-    owner_class: str,
-) -> Dict[str, StateFieldInfo]:
-    keys: Dict[str, StateFieldInfo] = {}
-    for node in ast.walk(func):
-        if isinstance(node, ast.Return) and node.value is not None:
-            _extract_dict_keys_from_expr(node.value, file_path, owner_class, keys)
-        elif isinstance(node, ast.Assign):
-            for target in node.targets:
-                if (
-                    isinstance(target, ast.Subscript)
-                    and isinstance(target.slice, ast.Constant)
-                    and isinstance(target.slice.value, str)
+class _ContextReader:
+    """The names ``get_context_data()`` supplies, and whether it can supply others.
+
+    Follows dict displays, ``dict()``, ``super().get_context_data(x=...)``,
+    ``update()``, ``|``, item assignment, ``setdefault()`` and the same class's
+    helper methods. Anything else that adds names sets ``dynamic``.
+    """
+
+    def __init__(self, cls: Union[ast.ClassDef, ast.Module], file_path: Path) -> None:
+        self.owner_class = getattr(cls, "name", "")
+        self.file_path = file_path
+        self.methods = {
+            stmt.name: stmt
+            for stmt in cls.body
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        self.keys: Dict[str, StateFieldInfo] = {}
+        self.dynamic = False
+        self._read: Set[str] = set()
+
+    def _add(self, name: str, node: ast.AST, kind: str = "context") -> None:
+        self.keys.setdefault(
+            name,
+            StateFieldInfo(
+                name=name,
+                kind=kind,
+                file_path=self.file_path,
+                line=max(0, getattr(node, "lineno", 1) - 1),
+                character=max(0, getattr(node, "col_offset", 0)),
+                owner_class=self.owner_class,
+            ),
+        )
+
+    def _add_key(self, key: Optional[ast.expr]) -> None:
+        if isinstance(key, ast.Constant) and isinstance(key.value, str):
+            self._add(key.value, key)
+        else:
+            self.dynamic = True
+
+    def method(self, name: str) -> None:
+        func = self.methods.get(name)
+        if func is None:
+            self.dynamic = True
+            return
+        if name in self._read:
+            return
+        self._read.add(name)
+        nodes = _own_nodes(func)
+        contexts = self._context_variables(nodes)
+        for node in nodes:
+            if isinstance(node, ast.Return) and node.value is not None:
+                self._mapping(node.value, contexts)
+            elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for target in targets:
+                    if (
+                        isinstance(target, ast.Subscript)
+                        and isinstance(target.value, ast.Name)
+                        and target.value.id in contexts
+                    ):
+                        self._add_key(target.slice)
+                    elif (
+                        isinstance(target, ast.Name)
+                        and target.id in contexts
+                        and node.value is not None
+                    ):
+                        self._mapping(node.value, contexts)
+            elif isinstance(node, ast.Call):
+                self._call_statement(node, contexts)
+
+    def _context_variables(self, nodes: List[ast.AST]) -> Set[str]:
+        """Local names whose contents reach the returned context."""
+        found = {
+            name.id
+            for node in nodes
+            if isinstance(node, ast.Return) and node.value is not None
+            for name in ast.walk(node.value)
+            if isinstance(name, ast.Name) and self._is_mapping_position(node.value, name)
+        }
+        grown = True
+        while grown:
+            before = len(found)
+            for node in nodes:
+                value: Optional[ast.expr] = None
+                if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    if any(isinstance(t, ast.Name) and t.id in found for t in targets):
+                        value = node.value
+                elif (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "update"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in found
+                    and node.args
                 ):
-                    k = target.slice.value
-                    keys[k] = StateFieldInfo(
-                        name=k,
-                        kind="context",
-                        file_path=file_path,
-                        line=max(0, target.lineno - 1),
-                        character=max(0, target.col_offset),
-                        owner_class=owner_class,
+                    value = node.args[0]
+                if value is not None:
+                    found.update(
+                        n.id
+                        for n in ast.walk(value)
+                        if isinstance(n, ast.Name) and self._is_mapping_position(value, n)
                     )
-        elif isinstance(node, ast.Call):
-            fn_name = _decorator_name(node.func)
-            if fn_name == "update" and node.args:
-                _extract_dict_keys_from_expr(node.args[0], file_path, owner_class, keys)
-            elif fn_name == "provide_context" and len(node.args) >= 4:
-                key_arg = node.args[3]
-                if isinstance(key_arg, ast.Constant) and isinstance(key_arg.value, str):
-                    keys[key_arg.value] = StateFieldInfo(
-                        name=key_arg.value,
-                        kind="provider",
-                        file_path=file_path,
-                        line=max(0, key_arg.lineno - 1),
-                        character=max(0, key_arg.col_offset),
-                        owner_class=owner_class,
-                    )
-    return keys
+            grown = len(found) > before
+        return found - {"self", "cls", "kwargs"}
+
+    @staticmethod
+    def _is_mapping_position(value: ast.expr, name: ast.Name) -> bool:
+        """Whether ``name`` stands for a whole mapping in ``value``, not for one item of it."""
+        stack: List[ast.expr] = [value]
+        while stack:
+            node = stack.pop()
+            if node is name:
+                return True
+            if isinstance(node, ast.Dict):
+                stack += [v for k, v in zip(node.keys, node.values) if k is None]
+            elif isinstance(node, ast.BinOp):
+                stack += [node.left, node.right]
+            elif isinstance(node, ast.IfExp):
+                stack += [node.body, node.orelse]
+            elif isinstance(node, ast.BoolOp):
+                stack += node.values
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name) and node.func.id == "dict":
+                    stack += node.args
+                stack += [k.value for k in node.keywords if k.arg is None]
+        return False
+
+    def _mapping(self, value: ast.expr, contexts: Set[str]) -> None:
+        """Read the names a mapping expression supplies."""
+        if isinstance(value, ast.Dict):
+            for key, item in zip(value.keys, value.values):
+                if key is None:
+                    self._mapping(item, contexts)
+                else:
+                    self._add_key(key)
+        elif isinstance(value, ast.BinOp) and isinstance(value.op, ast.BitOr):
+            self._mapping(value.left, contexts)
+            self._mapping(value.right, contexts)
+        elif isinstance(value, ast.IfExp):
+            self._mapping(value.body, contexts)
+            self._mapping(value.orelse, contexts)
+        elif isinstance(value, ast.BoolOp):
+            for part in value.values:
+                self._mapping(part, contexts)
+        elif isinstance(value, ast.Name):
+            # A variable's own assignments are read where they stand.
+            if value.id not in contexts and value.id != "kwargs":
+                self.dynamic = True
+        elif isinstance(value, ast.Call):
+            self._mapping_call(value, contexts)
+        elif not (isinstance(value, ast.Constant) and value.value is None):
+            self.dynamic = True
+
+    def _mapping_call(self, call: ast.Call, contexts: Set[str]) -> None:
+        func = call.func
+        if isinstance(func, ast.Name) and func.id == "dict":
+            for arg in call.args:
+                self._mapping(arg, contexts)
+        elif isinstance(func, ast.Name) and not self.owner_class and func.id in self.methods:
+            self.method(func.id)  # a helper in a context processor's module
+            return
+        elif isinstance(func, ast.Attribute):
+            receiver = func.value
+            if func.attr == "get_context_data":
+                pass  # the bases' own names are merged with this class's
+            elif func.attr == "copy" and not call.args:
+                self._mapping(receiver, contexts)
+                return
+            elif isinstance(receiver, ast.Name) and receiver.id == "self":
+                self.method(func.attr)
+                return
+            else:
+                self.dynamic = True
+                return
+        else:
+            self.dynamic = True
+            return
+        for keyword in call.keywords:
+            if keyword.arg is None:
+                self._mapping(keyword.value, contexts)
+            else:
+                self._add(keyword.arg, keyword)
+
+    def _call_statement(self, call: ast.Call, contexts: Set[str]) -> None:
+        """``context.update(...)``, ``context.setdefault("x", ...)``, ``helper(context)``."""
+        func = call.func
+        if (
+            isinstance(func, ast.Attribute)
+            and isinstance(func.value, ast.Name)
+            and func.value.id in contexts
+        ):
+            if func.attr == "update":
+                for arg in call.args:
+                    self._mapping(arg, contexts)
+                for keyword in call.keywords:
+                    if keyword.arg is None:
+                        self._mapping(keyword.value, contexts)
+                    else:
+                        self._add(keyword.arg, keyword)
+            elif func.attr == "setdefault" and call.args:
+                self._add_key(call.args[0])
+            return
+        if isinstance(func, ast.Name) and func.id in _PURE_BUILTINS:
+            return
+        if any(isinstance(arg, ast.Name) and arg.id in contexts for arg in call.args):
+            self.dynamic = True  # handed to code that may add to it
+
+
+_PURE_BUILTINS = frozenset({"dict", "len", "list", "sorted", "set", "print", "bool", "str", "repr"})
+
+
+def _renders(call: Optional[ast.AST]) -> bool:
+    """Whether a ``state(...)`` declaration reaches the template."""
+    return not (
+        isinstance(call, ast.Call)
+        and any(
+            k.arg == "render" and isinstance(k.value, ast.Constant) and k.value.value is False
+            for k in call.keywords
+        )
+    )
+
+
+def _is_component_declaration(value: Optional[ast.AST]) -> bool:
+    """``menu = DropdownMenu(...)``: a class-level instance, which may be a component."""
+    if not isinstance(value, ast.Call):
+        return False
+    return any(part[:1].isupper() for part in _dotted_parts(value.func) or [])
 
 
 def _extract_mount_attrs(
@@ -414,6 +531,84 @@ def _inline_string_start(source_lines: List[str], value_node: ast.Constant) -> T
     return start_line, start_col
 
 
+def _use_utf16_columns(tree: ast.AST, source_lines: List[str]) -> None:
+    """Rewrite the tree's UTF-8 byte columns to the UTF-16 units LSP counts in."""
+    encoded: Dict[int, bytes] = {}
+    for node in ast.walk(tree):
+        lineno = getattr(node, "lineno", None)
+        column = getattr(node, "col_offset", 0)
+        if not lineno or not column or lineno > len(source_lines):
+            continue
+        raw = encoded.setdefault(lineno, source_lines[lineno - 1].encode("utf-8"))
+        node.col_offset = utf16_length(  # type: ignore[attr-defined]
+            raw[:column].decode("utf-8", errors="replace")
+        )
+
+
+def _base_target(expr: ast.expr, bindings: Mapping[str, object]) -> str:
+    """Dotted path of a base class the file imports, or ``""``."""
+    if isinstance(expr, ast.Subscript):
+        expr = expr.value
+    parts = _dotted_parts(expr)
+    if not parts:
+        return ""
+    bound = bindings.get(parts[0])
+    return ".".join([bound, *parts[1:]]) if isinstance(bound, str) else ""
+
+
+def _framework_view(info: FrameworkClass, name: str) -> ViewInfo:
+    """A djust base as the merge sees it."""
+    handlers = {n: _framework_handler(n, h) for n, h in info.handlers.items()}
+    return ViewInfo(
+        name=name,
+        file_path=Path(),
+        line=0,
+        character=0,
+        handlers=handlers,
+        context_keys={
+            key: StateFieldInfo(name=key, kind="provider", owner_class=name)
+            for key in info.context_names
+        },
+    )
+
+
+def _framework_handler(name: str, handler: FrameworkHandler) -> HandlerInfo:
+    signature = inspect.signature(handler.function)
+    params: List[ParamInfo] = []
+    accepts_kwargs = False
+    for param in list(signature.parameters.values())[1:]:
+        if param.kind is param.VAR_KEYWORD:
+            accepts_kwargs = True
+        elif param.kind is not param.VAR_POSITIONAL:
+            hint = param.annotation
+            params.append(
+                ParamInfo(
+                    name=param.name,
+                    type_hint=(
+                        "Any"
+                        if hint is param.empty
+                        else hint
+                        if isinstance(hint, str)
+                        else getattr(hint, "__name__", str(hint))
+                    ),
+                    required=param.default is param.empty,
+                    default_repr=None if param.default is param.empty else repr(param.default),
+                )
+            )
+    return HandlerInfo(
+        name=name,
+        file_path=handler.file_path,
+        line=handler.line,
+        character=0,
+        params=tuple(params),
+        accepts_kwargs=accepts_kwargs,
+        is_async=inspect.iscoroutinefunction(handler.function),
+        decorators=("event_handler",),
+        docstring=inspect.getdoc(handler.function) or "",
+        owner_class=handler.owner_class,
+    )
+
+
 def parse_python_file(file_path: Path, source: str) -> List[ViewInfo]:
     """Parse one Python source file and extract candidate LiveView/LiveComponent classes."""
     try:
@@ -421,15 +616,18 @@ def parse_python_file(file_path: Path, source: str) -> List[ViewInfo]:
     except SyntaxError:
         return []
 
-    source_lines = source.splitlines()
+    source_lines = split_lines(source)
+    if not source.isascii():
+        _use_utf16_columns(tree, source_lines)
+    bindings = import_bindings(tree)
     classes: List[ViewInfo] = []
 
     for node in tree.body:
         if not isinstance(node, ast.ClassDef):
             continue
-        bases = tuple(b for b in (_base_name(expr) for expr in node.bases) if b)
-        if not bases:
-            continue
+        named_bases = [(expr, _base_name(expr)) for expr in node.bases]
+        named_bases = [(expr, name) for expr, name in named_bases if name]
+        bases = tuple(name for _expr, name in named_bases)
 
         view = ViewInfo(
             name=node.name,
@@ -437,34 +635,11 @@ def parse_python_file(file_path: Path, source: str) -> List[ViewInfo]:
             line=max(0, node.lineno - 1),
             character=max(0, node.col_offset),
             bases=bases,
+            base_targets=tuple(_base_target(expr, bindings) for expr, _name in named_bases),
             docstring=ast.get_docstring(node) or "",
         )
 
-        # Seed provider keys & built-in handlers from direct base names.
-        for base in bases:
-            for key in _MIXIN_PROVIDER_KEYS.get(base, ()):
-                view.context_keys.setdefault(
-                    key,
-                    StateFieldInfo(name=key, kind="provider", owner_class=base),
-                )
-            for h_name, h_params in _MIXIN_BUILT_IN_HANDLERS.get(base, {}).items():
-                view.handlers.setdefault(
-                    h_name,
-                    HandlerInfo(
-                        name=h_name,
-                        file_path=file_path,
-                        line=view.line,
-                        character=view.character,
-                        params=tuple(
-                            ParamInfo(name=p, type_hint="Any", required=False) for p in h_params
-                        ),
-                        accepts_kwargs=True,
-                        is_decorated=True,
-                        decorators=("event_handler",),
-                        owner_class=base,
-                    ),
-                )
-
+        context = _ContextReader(node, file_path)
         for stmt in node.body:
             if isinstance(stmt, ast.Assign):
                 for target in stmt.targets:
@@ -488,13 +663,7 @@ def parse_python_file(file_path: Path, source: str) -> List[ViewInfo]:
                         t_line, t_col = _inline_string_start(source_lines, stmt.value)
                         view.inline_template_line = t_line
                         view.inline_template_col = t_col
-                    elif (
-                        attr_name == "exposure_policy"
-                        and isinstance(stmt.value, ast.Constant)
-                        and isinstance(stmt.value.value, str)
-                    ):
-                        view.exposure_policy = stmt.value.value
-                    elif _is_state_call(stmt.value):
+                    elif _is_state_call(stmt.value) and _renders(stmt.value):
                         default_repr = ""
                         if isinstance(stmt.value, ast.Call) and stmt.value.args:
                             default_repr = _unparse_safe(stmt.value.args[0])
@@ -505,6 +674,16 @@ def parse_python_file(file_path: Path, source: str) -> List[ViewInfo]:
                             line=max(0, target.lineno - 1),
                             character=max(0, target.col_offset),
                             default_repr=default_repr,
+                            owner_class=node.name,
+                        )
+                    elif _is_component_declaration(stmt.value):
+                        view.context_keys[attr_name] = StateFieldInfo(
+                            name=attr_name,
+                            kind="component",
+                            file_path=file_path,
+                            line=max(0, target.lineno - 1),
+                            character=max(0, target.col_offset),
+                            default_repr=_unparse_safe(stmt.value),
                             owner_class=node.name,
                         )
                     elif not attr_name.startswith("_") and attr_name not in (
@@ -524,7 +703,6 @@ def parse_python_file(file_path: Path, source: str) -> List[ViewInfo]:
                         "saved_message",
                         "submit_label",
                         "tick_every",
-                        "offline_safe_events",
                     ):
                         view.mount_attrs[attr_name] = StateFieldInfo(
                             name=attr_name,
@@ -538,7 +716,7 @@ def parse_python_file(file_path: Path, source: str) -> List[ViewInfo]:
             elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
                 attr_name = stmt.target.id
                 type_hint = _unparse_safe(stmt.annotation)
-                if _is_state_call(stmt.value):
+                if _is_state_call(stmt.value) and _renders(stmt.value):
                     default_repr = ""
                     if isinstance(stmt.value, ast.Call) and stmt.value.args:
                         default_repr = _unparse_safe(stmt.value.args[0])
@@ -563,10 +741,28 @@ def parse_python_file(file_path: Path, source: str) -> List[ViewInfo]:
                         default_repr=_unparse_safe(stmt.value),
                         owner_class=node.name,
                     )
+            elif isinstance(stmt, ast.ClassDef) and stmt.name == "State":
+                # A component's fields: its template reads them by name.
+                for item in stmt.body:
+                    names = item.targets if isinstance(item, ast.Assign) else []
+                    if isinstance(item, ast.AnnAssign):
+                        names = [item.target]
+                    for field_name in names:
+                        if isinstance(field_name, ast.Name):
+                            view.state_fields[field_name.id] = StateFieldInfo(
+                                name=field_name.id,
+                                kind="state",
+                                file_path=file_path,
+                                line=max(0, field_name.lineno - 1),
+                                character=max(0, field_name.col_offset),
+                                owner_class=node.name,
+                            )
             elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 fname = stmt.name
                 if fname == "get_context_data":
-                    view.context_keys.update(_extract_get_context_keys(stmt, file_path, node.name))
+                    context.method(fname)
+                    view.context_keys.update(context.keys)
+                    view.open_context = context.dynamic
                 elif fname == "mount":
                     view.mount_attrs.update(_extract_mount_attrs(stmt, file_path, node.name))
 
@@ -592,6 +788,15 @@ def parse_python_file(file_path: Path, source: str) -> List[ViewInfo]:
                     docstring=ast.get_docstring(stmt) or "",
                     owner_class=node.name,
                 )
+                if "action" in dec_names:
+                    view.context_keys[fname] = StateFieldInfo(
+                        name=fname,
+                        kind="provider",
+                        file_path=file_path,
+                        line=info.line,
+                        character=info.character,
+                        owner_class=node.name,
+                    )
                 if is_event:
                     view.handlers[fname] = info
                 elif fname.startswith("_"):
@@ -602,6 +807,66 @@ def parse_python_file(file_path: Path, source: str) -> List[ViewInfo]:
         classes.append(view)
 
     return classes
+
+
+#: Bases that add neither context names nor handlers.
+_PLAIN_BASES = frozenset({"object", "ABC", "Generic", "Protocol"})
+
+
+@dataclass(frozen=True)
+class _TemplateGlobals:
+    """What a settings file says about names every template gets."""
+
+    processors: Tuple[str, ...]
+    names: frozenset[str]
+    dynamic: bool
+
+
+def _template_globals(source: str) -> Optional[_TemplateGlobals]:
+    """Read ``context_processors`` lists and ``DJUST_TEMPLATE_GLOBALS`` from a file, if any."""
+    if "context_processors" not in source and "DJUST_TEMPLATE_GLOBALS" not in source:
+        return None
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    processors: List[str] = []
+    names: Set[str] = set()
+    dynamic = False
+    found = False
+
+    def _strings(node: Optional[ast.expr]) -> List[str]:
+        nonlocal dynamic
+        if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            dynamic = True
+            return []
+        values = [e.value for e in node.elts if isinstance(e, ast.Constant)]
+        dynamic |= len(values) != len(node.elts)
+        return [v for v in values if isinstance(v, str)]
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant) and key.value == "context_processors":
+                    found = True
+                    processors += _strings(value)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(t, ast.Name) and t.id == "DJUST_TEMPLATE_GLOBALS" for t in targets):
+                found = True
+                names.update(_strings(node.value))
+    return _TemplateGlobals(tuple(processors), frozenset(names), dynamic) if found else None
+
+
+def _is_template_path(posix_path: str, name: str) -> bool:
+    """Whether the file at ``posix_path`` is the one Django finds as ``name``.
+
+    Below a ``templates`` directory the whole path counts: ``tests/index.html``
+    is not ``index.html``.
+    """
+    if "/templates/" in posix_path:
+        return posix_path.endswith("/templates/" + name)
+    return posix_path == name or posix_path.endswith("/" + name)
 
 
 class WorkspaceIndex:
@@ -618,6 +883,9 @@ class WorkspaceIndex:
         # resolved liveview/component classes (class name -> list of ViewInfo)
         self._views_by_name: Dict[str, List[ViewInfo]] = {}
         self._views_by_file: Dict[str, List[ViewInfo]] = {}
+        # normalized path -> what that file says about names every template gets
+        self._file_globals: Dict[str, _TemplateGlobals] = {}
+        self._global_names: Optional[Tuple[frozenset[str], bool]] = None
 
     def scan_workspace(self, root: Optional[Path] = None) -> None:
         if root is not None:
@@ -626,6 +894,7 @@ class WorkspaceIndex:
             return
 
         self._file_classes.clear()
+        self._file_globals.clear()
         self._templates.clear()
 
         for dirpath, dirnames, filenames in os.walk(self.root):
@@ -651,6 +920,12 @@ class WorkspaceIndex:
                 except OSError:
                     self._file_classes.pop(norm, None)
                     return
+        self._global_names = None
+        found = _template_globals(source)
+        if found is not None:
+            self._file_globals[norm] = found
+        else:
+            self._file_globals.pop(norm, None)
         parsed = parse_python_file(fpath, source)
         if parsed:
             self._file_classes[norm] = parsed
@@ -692,87 +967,149 @@ class WorkspaceIndex:
         except OSError:
             return None
 
+    def _module_file(self, module: str) -> Optional[Path]:
+        """The file of a dotted module, in the workspace or installed beside djust.
+
+        Looked up by path: finding it through the import system would run the
+        code of the packages above it.
+        """
+        if self.root is None or not module:
+            return None
+        rel = Path(*module.split("."))
+        tops = {self.root, self.root / "src", *(Path(p).parent for p in self._settings_roots())}
+        for top in [*sorted(tops), *(Path(entry) for entry in sys.path if entry)]:
+            for candidate in (top / rel.with_suffix(".py"), top / rel / "__init__.py"):
+                if candidate.is_file():
+                    return candidate
+        return None
+
+    def _settings_roots(self) -> List[str]:
+        """Package directories of the settings files: modules next to them are importable."""
+        return [str(Path(norm).parent) for norm in self._file_globals]
+
+    def template_global_names(self) -> Tuple[frozenset[str], bool]:
+        """Names context processors and ``DJUST_TEMPLATE_GLOBALS`` give every template.
+
+        The second value is True when a processor can supply names that cannot be read.
+        """
+        if self._global_names is not None:
+            return self._global_names
+        names: Set[str] = set()
+        unreadable = False
+        for found in list(self._file_globals.values()):
+            names.update(found.names)
+            unreadable |= found.dynamic
+            for path in found.processors:
+                known = processor_names(path)
+                if known is not None:
+                    names.update(known)
+                    continue
+                module, _, function = path.rpartition(".")
+                source_path = self._module_file(module)
+                source = self.get_document_text(source_path) if source_path else None
+                try:
+                    tree = ast.parse(source) if source is not None else None
+                except SyntaxError:
+                    tree = None
+                if source_path is None or tree is None:
+                    unreadable = True
+                    continue
+                reader = _ContextReader(tree, source_path)
+                reader.method(function)
+                names.update(reader.keys)
+                unreadable |= reader.dynamic
+        self._global_names = (frozenset(names), unreadable)
+        return self._global_names
+
     def _rebuild_resolved_views(self) -> None:
         raw_by_name: Dict[str, List[ViewInfo]] = {}
         for cls_list in self._file_classes.values():
             for cls in cls_list:
                 raw_by_name.setdefault(cls.name, []).append(cls)
 
-        # Determine which classes transitively inherit from a djust LiveView/LiveComponent base.
-        live_names: Set[str] = set(_VIEW_BASE_NAMES)
-        changed = True
-        while changed:
-            changed = False
-            for name, variants in raw_by_name.items():
-                if name in live_names:
-                    continue
-                if any(b in live_names for v in variants for b in v.bases):
-                    live_names.add(name)
-                    changed = True
+        def _workspace_base(view: ViewInfo, name: str, target: str) -> Optional[ViewInfo]:
+            """The workspace class a base refers to: same file, the imported module, or the only one."""
+            variants = raw_by_name.get(name, [])
+            if not target:
+                same_file = [v for v in variants if v.file_path == view.file_path and v is not view]
+                if same_file:
+                    return same_file[0]
+            else:
+                tail = "/" + "/".join(target.split(".")[:-1])
+                placed = [
+                    v
+                    for v in variants
+                    if v.file_path.as_posix().endswith((tail + ".py", tail + "/__init__.py"))
+                ]
+                if placed:
+                    return placed[0]
+            others = [v for v in variants if v is not view]
+            return others[0] if len(others) == 1 else None
 
         self._views_by_name.clear()
         self._views_by_file.clear()
+        memo: Dict[int, Tuple[ViewInfo, bool]] = {}
 
-        def _merge_bases(view: ViewInfo, seen: Set[str]) -> ViewInfo:
-            if view.name in seen:
-                return view
-            seen.add(view.name)
-            merged_handlers: Dict[str, HandlerInfo] = {}
-            merged_undecorated: Dict[str, HandlerInfo] = {}
-            merged_state: Dict[str, StateFieldInfo] = {}
-            merged_context: Dict[str, StateFieldInfo] = {}
-            merged_mount: Dict[str, StateFieldInfo] = {}
-            merged_private: Set[str] = set()
-            policy = view.exposure_policy
+        def _resolve(view: ViewInfo, above: Tuple[int, ...]) -> Tuple[ViewInfo, bool]:
+            """``view`` with everything it inherits, and whether it is a djust view."""
+            if id(view) in memo:
+                return memo[id(view)]
+            parents: List[ViewInfo] = []
+            is_view = False
+            unknown_base = False
+            targets = view.base_targets or ("",) * len(view.bases)
+            for base_name, target in zip(view.bases, targets):
+                if target.split(".", 1)[0] == "djust":
+                    info = framework_class(target)
+                    if info is None:
+                        unknown_base = True
+                    else:
+                        is_view |= info.is_view
+                        parents.append(_framework_view(info, base_name))
+                    continue
+                base = _workspace_base(view, base_name, target)
+                if base is not None and id(base) not in above and base is not view:
+                    parent, parent_is_view = _resolve(base, (*above, id(view)))
+                    is_view |= parent_is_view
+                    parents.append(parent)
+                elif target.split(".", 1)[0] != "django" and base_name not in _PLAIN_BASES:
+                    unknown_base = True
 
-            for base_name in reversed(view.bases):
-                parent_list = raw_by_name.get(base_name)
-                if parent_list:
-                    parent = _merge_bases(parent_list[0], seen)
-                    merged_handlers.update(parent.handlers)
-                    merged_undecorated.update(parent.undecorated_methods)
-                    merged_state.update(parent.state_fields)
-                    merged_context.update(parent.context_keys)
-                    merged_mount.update(parent.mount_attrs)
-                    merged_private.update(parent.private_methods)
-                    if policy == "explicit" and parent.exposure_policy == "legacy":
-                        policy = "legacy"
-
-            merged_handlers.update(view.handlers)
-            merged_undecorated.update(view.undecorated_methods)
-            merged_state.update(view.state_fields)
-            merged_context.update(view.context_keys)
-            merged_mount.update(view.mount_attrs)
-            merged_private.update(view.private_methods)
-
-            return ViewInfo(
-                name=view.name,
-                file_path=view.file_path,
-                line=view.line,
-                character=view.character,
-                bases=view.bases,
-                template_name=view.template_name,
-                template_name_line=view.template_name_line,
-                template_name_col=view.template_name_col,
-                inline_template=view.inline_template,
-                inline_template_line=view.inline_template_line,
-                inline_template_col=view.inline_template_col,
-                exposure_policy=policy,
-                handlers=merged_handlers,
-                private_methods=merged_private,
-                undecorated_methods=merged_undecorated,
-                state_fields=merged_state,
-                context_keys=merged_context,
-                mount_attrs=merged_mount,
-                docstring=view.docstring,
+            merged = replace(
+                view,
+                open_context=view.open_context or unknown_base,
+                open_handlers=view.open_handlers or unknown_base,
+                handlers={},
+                private_methods=set(),
+                undecorated_methods={},
+                state_fields={},
+                context_keys={},
+                mount_attrs={},
             )
+            for source in [*reversed(parents), view]:
+                merged.open_context |= source.open_context
+                merged.open_handlers |= source.open_handlers
+                if merged.template_name is None and merged.inline_template is None:
+                    merged.template_name = source.template_name
+                for name in source.undecorated_methods:
+                    merged.handlers.pop(name, None)
+                for name in source.handlers:
+                    merged.undecorated_methods.pop(name, None)
+                merged.handlers.update(source.handlers)
+                merged.undecorated_methods.update(source.undecorated_methods)
+                merged.state_fields.update(source.state_fields)
+                merged.context_keys.update(source.context_keys)
+                merged.mount_attrs.update(source.mount_attrs)
+                merged.private_methods.update(source.private_methods)
+            memo[id(view)] = (merged, is_view)
+            return merged, is_view
 
         for norm, cls_list in self._file_classes.items():
             resolved_in_file: List[ViewInfo] = []
             for cls in cls_list:
-                if cls.name not in live_names:
+                resolved, is_view = _resolve(cls, ())
+                if not is_view:
                     continue
-                resolved = _merge_bases(cls, set())
                 resolved_in_file.append(resolved)
                 self._views_by_name.setdefault(resolved.name, []).append(resolved)
             if resolved_in_file:
@@ -807,8 +1144,7 @@ class WorkspaceIndex:
         for view in self.all_views():
             if not view.template_name:
                 continue
-            rel = view.template_name.lstrip("/")
-            if posix_path.endswith("/" + rel) or posix_path == rel:
+            if _is_template_path(posix_path, view.template_name.lstrip("/")):
                 matched.append(view)
         if matched:
             return matched
@@ -826,8 +1162,7 @@ class WorkspaceIndex:
         """Resolve a ``template_name`` string to a concrete file in the workspace."""
         rel = template_name.lstrip("/")
         for path in self._templates.values():
-            posix = path.resolve().as_posix()
-            if posix.endswith("/" + rel) or posix == rel:
+            if _is_template_path(path.resolve().as_posix(), rel):
                 return path
         if self.root is not None:
             candidate = self.root / rel

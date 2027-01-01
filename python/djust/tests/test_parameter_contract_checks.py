@@ -18,8 +18,8 @@ import weakref
 
 import pytest
 
-from djust._parameter_contract import ContractError
-from djust._parameter_metadata import DECLARATION_OWNER as _DECLARATION_OWNER
+from djust._internal.transport.parameter_contract import ContractError
+from djust._internal.transport.parameter_metadata import DECLARATION_OWNER as _DECLARATION_OWNER
 from djust.checks.parameters import check_event_parameter_contracts
 from djust.validation import (
     get_strict_handler_contract,
@@ -225,7 +225,7 @@ EXPECTED_INVALID = {
         "djust.V016",
         "strict event parameter contract is invalid: Parameter 'value': Unsupported "
         "annotation; use str, int, float, bool, Decimal, UUID, date, Optional[T], "
-        "list[T], dict[str, T] or explicit Any.",
+        "list[T], dict[str, T], @dataclass, TypedDict, Django Form, or explicit Any.",
     ),
     "unannotated": (
         "djust.V016",
@@ -325,7 +325,7 @@ def test_invalid_matrix_reports_exactly_one_expected_message_each(fixture_module
             "djust.V016",
             "other.selected output callback contract is invalid: Parameter 'value': "
             "Unsupported annotation; use str, int, float, bool, Decimal, UUID, date, "
-            "Optional[T], list[T], dict[str, T] or explicit Any.",
+            "Optional[T], list[T], dict[str, T], @dataclass, TypedDict, Django Form, or explicit Any.",
         )
     ]
     found.pop(

@@ -655,7 +655,7 @@ def test_an_async_def_result_or_tick_hook_is_refused_the_same_way_with_or_withou
 ):
     """With a wrapper the ``functools.wraps`` shim used to hide the ``async
     def`` and the coroutine was dropped un-awaited (loud -> silent)."""
-    from djust._view_hooks import call_async_result, call_tick
+    from djust._internal.transport.view_hooks import call_async_result, call_tick
 
     previous = djust_config.get("sync_turn_wrapper")
     djust_config.set("sync_turn_wrapper", recording_wrapper if wrapped else None)
@@ -684,7 +684,7 @@ def test_an_async_def_result_or_tick_hook_is_refused_the_same_way_with_or_withou
 
 
 def test_call_tick_and_call_async_result_do_not_nest(probe):
-    from djust._view_hooks import call_async_result, call_tick
+    from djust._internal.transport.view_hooks import call_async_result, call_tick
 
     view = ProbeView()
     view.mount(None)
@@ -703,7 +703,7 @@ def test_call_tick_and_call_async_result_do_not_nest(probe):
 
 
 def test_the_wrapper_is_not_paid_for_when_unset():
-    from djust._view_hooks import call_async_result, call_tick
+    from djust._internal.transport.view_hooks import call_async_result, call_tick
 
     assert djust_config.get("sync_turn_wrapper") is None
     view = ProbeView()
@@ -749,17 +749,23 @@ EXPECTED_HOOK_REFERENCES = {
     # A tick, on every transport: ``call_tick`` below makes the call from the
     # loop, and ``ServerWork.run_sync`` makes it with ``run_sync_step`` in the
     # worker pool's hop. ``hooks`` only looks at it, to choose between them.
-    ("_server_turn.py", "TickWork.calls", "handle_tick"): "HookCall",
-    ("_server_turn.py", "TickWork.hooks", "handle_tick"): None,
-    ("_view_hooks.py", "call_tick", "handle_tick"): "sync_step",
+    ("_internal/transport/server_turn.py", "TickWork.calls", "handle_tick"): "HookCall",
+    ("_internal/transport/server_turn.py", "TickWork.hooks", "handle_tick"): None,
+    ("_internal/transport/view_hooks.py", "call_tick", "handle_tick"): "sync_step",
     # Runtime: the result turns of a start_async task.
-    ("runtime.py", "ViewRuntime._execute_explicit_async_task.complete", "handle_async_result"): (
-        "call_async_result"
-    ),
+    (
+        "_internal/transport/runtime_async.py",
+        "_RuntimeAsyncMixin._execute_explicit_async_task.complete",
+        "handle_async_result",
+    ): ("call_async_result"),
     # Islands: asks only whether the view defines the hook.
     ("islands.py", "sync_answer", "handle_async_result"): None,
     # Embedded / sticky children.
-    ("_child_async.py", "_execute_body.complete", "handle_async_result"): "call_async_result",
+    (
+        "_internal/transport/child_async.py",
+        "_execute_body.complete",
+        "handle_async_result",
+    ): "call_async_result",
     # HTTP fallback: synchronous result hooks enter the async step.
     (
         "mixins/request.py",
@@ -769,15 +775,15 @@ EXPECTED_HOOK_REFERENCES = {
     # The test client drains the same hook (render_async).
     ("testing.py", "LiveViewTestClient.render_async", "handle_async_result"): "_run_step",
     # The step map also names ``handle_tick`` a "tick" step (#3637).
-    ("_view_hooks.py", "<module>", "handle_tick"): None,
+    ("_internal/transport/view_hooks.py", "<module>", "handle_tick"): None,
     # Lookups that call nothing: the tick task is only started for a view that
     # overrides handle_tick; static checks and the schema listing read the names.
-    ("runtime.py", "maybe_start_tick_task", "handle_tick"): None,
+    ("_internal/transport/save_executor.py", "maybe_start_tick_task", "handle_tick"): None,
     ("checks/components.py", "check_liveviews", "handle_async_result"): None,
     ("checks/components.py", "check_liveviews", "handle_tick"): None,
     ("schema.py", "<module>", "handle_tick"): None,
     # The step map that names ``handle_async_result`` an "async" step.
-    ("_view_hooks.py", "<module>", "handle_async_result"): None,
+    ("_internal/transport/view_hooks.py", "<module>", "handle_async_result"): None,
 }
 
 _NAMES = {"handle_tick", "handle_async_result"}
@@ -886,7 +892,9 @@ def test_every_hook_call_enters_the_step_through_the_shared_helper(reference):
         required,
         sorted(c for c in callees if c),
     )
-    if reference[0] != "_view_hooks.py":  # the helpers' own async-def guard is deliberate
+    if (
+        reference[0] != "_internal/transport/view_hooks.py"
+    ):  # the helpers' own async-def guard is deliberate
         assert not raw, "%s hands the hook to sync_to_async itself" % (reference,)
 
 

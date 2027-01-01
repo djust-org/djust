@@ -41,8 +41,8 @@ import re
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 from djust._class_snapshot import namespace as _class_namespace
-from djust._exposure import ProviderContract
-from djust._exposure_providers import provide_context, require_mixin_before_view
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.providers import provide_context, require_mixin_before_view
 from djust.components.utils import format_cell, interpolate_color_gradient, table_column
 from djust.decorators import event_handler
 

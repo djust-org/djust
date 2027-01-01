@@ -365,7 +365,7 @@ class StreamingMixin:
         Works over the WebSocket and SSE transports (#4256). On the HTTP
         fallback there is no live channel: it logs a warning and returns.
         """
-        from ._live_target import sse_runtime_for
+        from djust._internal.transport.live_target import sse_runtime_for
 
         consumer = self.__dict__.get("_ws_consumer")
         sse_runtime = None if consumer is not None else sse_runtime_for(self)
@@ -380,14 +380,14 @@ class StreamingMixin:
         # DISCARDED for the wire — this path bypasses ``_send_update`` and sends
         # frames directly, but it is a client-CHECKED send path (the client
         # writes ``clientVdomVersion = data.version`` at
-        # 02-response-handler.js:77), so both frames MUST stamp the
+        # 02-response-handler.ts:77), so both frames MUST stamp the
         # consumer-owned monotonic counter (#1788, HIDDEN #2). Over SSE the
         # client is calibrated to the Rust counter (#1858), so the transport's
         # ``next_client_version`` returns the Rust version (#4256).
         # ADR-036: the rendered tree's public contracts travel with the frame
         # (captured in the same operation); a strict client invalidates its
         # scope on a DOM frame without them. Discovery failure withholds it.
-        from ._background_render import direct_render_contract_fields
+        from djust._internal.render.background_render import direct_render_contract_fields
 
         send: Callable[[Dict[str, Any]], Awaitable[None]]
         if consumer is not None:
@@ -416,7 +416,7 @@ class StreamingMixin:
         # at send time so WS keeps its counter order (#4256).
         rendered_html = html
 
-        from ._render_frame import drain_effects, render_frame
+        from djust._internal.render.render_frame import drain_effects, render_frame
 
         if patches is not None:
             patch_list = json.loads(patches) if patches else []
@@ -477,7 +477,7 @@ class StreamingMixin:
         from asgiref.sync import sync_to_async
         from django.template.loader import render_to_string
 
-        from ._include_guard import include_guard_scope
+        from djust._internal.render.include_guard import include_guard_scope
         from .sync_turn import sync_step
 
         context = await sync_to_async(sync_step(self, "render", self.get_context_data))()
@@ -529,7 +529,7 @@ class StreamingMixin:
         transport, so a slot's session stamps ``target_id`` like the WS slot.
         The HTTP fallback has neither: stream ops are a no-op there.
         """
-        from ._live_target import sse_runtime_for
+        from djust._internal.transport.live_target import sse_runtime_for
 
         consumer = self.__dict__.get("_ws_consumer")
         if consumer is not None:

@@ -17,7 +17,7 @@ import sys
 
 import pytest
 
-from djust._template_bindings import django_engine
+from djust._internal.render.template_bindings import django_engine
 from djust.checks.bindings import _messages, scan_owner
 
 MODULE = "binding_check_fixture_4033"

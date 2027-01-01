@@ -102,7 +102,8 @@ def test_temporal_reuse_still_applies_protection_floor(monkeypatch, failure):
             return dt.date(2030, 1, 1)
         return original(obj)
 
-    monkeypatch.setattr(serialization, "_protect_sidecar_value", protect)
+    for module in ("djust._internal.state.sidecar", "djust.serialization"):
+        monkeypatch.setattr(f"{module}._protect_sidecar_value", protect)
     assert view.render() == ("" if failure else "2030")
     assert seen
 

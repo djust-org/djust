@@ -15,7 +15,7 @@ import logging
 
 from django.test import RequestFactory, override_settings
 
-from djust._client_ip import _trusted_proxy_count
+from djust._internal.transport.client_ip import _trusted_proxy_count
 from djust.api.openapi import _openapi_gate
 from djust.observability.views import _gate as _observability_gate
 
@@ -27,7 +27,7 @@ class TestClientIpMisconfigLoggingClearText:
 
     @override_settings(DJUST_TRUSTED_PROXY_COUNT="leak-me-SEKRIT-VALUE")
     def test_warning_logs_type_not_raw_value(self, caplog):
-        with caplog.at_level(logging.WARNING, logger="djust._client_ip"):
+        with caplog.at_level(logging.WARNING, logger="djust._internal.transport.client_ip"):
             count = _trusted_proxy_count()
         assert count == 0  # coerced to the safe default
         text = caplog.text
@@ -36,7 +36,7 @@ class TestClientIpMisconfigLoggingClearText:
 
     @override_settings(DJUST_TRUSTED_PROXY_COUNT=3)
     def test_valid_value_logs_nothing(self, caplog):
-        with caplog.at_level(logging.WARNING, logger="djust._client_ip"):
+        with caplog.at_level(logging.WARNING, logger="djust._internal.transport.client_ip"):
             count = _trusted_proxy_count()
         assert count == 3
         assert caplog.text == ""  # no warning for a valid value

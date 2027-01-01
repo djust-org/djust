@@ -20,7 +20,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import override_settings
 
-from djust._exposure_sessions import server_state_adapter
+from djust._internal.exposure.sessions import server_state_adapter
 from djust.tests._frames import legacy_type
 from djust.tests.test_exposure_runtime import RuntimeView, make_request
 

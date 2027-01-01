@@ -29,7 +29,7 @@ from django.test import RequestFactory
 from djust import LiveView
 from djust.decorators import state
 from djust.components.interactive import DropdownMenu
-from djust._component_state import wire_id
+from djust._internal.state.component_state import wire_id
 
 CALLS: list = []
 ROWS: dict = {}

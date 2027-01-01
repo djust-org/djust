@@ -188,7 +188,7 @@ async def test_sse_stream_with_a_vanished_cookie_issues_a_default_lifetime_sessi
     browser gets a default-lifetime cookie, events work with it, and a later
     login keeps the default lifetime.
     """
-    from djust._exposure_sessions import server_state_adapter
+    from djust._internal.exposure.sessions import server_state_adapter
 
     def dead_key():
         dead = SessionStore()

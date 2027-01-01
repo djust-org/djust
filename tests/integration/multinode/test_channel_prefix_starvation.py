@@ -27,7 +27,7 @@ def test_no_framework_channel_names_a_prefix_of_its_own():
         for path in PACKAGE.rglob("*.py")
         if "tests" not in path.parts and "new_channel(" in (text := path.read_text("utf-8"))
     }
-    assert {"_live_queries.py", "_sse_channels.py"} <= set(calls)
+    assert {"_internal/state/live_queries.py", "_internal/transport/sse_channels.py"} <= set(calls)
     named = {name: args for name, args in calls.items() if any(args)}
     assert not named, "a prefix of its own starves the process's WebSockets on Redis: %s" % named
 
@@ -60,7 +60,7 @@ async def _websocket_pushes_received(layer, join) -> int:
 
 
 async def _join_live_queries(layer):
-    from djust._live_queries import _Listener
+    from djust._internal.state.live_queries import _Listener
 
     listener = _Listener(layer)
 
@@ -72,7 +72,7 @@ async def _join_live_queries(layer):
 
 
 async def _join_sse(layer):
-    from djust._sse_channels import SSEChannelMember
+    from djust._internal.transport.sse_channels import SSEChannelMember
 
     member = SSEChannelMember.__new__(SSEChannelMember)
     channel = None

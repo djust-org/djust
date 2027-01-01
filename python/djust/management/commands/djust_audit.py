@@ -66,7 +66,7 @@ def _get_handler_metadata(
     to one of ``base_classes`` (e.g. ``update_model`` from ``ModelBindingMixin``
     on ``LiveView``) is framework surface, not the application's, and is skipped.
     """
-    from djust._parameter_metadata import declared_handlers
+    from djust._internal.transport.parameter_metadata import declared_handlers
 
     framework = {klass for base in base_classes or () for klass in base.__mro__}
     handlers = [h for h in declared_handlers(cls) if h.owner not in framework]
@@ -307,7 +307,7 @@ def _audit_class(
     # it is invalid (a bad declaration never crashes the audit, and is never shown
     # as a budget).
     if cls_type == "LiveView":
-        from djust._query_budget import declared_budget, is_declared
+        from djust._internal.transport.query_budget import declared_budget, is_declared
 
         result["query_budget"] = None
         if is_declared(cls):
@@ -1078,7 +1078,7 @@ class Command(BaseCommand):
 
     def _collect_audits(self, app_label: Optional[str], verbose: bool) -> list[Any]:
         """Discover and audit all LiveView and LiveComponent subclasses."""
-        from djust._template_bindings import django_engine
+        from djust._internal.render.template_bindings import django_engine
         from djust.checks.bindings import scan_owner
         from djust.checks.components import _routed_liveview_classes
 

@@ -1395,7 +1395,7 @@ fn ifchanged_key(value: &Value) -> String {
             Ok(f) => numeric_key(f),
             Err(_) => format!("d{text}"),
         },
-        Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => format!("s{s}"),
+        Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => format!("s{s}"),
         other => format!("o{other:?}"),
     }
 }
@@ -2383,7 +2383,7 @@ fn tag_arg(value: &Value, safe: bool) -> TagArg {
     if safe
         && matches!(
             value,
-            Value::String(_) | Value::SafeString(_) | Value::ModelName(_)
+            Value::String(_) | Value::SafeString(_) | Value::ModelName(_, _)
         )
     {
         TagArg::marked(text)
@@ -2578,7 +2578,7 @@ fn resolve_tag_operand_value(expr: &str, context: &Context) -> Option<Value> {
 /// that declares no policy is untouched.
 fn value_channel_arg_string(v: &Value) -> String {
     match v {
-        Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => {
+        Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => {
             serde_json::to_string(s).unwrap_or_else(|_| s.clone())
         }
         // JSON `true` / `false`, not Python's `True` / `False` (#2463).
@@ -3029,6 +3029,10 @@ impl ChildFragments {
         self.parent_len == parent.len() && self.parent_hash == fragment_hash(parent)
     }
 
+    pub(crate) fn fingerprinted_pub(self, parent: &str) -> Self {
+        self.fingerprinted(parent)
+    }
+
     /// Heap bytes this entry holds, for the retained-memory report (#3998).
     pub fn retained_bytes(&self) -> usize {
         self.fragments.capacity() * std::mem::size_of::<Option<String>>()
@@ -3425,6 +3429,54 @@ pub fn render_nodes_partial_with_children<L: TemplateLoader>(
     }
     rendered.children = drop_empty(rendered.children);
     Ok(rendered)
+}
+
+/// Render one top-level node for split-aware collecting render (#4527).
+pub(crate) fn render_one_collecting_node<L: TemplateLoader>(
+    node: &Node,
+    deps: Option<&crate::parser::WrapperChildDeps>,
+    context: &mut Context,
+    loader: Option<&L>,
+    children_out: &mut Option<ChildFragments>,
+) -> Result<String> {
+    match collecting_plan(node, deps) {
+        Some(plan) => render_wrapper_children::<L>(node, context, loader, &plan, children_out),
+        None => render_effectful_node_output::<L, String>(node, context, loader),
+    }
+}
+
+/// Render one dynamic top-level node for split-aware partial render (#4527).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_one_partial_node<L: TemplateLoader>(
+    node: &Node,
+    deps: Option<&crate::parser::WrapperChildDeps>,
+    changed_keys: &HashSet<String>,
+    previous: Option<&ChildFragments>,
+    latch_before: bool,
+    context: &mut Context,
+    loader: Option<&L>,
+) -> Result<(String, Option<ChildFragments>)> {
+    if is_child_cached_wrapper(node) {
+        let plan = ChildPlan {
+            deps,
+            changed_keys: Some(changed_keys),
+            cached: previous,
+            latch: latch_before,
+        };
+        let mut entry = None;
+        let out = render_wrapper_children::<L>(node, context, loader, &plan, &mut entry)?;
+        let entry = entry.map(|entry| entry.fingerprinted(&out));
+        Ok((out, entry))
+    } else {
+        Ok((
+            render_effectful_node_output::<L, String>(node, context, loader)?,
+            None,
+        ))
+    }
+}
+
+pub(crate) fn node_may_bind_names_pub(node: &Node) -> bool {
+    node_may_bind_names(node)
 }
 
 /// No-op loader for when no loader is provided
@@ -4366,734 +4418,327 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
             // deliberately DISCARDED: honouring it would emit loop items
             // unescaped, which is the one direction this fix must not move
             // (`{% for x in p|safe %}` over-escapes, as it did before).
-            let iterable_value = get_value_ignoring_failures(iterable, context)?;
-            context.take_provenance_flatten();
-
-            // Python iterates a string by CHARACTER, and #2325's own repro
-            // table needs it: `{% for x in p|upper %}` over `"ab"` is `AB` in
-            // Django, and `upper`/`join`/`first`/`last` all hand this arm a
-            // string. Without it the filter now resolves correctly and the
-            // loop STILL renders nothing, which is the same silent-empty
-            // symptom one step further along. Normalised here rather than as a
-            // fourth match arm so the string shares the whole loop body —
-            // `{% empty %}`, `reversed`, `{% cycle %}`, nested loops — instead
-            // of growing a parallel copy of it (#1646).
-            //
-            // A dict iterates its KEYS, by the same argument (#2334): a
-            // `Value::Object` otherwise fell to the `_ =>` arm below and
-            // rendered the `{% empty %}` block, so `{% for k in d %}` — and,
-            // once `d.items` resolves, everything reached through it — was the
-            // same silent-empty region. `{{ d|length }}`, `{{ d|join }}` and
-            // `{% if k in d %}` have all agreed with Django on a dict all
-            // along; `{% for %}` was the one iteration sink that did not.
-            //
-            // `normalised` records that the sequence being iterated is NOT the
-            // resolved value's own indexable elements. See the safe-key
-            // mapping below, which must not be registered in that case.
-            //
-            // `derived_grants` is the per-ITEM safety a normalised sequence
-            // carries (#2361). The positional loop mapping below is refused
-            // for exactly these shapes, so without it a `mark_safe` value
-            // reached through `d.values` / `d.items` had no channel at all and
-            // came out escaped. It is derived from the operand's own
-            // PROVENANCE — the dict key each item came from — never from its
-            // position, which is what keeps the #2334 hostile-key collision
-            // closed. Empty for a non-normalised operand, where the loop
-            // mapping is the (legitimate) channel.
-            let (iterable_value, normalised, derived_grants) = match iterable_value {
-                Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => (
-                    Value::List(s.chars().map(|c| Value::String(c.to_string())).collect()),
-                    true,
-                    Vec::new(),
-                ),
-                // A serialized Django model is not iterable (`list(model)` raises): it falls
-                // through to the refusal arm below, as a live model handle does, rather than
-                // iterating the keys of the map it was serialized to.
-                model @ Value::Object(_) if model.model_str().is_some() => {
-                    (model, false, Vec::new())
+            // Zero-clone fast borrow (#4528): when `iterable` is a bare context
+            // variable holding a `List`/`Tuple`/`NamedTuple` (not shadowed by
+            // `raw_py_objects`), borrow `&[Value]` straight from `parent_context`
+            // instead of deep-cloning every row before the loop cache runs.
+            let is_bare_ident = !iterable.contains('|')
+                && !iterable.contains('.')
+                && !iterable.starts_with('"')
+                && !iterable.starts_with('\'')
+                && context
+                    .raw_py_objects()
+                    .is_none_or(|objs| !objs.contains_key(iterable.as_str()));
+            let parent_context = context.clone();
+            let borrowed_slice: Option<&[Value]> = if is_bare_ident {
+                match parent_context.get(iterable.as_str()) {
+                    Some(
+                        Value::List(items) | Value::Tuple(items) | Value::NamedTuple { items, .. },
+                    ) => Some(items.as_slice()),
+                    _ => None,
                 }
-                Value::Object(map) => (
-                    // Each key as the VALUE it is, not its text: an int key
-                    // binds `Value::Integer` so `{{ k }}` renders `0` and
-                    // `{% if k == 0 %}` is true (#2339).
-                    Value::List(djust_core::object_key::dict_iteration_values(&map)),
-                    true,
-                    // A KEY carries no mark — only the value beside it can —
-                    // so a bare dict loop grants nothing. Left empty rather
-                    // than filled with `false`s: absent and all-false are the
-                    // same answer, and `item_grant` reads a short vec as
-                    // "no grant".
-                    Vec::new(),
-                ),
-                // A dict VIEW iterates its own items (#2340). `normalised`
-                // stays true for the same reason a dict's does: the loop is
-                // iterating something built from the resolved value, not that
-                // value's own indexable elements — which is exactly what the
-                // safe-key mapping below must not assume.
-                Value::DictView { kind, items } => {
-                    let grants = dict_view_item_grants(iterable, kind, &items, context);
-                    (Value::List(items), true, grants)
-                }
-                // A container with no `Value` variant — `set()`, `{'a'}`, a
-                // `dict_keys`, a class whose `__len__` is 0, a falsy
-                // `__iter__` class (#2466, #2477/#2489). This arm is Django's
-                // `ForNode` transcribed:
-                //
-                // ```python
-                // if not hasattr(values, "__len__"):
-                //     values = list(values)
-                // if len(values) < 1:
-                //     -> the {% empty %} block
-                // ```
-                //
-                // — so `len(o) == 0` renders `{% empty %}` WITHOUT asking
-                // whether the object is iterable at all (a class with only a
-                // zero `__len__` renders empty on Django too), and anything
-                // else iterates the ITEMS the conversion enumerated.
-                //
-                // An `Encoded` with neither falls through to `other` and
-                // reaches the refusal arm below, which is right for every
-                // member that reaches it: a `datetime`, a `complex(0)`, a
-                // `__bool__`-False class with no `__len__` — `list(o)` raises
-                // for all of them. The message names `e.type_name`, so it is
-                // CPython's own.
-                //
-                // The set of shapes normalised here is a SUPERSET of the set
-                // `filters::iter_values` answers `Some` for, by exactly the
-                // zero-`__len__`-and-not-iterable shape — the two questions
-                // Django asks in two places (#2466). Pinned, with that one
-                // exemption named, by `for_iterability_agrees_with_iter_values`.
-                Value::Encoded(ref e) if e.len == Some(0) => {
-                    (Value::List(Vec::new()), true, Vec::new())
-                }
-                Value::Encoded(ref e) if e.items.is_some() => {
-                    // No safety grant on any item, exactly as the `Object`
-                    // arm above: these came from an arbitrary Python object
-                    // through `extract::<Value>()` and carry no mark, so
-                    // over-escaping is the direction to fail in.
-                    let items = e.items.clone().unwrap_or_default();
-                    (Value::List(items), true, Vec::new())
-                }
-                // A ONE-SHOT iterator — a generator, `iter(list)`,
-                // `MultiValueDict.lists()` — carried with a live handle and
-                // no items (#2613). THIS is the sink that consumes it, once:
-                // Django's `list(values)` in `ForNode.render` (ADR-027 row V).
-                // Same no-grant policy as the arm above.
-                Value::Encoded(ref e) if e.iterable && e.items.is_none() && e.live.is_some() => {
-                    let items = match e.consume_live_items() {
-                        Some(Ok(items)) => items,
-                        Some(Err(err)) => return Err(DjangoRustError::PythonException(err)),
-                        None => Vec::new(),
-                    };
-                    (Value::List(items), true, Vec::new())
-                }
-                other => (other, false, Vec::new()),
+            } else {
+                None
             };
 
-            match iterable_value {
-                Value::List(items) | Value::Tuple(items) | Value::NamedTuple { items, .. } => {
-                    // If list is empty, render the {% empty %} block
-                    if items.is_empty() {
+            let owned_vec: Vec<Value>;
+            let (items_slice, normalised, derived_grants) = if let Some(slice) = borrowed_slice {
+                (slice, false, Vec::new())
+            } else {
+                let iterable_value = get_value_ignoring_failures(iterable, context)?;
+                context.take_provenance_flatten();
+
+                let (iterable_value, normalised, derived_grants) = match iterable_value {
+                    Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => (
+                        Value::List(s.chars().map(|c| Value::String(c.to_string())).collect()),
+                        true,
+                        Vec::new(),
+                    ),
+                    // A serialized Django model is not iterable (`list(model)` raises): it falls
+                    // through to the refusal arm below, as a live model handle does, rather than
+                    // iterating the keys of the map it was serialized to.
+                    model @ Value::Object(_) if model.model_str().is_some() => {
+                        (model, false, Vec::new())
+                    }
+                    Value::Object(map) => (
+                        // Each key as the VALUE it is, not its text: an int key
+                        // binds `Value::Integer` so `{{ k }}` renders `0` and
+                        // `{% if k == 0 %}` is true (#2339).
+                        Value::List(djust_core::object_key::dict_iteration_values(&map)),
+                        true,
+                        Vec::new(),
+                    ),
+                    Value::DictView { kind, items } => {
+                        let grants = dict_view_item_grants(iterable, kind, &items, context);
+                        (Value::List(items), true, grants)
+                    }
+                    Value::Encoded(ref e) if e.len == Some(0) => {
+                        (Value::List(Vec::new()), true, Vec::new())
+                    }
+                    Value::Encoded(ref e) if e.items.is_some() => {
+                        let items = e.items.clone().unwrap_or_default();
+                        (Value::List(items), true, Vec::new())
+                    }
+                    Value::Encoded(ref e)
+                        if e.iterable && e.items.is_none() && e.live.is_some() =>
+                    {
+                        let items = match e.consume_live_items() {
+                            Some(Ok(items)) => items,
+                            Some(Err(err)) => {
+                                return Err(DjangoRustError::PythonException(err));
+                            }
+                            None => Vec::new(),
+                        };
+                        (Value::List(items), true, Vec::new())
+                    }
+                    other => (other, false, Vec::new()),
+                };
+
+                match iterable_value {
+                    Value::List(items) | Value::Tuple(items) | Value::NamedTuple { items, .. } => {
+                        owned_vec = items;
+                        (owned_vec.as_slice(), normalised, derived_grants)
+                    }
+                    Value::Missing | Value::None => {
                         return render_nodes_output::<L, R>(empty_nodes, context, loader);
                     }
+                    other => {
+                        return Err(DjangoRustError::TemplateError(format!(
+                            "'{}' object is not iterable",
+                            python_type_name_for_iteration(&other)
+                        )));
+                    }
+                }
+            };
 
-                    let parent_context = context.clone();
-                    context.with_scope(|ctx| {
-                        let context = &parent_context;
-                        let mut output = R::default();
-                        // ONE fresh `{% ifchanged %}` frame per EXECUTION of this
-                        // loop, hoisted out of the iteration exactly as Django
-                        // binds one `forloop` dict before iterating. Inside the
-                        // iteration it would reset every item and the tag would
-                        // report "changed" forever; outside the loop entirely, an
-                        // inner loop re-entered by an outer one would wrongly keep
-                        // the previous pass's comparison.
-                        ctx.begin_loop_scope();
+            // If list is empty, render the {% empty %} block
+            if items_slice.is_empty() {
+                return render_nodes_output::<L, R>(empty_nodes, context, loader);
+            }
 
-                        // The SUBTREE half of `Context::bind`, hoisted out of the
-                        // iteration (#2361/#2363). Every iteration binds the same
-                        // names, so the shadowed OUTER grants each would clear are
-                        // the same ones — clearing them once is identical in
-                        // effect and turns an O(N·len(safe_keys)) scan into one.
-                        // The per-item `set_safety` below is the O(1) half.
-                        //
-                        // Without this, `{% for p in hostile %}{{ p }}{% endfor %}`
-                        // with `p` marked in the context emitted the hostile items
-                        // RAW: the loop bound the value and inherited the stale
-                        // by-name grant.
-                        for var_name in var_names {
-                            ctx.revoke_safe_subtree(var_name);
+            // Base-frame bare list eligible for delta-notified clean-slot hits (#4528).
+            let clean_root: Option<&str> = if is_bare_ident
+                && borrowed_slice.is_some()
+                && !*reversed
+                && !normalised
+                && parent_context.get("forloop").is_none()
+                && parent_context.resolves_in_base_frame(iterable.as_str())
+                && !parent_context.has_safety_marks_under(iterable)
+                && !parent_context.has_safety_marks_under(&parent_context.alias_path(iterable))
+            {
+                Some(iterable.as_str())
+            } else {
+                None
+            };
+
+            context.with_scope(|ctx| {
+                let context = &parent_context;
+                let mut output = R::default();
+                ctx.begin_loop_scope();
+
+                for var_name in var_names {
+                    ctx.revoke_safe_subtree(var_name);
+                }
+                ctx.revoke_safe_subtree("forloop");
+
+                let iter_len = items_slice.len();
+                let parentloop = match context.get("forloop") {
+                    Some(value) => value.clone(),
+                    None => Value::Object(Default::default()),
+                };
+                let len_values = iter_len as i64;
+                let mut loop_dict: indexmap::IndexMap<djust_core::ObjectKey, Value> =
+                    indexmap::IndexMap::with_capacity(7);
+                loop_dict.insert("parentloop".into(), parentloop);
+                if django_6_or_later() {
+                    loop_dict.insert("length".into(), Value::Integer(len_values));
+                }
+
+                let parent_if_loop_path = ctx.dj_if_loop_path().to_string();
+
+                let records_bindings = crate::model_bindings::is_recording()
+                    && crate::model_bindings::nodes_may_emit_binding(nodes);
+                let loop_caching_enabled = !R::TRACKED
+                    && !records_bindings
+                    && !crate::loop_cache::with_active_item_store(|store| store.is_storing())
+                        .unwrap_or(false)
+                    && crate::loop_cache::with_active_cache(|cache| {
+                        cache.body_cacheable(nodes, var_names)
+                    })
+                    .unwrap_or(false);
+
+                let loop_env = if loop_caching_enabled {
+                    loop_environment(context)
+                } else {
+                    String::new()
+                };
+
+                let render_clean_slot: Option<(u64, bool)> = if loop_caching_enabled
+                    && var_names.len() == 1
+                    && clean_root.is_some()
+                    && !context
+                        .raw_py_objects()
+                        .is_some_and(|objects| objects.contains_key(&var_names[0]))
+                {
+                    let root = clean_root.unwrap_or("");
+                    let site = format!(
+                        "{iterable}\u{1f}{reversed}\u{1f}{parent_if_loop_path}\u{1f}{}\u{1f}{}",
+                        ctx.dj_if_id_namespace(),
+                        ctx.dj_if_include_path(),
+                    );
+                    crate::loop_cache::with_active_cache(|cache| {
+                        cache.begin_clean_slots(
+                            (nodes.as_ptr() as usize, nodes.len()),
+                            &site,
+                            &loop_env,
+                            root,
+                            iter_len,
+                        )
+                    })
+                } else {
+                    None
+                };
+
+                let item_slot: Option<(u64, bool)> = if loop_caching_enabled
+                    || records_bindings
+                    || R::TRACKED
+                    || normalised
+                    || context.get("forloop").is_some()
+                {
+                    None
+                } else {
+                    crate::loop_cache::with_active_item_store(|store| {
+                        if !iterable.contains('|')
+                            && (context.has_safety_marks_under(iterable)
+                                || context.has_safety_marks_under(&context.alias_path(iterable)))
+                        {
+                            return None;
                         }
-
-                        // `forloop` is about to become this loop's own dict, so
-                        // whatever a context variable of that name was granted
-                        // goes with it — the same argument, and the same call,
-                        // that binding a loop variable makes one line up (#2402).
-                        // `{% for a in p %}{{ forloop }}{% endfor %}` over a
-                        // context carrying a marked `forloop` would otherwise
-                        // answer `is_safe("forloop")` from the shadowed grant and
-                        // emit this dict unescaped; the dict is engine-built, but
-                        // the ALIAS half of the revoke is what additionally keeps
-                        // `{% with q=forloop %}` from resolving through a stale
-                        // `forloop -> <marked path>`. Over-escaping is the
-                        // direction to fail in.
-                        ctx.revoke_safe_subtree("forloop");
-
-                        // Create an iterator with indices, reversing if needed
-                        let items_vec = items;
-                        let indices_and_items: Vec<(usize, Value)> = if *reversed {
-                            items_vec.into_iter().enumerate().rev().collect()
-                        } else {
-                            items_vec.into_iter().enumerate().collect()
-                        };
-
-                        // Django's `forloop` (#2402). `ForNode.render` opens with
-                        //
-                        //     if "forloop" in context: parentloop = context["forloop"]
-                        //     else: parentloop = {}
-                        //
-                        // and then, once the sequence is known non-empty, writes
-                        // `context["forloop"] = {"parentloop": parentloop}` and
-                        // updates six counters per iteration. Every one of those
-                        // seven names was UNBOUND here, so `{{ forloop.counter }}`
-                        // missed and rendered `string_if_invalid` — a numbered
-                        // list with no numbers, `{% if forloop.first %}` never
-                        // true, `{% if not forloop.last %},{% endif %}` a comma
-                        // after every element. Silent under-render, the shape this
-                        // area keeps producing (#2325, #2334, #2377).
-                        //
-                        // Read out of `context`, not `ctx`: Django captures the
-                        // parent BEFORE `context.push()`, and for a nested loop
-                        // that parent is the enclosing loop's own dict (the outer
-                        // `Node::For` rendered this body against its `ctx`).
-                        // Absent at the outermost level, where Django's
-                        // `parentloop` is an empty dict — NOT missing, so
-                        // `{{ forloop.parentloop }}` renders `{}` and
-                        // `{{ forloop.parentloop.counter }}` renders nothing.
-                        let parentloop = match context.get("forloop") {
-                            Some(value) => value.clone(),
-                            None => Value::Object(Default::default()),
-                        };
-                        // Built once and mutated in place per iteration.
-                        // `IndexMap::insert` on a present key keeps its POSITION,
-                        // so the insertion order below is the render order of
-                        // `{{ forloop }}` itself — which Django spells
-                        // `{'parentloop': …, 'counter0': …, 'counter': …,
-                        // 'revcounter': …, 'revcounter0': …, 'first': …,
-                        // 'last': …}` and is a comparable output, not an internal
-                        // detail.
-                        let len_values = indices_and_items.len() as i64;
-                        let mut loop_dict: indexmap::IndexMap<djust_core::ObjectKey, Value> =
-                            indexmap::IndexMap::with_capacity(7);
-                        loop_dict.insert("parentloop".into(), parentloop);
-                        // Django 6.0+ adds `length` after `parentloop`, before
-                        // the counters. Insertion order is observable when the
-                        // whole forloop dict is rendered.
-                        if django_6_or_later() {
-                            loop_dict.insert("length".into(), Value::Integer(len_values));
+                        if context.raw_py_objects().is_some_and(|objects| {
+                            objects.contains_key("forloop")
+                                || var_names.iter().any(|v| objects.contains_key(v))
+                                || crate::loop_cache::nested_loop_var_names(nodes)
+                                    .iter()
+                                    .any(|v| objects.contains_key(v))
+                        }) {
+                            return None;
                         }
+                        let env = loop_environment(ctx);
+                        let site = format!(
+                            "{iterable}\u{1f}{reversed}\u{1f}{parent_if_loop_path}\u{1f}{}\u{1f}{}",
+                            ctx.dj_if_id_namespace(),
+                            ctx.dj_if_include_path(),
+                        );
+                        store
+                            .begin_loop_tracked(nodes, var_names, &site, &env, iter_len, clean_root)
+                    })
+                    .flatten()
+                };
 
-                        // Save outer dj-if loop path for nested-loop composition
-                        // and per-iteration uniqueness of `{% if %}` marker ids
-                        // (#1832). The parent path (empty outside any loop) is
-                        // read once; each iteration appends `-<index>` so a
-                        // `{% if %}` rendered inside this loop gets a UNIQUE id
-                        // per iteration that is also STABLE across re-renders
-                        // that don't change loop structure. Uses the ORIGINAL
-                        // item index (not the enumerate counter) so ids stay
-                        // stable under `{% for ... reversed %}`. Mirrors the
-                        // cycle-counter save/restore pattern above/below.
-                        //
-                        // A `Context` field, not a context key (#2529) — see
-                        // `Context::set_dj_if_loop_path`.
-                        let parent_if_loop_path = ctx.dj_if_loop_path().to_string();
+                for counter in 0..iter_len {
+                    let index = if *reversed {
+                        iter_len - 1 - counter
+                    } else {
+                        counter
+                    };
+                    let item_ref = &items_slice[index];
 
-                        // Per-item render cache (#1967). Enabled only when:
-                        //   (a) a `LoopRenderCache` is installed for this render
-                        //       (via `LoopCacheGuard`) AND it is enabled (the
-                        //       Python `loop_render_cache_enabled` flag), and
-                        //   (b) the loop body is CACHEABLE — i.e. it is NOT
-                        //       position-dependent (no `{% if %}` / `{% cycle %}` /
-                        //       nested loop / forloop reference / opaque Python tag)
-                        //       AND it reads NOTHING but the loop variable(s). A body
-                        //       that reads any OUTER-context var (`{{ prefix }}`,
-                        //       `{% with l=flag %}`, `{% firstof flag x %}`) is NOT
-                        //       cacheable: outer context is constant within a render
-                        //       but not across renders, and the cache is persistent
-                        //       across renders, so a reorder after an outer-var
-                        //       change would serve stale fragments (#1967 review 🔴).
-                        //       See `loop_cache::body_is_cacheable`.
-                        // When disabled, `loop_caching_enabled` is `false` and the
-                        // render path below is byte-identical to before #1967.
-                        //
-                        // Off, too, for a loop nested in an item the per-item
-                        // store will keep (#4325 WP4): its placeholders would be
-                        // stored with that item and served with no manifest
-                        // entry behind them.
-                        // Output served from either loop cache is not rendered,
-                        // so it records no dj-model binding: neither cache is
-                        // used for a body that may emit one while a recording
-                        // runs.
-                        let records_bindings = crate::model_bindings::is_recording()
-                            && crate::model_bindings::nodes_may_emit_binding(nodes);
-                        let loop_caching_enabled = !R::TRACKED
-                            && !records_bindings
-                            && !crate::loop_cache::with_active_item_store(|store| {
-                                store.is_storing()
-                            })
-                            .unwrap_or(false)
-                            && crate::loop_cache::with_active_cache(|cache| {
-                                cache.body_cacheable(nodes, var_names)
+                    // #4325 / #4528: `LoopItemStore` hit (zero Value clone, zero forloop bind;
+                    // skips `item_hash` altogether when `clean_fast` proves the slot untouched).
+                    let mut item_hash: Option<u128> = None;
+                    if let Some((key, clean_fast)) = item_slot {
+                        if clean_fast {
+                            let hit = crate::loop_cache::with_active_item_store(|store| {
+                                store.lookup_clean_with(key, index, |html| output.push_str(html))
                             })
                             .unwrap_or(false);
-
-                        let loop_env = if loop_caching_enabled {
-                            loop_environment(context)
-                        } else {
-                            String::new()
-                        };
-
-                        // The index-keyed per-item store (#4325): serves an
-                        // item's output from the previous render when the item
-                        // at that index hashes the same and nothing else its
-                        // output reads changed (see `loop_cache::LoopItemStore`).
-                        // Outermost loops only, an untracked render, a body the
-                        // content cache did not take, an iterable with no safety
-                        // mark under it and no Python object under a loop name.
-                        let item_slot: Option<u64> = if loop_caching_enabled
-                            || records_bindings
-                            || R::TRACKED
-                            || normalised
-                            || context.get("forloop").is_some()
+                            if hit {
+                                continue;
+                            }
+                        }
+                        let found = crate::loop_cache::with_active_item_store(|store| match store
+                            .item_hash(item_ref)
                         {
-                            None
-                        } else {
-                            crate::loop_cache::with_active_item_store(|store| {
-                                if !iterable.contains('|')
-                                    && (context.has_safety_marks_under(iterable)
-                                        || context
-                                            .has_safety_marks_under(&context.alias_path(iterable)))
-                                {
-                                    return None;
-                                }
-                                if context.raw_py_objects().is_some_and(|objects| {
-                                    objects.contains_key("forloop")
-                                        || var_names.iter().any(|v| objects.contains_key(v))
-                                        || crate::loop_cache::nested_loop_var_names(nodes)
-                                            .iter()
-                                            .any(|v| objects.contains_key(v))
-                                }) {
-                                    return None;
-                                }
-                                let env = loop_environment(ctx);
-                                let site = format!(
-                                    "{iterable}\u{1f}{reversed}\u{1f}{parent_if_loop_path}\u{1f}{}\u{1f}{}",
-                                    ctx.dj_if_id_namespace(),
-                                    ctx.dj_if_include_path(),
-                                );
-                                store.begin_loop(nodes, var_names, &site, &env, len_values as usize)
+                            Some(hash) => Some((
+                                hash,
+                                store.lookup_with(key, index, hash, |html| output.push_str(html)),
+                            )),
+                            None => {
+                                store.forget(key, index);
+                                None
+                            }
+                        })
+                        .flatten();
+                        match found {
+                            Some((_, true)) => continue,
+                            Some((hash, false)) => item_hash = Some(hash),
+                            None => {}
+                        }
+                    }
+
+                    // #4528: `LoopRenderCache` pre-bind fast path for single-var loops —
+                    // checks clean-slot hash (or hashes borrowed `item_ref` directly) and
+                    // borrows the cached HTML `&str` without cloning `item_ref`, `forloop`,
+                    // or the cached `String` on non-foster-safe hits (e.g. `<tr>` rows).
+                    let mut pre_render_hash: Option<u64> = None;
+                    if loop_caching_enabled && var_names.len() == 1 {
+                        let hash = match render_clean_slot {
+                            Some((sk, true)) => crate::loop_cache::with_active_cache(|cache| {
+                                cache.lookup_clean_slot_hash(sk, index)
                             })
-                            .flatten()
-                        };
-
-                        // No per-iteration `{% cycle %}` counter here any more (#2556):
-                        // cycle state is per NODE per RENDER on the `Context`'s
-                        // shared store, which the `ctx` clone above already
-                        // shares, so a cycle inside the body advances on every
-                        // render of the node — Django's model — and a
-                        // `{% resetcycle %}` in the body can reach it.
-                        for (counter, (index, item)) in indices_and_items.into_iter().enumerate() {
-                            // #4325: the stored output of this index, when the
-                            // item hashes as it did. Not plain data: rendered
-                            // as usual, and the slot is emptied.
-                            let mut item_hash: Option<u128> = None;
-                            if let Some(key) = item_slot {
-                                // A hit appends the stored HTML straight from
-                                // the store, with no copy of it (#4325 C2).
-                                let found = crate::loop_cache::with_active_item_store(|store| {
-                                    match store.item_hash(&item) {
-                                        Some(hash) => Some((
-                                            hash,
-                                            store.lookup_with(key, index, hash, |html| {
-                                                output.push_str(html)
-                                            }),
-                                        )),
-                                        None => {
-                                            store.forget(key, index);
-                                            None
-                                        }
-                                    }
+                            .flatten(),
+                            _ => None,
+                        }
+                        .unwrap_or_else(|| {
+                            crate::loop_cache::content_hash(
+                                (nodes.as_ptr() as usize, nodes.len()),
+                                &loop_env,
+                                &[(var_names[0].as_str(), item_ref)],
+                            )
+                        });
+                        enum PreHit {
+                            EmittedDirect,
+                            FosterSafe(String),
+                            Miss,
+                        }
+                        let pre_hit = crate::loop_cache::with_active_cache(|cache| {
+                            match cache.get_with(hash, |html| {
+                                if crate::loop_cache::item_html_is_parse_cache_eligible(html) {
+                                    PreHit::FosterSafe(html.to_string())
+                                } else {
+                                    output.push_str(html);
+                                    PreHit::EmittedDirect
+                                }
+                            }) {
+                                Some(hit) => hit,
+                                None => PreHit::Miss,
+                            }
+                        })
+                        .unwrap_or(PreHit::Miss);
+                        match pre_hit {
+                            PreHit::EmittedDirect => {
+                                if let Some((sk, _)) = render_clean_slot {
+                                    crate::loop_cache::with_active_cache(|cache| {
+                                        cache.record_clean_slot_hash(sk, index, Some(hash))
+                                    });
+                                }
+                                continue;
+                            }
+                            PreHit::FosterSafe(html_str) => {
+                                if let Some((sk, _)) = render_clean_slot {
+                                    crate::loop_cache::with_active_cache(|cache| {
+                                        cache.record_clean_slot_hash(sk, index, Some(hash))
+                                    });
+                                }
+                                let parse_hit = crate::loop_cache::with_active_cache(|cache| {
+                                    cache.has_parsed(hash)
                                 })
-                                .flatten();
-                                match found {
-                                    Some((_, true)) => continue,
-                                    Some((hash, false)) => item_hash = Some(hash),
-                                    None => {}
-                                }
-                            }
-                            // Set the per-iteration dj-if loop path (#1832).
-                            // Composes for nested loops: an inner For reads this
-                            // (non-empty) path and appends its own `-<index>`,
-                            // yielding e.g. `-3-2`.
-                            ctx.set_dj_if_loop_path(format!("{parent_if_loop_path}-{index}"));
-
-                            // The six per-iteration counters, in Django's own
-                            // arithmetic (#2402). `counter` is the ITERATION
-                            // ordinal, not the item's original index: Django
-                            // reverses `values` and THEN enumerates, so under
-                            // `{% for x in p reversed %}` the first item rendered
-                            // is `counter == 1` / `first == True` while its
-                            // `index` — which `__djust_if_loop_path` uses, and
-                            // deliberately — is the LAST one. Using `index` here
-                            // would agree on every forward loop and silently
-                            // reverse the numbering on a reversed one.
-                            loop_dict.insert("counter0".into(), Value::Integer(counter as i64));
-                            loop_dict.insert("counter".into(), Value::Integer(counter as i64 + 1));
-                            loop_dict.insert(
-                                "revcounter".into(),
-                                Value::Integer(len_values - counter as i64),
-                            );
-                            loop_dict.insert(
-                                "revcounter0".into(),
-                                Value::Integer(len_values - counter as i64 - 1),
-                            );
-                            loop_dict.insert("first".into(), Value::Bool(counter == 0));
-                            loop_dict.insert(
-                                "last".into(),
-                                Value::Bool(counter as i64 == len_values - 1),
-                            );
-                            // BEFORE the loop-variable binding below, so a loop
-                            // whose variable is literally named `forloop`
-                            // (`{% for forloop in p %}`) binds the ITEM and wins —
-                            // which is Django's order: `loop_dict` is written at
-                            // the top of the iteration and `context[loopvar]` at
-                            // the bottom.
-                            ctx.set("forloop".to_string(), Value::Object(Box::new(loop_dict.clone())));
-
-                            // The grant this item carries (#2361). Non-empty only
-                            // for a NORMALISED operand, where the positional
-                            // mapping below is refused and this by-key lookup is
-                            // the only channel. The two are mutually exclusive by
-                            // construction — `derived_grants` is populated only
-                            // when `normalised`, the mapping registered only when
-                            // `!normalised` — so they can never disagree about one
-                            // item, which is what keeps this from being two
-                            // mechanisms shadowing each other.
-                            let grant = derived_grants.get(index).copied().unwrap_or_default();
-
-                            // Handle tuple unpacking: {% for a, b in items %}
-                            if var_names.len() == 1 {
-                                // Single variable: {% for item in items %}
-                                ctx.set(var_names[0].clone(), item);
-                                // The O(1) half of `Context::bind` (the subtree
-                                // half is hoisted above the loop). `false` REVOKES,
-                                // so an unmarked item after a marked one is
-                                // escaped rather than inheriting its neighbour's
-                                // grant.
-                                ctx.set_safety(&var_names[0], grant.whole);
-                                // Track loop mapping for safe key resolution —
-                                // but ONLY for a bare variable path. The mapping
-                                // asserts `item` IS `<iterable>.<index>`, which
-                                // `Context::is_safe` then looks up in `safe_keys`;
-                                // once a filter is in play that correspondence is
-                                // false (`slice` shifts indices, `dictsort`
-                                // reorders), so establishing it could resolve a
-                                // safety mark belonging to a DIFFERENT element
-                                // (#2325). Registering nothing costs only
-                                // over-escaping, which is the direction to fail in.
-                                //
-                                // `!normalised` is the same argument for the same
-                                // reason, and for a dict it is a LIVE XSS rather
-                                // than a theoretical one (#2334). `_collect_safe_keys`
-                                // writes a dict's paths BY KEY NAME (`d.<key>`),
-                                // while this mapping asserts `k` is `d.<index>`.
-                                // Give a dict a key spelled `"1"` whose value is
-                                // `mark_safe(...)` and `safe_keys` holds `d.1`; the
-                                // loop's SECOND key — an entirely different string,
-                                // and attacker-controlled if keys are user data —
-                                // then resolves that mark and is emitted UNESCAPED.
-                                // A string operand cannot collide the same way
-                                // (`_collect_safe_keys` never descends into a str)
-                                // but the correspondence is just as false, so both
-                                // normalised shapes are excluded by one condition.
-                                if !normalised && !iterable.contains('|') {
-                                    ctx.set_loop_mapping(
-                                        var_names[0].clone(),
-                                        iterable.clone(),
-                                        index,
-                                    );
-                                }
-                            } else {
-                                // Multiple variables: {% for key, value in items %}
-                                //
-                                // Django's `ForNode.render` checks ARITY before it
-                                // unpacks anything, and RAISES on a mismatch:
-                                //
-                                //     try:               len_item = len(item)
-                                //     except TypeError:  len_item = 1
-                                //     if num_loopvars != len_item:
-                                //         raise ValueError("Need %d values to unpack
-                                //             in for loop; got %d. " % (...))
-                                //     unpacked_vars = dict(zip(self.loopvars, item))
-                                //
-                                // djust padded the extra names with `Value::Missing`
-                                // and rendered — so `{% for a, b in p %}` over
-                                // `"abc"` rendered three iterations of `[a=][b=]`
-                                // where Django refuses the template outright (#2387).
-                                // That is MORE permissive than Django, and silently:
-                                // the region rendered, with the variables empty.
-                                let len_item = filters::python_len(&item).unwrap_or(1);
-                                if len_item != var_names.len() {
-                                    // Preserve Django's exception class as well
-                                    // as its message at the Python boundary.
-                                    return Err(DjangoRustError::PythonException(
-                                        pyo3::exceptions::PyValueError::new_err(format!(
-                                            "Need {} values to unpack in for loop; got {}. ",
-                                            var_names.len(),
-                                            len_item
-                                        )),
-                                    ));
-                                }
-                                match &item {
-                                    Value::List(tuple_items)
-                                    | Value::Tuple(tuple_items)
-                                    | Value::NamedTuple {
-                                        items: tuple_items, ..
-                                    } => {
-                                        // `zip(self.loopvars, item)`, and the arity
-                                        // check above is what makes it total: the
-                                        // two lengths are now equal by construction,
-                                        // so there is no short-item branch to pad.
-                                        for (i, (var_name, part)) in
-                                            var_names.iter().zip(tuple_items.iter()).enumerate()
-                                        {
-                                            // The grant for THIS component
-                                            // (#2361). Two provenances, and the
-                                            // same mutual exclusion as the
-                                            // single-variable branch:
-                                            //
-                                            // * NORMALISED — a `d.items` pair,
-                                            //   whose second half is the dict
-                                            //   VALUE. `derived_grants` looked
-                                            //   it up by key name.
-                                            // * NOT normalised — a genuine
-                                            //   sequence of tuples, where
-                                            //   `_collect_safe_keys` wrote the
-                                            //   component's own positional path
-                                            //   `<expr>.<index>.<i>`. The
-                                            //   correspondence is real here
-                                            //   (both sides positional), which
-                                            //   is exactly what it is not for a
-                                            //   dict, so no #2334 collision:
-                                            //   this is the tuple-unpacking
-                                            //   twin of the loop mapping the
-                                            //   single-variable branch
-                                            //   registers.
-                                            //
-                                            // A filtered operand gets nothing,
-                                            // for the reason the loop mapping
-                                            // is refused one (`slice` shifts
-                                            // indices, `dictsort` reorders).
-                                            let part_safe = if normalised {
-                                                i == 1 && grant.second
-                                            } else if iterable.contains('|') {
-                                                false
-                                            } else {
-                                                matches!(part, Value::String(_))
-                                                    && context
-                                                        .is_safe(&format!("{iterable}.{index}.{i}"))
-                                            };
-                                            ctx.set(var_name.clone(), part.clone());
-                                            ctx.set_safety(var_name, part_safe);
-                                            // The alias for the paths BENEATH
-                                            // this component (#2375).
-                                            // `set_safety` above grants the
-                                            // component ITSELF; `{{ b.z }}`
-                                            // needs `b.z -> <expr>.<index>.<i>.z`,
-                                            // which only an alias can express.
-                                            //
-                                            // Registered under EXACTLY the
-                                            // condition `part_safe`'s own
-                                            // positional lookup uses, and for
-                                            // exactly the same reason: the
-                                            // correspondence is real only when
-                                            // both sides are positional. A
-                                            // NORMALISED source (a dict view)
-                                            // is refused because
-                                            // `_collect_safe_keys` spells a
-                                            // dict BY KEY NAME and this
-                                            // asserts an INDEX — the #2334
-                                            // collision, which is a live XSS
-                                            // for attacker-controlled keys —
-                                            // and a FILTERED one because
-                                            // `slice` shifts and `dictsort`
-                                            // reorders.
-                                            if !normalised && !iterable.contains('|') {
-                                                // Against `ctx`: the loop body
-                                                // renders there, so an outer
-                                                // loop's alias on the iterable
-                                                // name is the one that applies
-                                                // — the same context
-                                                // `set_loop_mapping` uses one
-                                                // branch over.
-                                                let base = ctx.alias_path(iterable);
-                                                ctx.set_alias(
-                                                    var_name.clone(),
-                                                    format!("{base}.{index}.{i}"),
-                                                );
-                                            }
-                                        }
-                                    }
-                                    other => {
-                                        // Not a sequence, but its `len()` matched —
-                                        // so Django unpacks it too, because `zip`
-                                        // ITERATES the item rather than indexing it.
-                                        // `{% for a, b in p %}` over `[{"x": 1,
-                                        // "y": 2}]` binds `a="x"`, `b="y"` (a dict
-                                        // iterates its keys) and over `["ab"]` binds
-                                        // `a="a"`, `b="b"`. djust bound the whole
-                                        // item to the first name and `Missing` to
-                                        // the rest, so the dict case rendered its
-                                        // own repr into `{{ a }}`.
-                                        //
-                                        // Total by construction: every variant
-                                        // `python_len` answers `Some` for is one
-                                        // `iter_values` answers `Some` for, with the
-                                        // same count — the pair is pinned by
-                                        // `python_len_agrees_with_iter_values`.
-                                        //
-                                        // One shape is exempt there and cannot
-                                        // reach here (#2466): a Python class with
-                                        // only `__len__` has a length and is not
-                                        // iterable, but `falsy_opaque` only ever
-                                        // builds it with length 0, and the arity
-                                        // check above refuses any item whose length
-                                        // is not `var_names.len()` — which is never
-                                        // 0. So the `unwrap_or_default()` below
-                                        // still cannot silently pad.
-                                        //
-                                        // NO safety grant on any component, and that
-                                        // is deliberate rather than an omission.
-                                        // `_collect_safe_keys` spells a dict BY KEY
-                                        // NAME, so the positional `<expr>.<index>.<i>`
-                                        // lookup the sequence arm uses would be the
-                                        // #2334 collision — live XSS for
-                                        // attacker-controlled keys — and it never
-                                        // descends into a `str` at all. Over-escaping
-                                        // is the direction to fail in.
-                                        let parts =
-                                            filters::iter_values(other)?.unwrap_or_default();
-                                        for (var_name, part) in var_names.iter().zip(parts) {
-                                            ctx.set(var_name.clone(), part);
-                                            ctx.set_safety(var_name, false);
-                                        }
-                                    }
-                                }
-                            }
-                            if loop_caching_enabled {
-                                // Build a content hash from the loop-variable
-                                // bindings the body reads (the item value). The
-                                // body is position-INDEPENDENT (checked above), so
-                                // its output is fully determined by these bindings
-                                // plus the constant-across-iterations outer context.
-                                let bindings: Vec<(&str, &Value)> = var_names
-                                    .iter()
-                                    .filter_map(|name| ctx.get(name).map(|v| (name.as_str(), v)))
-                                    .collect();
-                                // Fold the For-node body identity into the key so
-                                // sibling loops sharing a loop-var name over
-                                // equal-content items can't cross-render (#2067).
-                                let hash = crate::loop_cache::content_hash(
-                                    (nodes.as_ptr() as usize, nodes.len()),
-                                    &loop_env,
-                                    &bindings,
-                                );
-
-                                // Cache HIT → reuse the previously rendered
-                                // fragment (a reorder is all hits). MISS → render
-                                // via the AST and insert.
-                                let cached =
-                                    crate::loop_cache::with_active_cache(|cache| cache.get(hash))
-                                        .flatten();
-                                // The item's full rendered HTML (from the render
-                                // cache on a hit, freshly rendered on a miss). This
-                                // is what the PARSE cache (#1970) records in its
-                                // per-render manifest as `item_html` — used by
-                                // `render_with_diff` both to populate the parse cache
-                                // (on a parse-miss) and to reconstruct the full HTML
-                                // for the fallback / `last_html`.
-                                let item_html = match cached {
-                                    Some(html) => R::from(html),
-                                    None => {
-                                        // A read through a live object is not in `hash`
-                                        // (train/2.0-ah review B2/B3): the render
-                                        // sidecar walk (a row's relation, #4069) and a
-                                        // handle on an opaque carrier (a #3936 state
-                                        // model handle, a row a relation walk returned)
-                                        // hash as `str(o)` at most. Every resolve of
-                                        // such a binding goes through
-                                        // `Context::walk_from_handle`, which counts it,
-                                        // a custom filter's operand included. That item
-                                        // is emitted as rendered and stored in neither
-                                        // cache; a temporal handle is not counted.
-                                        let live_before = djust_core::context::live_read_count();
-                                        let html = render_nodes_output::<L, R>(nodes, ctx, loader)?;
-                                        if djust_core::context::live_read_count() != live_before {
-                                            output.append(&html);
-                                            continue;
-                                        }
-                                        crate::loop_cache::with_active_cache(|cache| {
-                                            cache.insert(hash, html.to_string())
-                                        });
-                                        html
-                                    }
-                                };
-
-                                // Parse cache (#1970): a SECOND cache keyed by the
-                                // SAME content hash, holding the item's PARSED VNode
-                                // subtree so a reorder skips html5ever-parse too. We
-                                // gate on the item's rendered root tag being
-                                // foster-parenting-SAFE (not a `<tr>`/`<option>`/…),
-                                // because the placeholder we emit (`<dj-pc>`) would
-                                // be relocated/dropped by html5ever inside a
-                                // table/select container, corrupting structure. When
-                                // eligible AND the parse cache already holds this
-                                // item's subtree, emit a tiny `<dj-pc h=..>`
-                                // PLACEHOLDER instead of the full item HTML — the
-                                // assembled string `output` becomes a REDUCED HTML
-                                // that html5ever parses cheaply; `render_with_diff`
-                                // then splices the cached subtree back in. Otherwise
-                                // emit the real item HTML (a parse MISS that
-                                // `render_with_diff` parses + caches). Either way the
-                                // manifest records the item so `render_with_diff` can
-                                // reconstruct the full HTML and validate the splice.
-                                // Foster-safe AND block-level first root (#2999).
-                                let foster_safe =
-                                    crate::loop_cache::item_html_is_parse_cache_eligible(
-                                        &item_html,
-                                    );
-                                let parse_hit = foster_safe
-                                    && crate::loop_cache::with_active_cache(|cache| {
-                                        cache.has_parsed(hash)
-                                    })
-                                    .unwrap_or(false);
-                                let mut recorded = false;
-                                if foster_safe {
-                                    recorded = crate::loop_cache::with_active_cache(|cache| {
-                                        cache.record_manifest_item(
-                                            hash,
-                                            parse_hit,
-                                            item_html.to_string(),
-                                        );
-                                    })
-                                    .is_some();
-                                }
+                                .unwrap_or(false);
+                                let recorded = crate::loop_cache::with_active_cache(|cache| {
+                                    cache.record_manifest_item(hash, parse_hit, html_str.clone());
+                                })
+                                .is_some();
                                 if recorded && parse_hit {
-                                    // Parse-cache HIT: emit the lightweight
-                                    // placeholder tagged with THIS render's nonce
-                                    // (`<dj-pc-<nonce> h=..>`) so it is unforgeable
-                                    // by `|safe` item content; the full item HTML
-                                    // lives in the manifest for reconstruction.
                                     let nonce =
                                         crate::loop_cache::with_active_cache(|cache| cache.nonce())
                                             .unwrap_or(0);
@@ -5101,97 +4746,373 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                                         hash, nonce,
                                     ));
                                 } else {
-                                    // Parse-cache MISS (or non-eligible item): emit
-                                    // the real item HTML. `render_with_diff` parses
-                                    // it and (for recorded eligible items) caches the
-                                    // resulting subtree.
-                                    output.append(&item_html);
+                                    output.push_str(&html_str);
                                 }
-                            } else if let (Some(key), Some(hash)) = (item_slot, item_hash) {
-                                // #4325: render, and store unless the render
-                                // read anything live from Python.
-                                // `storing` keeps a nested loop's placeholders
-                                // out of the stored bytes (#4325 WP4); left
-                                // again before an error propagates.
-                                let live_before = djust_core::context::live_read_count();
-                                crate::loop_cache::with_active_item_store(|store| {
-                                    store.enter_storing()
-                                });
-                                let rendered = render_nodes_output::<L, R>(nodes, ctx, loader);
-                                crate::loop_cache::with_active_item_store(|store| {
-                                    store.leave_storing()
-                                });
-                                let html = rendered?;
-                                let pure = djust_core::context::live_read_count() == live_before;
-                                crate::loop_cache::with_active_item_store(|store| {
-                                    if pure {
-                                        store.store(key, index, hash, html.to_string());
-                                    } else {
-                                        store.forget(key, index);
-                                    }
-                                });
-                                output.append(&html);
-                            } else {
-                                output.append(&render_nodes_output::<L, R>(nodes, ctx, loader)?);
+                                continue;
+                            }
+                            PreHit::Miss => {
+                                pre_render_hash = Some(hash);
                             }
                         }
+                    }
 
-                        // Restore the outer dj-if loop path (#1832): empty
-                        // outside any loop, which Node::If appends as nothing.
-                        ctx.set_dj_if_loop_path(parent_if_loop_path);
+                    // Cache miss (or caching disabled): clone only this single item.
+                    let item = item_ref.clone();
 
-                        // Clear loop mappings after the loop
-                        for var_name in var_names {
-                            ctx.clear_loop_mapping(var_name);
+                    // Set the per-iteration dj-if loop path (#1832).
+                    ctx.set_dj_if_loop_path(format!("{parent_if_loop_path}-{index}"));
+
+                    loop_dict.insert("counter0".into(), Value::Integer(counter as i64));
+                    loop_dict.insert("counter".into(), Value::Integer(counter as i64 + 1));
+                    loop_dict.insert(
+                        "revcounter".into(),
+                        Value::Integer(len_values - counter as i64),
+                    );
+                    loop_dict.insert(
+                        "revcounter0".into(),
+                        Value::Integer(len_values - counter as i64 - 1),
+                    );
+                    loop_dict.insert("first".into(), Value::Bool(counter == 0));
+                    loop_dict.insert("last".into(), Value::Bool(counter as i64 == len_values - 1));
+                    // BEFORE the loop-variable binding below, so a loop
+                    // whose variable is literally named `forloop`
+                    // (`{% for forloop in p %}`) binds the ITEM and wins —
+                    // which is Django's order: `loop_dict` is written at
+                    // the top of the iteration and `context[loopvar]` at
+                    // the bottom.
+                    ctx.set(
+                        "forloop".to_string(),
+                        Value::Object(Box::new(loop_dict.clone())),
+                    );
+
+                    // The grant this item carries (#2361). Non-empty only
+                    // for a NORMALISED operand, where the positional
+                    // mapping below is refused and this by-key lookup is
+                    // the only channel. The two are mutually exclusive by
+                    // construction — `derived_grants` is populated only
+                    // when `normalised`, the mapping registered only when
+                    // `!normalised` — so they can never disagree about one
+                    // item, which is what keeps this from being two
+                    // mechanisms shadowing each other.
+                    let grant = derived_grants.get(index).copied().unwrap_or_default();
+
+                    // Handle tuple unpacking: {% for a, b in items %}
+                    if var_names.len() == 1 {
+                        // Single variable: {% for item in items %}
+                        ctx.set(var_names[0].clone(), item);
+                        // The O(1) half of `Context::bind` (the subtree
+                        // half is hoisted above the loop). `false` REVOKES,
+                        // so an unmarked item after a marked one is
+                        // escaped rather than inheriting its neighbour's
+                        // grant.
+                        ctx.set_safety(&var_names[0], grant.whole);
+                        // Track loop mapping for safe key resolution —
+                        // but ONLY for a bare variable path. The mapping
+                        // asserts `item` IS `<iterable>.<index>`, which
+                        // `Context::is_safe` then looks up in `safe_keys`;
+                        // once a filter is in play that correspondence is
+                        // false (`slice` shifts indices, `dictsort`
+                        // reorders), so establishing it could resolve a
+                        // safety mark belonging to a DIFFERENT element
+                        // (#2325). Registering nothing costs only
+                        // over-escaping, which is the direction to fail in.
+                        //
+                        // `!normalised` is the same argument for the same
+                        // reason, and for a dict it is a LIVE XSS rather
+                        // than a theoretical one (#2334). `_collect_safe_keys`
+                        // writes a dict's paths BY KEY NAME (`d.<key>`),
+                        // while this mapping asserts `k` is `d.<index>`.
+                        // Give a dict a key spelled `"1"` whose value is
+                        // `mark_safe(...)` and `safe_keys` holds `d.1`; the
+                        // loop's SECOND key — an entirely different string,
+                        // and attacker-controlled if keys are user data —
+                        // then resolves that mark and is emitted UNESCAPED.
+                        // A string operand cannot collide the same way
+                        // (`_collect_safe_keys` never descends into a str)
+                        // but the correspondence is just as false, so both
+                        // normalised shapes are excluded by one condition.
+                        if !normalised && !iterable.contains('|') {
+                            ctx.set_loop_mapping(var_names[0].clone(), iterable.clone(), index);
                         }
+                    } else {
+                        // Multiple variables: {% for key, value in items %}
+                        //
+                        // Django's `ForNode.render` checks ARITY before it
+                        // unpacks anything, and RAISES on a mismatch:
+                        //
+                        //     try:               len_item = len(item)
+                        //     except TypeError:  len_item = 1
+                        //     if num_loopvars != len_item:
+                        //         raise ValueError("Need %d values to unpack
+                        //             in for loop; got %d. " % (...))
+                        //     unpacked_vars = dict(zip(self.loopvars, item))
+                        //
+                        // djust padded the extra names with `Value::Missing`
+                        // and rendered — so `{% for a, b in p %}` over
+                        // `"abc"` rendered three iterations of `[a=][b=]`
+                        // where Django refuses the template outright (#2387).
+                        // That is MORE permissive than Django, and silently:
+                        // the region rendered, with the variables empty.
+                        let len_item = filters::python_len(&item).unwrap_or(1);
+                        if len_item != var_names.len() {
+                            // Preserve Django's exception class as well
+                            // as its message at the Python boundary.
+                            return Err(DjangoRustError::PythonException(
+                                pyo3::exceptions::PyValueError::new_err(format!(
+                                    "Need {} values to unpack in for loop; got {}. ",
+                                    var_names.len(),
+                                    len_item
+                                )),
+                            ));
+                        }
+                        match &item {
+                            Value::List(tuple_items)
+                            | Value::Tuple(tuple_items)
+                            | Value::NamedTuple {
+                                items: tuple_items, ..
+                            } => {
+                                // `zip(self.loopvars, item)`, and the arity
+                                // check above is what makes it total: the
+                                // two lengths are now equal by construction,
+                                // so there is no short-item branch to pad.
+                                for (i, (var_name, part)) in
+                                    var_names.iter().zip(tuple_items.iter()).enumerate()
+                                {
+                                    // The grant for THIS component
+                                    // (#2361). Two provenances, and the
+                                    // same mutual exclusion as the
+                                    // single-variable branch:
+                                    //
+                                    // * NORMALISED — a `d.items` pair,
+                                    //   whose second half is the dict
+                                    //   VALUE. `derived_grants` looked
+                                    //   it up by key name.
+                                    // * NOT normalised — a genuine
+                                    //   sequence of tuples, where
+                                    //   `_collect_safe_keys` wrote the
+                                    //   component's own positional path
+                                    //   `<expr>.<index>.<i>`. The
+                                    //   correspondence is real here
+                                    //   (both sides positional), which
+                                    //   is exactly what it is not for a
+                                    //   dict, so no #2334 collision:
+                                    //   this is the tuple-unpacking
+                                    //   twin of the loop mapping the
+                                    //   single-variable branch
+                                    //   registers.
+                                    //
+                                    // A filtered operand gets nothing,
+                                    // for the reason the loop mapping
+                                    // is refused one (`slice` shifts
+                                    // indices, `dictsort` reorders).
+                                    let part_safe = if normalised {
+                                        i == 1 && grant.second
+                                    } else if iterable.contains('|') {
+                                        false
+                                    } else {
+                                        matches!(part, Value::String(_))
+                                            && context.is_safe(&format!("{iterable}.{index}.{i}"))
+                                    };
+                                    ctx.set(var_name.clone(), part.clone());
+                                    ctx.set_safety(var_name, part_safe);
+                                    // The alias for the paths BENEATH
+                                    // this component (#2375).
+                                    // `set_safety` above grants the
+                                    // component ITSELF; `{{ b.z }}`
+                                    // needs `b.z -> <expr>.<index>.<i>.z`,
+                                    // which only an alias can express.
+                                    //
+                                    // Registered under EXACTLY the
+                                    // condition `part_safe`'s own
+                                    // positional lookup uses, and for
+                                    // exactly the same reason: the
+                                    // correspondence is real only when
+                                    // both sides are positional. A
+                                    // NORMALISED source (a dict view)
+                                    // is refused because
+                                    // `_collect_safe_keys` spells a
+                                    // dict BY KEY NAME and this
+                                    // asserts an INDEX — the #2334
+                                    // collision, which is a live XSS
+                                    // for attacker-controlled keys —
+                                    // and a FILTERED one because
+                                    // `slice` shifts and `dictsort`
+                                    // reorders.
+                                    if !normalised && !iterable.contains('|') {
+                                        // Against `ctx`: the loop body
+                                        // renders there, so an outer
+                                        // loop's alias on the iterable
+                                        // name is the one that applies
+                                        // — the same context
+                                        // `set_loop_mapping` uses one
+                                        // branch over.
+                                        let base = ctx.alias_path(iterable);
+                                        ctx.set_alias(
+                                            var_name.clone(),
+                                            format!("{base}.{index}.{i}"),
+                                        );
+                                    }
+                                }
+                            }
+                            other => {
+                                // Not a sequence, but its `len()` matched —
+                                // so Django unpacks it too, because `zip`
+                                // ITERATES the item rather than indexing it.
+                                // `{% for a, b in p %}` over `[{"x": 1,
+                                // "y": 2}]` binds `a="x"`, `b="y"` (a dict
+                                // iterates its keys) and over `["ab"]` binds
+                                // `a="a"`, `b="b"`. djust bound the whole
+                                // item to the first name and `Missing` to
+                                // the rest, so the dict case rendered its
+                                // own repr into `{{ a }}`.
+                                //
+                                // Total by construction: every variant
+                                // `python_len` answers `Some` for is one
+                                // `iter_values` answers `Some` for, with the
+                                // same count — the pair is pinned by
+                                // `python_len_agrees_with_iter_values`.
+                                //
+                                // One shape is exempt there and cannot
+                                // reach here (#2466): a Python class with
+                                // only `__len__` has a length and is not
+                                // iterable, but `falsy_opaque` only ever
+                                // builds it with length 0, and the arity
+                                // check above refuses any item whose length
+                                // is not `var_names.len()` — which is never
+                                // 0. So the `unwrap_or_default()` below
+                                // still cannot silently pad.
+                                //
+                                // NO safety grant on any component, and that
+                                // is deliberate rather than an omission.
+                                // `_collect_safe_keys` spells a dict BY KEY
+                                // NAME, so the positional `<expr>.<index>.<i>`
+                                // lookup the sequence arm uses would be the
+                                // #2334 collision — live XSS for
+                                // attacker-controlled keys — and it never
+                                // descends into a `str` at all. Over-escaping
+                                // is the direction to fail in.
+                                let parts = filters::iter_values(other)?.unwrap_or_default();
+                                for (var_name, part) in var_names.iter().zip(parts) {
+                                    ctx.set(var_name.clone(), part);
+                                    ctx.set_safety(var_name, false);
+                                }
+                            }
+                        }
+                    }
+                    if loop_caching_enabled {
+                        let hash = pre_render_hash.unwrap_or_else(|| {
+                            let bindings: Vec<(&str, &Value)> = var_names
+                                .iter()
+                                .filter_map(|name| ctx.get(name).map(|v| (name.as_str(), v)))
+                                .collect();
+                            crate::loop_cache::content_hash(
+                                (nodes.as_ptr() as usize, nodes.len()),
+                                &loop_env,
+                                &bindings,
+                            )
+                        });
 
-                        Ok(output)
-                    })
+                        let cached = if pre_render_hash.is_some() {
+                            None
+                        } else {
+                            crate::loop_cache::with_active_cache(|cache| cache.get(hash)).flatten()
+                        };
+                        let item_html = match cached {
+                            Some(html) => {
+                                if let Some((sk, _)) = render_clean_slot {
+                                    crate::loop_cache::with_active_cache(|cache| {
+                                        cache.record_clean_slot_hash(sk, index, Some(hash))
+                                    });
+                                }
+                                R::from(html)
+                            }
+                            None => {
+                                let live_before = djust_core::context::live_read_count();
+                                let html = render_nodes_output::<L, R>(nodes, ctx, loader)?;
+                                if djust_core::context::live_read_count() != live_before {
+                                    if let Some((sk, _)) = render_clean_slot {
+                                        crate::loop_cache::with_active_cache(|cache| {
+                                            cache.record_clean_slot_hash(sk, index, None)
+                                        });
+                                    }
+                                    output.append(&html);
+                                    continue;
+                                }
+                                crate::loop_cache::with_active_cache(|cache| {
+                                    cache.insert(hash, html.to_string());
+                                    if let Some((sk, _)) = render_clean_slot {
+                                        cache.record_clean_slot_hash(sk, index, Some(hash));
+                                    }
+                                });
+                                html
+                            }
+                        };
+
+                        let foster_safe =
+                            crate::loop_cache::item_html_is_parse_cache_eligible(&item_html);
+                        let parse_hit = foster_safe
+                            && crate::loop_cache::with_active_cache(|cache| cache.has_parsed(hash))
+                                .unwrap_or(false);
+                        let mut recorded = false;
+                        if foster_safe {
+                            recorded = crate::loop_cache::with_active_cache(|cache| {
+                                cache.record_manifest_item(hash, parse_hit, item_html.to_string());
+                            })
+                            .is_some();
+                        }
+                        if recorded && parse_hit {
+                            let nonce = crate::loop_cache::with_active_cache(|cache| cache.nonce())
+                                .unwrap_or(0);
+                            output
+                                .push_str(&crate::loop_cache::render_loop_placeholder(hash, nonce));
+                        } else {
+                            output.append(&item_html);
+                        }
+                    } else if let (Some((key, _)), Some(hash)) = (item_slot, item_hash) {
+                        // #4325: render, and store unless the render
+                        // read anything live from Python.
+                        let live_before = djust_core::context::live_read_count();
+                        crate::loop_cache::with_active_item_store(|store| store.enter_storing());
+                        let rendered = render_nodes_output::<L, R>(nodes, ctx, loader);
+                        crate::loop_cache::with_active_item_store(|store| store.leave_storing());
+                        let html = rendered?;
+                        let pure = djust_core::context::live_read_count() == live_before;
+                        crate::loop_cache::with_active_item_store(|store| {
+                            if pure {
+                                store.store(key, index, hash, html.to_string());
+                            } else {
+                                store.forget(key, index);
+                            }
+                        });
+                        output.append(&html);
+                    } else {
+                        output.append(&render_nodes_output::<L, R>(nodes, ctx, loader)?);
+                    }
                 }
-                // Django REFUSES a non-iterable operand, and this arm used to
-                // render the `{% empty %}` block for every one of them (#2382).
-                //
-                // `ForNode.render` is precise about which shapes reach which
-                // answer:
-                //
-                //     values = self.sequence.resolve(context, ignore_failures=True)
-                //     if values is None:
-                //         values = []
-                //     if not hasattr(values, "__len__"):
-                //         values = list(values)          # <- TypeError here
-                //     len_values = len(values)
-                //     if len_values < 1:
-                //         return self.nodelist_empty.render(context)
-                //
-                // So `None` — and an operand that does not resolve, which
-                // `ignore_failures=True` turns into `None` — becomes `[]` and
-                // takes the empty branch. Everything else without a `__len__`
-                // goes through `list()`, which raises for a value that is not
-                // iterable. A `bool`, an `int`, a `float` and a `Decimal` all
-                // land there; the issue that surfaced this framed it as a bool
-                // problem, and measuring the axis showed it is about
-                // non-iterables and not about falsiness.
-                //
-                // Raising matches Django, and matches the posture three fixes
-                // took in the same week: #2328 (an unparseable filter
-                // argument), #2387 (`{% for %}`'s own unpack arity) and #2400
-                // (a wrong argument count) all chose Django's refusal over
-                // silent degradation, in development and in production alike.
-                // What djust rendered instead was not "less" — it was the
-                // WRONG branch, with no signal anywhere that the operand was a
-                // scalar.
-                Value::Missing | Value::None => {
-                    // Django's `values is None` / `ignore_failures` arm. Not
-                    // folded into the raise below: these two are the reason
-                    // this class is about non-iterables rather than falsiness,
-                    // and they AGREE today.
-                    render_nodes_output::<L, R>(empty_nodes, context, loader)
+
+                // Mark clean-slot tables ready for O(1) delta bypass on the next render (#4528).
+                if let Some((key, _)) = item_slot {
+                    crate::loop_cache::with_active_item_store(|store| {
+                        store.finish_loop(key, clean_root.is_some())
+                    });
                 }
-                other => Err(DjangoRustError::TemplateError(format!(
-                    "'{}' object is not iterable",
-                    python_type_name_for_iteration(&other)
-                ))),
-            }
+                if let Some((sk, _)) = render_clean_slot {
+                    crate::loop_cache::with_active_cache(|cache| {
+                        cache.finish_clean_slots(sk, true)
+                    });
+                }
+
+                // Restore the outer dj-if loop path (#1832): empty
+                // outside any loop, which Node::If appends as nothing.
+                ctx.set_dj_if_loop_path(parent_if_loop_path);
+
+                // Clear loop mappings after the loop
+                for var_name in var_names {
+                    ctx.clear_loop_mapping(var_name);
+                }
+
+                Ok(output)
+            })
         }
 
         Node::Block { name: _, nodes } => {
@@ -5229,7 +5150,7 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                     Vec::new()
                 } else if let Value::String(name)
                 | Value::SafeString(name)
-                | Value::ModelName(name) = &value
+                | Value::ModelName(name, _) = &value
                 {
                     if literal {
                         crate::inheritance::construct_relative_path_allow_recursion(
@@ -5268,9 +5189,9 @@ pub fn render_node_output<L: TemplateLoader, R: RenderOutput>(
                     // Validate each candidate only when it is reached; a later
                     // invalid name cannot invalidate an earlier successful one.
                     let name = match candidate {
-                        Value::String(name) | Value::SafeString(name) | Value::ModelName(name) => {
-                            name
-                        }
+                        Value::String(name)
+                        | Value::SafeString(name)
+                        | Value::ModelName(name, _) => name,
                         other => {
                             let kind = filters::python_type_name(&other).to_owned();
                             if kind == "bytes" {
@@ -6166,7 +6087,7 @@ fn evaluate_condition_for_if(condition: &str, context: &Context) -> Result<bool>
 
 /// Where `operators` occur in a condition outside its quoted literals, in
 /// order. At one place the operator listed first wins.
-fn find_operators<'a>(condition: &str, operators: &[&'a str]) -> Vec<(usize, &'a str)> {
+pub(crate) fn find_operators<'a>(condition: &str, operators: &[&'a str]) -> Vec<(usize, &'a str)> {
     let mut found = Vec::new();
     let mut quote: Option<u8> = None;
     let bytes = condition.as_bytes();
@@ -6309,8 +6230,8 @@ fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
                 .items
                 .as_ref()
                 .is_some_and(|items| items.iter().any(|item| values_equal(&needle, item)))),
-            Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => {
-                if let Value::String(n) | Value::SafeString(n) | Value::ModelName(n) = &needle {
+            Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => {
+                if let Value::String(n) | Value::SafeString(n) | Value::ModelName(n, _) = &needle {
                     Ok(s.contains(n.as_str()))
                 } else {
                     return Ok(false);
@@ -6343,6 +6264,16 @@ fn evaluate_condition(condition: &str, context: &Context) -> Result<bool> {
                 // A needle Python could not hash either (a list, a dict)
                 // yields `None` and misses, rather than matching
                 // something by its text.
+                //
+                // A QuerySet's row is a map here and a model in Python (#4502): the
+                // keys that are models are compared with it.
+                if needle.model_str().is_some() {
+                    let found = map.keys().any(|key| match key {
+                        djust_core::ObjectKey::Other(other) => values_equal(&needle, &other.value),
+                        _ => false,
+                    });
+                    return Ok(found == (membership == " in "));
+                }
                 let Some(key) = djust_core::ObjectKey::from_value(&needle) else {
                     // Python raises for an unhashable needle. Django's
                     // smart-if makes both in and not-in false on errors.
@@ -7106,6 +7037,11 @@ fn values_equal(a: &Value, b: &Value) -> bool {
         (Some(a), None) => return values_equal(&a, b),
         (None, Some(b)) => return values_equal(a, &b),
     }
+    // A QuerySet's row is a map of the fields the template reads. Against another row or a
+    // model of the context it is the same row or not, whatever each side carries (#4502).
+    if let Some(same) = a.is_same_model(b, values_equal) {
+        return same;
+    }
     match (a, b) {
         // BOTH variants, same as `values_identity` below (#2203 review). The
         // `None` literal resolves to `Value::None` and Python None converts to
@@ -7133,8 +7069,8 @@ fn values_equal(a: &Value, b: &Value) -> bool {
         (Value::Integer(a), Value::Float(b)) => int_eq_float(*a, *b),
         (Value::Float(a), Value::Integer(b)) => int_eq_float(*b, *a),
         (
-            Value::String(a) | Value::SafeString(a) | Value::ModelName(a),
-            Value::String(b) | Value::SafeString(b) | Value::ModelName(b),
+            Value::String(a) | Value::SafeString(a) | Value::ModelName(a, _),
+            Value::String(b) | Value::SafeString(b) | Value::ModelName(b, _),
         ) => a == b,
         // Two sequences of the SAME kind: same length, pairwise equal (#2335).
         // Without this arm two lists fell to `_ => false` and were never equal
@@ -7555,8 +7491,8 @@ fn try_compare(a: &Value, b: &Value) -> Option<i32> {
         (Value::Integer(a), Value::Float(b)) => order_floats(*a as f64, *b),
         (Value::Float(a), Value::Integer(b)) => order_floats(*a, *b as f64),
         (
-            Value::String(a) | Value::SafeString(a) | Value::ModelName(a),
-            Value::String(b) | Value::SafeString(b) | Value::ModelName(b),
+            Value::String(a) | Value::SafeString(a) | Value::ModelName(a, _),
+            Value::String(b) | Value::SafeString(b) | Value::ModelName(b, _),
         ) => Some(a.cmp(b) as i32),
         // Lexicographic, as Python orders two sequences of the same kind
         // (#2335): the first differing element decides, and if one is a prefix
@@ -7939,7 +7875,7 @@ impl ToF64 for Value {
             // accepts `_` between digits, so `{% widthratio "1_0" 2 100 %}` is
             // 500 in Django, and a bare `parse::<f64>()` refused it and
             // rendered nothing.
-            Value::String(s) | Value::SafeString(s) | Value::ModelName(s) => {
+            Value::String(s) | Value::SafeString(s) | Value::ModelName(s, _) => {
                 crate::filters::strip_python_underscores(s.trim())
                     .and_then(|cleaned| cleaned.parse::<f64>().ok())
             }
@@ -8940,7 +8876,7 @@ mod tests {
             (
                 djust_core::ObjectKey::Str(k.chars().collect()),
                 if k == "__model__" {
-                    Value::ModelName(v.chars().collect())
+                    Value::ModelName(v.chars().collect(), None)
                 } else {
                     Value::String(v.chars().collect())
                 },
@@ -9660,7 +9596,7 @@ mod tests {
                     (
                         djust_core::ObjectKey::Str(k.chars().collect()),
                         if k == "__model__" {
-                            Value::ModelName(v.chars().collect())
+                            Value::ModelName(v.chars().collect(), None)
                         } else {
                             Value::String(v.chars().collect())
                         },

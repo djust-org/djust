@@ -45,6 +45,7 @@ def _run(
     bundle=None,
     guides_dir=None,
     no_guides=False,
+    release_doc=None,
 ):
     """Run the linter via subprocess with explicit path overrides.
 
@@ -63,6 +64,8 @@ def _run(
         args += ["--guides-dir", str(guides_dir)]
     if no_guides:
         args += ["--no-guides"]
+    if release_doc is not None:
+        args += ["--release-doc", str(release_doc)]
     result = subprocess.run(args, capture_output=True, text=True, cwd=str(_REPO))
     return result.returncode, result.stdout
 
@@ -852,3 +855,101 @@ class TestCheckSecurityStyle:
         code, out = _run()
         assert code == 0, f"real docs must pass security/style: {out}"
         assert "OK" in out
+
+
+class TestReleaseVersionPin:
+    """Part (b.3) — #4517: keep docs/website/releases/2.0.md synced with pyproject.toml."""
+
+    def test_matching_prerelease_version_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            r, q, _, b = _minimal_fixture(d)
+            pp = _write(
+                d,
+                "pyproject.toml",
+                'version = "2.0.0rc10"\n' + _PYPROJECT_42,
+            )
+            rel = _write(
+                d,
+                "2.0.md",
+                """
+                # Why djust 2.0
+
+                *December 2026 · 2.0.0rc10 is the current release candidate*
+
+                ```bash
+                pip install --pre djust    # 2.0.0rc10
+                ```
+                """,
+            )
+            code, out = _run(readme=r, quickstart=q, pyproject=pp, bundle=b, release_doc=rel)
+            assert code == 0, f"expected exit 0, got {code}: {out}"
+            assert "OK" in out
+
+    def test_stale_prerelease_version_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            r, q, _, b = _minimal_fixture(d)
+            pp = _write(
+                d,
+                "pyproject.toml",
+                'version = "2.0.0rc10"\n' + _PYPROJECT_42,
+            )
+            rel = _write(
+                d,
+                "2.0.md",
+                """
+                # Why djust 2.0
+
+                *December 2026 · 2.0.0rc9 is the current release candidate*
+                """,
+            )
+            code, out = _run(readme=r, quickstart=q, pyproject=pp, bundle=b, release_doc=rel)
+            assert code == 1, f"expected exit 1, got {code}: {out}"
+            assert "2.0.0rc9" in out
+            assert "2.0.0rc10" in out
+
+    def test_ga_version_rejects_prerelease_wording(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            r, q, _, b = _minimal_fixture(d)
+            pp = _write(
+                d,
+                "pyproject.toml",
+                'version = "2.0.0"\n' + _PYPROJECT_42,
+            )
+            rel = _write(
+                d,
+                "2.0.md",
+                """
+                # Why djust 2.0
+
+                *December 2026 · 2.0.0rc10 is the current release candidate*
+
+                ```bash
+                pip install --pre djust
+                ```
+                """,
+            )
+            code, out = _run(readme=r, quickstart=q, pyproject=pp, bundle=b, release_doc=rel)
+            assert code == 1, f"expected exit 1, got {code}: {out}"
+            assert "2.0.0rc10" in out
+            assert "pip install --pre djust" in out
+
+    def test_later_minor_version_does_not_fail_on_20_doc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            r, q, _, b = _minimal_fixture(d)
+            pp = _write(
+                d,
+                "pyproject.toml",
+                'version = "2.1.0"\n' + _PYPROJECT_42,
+            )
+            rel = _write(
+                d,
+                "2.0.md",
+                "# Why djust 2.0\n\nHistorically shipped after 2.0.0rc10.\n",
+            )
+            code, out = _run(readme=r, quickstart=q, pyproject=pp, bundle=b, release_doc=rel)
+            assert code == 0, f"expected exit 0, got {code}: {out}"
+            assert "OK" in out

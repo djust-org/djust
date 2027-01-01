@@ -1,5 +1,5 @@
 /**
- * Unit tests for 03b-sse.js (SSE fallback transport)
+ * Unit tests for 03b-sse.ts (SSE fallback transport)
  *
  * These tests cover the parts of LiveViewSSE that don't depend on the full
  * client runtime (global functions like handleServerResponse, bindLiveViewEvents,
@@ -18,6 +18,7 @@ global.window.djust = global.window.djust || {};
 
 // Stubs for functions LiveViewSSE calls inside handleMessage
 global.clientVdomVersion = 0;
+global.setClientVdomVersion = (value) => { global.clientVdomVersion = value; };
 global.installMountEventConfig = vi.fn();
 // Owner contracts are exercised with the full bundle in parameter_contract_mounts.test.js.
 global._installParameterContracts = vi.fn();
@@ -31,11 +32,11 @@ global.cancelPendingRateLimits = vi.fn();
 global._stampDjIds = vi.fn();
 global.bindLiveViewEvents = vi.fn();
 global.handleServerResponse = vi.fn();
-// Sibling from 02-response-handler.js; modules 00-20 share one scope in the
+// Sibling from 02-response-handler.ts; modules 00-20 share one scope in the
 // built bundle, so provide it here the same way as handleServerResponse.
 global.stripClientOwnedFrameFlags = vi.fn();
 global.storeSignedSnapshot = vi.fn();
-// Siblings from 13b-view-slots.js (#3252): events name the view they belong to.
+// Siblings from 13b-view-slots.ts (#3252): events name the view they belong to.
 global.slotIdFor = vi.fn(() => null);
 global.slotFrameFields = (targetId) => (targetId ? { target_id: targetId } : {});
 global.globalLoadingManager = { stopLoading: vi.fn() };
@@ -67,34 +68,34 @@ global.EventSource = EventSourceStub;
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
+import { readClientSource } from '../../scripts/client-source.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(
-    resolve(__dirname, '../../python/djust/static/djust/src/03b-sse.js'),
-    'utf8'
+const src = readClientSource(
+    resolve(__dirname, '../../python/djust/static/djust/src/03b-sse.ts')
 );
 // The frame handling SSE shares with the WebSocket transport.
-const frameDispatchSource = readFileSync(
-    resolve(__dirname, '../../python/djust/static/djust/src/02c-frame-dispatch.js'), 'utf8'
+const frameDispatchSource = readClientSource(
+    resolve(__dirname, '../../python/djust/static/djust/src/02c-frame-dispatch.ts')
 );
-const requestSource = readFileSync(
-    resolve(__dirname, '../../python/djust/static/djust/src/04-cache.js'), 'utf8'
+const requestSource = readClientSource(
+    resolve(__dirname, '../../python/djust/static/djust/src/04-cache.ts')
 );
 // The page's tab id (#4106): connect() and the mount frame send it, so the
 // real helper is loaded rather than a stub.
-const namespaceSource = readFileSync(
-    resolve(__dirname, '../../python/djust/static/djust/src/00-namespace.js'), 'utf8'
+const constantsSource = readClientSource(
+    resolve(__dirname, '../../python/djust/static/djust/src/00b-core-constants.ts')
 );
-const tabIdStart = namespaceSource.indexOf('function djustTabId()');
-const tabIdSource = namespaceSource.slice(tabIdStart, namespaceSource.indexOf('\n}\n', tabIdStart) + 3);
+const tabIdStart = constantsSource.indexOf('function djustTabId()');
+const tabIdSource = constantsSource.slice(tabIdStart, constantsSource.indexOf('\n}\n', tabIdStart) + 3);
 // #4125: the reconnect and slot remounts read the query through djustQueryParams().
-const queryParamsStart = namespaceSource.indexOf('function djustQueryParams(');
-const queryParamsSource = namespaceSource.slice(
-    queryParamsStart, namespaceSource.indexOf('\n}\n', queryParamsStart) + 3,
+const queryParamsStart = constantsSource.indexOf('function djustQueryParams(');
+const queryParamsSource = constantsSource.slice(
+    queryParamsStart, constantsSource.indexOf('\n}\n', queryParamsStart) + 3,
 );
-// The page-mount hold both transports share (#4434), from 03-websocket.js.
-const wsSource = readFileSync(
-    resolve(__dirname, '../../python/djust/static/djust/src/03-websocket.js'), 'utf8'
+// The page-mount hold both transports share (#4434), from 03-websocket.ts.
+const wsSource = readClientSource(
+    resolve(__dirname, '../../python/djust/static/djust/src/03-websocket.ts')
 );
 const pageMountHoldSource = wsSource.slice(
     wsSource.indexOf('const PAGE_MOUNT_HOLD_MS'),

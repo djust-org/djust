@@ -62,8 +62,8 @@ def user():
 
 @pytest.fixture(autouse=True)
 def _fresh_warning_memory(monkeypatch):
-    monkeypatch.setattr(serialization, "_REFUSED_READ_WARNED", set())
-    monkeypatch.setattr(serialization, "_EDITABLE_FLOOR_WARNED", set())
+    monkeypatch.setattr("djust._internal.state.sidecar._REFUSED_READ_WARNED", set())
+    monkeypatch.setattr("djust._internal.state.sidecar._EDITABLE_FLOOR_WARNED", set())
 
 
 def render(engine, src: str, **context) -> str:
@@ -654,7 +654,8 @@ class TestFailClosed:
         def boom(value):
             raise RuntimeError("the floor failed")
 
-        monkeypatch.setattr(serialization, "_protect_sidecar_walk", boom)
+        for module in ("djust._internal.state.sidecar", "djust.serialization"):
+            monkeypatch.setattr(f"{module}._protect_sidecar_walk", boom)
         form = UserChangeForm(
             {"username": "floor-user", "password": user.password, "date_joined": JOINED},
             instance=user,
@@ -677,16 +678,18 @@ class TestFailClosed:
                 raise RuntimeError("the floor failed")
             return real(value)
 
-        monkeypatch.setattr(serialization, "_protect_sidecar_walk", selective)
+        for module in ("djust._internal.state.sidecar", "djust.serialization"):
+            monkeypatch.setattr(f"{module}._protect_sidecar_walk", selective)
         src = "{% for f in form.visible_fields %}{% for w in f %}{{ w.data.value }}{% endfor %}{% endfor %}"
         out = render(engine, src, form=UserChangeForm(instance=user))
         assert user.password not in out and "floor-user" not in out, out
 
     def test_the_control_without_the_failure_is_the_issue(self, engine, user, monkeypatch):
         """The leaf floor alone (a floor that is not asked) prints it: the test above is not vacuous."""
-        monkeypatch.setattr(
-            serialization, "_protect_sidecar_walk", serialization._protect_sidecar_value
-        )
+        for module in ("djust._internal.state.sidecar", "djust.serialization"):
+            monkeypatch.setattr(
+                f"{module}._protect_sidecar_walk", serialization._protect_sidecar_value
+            )
         form = UserChangeForm(instance=user)
         assert user.password in render(engine, "{{ form.initial.password }}", form=form)
 

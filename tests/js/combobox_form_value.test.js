@@ -5,7 +5,7 @@
  * The visible combobox input used to carry the field's name, so a form
  * submitted whatever was typed. It now has no name; a hidden `.combobox-value`
  * input carries the selected value, which the client bundle updates on a pick
- * (src/53-component-behaviors.js). Typed text that matches no option is
+ * (src/53-component-behaviors.ts). Typed text that matches no option is
  * discarded on change unless the combobox allows free text. The markup is
  * what the tags render.
  */

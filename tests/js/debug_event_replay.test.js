@@ -4,7 +4,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mock the replay logic extracted from 03-tab-events.js
+// Mock the replay logic extracted from 03-tab-events.ts
 function replayEvent(eventHistory, index, liveView) {
     const event = eventHistory[index];
     if (!event) return { status: 'error', message: 'No event' };

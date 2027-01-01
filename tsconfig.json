@@ -1,0 +1,20 @@
+{
+  // Type-checks the browser client (#4526). Checking only: the bundles are built
+  // by scripts/build-client.sh, which removes the types without compiling.
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    // Every source file is an ES module, whether or not it imports something.
+    "moduleDetection": "force",
+    "allowImportingTsExtensions": true,
+    "types": [],
+    "strict": true,
+    // Only syntax that can be removed without generating code.
+    "erasableSyntaxOnly": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["python/djust/static/djust/src/**/*.ts"]
+}

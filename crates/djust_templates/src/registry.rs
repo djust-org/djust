@@ -2933,7 +2933,10 @@ fn core_root_layout_object(py: Python<'_>, handler: &Bound<'_, PyAny>) -> PyResu
     // innermost object still has to be one of the four exact layout classes below.
     let mut handler = handler.clone();
     for (module, class) in [
-        ("djust._positional_args", "DjangoCheckedTagHandler"),
+        (
+            "djust._internal.render.positional_args",
+            "DjangoCheckedTagHandler",
+        ),
         ("djust.components.rust_handlers", "_TypedBlockOperands"),
     ] {
         let wrapper = py.import(module)?.getattr(class)?;

@@ -190,7 +190,7 @@ class TestModalComponent(ComponentTestCase):
         """The close control dispatches a server event.
 
         Carrying `dj-click` is also what makes Escape close the dialog:
-        `51-keyboard-nav.js:_closeModal` locates a dialog's close control with
+        `51-keyboard-nav.ts:_closeModal` locates a dialog's close control with
         `[dj-click]` and dispatches it, so the framework's own keyboard layer
         picks this up without any theming-specific wiring.
         """
@@ -308,7 +308,7 @@ class TestDropdownComponent(ComponentTestCase):
         """`is_open` drives every artefact the CSS and keyboard layer read.
 
         The chevron rotation is keyed on `data-open` (`theming/css/components.css`),
-        and `51-keyboard-nav.js` reads it to decide whether the menu is open —
+        and `51-keyboard-nav.ts` reads it to decide whether the menu is open —
         both were previously the client's to set.
         """
         closed = self.render_component("dropdown", id="dd1c", label="Menu")

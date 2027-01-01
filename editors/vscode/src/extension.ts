@@ -1,3 +1,4 @@
+import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
@@ -16,6 +17,18 @@ interface LaunchSpec {
   command: string;
   args: string[];
   cwd?: string;
+  /** The person chose this command or interpreter in `djust.lsp.*`. */
+  configured?: boolean;
+}
+
+/** Whether the interpreter can import djust. It looks the package up, without importing it. */
+function hasDjust(spec: LaunchSpec): Promise<boolean> {
+  const probe = "import importlib.util, sys; sys.exit(importlib.util.find_spec('djust') is None)";
+  return new Promise((resolve) => {
+    execFile(spec.command, ["-c", probe], { cwd: spec.cwd, timeout: 10000 }, (error) =>
+      resolve(error === null)
+    );
+  });
 }
 
 /**
@@ -38,6 +51,7 @@ function resolveLaunchSpec(workspaceFolder?: vscode.WorkspaceFolder): LaunchSpec
       command: explicitCmd[0],
       args: explicitCmd.slice(1),
       cwd,
+      configured: true,
     };
   }
 
@@ -47,6 +61,7 @@ function resolveLaunchSpec(workspaceFolder?: vscode.WorkspaceFolder): LaunchSpec
       command: configuredPython,
       args: ["-m", "djust", "lsp", "--stdio"],
       cwd,
+      configured: true,
     };
   }
 
@@ -110,6 +125,16 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
 
   const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
   const spec = resolveLaunchSpec(workspaceFolder);
+
+  // Most Django projects do not use djust: stay quiet there. Someone who set
+  // the command or the interpreter wants to hear that it does not work.
+  if (!spec.configured && !(await hasDjust(spec))) {
+    outputChannel?.appendLine(
+      `[djust-lsp] Not started: ${spec.command} has no djust. Set djust.lsp.pythonPath if djust is installed elsewhere.`
+    );
+    statusBarItem?.hide();
+    return;
+  }
 
   outputChannel?.appendLine(
     `[djust-lsp] Starting: ${spec.command} ${spec.args.join(" ")} (cwd=${spec.cwd ?? "none"})`

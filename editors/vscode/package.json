@@ -32,11 +32,7 @@
     "templates"
   ],
   "activationEvents": [
-    "workspaceContains:**/manage.py",
-    "onLanguage:html",
-    "onLanguage:django-html",
-    "onLanguage:jinja-html",
-    "onLanguage:python"
+    "workspaceContains:**/manage.py"
   ],
   "main": "./out/extension.js",
   "contributes": {

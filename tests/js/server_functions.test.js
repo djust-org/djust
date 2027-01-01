@@ -1,6 +1,6 @@
 /**
  * Tests for djust.call() — the client helper that invokes an
- * @server_function over HTTP (src/48-server-functions.js).
+ * @server_function over HTTP (src/48-server-functions.ts).
  */
 
 import { describe, it, expect } from 'vitest';

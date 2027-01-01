@@ -510,6 +510,8 @@ class TestLengthOfAnObject:
         root = Path(djust.__file__).parent
         files = [
             root / "serialization.py",
+            root / "_internal" / "state" / "json_encoder.py",
+            root / "_internal" / "state" / "normalizer.py",
             root / "mixins" / "jit.py",
             root / "template" / "rendering.py",
         ]
@@ -525,7 +527,7 @@ class TestLengthOfAnObject:
             f"every other producer must call it (#2322). Six hand-rolled copies "
             f"is what made `__model__` unusable as a marker in the first place."
         )
-        assert sites[0].startswith("serialization.py:"), sites
+        assert sites[0].startswith("json_encoder.py:"), sites
 
     def test_the_length_and_the_rendering_agree_about_what_a_map_is(self) -> None:
         """One predicate, so ``{{ p }}`` and ``{{ p|length }}`` cannot drift.

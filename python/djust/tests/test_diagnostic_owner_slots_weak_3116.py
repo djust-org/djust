@@ -16,7 +16,7 @@ import weakref
 
 import pytest
 
-from djust._exposure_diagnostics import (
+from djust._internal.exposure.diagnostics import (
     _details_allowed,
     diagnostic_scope,
     diagnostics_allowed,
@@ -90,7 +90,7 @@ def test_a_dead_owner_restricts_diagnostics():
 
 
 def test_watching_the_same_owner_twice_registers_one_slot():
-    from djust._exposure_diagnostics import _owner_slots
+    from djust._internal.exposure.diagnostics import _owner_slots
 
     class Holder:
         view_instance = None

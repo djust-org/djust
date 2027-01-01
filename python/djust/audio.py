@@ -17,8 +17,8 @@ from uuid import uuid4
 from django.conf import settings
 from django.templatetags.static import static
 
-from ._exposure import ProviderContract
-from ._exposure_providers import provide_context
+from djust._internal.exposure.core import ProviderContract
+from djust._internal.exposure.providers import provide_context
 
 __all__ = ["Sound", "SoundBank", "SoundEvent", "AudioMixin"]
 _NAME = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")

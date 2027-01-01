@@ -16,7 +16,7 @@ What an SSE session gets from the server, as a WebSocket does: ``tick_every`` /
 ``handle_tick()``, ``await self.server_push(handler, payload)`` from the view's own
 code (#3809), and ``push_to_view()`` groups, ``scope=`` push scopes and ``db_notify``
 (#3885): each SSE view takes a channel on the channel layer and joins the same
-groups (``djust._sse_channels``), so a push from another process reaches it with a
+groups (``djust._internal.transport.sse_channels``), so a push from another process reaches it with a
 shared layer.
 
 Usage: Add SSE URL patterns to your Django URL configuration::
@@ -53,6 +53,7 @@ import inspect
 import json
 import logging
 import threading
+import time
 import uuid
 from typing import Any, AsyncIterator, Dict, Optional, cast
 
@@ -68,7 +69,7 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from ._protocol import (
+from djust._internal.transport.protocol import (
     PROTOCOL_FIELD,
     PROTOCOL_HEADER,
     PROTOCOL_QUERY_PARAM,
@@ -506,7 +507,10 @@ class SSESession:
     def __init__(self, session_id: str):
         self.session_id = session_id
         self.view_instance: Optional[Any] = None
-        from ._outbound_buffer import ByteCountingQueue, outbound_buffer_limit
+        from djust._internal.transport.outbound_buffer import (
+            ByteCountingQueue,
+            outbound_buffer_limit,
+        )
 
         self.queue: ByteCountingQueue = ByteCountingQueue()
         #: Bytes of frames that may wait for a slow reader before the stream is
@@ -693,8 +697,8 @@ class SSESession:
         return {}
 
     async def sleep_idle_views(self) -> None:
-        """Pack the pages nothing has rendered for a while (:mod:`djust._idle_sleep`)."""
-        from ._idle_sleep import sleep_if_idle
+        """Pack the pages nothing has rendered for a while (:mod:`djust._internal.transport.idle_sleep`)."""
+        from djust._internal.transport.idle_sleep import sleep_if_idle
 
         await sleep_if_idle(self.view_instance, self._render_lock)
         for slot in list(self._slots.values()):
@@ -702,7 +706,7 @@ class SSESession:
 
     @staticmethod
     def _max_slots() -> int:
-        from ._view_slots import DEFAULT_MAX_SLOTS
+        from djust._internal.transport.view_slots import DEFAULT_MAX_SLOTS
         from .config import config as djust_config
 
         limit = djust_config.get("max_views_per_connection", DEFAULT_MAX_SLOTS)
@@ -710,7 +714,7 @@ class SSESession:
 
     async def _dispatch_slot_frame(self, request: HttpRequest, data: dict[str, Any]) -> None:
         """Route a frame that names a ``target_id`` to the view mounted there."""
-        from ._sse_slots import valid_target_id
+        from djust._internal.transport.sse_slots import valid_target_id
 
         target_id = data.get("target_id")
         fields = {"code": "view_unavailable", **self._ref_fields(data)}
@@ -763,8 +767,8 @@ class SSESession:
         (the same container hydrating again). Its ``mount`` reply, and every
         later frame of the view, carry the ``target_id``.
         """
-        from ._sse_navigation import page_request
-        from ._sse_slots import SSESlot
+        from djust._internal.transport.sse_navigation import page_request
+        from djust._internal.transport.sse_slots import SSESlot
         from .security.mount import validate_mount_url
 
         target_id = data["target_id"]
@@ -837,7 +841,10 @@ class SSESession:
             return
         await self._untrack_replaced_presence(view)
         try:
-            from ._child_lifecycle import fire_view_disconnected, release_root_view
+            from djust._internal.transport.child_lifecycle import (
+                fire_view_disconnected,
+                release_root_view,
+            )
 
             try:
                 await fire_view_disconnected(view)
@@ -860,7 +867,7 @@ class SSESession:
         detaches all old background work from the new page.
         """
         from . import LiveView
-        from ._sse_navigation import page_request
+        from djust._internal.transport.sse_navigation import page_request
         from .runtime import SSESessionTransport, ViewRuntime
         from .security.mount import validate_mount_url
 
@@ -878,7 +885,7 @@ class SSESession:
             await self.send_error("Navigation target is not a LiveView")
             return
 
-        from ._exposure_diagnostics import (
+        from djust._internal.exposure.diagnostics import (
             diagnostic_scope,
             restrict_diagnostics,
             watch_diagnostic_owner,
@@ -919,7 +926,10 @@ class SSESession:
                         await self._untrack_replaced_presence(old_view)
                 if old_view is not None:
                     try:
-                        from ._child_lifecycle import fire_view_disconnected, release_root_view
+                        from djust._internal.transport.child_lifecycle import (
+                            fire_view_disconnected,
+                            release_root_view,
+                        )
 
                         # The teardown the WebSocket live_redirect shares
                         # (#3244); SSE keeps no sticky children, so every
@@ -973,7 +983,7 @@ class SSESession:
 
     async def _untrack_replaced_presence(self, old_view: Any) -> None:
         """Untrack the presence of the page a navigation replaced (#3254); never raises."""
-        from ._child_lifecycle import untrack_view_presence
+        from djust._internal.transport.child_lifecycle import untrack_view_presence
 
         if not getattr(old_view, "_presence_tracked", False):
             return
@@ -994,6 +1004,17 @@ class SSESession:
         from .observability.tracing import phase
 
         with phase("send"):
+            if (
+                isinstance(msg, dict)
+                and "_debug" in msg
+                and isinstance(msg["_debug"], dict)
+                and "turn_timing" in msg["_debug"]
+            ):
+                from .observability.tracing import stamp_send_timing
+
+                t_send0 = time.perf_counter()
+                json.dumps(msg, cls=DjangoJSONEncoder)
+                stamp_send_timing(msg, (time.perf_counter() - t_send0) * 1000.0)
             self._put(msg)
 
     def _put(self, msg: Optional[Dict[str, Any]]) -> None:
@@ -1030,7 +1051,7 @@ class SSESession:
         if msg is not None:
             # On the session's loop the elision and the enqueue are one step:
             # a manifest equal to the last one queued goes out as its digest.
-            from ._parameter_metadata import elide_sent_manifest
+            from djust._internal.transport.parameter_metadata import elide_sent_manifest
 
             msg, sent = elide_sent_manifest(self, msg)
             if self._outbound_limit and not self.queue.empty():
@@ -1095,7 +1116,7 @@ class SSESession:
         result is discarded by the runtime's identity guard instead of
         rendering into a closed queue.
         """
-        from ._child_lifecycle import release_root_view
+        from djust._internal.transport.child_lifecycle import release_root_view
 
         self.active = False
         for slot in list(self._slots.values()):
@@ -1127,7 +1148,7 @@ class SSESession:
 
     def _shutdown_slot(self, slot: Any) -> None:
         """The close of one view mounted beside the page view: ``shutdown``'s steps for it."""
-        from ._child_lifecycle import release_root_view
+        from djust._internal.transport.child_lifecycle import release_root_view
 
         slot.runtime.stop_server_work()
         view = slot.view
@@ -1149,7 +1170,10 @@ class SSESession:
         With no running loop it runs inline, before the release. A view that
         never reached the connected phase costs nothing.
         """
-        from ._child_lifecycle import awaiting_disconnected, run_view_disconnected
+        from djust._internal.transport.child_lifecycle import (
+            awaiting_disconnected,
+            run_view_disconnected,
+        )
 
         if not awaiting_disconnected(view):
             return
@@ -1190,7 +1214,7 @@ class SSESession:
 
         if _sse_session_superseded(self) and not PresenceManager.per_connection():
             return
-        from ._child_lifecycle import untrack_view_presence
+        from djust._internal.transport.child_lifecycle import untrack_view_presence
 
         try:
             loop = asyncio.get_running_loop()
@@ -1263,7 +1287,7 @@ async def _dispatch_on_session_loop(
         await session.dispatch(request, data)
         return
 
-    from ._exposure_diagnostics import _details_allowed, diagnostics_allowed
+    from djust._internal.exposure.diagnostics import _details_allowed, diagnostics_allowed
 
     async def on_session_loop() -> tuple[Optional[Exception], bool]:
         # diagnostics_allowed() also applies owner slots registered there.
@@ -1365,10 +1389,10 @@ def _client_ip_from_request(request: HttpRequest) -> Optional[str]:
 
     Defaults to ``REMOTE_ADDR``; ``X-Forwarded-For`` is honored only when
     ``DJUST_TRUSTED_PROXY_COUNT`` is set (peeled from the right). Shared with
-    the WS path via :func:`djust._client_ip.resolve_client_ip` so the two
+    the WS path via :func:`djust._internal.transport.client_ip.resolve_client_ip` so the two
     transports can't drift (finding #5).
     """
-    from ._client_ip import resolve_client_ip
+    from djust._internal.transport.client_ip import resolve_client_ip
 
     return resolve_client_ip(
         request.META.get("HTTP_X_FORWARDED_FOR"),
@@ -1406,7 +1430,7 @@ async def _flush_deferred_to_sse(view_instance: Any) -> None:
             if inspect.iscoroutine(result):
                 await result
         except Exception as exc:
-            from ._exposure_diagnostics import log_failure_for
+            from djust._internal.exposure.diagnostics import log_failure_for
 
             log_failure_for(
                 logger,
@@ -1624,7 +1648,7 @@ class DjustSSEStreamView(View):
             # runtime mount path reads it via SSESessionTransport.build_request
             # (#1887, ADR-022 Iter 1). Without this the runtime would synthesize a
             # userless RequestFactory request and deny every authenticated SSE view.
-            from ._sse_navigation import page_request
+            from djust._internal.transport.sse_navigation import page_request
 
             # The shape the page GET hands handle_params(): a repeated key is
             # the list of its values, not its last value (#4125).
@@ -1633,7 +1657,8 @@ class DjustSSEStreamView(View):
             mount_params = {
                 k: v
                 for k, v in _http_url_params(request).items()
-                if k not in {"view", "_djust_url", "_djust_track_static", "_djust_tab"}
+                if k
+                not in {"view", "_djust_url", "_djust_track_static", "_djust_tab", "_djust_islands"}
             }
             # #2966: dj-track-static over SSE. The stream GET is the mount (a later
             # POSTed mount frame is a no-op), and an EventSource auto-reconnect
@@ -1656,7 +1681,7 @@ class DjustSSEStreamView(View):
             # _resolve_url_kwargs extracts pk/slug pattern kwargs; 'params' carries
             # the query-string params the legacy path merged into mount_kwargs
             # (every GET item except the 'view' selector itself).
-            from ._exposure_diagnostics import (
+            from djust._internal.exposure.diagnostics import (
                 diagnostic_scope,
                 diagnostics_allowed,
                 protected_http_outcome,
@@ -1681,6 +1706,8 @@ class DjustSSEStreamView(View):
                             # The page's tab id (#4106), on the stream URL as
                             # the page URL is: the stream GET is the mount.
                             "tab": request.GET.get("_djust_tab"),
+                            # #4525: the islands the page was sent after itself.
+                            "islands": request.GET.get("_djust_islands"),
                         }
                     )
                 except Exception as exc:
@@ -1873,7 +1900,7 @@ class DjustSSEMessageView(View):
         # dispatch_message → dispatch_event is authorized against the current
         # POSTer (SSESessionTransport.explicit_event_request, ADR-038); owner
         # binding above already ran, so this is the session owner's request.
-        from ._exposure_diagnostics import (
+        from djust._internal.exposure.diagnostics import (
             diagnostic_scope,
             diagnostics_allowed,
             protected_http_outcome,

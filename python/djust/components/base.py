@@ -16,9 +16,9 @@ from abc import ABC
 from django.utils.safestring import SafeString, mark_safe
 
 from djust._html import attr_name
-from djust._parameter_contract import ROUTED_COMPONENT_PARAMETER
-from djust._include_guard import include_guard_scope
-from djust._template_guards import TemplateMutatorGuard, alters_data
+from djust._internal.transport.parameter_contract import ROUTED_COMPONENT_PARAMETER
+from djust._internal.render.include_guard import include_guard_scope
+from djust._internal.render.template_guards import TemplateMutatorGuard, alters_data
 from djust.decorators import is_event_handler
 
 from ..utils import copy_default
@@ -511,7 +511,7 @@ class Component(TemplateMutatorGuard, ABC):
         ``:bool``, a ``float`` ``:float``, a ``str`` untyped, anything else
         ``:json``, and any other object (a UUID, a date, a Decimal) its
         ``str()`` untyped; ``None`` is omitted. The client's typed-param parser
-        (``08-event-parsing.js``) hands the handler a real ``int``/``bool``,
+        (``08-event-parsing.ts``) hands the handler a real ``int``/``bool``,
         so the ``int(value)`` line disappears from handlers. Underscores in a
         key become hyphens (``item_id`` → ``dj-value-item-id``; the client
         maps them back). When the instance was given an identity ``name``
@@ -1105,7 +1105,7 @@ class LiveComponent(TemplateMutatorGuard, ContextProviderMixin):
         except AssignValidationError as exc:
             if _is_debug_mode():
                 raise
-            from .._exposure_diagnostics import log_failure
+            from djust._internal.exposure.diagnostics import log_failure
 
             # The error names the offending value ("Cannot coerce %r ..."), so
             # inside a view's turn the line must be value-free.
@@ -1261,7 +1261,7 @@ class LiveComponent(TemplateMutatorGuard, ContextProviderMixin):
         ``_component_<name>`` slot and registered in ``view._components``.
         The declaration itself is never registered or mutated.
         """
-        from .._exposure import ExposureError
+        from djust._internal.exposure.core import ExposureError
 
         name, key = self._descriptor_attr_name, self._descriptor_storage_key
         if name is None or key is None:
@@ -1410,7 +1410,7 @@ class LiveComponent(TemplateMutatorGuard, ContextProviderMixin):
         the component is built during one (#4114); random anywhere else."""
         import uuid
 
-        from .._component_ids import render_id
+        from djust._internal.state.component_ids import render_id
 
         prefix = self.__class__.__name__.lower()
         return render_id(prefix) or f"{prefix}_{uuid.uuid4().hex[:8]}"
@@ -1420,7 +1420,7 @@ class LiveComponent(TemplateMutatorGuard, ContextProviderMixin):
         """Save the view this component belongs to before the current turn's
         reply (:meth:`djust.LiveView.save_state`): a component's state is
         saved with its view's."""
-        from .._save_policy import request_save
+        from djust._internal.state.save_policy import request_save
 
         request_save(self)
 

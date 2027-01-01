@@ -19,14 +19,18 @@ name: external-pr-gate
 #
 # SECURITY NOTE
 # -------------
-# This uses `pull_request_target`, which runs with repository context and a
-# writable token even for fork PRs. It therefore MUST NOT check out or execute
-# any code from the PR. It reads API metadata only. Do not add
-# `actions/checkout` here without a `ref` pinned to the base branch, and do not
-# run any build, install, or test step in this workflow.
+# This runs on `pull_request`, not `pull_request_target`: since 2026-12-02 GitHub
+# blocks `pull_request_target` in public repositories by default, and every such run
+# of this workflow ended in `startup_failure` without a job. The job only reads API
+# metadata, so the read-only token a fork PR gets is enough.
+#
+# The trade-off: on `pull_request` the workflow file comes from the PR's merge
+# commit, so a PR that edits THIS file changes its own gate. Treat an external PR
+# that touches `.github/` as unreviewed whatever this check says. Keep the job
+# metadata-only: no checkout, no secrets, no build or test step.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
   pull_request_review:
     types: [submitted, dismissed]

@@ -243,7 +243,7 @@ def test_render_must_be_a_boolean():
 
 def test_render_is_not_part_of_the_exposure_schema():
     """Opting out narrows; it is not a grant and does not change stored envelopes."""
-    from djust._exposure import ExposureContract
+    from djust._internal.exposure.core import ExposureContract
 
     class A(LiveView):
         exposure_policy = "explicit"
@@ -462,7 +462,7 @@ async def test_a_component_does_not_receive_the_views_declared_fields():
 
 @pytest.fixture
 def fresh_reports():
-    from djust import _exposure_unsupplied
+    from djust._internal.exposure import unsupplied as _exposure_unsupplied
 
     saved = dict(_exposure_unsupplied._REPORTED)
     _exposure_unsupplied._REPORTED.clear()
@@ -695,7 +695,7 @@ def _apply_processors(view_class, supplied):
 
 @pytest.fixture
 def fresh_shadow_reports():
-    from djust import _exposure_unsupplied
+    from djust._internal.exposure import unsupplied as _exposure_unsupplied
 
     saved = dict(_exposure_unsupplied._SHADOW_REPORTED)
     _exposure_unsupplied._SHADOW_REPORTED.clear()

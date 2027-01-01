@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import socket
 import subprocess
 import sys
@@ -10,6 +11,8 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List
+
+import pytest
 
 from djust.lsp.analyzer import analyze_document, code_actions, complete, goto_definition, hover
 from djust.lsp.indexer import WorkspaceIndex
@@ -34,7 +37,6 @@ def _write_project(tmp_path: Path) -> Dict[str, Path]:
         """from djust import LiveView, event_handler, state
 
 class BaseBoardView(LiveView):
-    exposure_policy = "explicit"
     board_title = state("Sprint Board")
 
     @event_handler
@@ -81,7 +83,6 @@ class TaskBoardView(PresenceMixin, BaseBoardView):
 
 
 class InlineCounterView(LiveView):
-    exposure_policy = "explicit"
     value = state(0)
     template = """<div dj-root>
     <span>{{ value }}</span>
@@ -100,7 +101,7 @@ class InlineCounterView(LiveView):
     board_html.write_text(
         """<div dj-root>
   <h1>{{ board_title }} ({{ count }})</h1>
-  <p>Online: {{ presence_count }} / Open: {{ total_open }}</p>
+  <p>Online: {{ online_count }} / Open: {{ total_open }}</p>
   <button dj-click="add_task" dj-value-title="Ship LSP" dj-value-priority:int="2">Add</button>
   {% for task in tasks %}
     <button dj-click="delete_task" dj-value-item_id:int="{{ task.id }}">{{ task.title }}</button>
@@ -157,7 +158,6 @@ def test_workspace_indexer_resolves_inheritance_state_context_and_mixins(tmp_pat
     assert len(views) == 1
     view = views[0]
     assert view.name == "TaskBoardView"
-    assert view.exposure_policy == "explicit"
 
     # Own + inherited @event_handler methods
     assert {"add_task", "delete_task", "refresh_board"} <= set(view.handlers)
@@ -178,7 +178,7 @@ def test_workspace_indexer_resolves_inheritance_state_context_and_mixins(tmp_pat
     assert "board_title" in exposed
     assert "tasks" in exposed
     assert "total_open" in exposed
-    assert "presence_count" in exposed
+    assert "online_count" in exposed
     assert "internal_secret" not in exposed
     assert "internal_secret" in view.mount_attrs
 
@@ -404,7 +404,7 @@ def test_autocomplete_for_state_handlers_directives_and_typed_params(tmp_path: P
         "board_title",
         "tasks",
         "total_open",
-        "presence_count",
+        "online_count",
     } <= labels
     assert "internal_secret" not in labels
 
@@ -426,7 +426,7 @@ def test_autocomplete_for_state_handlers_directives_and_typed_params(tmp_path: P
     tpl_dir = "<button dj-"
     dir_items = complete(index, uri, tpl_dir, 0, len(tpl_dir))
     dir_labels = {it.label for it in dir_items}
-    assert {"dj-click", "dj-submit", "dj-offline-queue", "dj-loading.disable"} <= dir_labels
+    assert {"dj-click", "dj-submit", "dj-virtual", "dj-loading.disable"} <= dir_labels
 
 
 def test_hover_and_code_actions(tmp_path: Path) -> None:
@@ -715,3 +715,200 @@ def test_vscode_extension_manifest_grammar_and_snippets() -> None:
 
     ext_ts = (ext_dir / "src" / "extension.ts").read_text(encoding="utf-8")
     assert '"lsp", "--stdio"' in ext_ts
+
+
+# ---------------------------------------------------------------------------
+# What the server knows about a project, and what it stays quiet about
+# ---------------------------------------------------------------------------
+
+
+def _codes(root: Path, views: str, template: str, extra: dict | None = None) -> list:
+    """``(code, message)`` for ``app/templates/app/page.html`` owned by ``views``."""
+    app = root / "app"
+    (app / "templates" / "app").mkdir(parents=True)
+    (app / "views.py").write_text(views, encoding="utf-8")
+    for name, text in (extra or {}).items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    page = app / "templates" / "app" / "page.html"
+    page.write_text(template, encoding="utf-8")
+    index = WorkspaceIndex(root)
+    index.scan_workspace()
+    return [(d.code, d.message) for d in analyze_document(index, page.as_uri(), template)]
+
+
+def test_names_and_handlers_of_djust_bases_come_from_djust(tmp_path: Path) -> None:
+    views = """from djust import LiveView, FormMixin, PresenceMixin
+import djust.generic as g
+
+class A(PresenceMixin, FormMixin, LiveView):
+    template_name = "app/page.html"
+
+class B(g.LiveUpdateView):
+    template_name = "app/page.html"
+"""
+    template = (
+        "<div dj-root>{{ online_count }}{{ form_data.name }}{{ field_errors }}{{ is_valid }}"
+        '{{ csrf_token }}{{ ui.title }}<form dj-submit="submit_form"></form></div>'
+    )
+    assert _codes(tmp_path, views, template) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return dict(c, x=1)",
+        "return super().get_context_data(x=1, **kwargs)",
+        "c.update(x=1); return c",
+        "c.update({'x': 1}); return c",
+        "c |= {'x': 1}; return c",
+        "return c | {'x': 1}",
+        "c.setdefault('x', 1); return c",
+        "extra = {'x': 1}; return {**c, **extra}",
+        "return {**c, **self._more()}",
+        "return {**c, **{k: 1 for k in self.names}}",  # unreadable: nothing is reported
+        "fill(c); return c",
+    ],
+)
+def test_ways_to_supply_a_name(tmp_path: Path, body: str) -> None:
+    views = f"""from djust import LiveView
+
+class A(LiveView):
+    template_name = "app/page.html"
+
+    def _more(self):
+        return {{"x": 1}}
+
+    def get_context_data(self, **kwargs):
+        c = super().get_context_data(**kwargs)
+        {body}
+"""
+    assert _codes(tmp_path, views, "<div dj-root>{{ x }}</div>") == []
+
+
+def test_a_name_used_only_as_a_value_is_not_supplied(tmp_path: Path) -> None:
+    views = """from djust import LiveView, state
+
+class A(LiveView):
+    template_name = "app/page.html"
+    hidden = state(0, render=False)
+
+    def get_context_data(self, **kwargs):
+        rows = {"not_a_name": 1}
+        return {**super().get_context_data(**kwargs), "total": rows["not_a_name"]}
+"""
+    found = _codes(tmp_path, views, "<div dj-root>{{ total }}{{ not_a_name }}{{ hidden }}</div>")
+    assert [code for code, _ in found] == ["djust.T030", "djust.T030"]
+    assert "'not_a_name'" in found[0][1] and "'hidden'" in found[1][1]
+
+
+def test_names_a_template_tag_binds(tmp_path: Path) -> None:
+    views = "from djust import LiveView, state\nclass A(LiveView):\n"
+    views += "    template_name = 'app/page.html'\n    rows = state(list)\n"
+    template = (
+        "<div dj-root>{% regroup rows by kind as groups %}{{ groups }}"
+        "{% cycle 'a' 'b' as stripe %}{{ stripe }}{% my_tag as mine %}{{ mine }}"
+        "{% url 'home' as home %}{{ home }}{{ typo }}</div>"
+    )
+    found = _codes(tmp_path, views, template)
+    assert len(found) == 1 and "'typo'" in found[0][1]
+
+
+def test_unknown_base_class_silences_what_it_could_supply(tmp_path: Path) -> None:
+    views = """from djust import LiveView
+from somewhere_else import Extras
+
+class A(Extras, LiveView):
+    template_name = "app/page.html"
+"""
+    assert _codes(tmp_path, views, '<div dj-root>{{ x }}<b dj-click="y">z</b></div>') == []
+
+
+def test_mixin_without_bases_and_same_named_classes(tmp_path: Path) -> None:
+    views = """from djust import LiveView, event_handler
+from app.mixins import Extras
+
+class A(Extras, LiveView):
+    template_name = "app/page.html"
+"""
+    good = """from djust import event_handler
+
+class Extras:
+    @event_handler
+    def save(self): pass
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(x=1, **kwargs)
+"""
+    extra = {"app/mixins.py": good, "aaa/mixins.py": "class Extras:\n    pass\n"}
+    template = '<div dj-root>{{ x }}<b dj-click="save">z</b><b dj-click="svae">z</b></div>'
+    found = _codes(tmp_path, views, template, extra)
+    assert [code for code, _ in found] == ["djust.T019"]
+
+
+def test_context_processors_are_read_not_run(tmp_path: Path) -> None:
+    views = "from djust import LiveView\nclass A(LiveView):\n    template_name = 'app/page.html'\n"
+    settings = """TEMPLATES = [{"OPTIONS": {"context_processors": [
+    "django.template.context_processors.static", "app.processors.site"]}}]
+DJUST_TEMPLATE_GLOBALS = ["BRAND"]
+"""
+    processors = "raise SystemExit('imported')\ndef site(request):\n    return {'site': 1}\n"
+    extra = {"conf/settings.py": settings, "app/processors.py": processors}
+    found = _codes(
+        tmp_path, views, "<div dj-root>{{ STATIC_URL }}{{ site }}{{ BRAND }}{{ typo }}</div>", extra
+    )
+    assert len(found) == 1 and "'typo'" in found[0][1]
+
+
+def test_alpine_attributes_outside_djust_templates_are_left_alone(tmp_path: Path) -> None:
+    page = tmp_path / "templates" / "plain.html"
+    page.parent.mkdir()
+    text = '<button @click="open = true">Open</button>'
+    page.write_text(text, encoding="utf-8")
+    index = WorkspaceIndex(tmp_path)
+    index.scan_workspace()
+    assert analyze_document(index, page.as_uri(), text) == []
+
+
+def test_same_file_name_in_another_template_folder_is_another_template(tmp_path: Path) -> None:
+    (tmp_path / "views.py").write_text(
+        "from djust import LiveView\nclass A(LiveView):\n    template_name = 'index.html'\n"
+    )
+    for name in ("templates/index.html", "templates/tests/index.html"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("{{ typo }}")
+    index = WorkspaceIndex(tmp_path)
+    index.scan_workspace()
+    assert index.views_for_template(tmp_path / "templates/index.html")
+    assert not index.views_for_template(tmp_path / "templates/tests/index.html")
+
+
+def test_columns_are_utf16_and_lines_are_lsp_lines(tmp_path: Path) -> None:
+    views = tmp_path / "views.py"
+    text = (
+        "from djust import LiveView\nSEP = '\x0c\u2028'\n"
+        'class A(LiveView):\n    template = "<i dj-root>\U0001f600{{ typo }}</i>"\n'
+    )
+    views.write_text(text, encoding="utf-8")
+    index = WorkspaceIndex(tmp_path)
+    index.scan_workspace()
+    [found] = analyze_document(index, views.as_uri(), text)
+    line = text.split("\n")[3]
+    before = line[: line.index("typo")]
+    assert found.range.start.line == 3
+    assert found.range.start.character == len(before.encode("utf-16-le")) // 2
+
+
+def test_a_malformed_message_does_not_stop_the_server() -> None:
+    def framed(body: bytes) -> bytes:
+        return b"Content-Length: %d\r\n\r\n%s" % (len(body), body)
+
+    request = json.dumps({"jsonrpc": "2.0", "id": 7, "method": "shutdown"}).encode()
+    stream = framed(b"{not json") + framed(b"[1]") + b"Content-Length: x\r\n\r\n" + framed(request)
+    out = io.BytesIO()
+    assert DjustLanguageServer().serve_streams(io.BytesIO(stream), out) == 0
+    out.seek(0)
+    replies = [read_message(out) for _ in range(4)]
+    assert [r.get("error", {}).get("code") for r in replies] == [-32700, -32700, -32700, None]
+    assert replies[3]["id"] == 7

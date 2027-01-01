@@ -33,7 +33,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-from djust._protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
+from djust._internal.transport.protocol import PROTOCOL_HEADER, PROTOCOL_VERSION
 
 ROOT = Path(__file__).resolve().parents[3]
 #: A hang guard, never an expectation: only a broken run waits this long.

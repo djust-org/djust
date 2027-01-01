@@ -1,6 +1,6 @@
 /**
  * #4007 — the core bundle loads optional client chunks only when the page
- * uses them (src/13c-chunk-loader.js, scripts/build-client.sh CHUNK_SPECS).
+ * uses them (src/13c-chunk-loader.ts, scripts/build-client.sh CHUNK_SPECS).
  *
  * These tests load the real built files through a JSDOM resource loader, so
  * the client script has a src, a nonce and (optionally) data-djust-chunks,
@@ -12,6 +12,7 @@
  * (tests/js/_split_build_setup.js).
  */
 
+import { clientImports } from '../../scripts/client-source.mjs';
 import { describe, it, expect } from 'vitest';
 import { JSDOM, requestInterceptor } from 'jsdom';
 import { Linter } from 'eslint';
@@ -571,6 +572,30 @@ describe('core bundle: the slice-3 chunks (#4519)', () => {
         expect(modal.classList.contains('open')).toBe(true);
     });
 
+    it('an optimistic chain on dj-submit preloads what it runs on (#4524)', async () => {
+        const chain = JSON.stringify([['optimistic_append', { to: '#list', from_input: '#t' }], ['push', { event: 'add' }]]);
+        const { window, loader } = page(`<div dj-view="app.V"><ul id="list"></ul><form dj-submit='${chain}'><input id="t" name="title"></form></div>`);
+        await until(() => window.djustInitialized, 'init');
+        expect(chunkRequests(loader).sort()).toEqual([
+            '/static/djust/chunks/js-commands.js', '/static/djust/chunks/local-bindings.js']);
+        expect(typeof window.djust._localBindings.optimisticInsert).toBe('function');
+    });
+
+    it('an optimistic chain built in code loads both chunks and keeps the form values (#4524)', async () => {
+        const { window, loader } = page('<div dj-view="app.V"><ul id="list"></ul><input id="t" value="Milk"></div>');
+        await until(() => window.djustInitialized, 'init');
+        expect(chunkRequests(loader)).toEqual([]);
+        const sent = [];
+        window.djust.handleEvent = (event, params) => { sent.push([event, params.title]); };
+        const ops = window.djust.js.optimisticAppend('#list', { from_input: '#t' }).push('add').ops;
+        const run = window.djust.js._tryExecuteAttribute(JSON.stringify(ops), window.document.body, { formFields: { title: 'Milk' } });
+        await until(() => window.document.querySelector('#list li'), 'optimistic row');
+        expect(window.document.querySelector('#list li').textContent).toBe('Milk');
+        await run;
+        expect(chunkRequests(loader).sort()).toEqual([
+            '/static/djust/chunks/js-commands.js', '/static/djust/chunks/local-bindings.js']);
+    });
+
     it('djust:exec push event loads js-commands and executes held ops', async () => {
         const { window, loader } = page('<div dj-view="app.V"><div id="box"></div></div>');
         await until(() => window.djustInitialized, 'init');
@@ -664,7 +689,7 @@ describe('built chunks (#4007)', () => {
     // window.djust._chunkScope: a chunk runs outside the core IIFE, so a core
     // binding it names directly would be a ReferenceError at run time. This
     // is what catches a module edit that starts using a new core helper
-    // without adding it to CHUNK_SPECS in build-client.sh.
+    // without importing it.
     const { window } = new JSDOM('', { url: 'http://localhost/' });
     const browserGlobals = {};
     for (let o = window; o; o = Object.getPrototypeOf(o)) {
@@ -673,7 +698,9 @@ describe('built chunks (#4007)', () => {
     for (const k of Object.getOwnPropertyNames(globalThis)) browserGlobals[k] = 'readonly';
     // Browser APIs JSDOM does not implement.
     for (const k of ['indexedDB', 'IDBKeyRange', 'caches', 'DataTransfer', 'matchMedia',
-        'IntersectionObserver', 'requestIdleCallback', 'requestAnimationFrame']) browserGlobals[k] = 'readonly';
+        'IntersectionObserver', 'requestIdleCallback', 'requestAnimationFrame',
+        // window.djLog, set by 00-namespace.ts.
+        'djLog']) browserGlobals[k] = 'readonly';
 
     const core = fs.readFileSync(path.join(STATIC, 'client-core.js'), 'utf-8');
     const scopeBlock = core.slice(core.indexOf('window.djust._chunkScope = Object.freeze({'));
@@ -697,6 +724,19 @@ describe('built chunks (#4007)', () => {
             });
         }
     }
+
+    it('_chunkScope holds what the chunks import from the core, and nothing else', () => {
+        const src = path.join(STATIC, 'src');
+        const sizes = JSON.parse(fs.readFileSync(path.join(STATIC, 'client-sizes.json'), 'utf-8'));
+        const wanted = new Set();
+        for (const { modules } of Object.values(sizes.chunks)) {
+            const own = modules.split(' ');
+            for (const module of own) {
+                for (const i of clientImports(path.join(src, module))) if (!own.includes(i.from)) wanted.add(i.name);
+            }
+        }
+        expect([...scopeNames].sort()).toEqual([...wanted].sort());
+    });
 
     it('the core bundle omits the chunked modules and the full bundle keeps them', () => {
         const full = fs.readFileSync(path.join(STATIC, 'client.js'), 'utf-8');

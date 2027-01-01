@@ -17,8 +17,8 @@ from django.db import models
 from django.test import override_settings
 from django.utils.safestring import mark_safe
 
-from djust import _plain_columns
-from djust._plain_columns import column_rows, plain_column_loops
+from djust._internal.render import plain_columns as _plain_columns
+from djust._internal.render.plain_columns import column_rows, plain_column_loops
 from djust.live_view import LiveView
 from djust.mixins import rust_bridge
 from djust.testing import LiveViewTestClient

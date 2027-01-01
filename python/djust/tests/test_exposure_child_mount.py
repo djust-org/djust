@@ -8,8 +8,8 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.template import Context, Template, TemplateSyntaxError
 
 from djust import LiveView, event_handler
-from djust._exposure import ExposureError
-from djust._exposure_children import child_state_adapter
+from djust._internal.exposure.core import ExposureError
+from djust._internal.exposure.children import child_state_adapter
 from djust.decorators import state
 
 
@@ -197,7 +197,7 @@ def test_nested_scope_comes_from_registered_ancestry_without_raw_view_context(rf
 
 
 def test_parent_save_captures_direct_and_nested_children_in_one_flush(rf, monkeypatch):
-    from djust._exposure_child_persistence import save_child_states
+    from djust._internal.exposure.child_persistence import save_child_states
 
     parent = MountParent()
     request = make_request(rf, SessionStore())
@@ -237,7 +237,7 @@ def test_parent_save_captures_direct_and_nested_children_in_one_flush(rf, monkey
 
 @pytest.mark.parametrize("invalid", ["permission", "ownership", "disposed", "budget"])
 def test_parent_save_validates_every_child_before_writing(rf, invalid):
-    from djust._exposure_child_persistence import save_child_states
+    from djust._internal.exposure.child_persistence import save_child_states
 
     parent = MountParent()
     request = make_request(rf, SessionStore())
@@ -261,7 +261,7 @@ def test_parent_save_validates_every_child_before_writing(rf, invalid):
 
 @pytest.mark.parametrize("failure", ["nested_permission", "aggregate_budget"])
 def test_parent_batch_rejection_does_not_write_earlier_valid_child(rf, failure):
-    from djust._exposure_child_persistence import save_child_states
+    from djust._internal.exposure.child_persistence import save_child_states
 
     parent = MountParent()
     request = make_request(rf, SessionStore())
@@ -291,7 +291,7 @@ def test_parent_batch_rejection_does_not_write_earlier_valid_child(rf, failure):
 
 @pytest.mark.parametrize("mutation", ["new_slot", "disposed"])
 def test_parent_batch_rechecks_tree_after_application_hooks(rf, monkeypatch, mutation):
-    from djust._exposure_child_persistence import save_child_states
+    from djust._internal.exposure.child_persistence import save_child_states
 
     parent = MountParent()
     request = make_request(rf, SessionStore())
@@ -402,7 +402,7 @@ def test_view_denial_happens_before_mount_or_restore(rf, monkeypatch):
 
 
 def test_restore_bypass_canary_changes_the_actual_render(rf, monkeypatch):
-    from djust._exposure_children import ChildStateSession
+    from djust._internal.exposure.children import ChildStateSession
 
     request = make_request(rf, SessionStore())
     parent = MountParent()

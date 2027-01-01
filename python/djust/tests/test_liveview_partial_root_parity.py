@@ -940,7 +940,7 @@ async def test_websocket_cannot_update_field_from_forged_model_attribute(tmp_pat
 
 
 def test_partial_root_framework_state_is_not_application_private_state(tmp_path):
-    from djust._exposure import explicit_state_projection
+    from djust._internal.exposure.core import explicit_state_projection
 
     write(
         tmp_path,

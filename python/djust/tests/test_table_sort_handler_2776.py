@@ -123,7 +123,7 @@ def _first_control(html: str, event: str) -> str:
 
 def _client_params(tag: str) -> Dict[str, Any]:
     """Build the event params the client would send for ``tag``
-    (``08-event-parsing.js`` ``extractTypedParams`` + ``09-event-binding.js``
+    (``08-event-parsing.ts`` ``extractTypedParams`` + ``09-event-binding.ts``
     ``addEventContext``): every ``dj-value-*`` becomes a snake_case key (what a
     strict handler receives, and a legacy one too, #4186), and
     ``data-component-id`` becomes ``component_id`` — ONLY if present."""

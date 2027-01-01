@@ -405,7 +405,7 @@ class _HeldInTab(LiveView):
 def test_unsupplied_notice_names_a_held_name_read_in_a_tab_include(panel_dir, settings, caplog):
     import logging
 
-    from djust import _exposure_unsupplied
+    from djust._internal.exposure import unsupplied as _exposure_unsupplied
     from django.contrib.auth.models import AnonymousUser
     from django.contrib.sessions.backends.db import SessionStore
     from django.test import RequestFactory

@@ -43,7 +43,7 @@ from typing import (
 from asgiref.sync import iscoroutinefunction, sync_to_async
 
 from .._removed_settings import removed_instance_attribute
-from .._surviving_work import (
+from djust._internal.transport.surviving_work import (
     SURVIVING_OWNER,
     ViewDisposedError as ViewDisposedError,  # re-exported (#4182)
     is_surviving,
@@ -155,7 +155,7 @@ async def run_async_callback(
     token = SURVIVING_OWNER.set(owner) if survives else None
     try:
         if iscoroutinefunction(callback):
-            from .._held_rows import writes_by
+            from djust._internal.state.held_rows import writes_by
             from ..observability.tracing import phase
 
             # A coroutine callback's writes mark its view, as a sync one's do (#4112).
@@ -198,7 +198,7 @@ def log_survivor_failure(owner: Any, exc: BaseException) -> None:
         # Framework-authored and value-free: names the class and the operation.
         logger.error("%s", exc)
         return
-    from .._exposure_diagnostics import log_failure_for
+    from djust._internal.exposure.diagnostics import log_failure_for
 
     log_failure_for(
         logger,
@@ -719,7 +719,7 @@ class AsyncWorkMixin:
                         return
                     setattr(self, name, AsyncResult.succeeded(result))
                 except Exception as exc:  # noqa: BLE001 — surface loader failures in AsyncResult
-                    from .._exposure_diagnostics import log_failure_for
+                    from djust._internal.exposure.diagnostics import log_failure_for
 
                     # The loader is application code and this runs as a
                     # background task with no turn scope, so the owner check
@@ -757,7 +757,7 @@ class AsyncWorkMixin:
                         return
                     setattr(self, name, AsyncResult.succeeded(result))
                 except Exception as exc:  # noqa: BLE001 — surface loader failures in AsyncResult
-                    from .._exposure_diagnostics import log_failure_for
+                    from djust._internal.exposure.diagnostics import log_failure_for
 
                     # The loader is application code and this runs as a
                     # background task with no turn scope, so the owner check

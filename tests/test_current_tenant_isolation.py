@@ -102,5 +102,5 @@ def test_the_next_test_pushes_without_a_tenant_scope():
         "payload": None,
         "group": "djust_view_myapp_views_DashboardView",
         "sender_channel": None,
-        "share_id": ANY,  # one push, one render (djust._shared_render)
+        "share_id": ANY,  # one push, one render (djust._internal.render.shared_render)
     }

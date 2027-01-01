@@ -66,7 +66,7 @@ if not settings.configured:
     django.setup()
 
 from djust import LiveView  # noqa: E402
-from djust._parameter_metadata import expand_parameter_manifest
+from djust._internal.transport.parameter_metadata import expand_parameter_manifest
 from djust.components.base import LiveComponent  # noqa: E402
 from djust.decorators import event_handler, state  # noqa: E402
 from djust.runtime import ViewRuntime  # noqa: E402
@@ -578,7 +578,7 @@ class TestRuntimeEmbeddedRender:
         """
         from django.test import override_settings
 
-        from djust._exposure import ExposureError
+        from djust._internal.exposure.core import ExposureError
         from djust.websocket import render_embedded_child_html
 
         child = _BrokenChildView()

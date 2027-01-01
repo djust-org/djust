@@ -1,7 +1,7 @@
 """Static diagnostics, Go-to-Definition, autocomplete, hover & quick-fixes for ``djust lsp`` (#4532).
 
 Wraps djust's canonical directive/wire-type registries from
-``djust._template_bindings`` and template variable rules from
+``djust._internal.render.template_bindings`` and template variable rules from
 ``djust.management.commands.djust_typecheck``.
 """
 
@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from djust._template_bindings import (
+from djust._internal.render.template_bindings import (
     DIRECTIVES,
     EVENT_NAME,
     ROUTING_KEYS,
@@ -21,11 +21,11 @@ from djust._template_bindings import (
 from djust.checks.utils import _blank_template_comments, _strip_verbatim_blocks
 from djust.management.commands.djust_typecheck import (
     _ALWAYS_AVAILABLE,
-    _DOTTED_ROOT_RE,
-    _IF_LITERAL_RE,
-    _TAG_RE,
-    _VAR_RE,
+    _extract_template_locals,
+    _iter_references,
+    _template_noqa_names,
 )
+from djust.schema import DIRECTIVES as _SCHEMA_DIRECTIVES
 
 from .indexer import HandlerInfo, ParamInfo, ViewInfo, WorkspaceIndex
 from .protocol import (
@@ -42,6 +42,9 @@ from .protocol import (
     TextEdit,
     file_uri_to_path,
     path_to_file_uri,
+    split_lines,
+    utf16_index,
+    utf16_length,
 )
 
 # Extra non-event djust template directives for autocomplete & hover.
@@ -55,7 +58,6 @@ EXTRA_DIRECTIVES: Dict[str, Tuple[str, str]] = {
         'dj-update="${1|replace,append,prepend,ignore|}"',
         "Controls how server patches merge children into this container.",
     ),
-    "dj-ignore": ("dj-ignore", "Prevents djust VDOM patching from modifying this subtree."),
     "dj-ignore-attrs": (
         'dj-ignore-attrs="$1"',
         "Space-separated attribute names preserved across server patches.",
@@ -83,10 +85,6 @@ EXTRA_DIRECTIVES: Dict[str, Tuple[str, str]] = {
         'dj-value-${1:name}="$2"',
         "Passes a typed parameter to the bound `@event_handler` (`dj-value-id:int`).",
     ),
-    "dj-offline-queue": (
-        "dj-offline-queue",
-        "Queues `@offline_safe` mutations in IndexedDB when offline and replays on reconnect.",
-    ),
     "dj-upload": ('dj-upload="$1"', "Binds a file input to a configured LiveView upload slot."),
     "dj-upload-drop": (
         'dj-upload-drop="$1"',
@@ -109,6 +107,13 @@ EXTRA_DIRECTIVES: Dict[str, Tuple[str, str]] = {
     ),
 }
 
+# The rest from djust's own directive reference.
+for _directive in _SCHEMA_DIRECTIVES:
+    _name = str(_directive["name"])
+    if "*" not in _name and _name not in EXTRA_DIRECTIVES and _name not in DIRECTIVES:
+        _insert = _name if "no value" in str(_directive.get("value", "")) else f'{_name}="$1"'
+        EXTRA_DIRECTIVES[_name] = (_insert, str(_directive.get("description", "")))
+
 _ALL_DIRECTIVE_NAMES: Tuple[str, ...] = tuple(
     sorted(set(DIRECTIVES.keys()) | set(EXTRA_DIRECTIVES.keys()))
 )
@@ -123,10 +128,6 @@ _CALL_SYNTAX_RE = re.compile(r"^\s*([a-zA-Z_][\w]*)\s*(?:\((.*)\))?\s*$", re.S)
 _LEGACY_AT_EVENT_RE = re.compile(r"^@(click|input|change|submit|blur|focus|keydown|keyup)$")
 _NOQA_RE = re.compile(r"\{#\s*noqa\b(?P<body>[^#]*)#\}")
 _TYPECHECK_NOQA_RE = re.compile(r"djust_typecheck:\s*noqa")
-
-_IF_KEYWORDS = frozenset(
-    {"and", "or", "not", "in", "is", "True", "False", "None", "==", "!=", "<", ">", "<=", ">="}
-)
 
 # Scalar type compatibility helpers matching ADR-036 / 08-event-parsing.js.
 _TYPE_ALIASES: Dict[str, str] = {
@@ -169,9 +170,10 @@ class _OffsetIndex:
     def __init__(self, text: str, base_line: int = 0, base_col: int = 0) -> None:
         self.base_line = base_line
         self.base_col = base_col
+        self.text = text
         self.starts: List[int] = [0]
         pos = 0
-        for line in text.splitlines(keepends=True):
+        for line in split_lines(text):
             pos += len(line)
             self.starts.append(pos)
 
@@ -179,7 +181,7 @@ class _OffsetIndex:
         import bisect
 
         idx = max(0, bisect.bisect_right(self.starts, offset) - 1)
-        col = offset - self.starts[idx]
+        col = utf16_length(self.text[self.starts[idx] : offset])
         if idx == 0:
             return Position(self.base_line, self.base_col + col)
         return Position(self.base_line + idx, col)
@@ -449,72 +451,14 @@ def _suppressed_codes(lines: List[str], zero_line: int) -> Set[str]:
 
 
 def _extract_template_var_reads(html_text: str) -> Tuple[List[Tuple[str, int, int]], Set[str]]:
-    """Extract top-level template variable references with exact character offsets and locals.
+    """The names a template reads, with their offsets, and the names it binds itself.
 
-    Reuses ``djust_typecheck``'s blanking and regex rules so LSP diagnostics match
-    ``manage.py djust_typecheck`` consistently.
+    Both come from ``djust_typecheck``, so the editor and
+    ``manage.py djust_typecheck`` agree about a template.
     """
     cleaned = _blank_template_comments(_strip_verbatim_blocks(html_text))
-    locals_bound: Set[str] = set()
-    reads: List[Tuple[str, int, int]] = []
-
-    # 1. {% for x in iterable %}, {% with a=expr %}, {% if expr %}, {% elif expr %}
-    for tm in _TAG_RE.finditer(cleaned):
-        tag_kw = tm.group(1)
-        args = tm.group(2)
-        args_base = tm.start(2)
-        if tag_kw == "for":
-            in_match = re.search(r"\bin\b", args)
-            if in_match:
-                lhs = args[: in_match.start()]
-                rhs = args[in_match.end() :]
-                rhs_base = args_base + in_match.end()
-                for var in re.findall(r"[A-Za-z_][\w]*", lhs):
-                    locals_bound.add(var)
-                first_root = _DOTTED_ROOT_RE.search(rhs)
-                if first_root and first_root.group(1) not in _IF_KEYWORDS:
-                    reads.append(
-                        (
-                            first_root.group(1),
-                            rhs_base + first_root.start(1),
-                            rhs_base + first_root.end(1),
-                        )
-                    )
-        elif tag_kw == "with":
-            for assign in re.finditer(r"([A-Za-z_][\w]*)\s*=\s*([^\s]+)", args):
-                locals_bound.add(assign.group(1))
-                val_expr = assign.group(2)
-                if not val_expr.startswith(("'", '"')) and not val_expr[0].isdigit():
-                    root = _DOTTED_ROOT_RE.match(val_expr)
-                    if root and root.group(1) not in _IF_KEYWORDS:
-                        reads.append(
-                            (
-                                root.group(1),
-                                args_base + assign.start(2) + root.start(1),
-                                args_base + assign.start(2) + root.end(1),
-                            )
-                        )
-        elif tag_kw in ("if", "elif"):
-            blanked = _IF_LITERAL_RE.sub(lambda lit: " " * len(lit.group(0)), args)
-            for rm in _DOTTED_ROOT_RE.finditer(blanked):
-                name = rm.group(1)
-                if name not in _IF_KEYWORDS:
-                    reads.append((name, args_base + rm.start(1), args_base + rm.end(1)))
-        elif tag_kw == "url":
-            # {% url 'name' as var_name %}
-            as_match = re.search(r"\bas\s+([A-Za-z_][\w]*)", args)
-            if as_match:
-                locals_bound.add(as_match.group(1))
-        elif tag_kw == "blocktrans" or tag_kw == "blocktranslate":
-            for assign in re.finditer(r"([A-Za-z_][\w]*)\s*=", args):
-                locals_bound.add(assign.group(1))
-
-    # 2. {{ variable }}
-    for vm in _VAR_RE.finditer(cleaned):
-        name = vm.group(1)
-        reads.append((name, vm.start(1), vm.end(1)))
-
-    return reads, locals_bound
+    reads = [(name, start, start + len(name)) for name, start, _ in _iter_references(cleaned)]
+    return reads, _extract_template_locals(cleaned)
 
 
 def _analyze_template_region(
@@ -522,24 +466,32 @@ def _analyze_template_region(
     views: List[ViewInfo],
     offsets: _OffsetIndex,
     raw_lines: List[str],
+    global_names: Tuple[frozenset[str], bool] = (frozenset(), False),
 ) -> List[Diagnostic]:
-    """Run event-binding, parameter-type, and explicit-exposure variable diagnostics."""
+    """Run event-binding, parameter-type, and explicit-exposure variable diagnostics.
+
+    ``global_names`` is :meth:`WorkspaceIndex.template_global_names`. A name or a
+    handler is reported only when everything that could supply it was readable.
+    """
+    if not views and "dj-" not in html_text:
+        return []  # Not a djust template: ``@click`` here is Alpine or Vue.
     diagnostics: List[Diagnostic] = []
     tags = _scan_tags(html_text)
 
     # Combine handlers and exposed context across owning views (usually 1 view).
     all_handlers: Dict[str, HandlerInfo] = {}
     all_undecorated: Dict[str, HandlerInfo] = {}
-    all_exposed: Set[str] = set(_ALWAYS_AVAILABLE)
-    is_explicit = True
+    all_exposed: Set[str] = set(_ALWAYS_AVAILABLE) | global_names[0]
+    open_context = global_names[1]
+    open_handlers = False
     owner_names: List[str] = []
     for view in views:
         owner_names.append(view.name)
         all_handlers.update(view.handlers)
         all_undecorated.update(view.undecorated_methods)
         all_exposed.update(view.all_exposed_context().keys())
-        if view.exposure_policy == "legacy":
-            is_explicit = False
+        open_context |= view.open_context
+        open_handlers |= view.open_handlers
     owner_label = ", ".join(owner_names) if owner_names else "LiveView"
 
     for tag in tags:
@@ -622,6 +574,8 @@ def _analyze_template_region(
 
                 handler = all_handlers.get(handler_name)
                 if handler is None:
+                    if open_handlers and handler_name not in all_undecorated:
+                        continue
                     if "T019" not in suppressed:
                         if handler_name in all_undecorated:
                             msg = (
@@ -781,12 +735,14 @@ def _analyze_template_region(
                         )
 
     # Unsupplied template variables under explicit exposure (T030)
-    if views:
+    if views and not open_context:
         reads, locals_bound = _extract_template_var_reads(html_text)
         known_names = all_exposed | locals_bound
-        severity = DiagnosticSeverity.ERROR if is_explicit else DiagnosticSeverity.WARNING
+        silenced = _template_noqa_names(html_text)
+        if "*" in silenced:
+            return diagnostics
         for var_name, v_start, v_end in reads:
-            if var_name in known_names or var_name.startswith("_"):
+            if var_name in known_names or var_name in silenced:
                 continue
             pos = offsets.position(v_start)
             suppressed = _suppressed_codes(raw_lines, pos.line - offsets.base_line)
@@ -796,7 +752,7 @@ def _analyze_template_region(
             did_you_mean = f" Did you mean '{close_v[0]}'?" if close_v else ""
             # Check if assigned in mount() without state() on an explicit view!
             unexposed_mount = any(var_name in v.mount_attrs for v in views)
-            if is_explicit and unexposed_mount:
+            if unexposed_mount:
                 msg = (
                     f"Template variable '{var_name}' is assigned in {owner_label}.mount() "
                     f"but not explicitly exposed. Declare '{var_name} = state(...)' on "
@@ -811,7 +767,7 @@ def _analyze_template_region(
             diagnostics.append(
                 Diagnostic(
                     range=offsets.range(v_start, v_end),
-                    severity=severity,
+                    severity=DiagnosticSeverity.WARNING,
                     code="djust.T030",
                     message=msg,
                 )
@@ -832,7 +788,8 @@ def analyze_document(index: WorkspaceIndex, uri: str, text: str) -> List[Diagnos
             text,
             views,
             _OffsetIndex(text),
-            text.splitlines(),
+            split_lines(text),
+            index.template_global_names(),
         )
 
     if path.suffix == ".py":
@@ -848,7 +805,8 @@ def analyze_document(index: WorkspaceIndex, uri: str, text: str) -> List[Diagnos
                             base_line=view.inline_template_line,
                             base_col=view.inline_template_col,
                         ),
-                        view.inline_template.splitlines(),
+                        split_lines(view.inline_template),
+                        index.template_global_names(),
                     )
                 )
         return diagnostics
@@ -857,12 +815,12 @@ def analyze_document(index: WorkspaceIndex, uri: str, text: str) -> List[Diagnos
 
 
 def _offset_at(text: str, line: int, character: int) -> int:
-    lines = text.splitlines(keepends=True)
+    lines = split_lines(text)
     if line < 0:
         return 0
     if line >= len(lines):
         return len(text)
-    return sum(len(ln) for ln in lines[:line]) + min(character, len(lines[line]))
+    return sum(len(ln) for ln in lines[:line]) + utf16_index(lines[line], character)
 
 
 def _template_context_at(
@@ -882,7 +840,7 @@ def _template_context_at(
         for view in index.views_in_file(path):
             if view.inline_template is None:
                 continue
-            tpl_lines = view.inline_template.splitlines()
+            tpl_lines = split_lines(view.inline_template)
             end_line = view.inline_template_line + max(0, len(tpl_lines) - 1)
             if view.inline_template_line <= line <= end_line:
                 rel_line = line - view.inline_template_line

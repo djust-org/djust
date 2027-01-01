@@ -90,7 +90,7 @@ async def test_waiter_diagnostic_destinations(caplog, debug, route):
 @pytest.mark.parametrize("route", ["waiter", "deferred_flush"])
 @pytest.mark.parametrize("policy", ["explicit", "unknown", None])
 async def test_protected_callbacks_do_not_inspect_exceptions_or_metadata(route, policy, caplog):
-    from djust._exposure_diagnostics import diagnostics_allowed
+    from djust._internal.exposure.diagnostics import diagnostics_allowed
     from djust.tests.test_exposure_event_diagnostics import UnprintableFailure
 
     class UnprintableMetadata:
@@ -259,7 +259,7 @@ class _BrokenOwner:
 
 
 def test_watched_owner_scope_resets_and_fails_closed_without_inspection(caplog, debug_on):
-    from djust._exposure_diagnostics import (
+    from djust._internal.exposure.diagnostics import (
         diagnostic_scope,
         diagnostics_allowed,
         watch_diagnostic_owner,
@@ -293,7 +293,7 @@ async def test_watched_owner_isolation_and_worker_propagation(debug_on):
 
     from asgiref.sync import sync_to_async
 
-    from djust._exposure_diagnostics import (
+    from djust._internal.exposure.diagnostics import (
         diagnostic_scope,
         diagnostics_allowed,
         watch_diagnostic_owner,

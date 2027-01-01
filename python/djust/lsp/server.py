@@ -12,11 +12,17 @@ import sys
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Dict, Optional
 
-from djust._exposure_diagnostics import log_failure
+from djust._internal.exposure.diagnostics import log_failure
 
 from .analyzer import analyze_document, code_actions, complete, goto_definition, hover
 from .indexer import WorkspaceIndex
-from .protocol import file_uri_to_path, path_to_file_uri, read_message, write_message
+from .protocol import (
+    MalformedMessage,
+    file_uri_to_path,
+    path_to_file_uri,
+    read_message,
+    write_message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -27,9 +33,9 @@ def _server_version() -> str:
     try:
         import djust
 
-        return str(getattr(djust, "__version__", "2.1.0"))
+        return str(getattr(djust, "__version__", "unknown"))
     except Exception:
-        return "2.1.0"
+        return "unknown"
 
 
 class DjustLanguageServer:
@@ -286,7 +292,19 @@ class DjustLanguageServer:
         """Serve JSON-RPC messages over binary ``reader`` / ``writer`` until EOF or ``exit``."""
         self._send_fn = lambda payload: write_message(writer, payload)
         while not self._should_exit:
-            msg = read_message(reader)
+            try:
+                msg = read_message(reader)
+            except MalformedMessage as exc:
+                log_failure(logger, exc, "djust-lsp skipped a message: %s", exc)
+                write_message(
+                    writer,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32700, "message": "Parse error"},
+                    },
+                )
+                continue
             if msg is None:
                 break
             try:

@@ -62,7 +62,7 @@ def test_policy_descriptor_is_refused_without_evaluating_it(error_type):
 
 
 def test_broken_policy_descriptor_has_no_debug_fallback():
-    from djust._exposure import _read_exposure_policy, explicit_debug_projection
+    from djust._internal.exposure.core import _read_exposure_policy, explicit_debug_projection
 
     class BrokenPolicy:
         @property
@@ -79,7 +79,11 @@ def test_broken_policy_descriptor_has_no_debug_fallback():
 
 @pytest.mark.parametrize("policy", ["legacy", "", None, 1])
 def test_a_policy_other_than_explicit_is_refused_value_free(policy):
-    from djust._exposure import ExposureError, _read_exposure_policy, explicit_debug_projection
+    from djust._internal.exposure.core import (
+        ExposureError,
+        _read_exposure_policy,
+        explicit_debug_projection,
+    )
 
     class Stated:
         exposure_policy = policy
