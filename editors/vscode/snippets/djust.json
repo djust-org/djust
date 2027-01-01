@@ -1,0 +1,44 @@
+{
+  "djust LiveView Class": {
+    "prefix": "djview",
+    "body": [
+      "from djust import LiveView, event_handler, state",
+      "",
+      "",
+      "class ${1:MyLiveView}(LiveView):",
+      "    template_name = \"${2:app/view.html}\"",
+      "",
+      "    ${3:count} = state(${4:0})",
+      "",
+      "    @event_handler",
+      "    def ${5:increment}(self, step: int = 1) -> None:",
+      "        self.${3:count} += step$0"
+    ],
+    "description": "Scaffold a djust 2.0 LiveView with explicit state exposure and typed @event_handler."
+  },
+  "djust @event_handler": {
+    "prefix": "djhandler",
+    "body": [
+      "@event_handler",
+      "def ${1:handle_action}(self, ${2:item_id}: ${3:int}) -> None:",
+      "    $0"
+    ],
+    "description": "Add a typed @event_handler method to a LiveView."
+  },
+  "djust Click Button with Typed Param": {
+    "prefix": "djbtn",
+    "body": [
+      "<button type=\"button\" dj-click=\"${1:handler_name}\" dj-value-${2:id}:${3|int,str,bool,float,json|}=\"${4:{{ item.id }}}\">${5:Action}</button>$0"
+    ],
+    "description": "Button bound to a djust @event_handler with a typed dj-value-* parameter."
+  },
+  "djust Root Container": {
+    "prefix": "djroot",
+    "body": [
+      "<div dj-root>",
+      "    $0",
+      "</div>"
+    ],
+    "description": "Root container managed by a djust LiveView."
+  }
+}

@@ -357,6 +357,7 @@ module = [
     "djust._html",
     "djust._deprecation",
     "djust._context_provider",
+    "djust.lsp.*",
 ]
 ignore_errors = false
 disallow_untyped_defs = true

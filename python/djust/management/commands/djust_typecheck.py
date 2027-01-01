@@ -43,7 +43,7 @@ import ast
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 from django.core.management.base import CommandParser, BaseCommand
 
@@ -99,6 +99,7 @@ _TAG_RE = re.compile(r"\{%\s*(\w+)\s*([^%]*?)\s*%\}")
 
 # Match a bare identifier at the start of a fragment (used inside tag args).
 _IDENT_RE = re.compile(r"([A-Za-z_][\w]*)")
+_TOKEN_RE = re.compile(r"\S+")
 
 # Match a dotted-path expression, capturing only its ROOT identifier
 # (group 1) -- `todo.done` -> `todo`. Used where an expression may contain
@@ -327,25 +328,25 @@ def _extract_template_locals(src: str) -> Set[str]:
     return locals_
 
 
-def _extract_referenced_names(src: str) -> List[tuple]:
-    """Return [(name, line_number)] for every root identifier referenced."""
-    refs: List[tuple] = []
+def _iter_references(src: str) -> Iterator[Tuple[str, int, int]]:
+    """Yield ``(name, offset, tag_offset)`` for every root identifier referenced.
 
+    ``offset`` is where the name itself starts, ``tag_offset`` where its
+    ``{{``/``{%`` starts. Shared by this command, the system checks and the
+    language server.
+    """
     # `{{ ... }}` — grab the first identifier of each expression.
-    _line_counter = LineCounter(src)
     for match in _VAR_RE.finditer(src):
         name = match.group(1)
         if name in {"True", "False", "None"}:
             continue
-        line = _line_counter.line_at(match.start())
-        refs.append((name, line))
+        yield name, match.start(1), match.start()
 
     # `{% if name %}`, `{% elif name %}`, `{% for x in name %}` etc.
-    _line_counter = LineCounter(src)
     for match in _TAG_RE.finditer(src):
         tag = match.group(1)
         args = match.group(2)
-        line = _line_counter.line_at(match.start())
+        base, tag_at = match.start(2), match.start()
         if tag in {"if", "elif", "while"}:
             # Root-only extraction (#2824): `todo.done` must yield `todo`,
             # not also `done` as a separate top-level reference. Uses a
@@ -361,13 +362,14 @@ def _extract_referenced_names(src: str) -> List[tuple]:
                     continue
                 if ident.isdigit():
                     continue
-                refs.append((ident, line))
+                yield ident, base + dotted_match.start(1), tag_at
         elif tag == "for":
-            parts = args.split(" in ", 1)
-            if len(parts) == 2:
-                m = _IDENT_RE.match(parts[1].strip())
+            before, found, after = args.partition(" in ")
+            if found:
+                m = _IDENT_RE.match(after.strip())
                 if m:
-                    refs.append((m.group(1), line))
+                    lead = len(after) - len(after.lstrip())
+                    yield m.group(1), base + len(before) + len(found) + lead, tag_at
         elif tag in {"include", "extends"}:
             # The first argument may be a variable (rare) or a string literal — skip.
             continue
@@ -377,7 +379,8 @@ def _extract_referenced_names(src: str) -> List[tuple]:
         elif tag in {"firstof", "cycle"}:
             # `{% firstof a b c %}` / `{% cycle a b c %}` — each non-literal token
             # is a context variable. Skip string literals and numbers.
-            for token in args.split():
+            for token_match in _TOKEN_RE.finditer(args):
+                token = token_match.group()
                 if not token or token[0] in {"'", '"'} or token.isdigit():
                     continue
                 # `cycle` supports `as name` suffix which binds a loop var — skip
@@ -386,20 +389,26 @@ def _extract_referenced_names(src: str) -> List[tuple]:
                     break
                 m = _IDENT_RE.match(token)
                 if m:
-                    refs.append((m.group(1), line))
+                    yield m.group(1), base + token_match.start(), tag_at
         elif tag in {"blocktrans", "blocktranslate"}:
             # `{% blocktrans with x=expr y=expr %}` — the right-hand side of each
             # x=expr pair is a context variable reference. `x` itself is a local
             # (handled in _extract_template_locals).
-            for piece in args.split():
+            for token_match in _TOKEN_RE.finditer(args):
+                piece = token_match.group()
                 if "=" in piece:
-                    rhs = piece.split("=", 1)[1].strip()
+                    rhs = piece.split("=", 1)[1]
                     if not rhs or rhs[0] in {"'", '"'} or rhs.isdigit():
                         continue
                     m = _IDENT_RE.match(rhs)
                     if m:
-                        refs.append((m.group(1), line))
-    return refs
+                        yield m.group(1), base + token_match.end() - len(rhs), tag_at
+
+
+def _extract_referenced_names(src: str) -> List[tuple]:
+    """Return [(name, line_number)] for every root identifier referenced."""
+    lines = LineCounter(src)
+    return [(name, lines.line_at(tag_at)) for name, _offset, tag_at in _iter_references(src)]
 
 
 def _template_noqa_names(src: str) -> Set[str]:

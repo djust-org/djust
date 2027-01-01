@@ -106,3 +106,7 @@ node_modules
 
 # gate_off_batch.py reports (scripts/gate_off_batch.py, #3905)
 *.gateoff-report.json
+
+# VS Code / Cursor extension build & VSIX outputs (#4532)
+editors/vscode/out/
+editors/vscode/*.vsix

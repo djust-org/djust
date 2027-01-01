@@ -1,0 +1,43 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "scopeName": "djust.html.injection",
+  "injectionSelector": "L:text.html.basic, L:text.html.django, L:text.html.jinja",
+  "patterns": [
+    {
+      "include": "#djust-value-attr"
+    },
+    {
+      "include": "#djust-directive-attr"
+    }
+  ],
+  "repository": {
+    "djust-value-attr": {
+      "match": "\\b(dj-value-)([a-zA-Z0-9_-]+)(?:(:)(int|integer|float|number|bool|boolean|str|string|list|array|json|object))?(?=\\s*=)",
+      "captures": {
+        "1": {
+          "name": "entity.other.attribute-name.djust.value.prefix"
+        },
+        "2": {
+          "name": "variable.parameter.djust.value.name"
+        },
+        "3": {
+          "name": "punctuation.separator.type.djust"
+        },
+        "4": {
+          "name": "storage.type.djust.wire-hint"
+        }
+      }
+    },
+    "djust-directive-attr": {
+      "match": "\\b(dj-(?:click|submit|input|change|blur|focus|keydown|keyup|paste|mouseenter|mouseleave|mounted|poll|shortcut|window-[a-z-]+|document-[a-z-]+|root|view|id|key|model|update|ignore|ignore-attrs|hook|confirm|lock|disable-with|loading(?:\\.[a-z]+)?|debounce|throttle|offline-queue|upload|upload-drop|virtual|stream|prefetch|lazy|flip|transition|dialog|sticky-scroll|auto-recover))(?:(\\.[a-zA-Z0-9_.-]+))?",
+      "captures": {
+        "1": {
+          "name": "keyword.other.directive.djust"
+        },
+        "2": {
+          "name": "entity.other.attribute-name.modifier.djust"
+        }
+      }
+    }
+  }
+}
