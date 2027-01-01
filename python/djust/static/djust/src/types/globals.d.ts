@@ -174,3 +174,23 @@ interface JSChain {
     ops: any[];
     [command: string]: any;
 }
+
+/**
+ * What is in flight and the elements that show it. 10-loading-states.ts has the
+ * required members; 10b-loading-elements.ts adds the optional ones when it runs.
+ */
+interface LoadingManager {
+    registeredElements: Map<any, any>;
+    pendingEvents: Set<string>;
+    pendingScopes: Map<string, Map<any, Set<any>>>;
+    scopeFor(element: HTMLElement | null): Element | null;
+    syncPending(): void;
+    scanAndRegister(changes?: ChangeSet): void;
+    startLoading(eventName: string, triggerElement: FormField | null): void;
+    stopLoading(eventName: string, triggerElement: FormField | null): void;
+    _scanElements?(changes?: ChangeSet): void;
+    register?(element: FormField, eventName: string): void;
+    applyLoadingState?(element: FormField, config: Params): void;
+    hideIdle?(element: HTMLElement, config: Params): void;
+    removeLoadingState?(element: FormField, config: Params): void;
+}

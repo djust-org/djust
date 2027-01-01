@@ -313,8 +313,8 @@ describe('45-child-view.ts — sticky preservation (Phase B)', () => {
         const src = readClientSource(
             './python/djust/static/djust/src/18-navigation.ts'
         );
-        // Locate the popstate listener body.
-        const popstateIdx = src.indexOf("window.addEventListener('popstate'");
+        // Locate the popstate handler's body.
+        const popstateIdx = src.indexOf('async function handlePopstate(');
         expect(popstateIdx).toBeGreaterThan(-1);
         const popstateBody = src.slice(popstateIdx);
         // The isRedirect branch must call stashStickySubtrees BEFORE

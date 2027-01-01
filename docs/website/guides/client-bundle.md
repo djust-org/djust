@@ -4,8 +4,8 @@ djust injects its client runtime into every LiveView page; you never add a
 `<script>` tag. Since #4007 the runtime is split in two:
 
 - **Core** (`djust/client-core.min.js`, or the readable `client-core.js` under
-  `DEBUG`): events, patching, transport, navigation, hooks and the rest of the
-  `dj-*` attributes. Every LiveView page loads it.
+  `DEBUG`): events, patching, the transports and the other `dj-*` attributes.
+  Every LiveView page loads it.
 - **Chunks** (`djust/chunks/<name>.min.js`): optional modules the core loads
   only when the page uses them.
 
@@ -43,6 +43,10 @@ djust injects its client runtime into every LiveView page; you never add a
 | `flash` | `#dj-flash-container` |
 | `server-functions` | `djust.call()` (loaded on first call) |
 | `dj-layout` | a server `layout` frame from `LayoutMixin.set_layout()` (loaded on demand) |
+| `hooks` | `dj-hook` |
+| `model-binding` | `dj-model`, `dj-model.lazy`, `dj-model.debounce` or `dj-model.debounce-N` |
+| `loading-states` | `dj-loading`, or `dj-loading.disable`, `.show`, `.hide`, `.class` or `.for` |
+| `navigation` | `dj-patch`, `dj-navigate` or `hx-boost`; any link when `auto_navigate` is on; a `live_patch()` or `live_redirect()` from the server; the browser's back and forward buttons |
 
 `client-sizes.json` (next to the bundles) lists the current gzipped size of the
 core, the full bundle and every chunk; `make sizes` prints them.
@@ -144,8 +148,13 @@ The SSE transport (`03b-sse.ts`, a few KB gzipped) is not a chunk, on purpose:
   cutting a new module boundary through the transport, for a saving of ~3 KB
   on WebSocket pages.
 
-The modules every page uses (events, patching, the WebSocket transport,
-navigation, hooks, loading states, forms) are core too.
+The modules every page uses (events, patching, the WebSocket transport, form
+values) are core too. So is the part of the loading states that needs no
+`dj-loading` attribute: `djust-loading` on the element that sent an event,
+`djust-global-loading` on `<body>`, and `djust.globalLoadingManager`.
+
+`auto_navigate` is on by default, so most sites that use
+`{% djust_client_config %}` and have links load `navigation` on every page.
 
 ## CSP
 

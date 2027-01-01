@@ -30,7 +30,6 @@ import { reinitAfterDOMUpdate } from './09-event-binding.ts';
 import { globalLoadingManager } from './10-loading-states.ts';
 import { applyRootPoll, replaceContainerHtml } from './12-vdom-patch.ts';
 import { clearSlots, forgetSlot, slotContainer, slotFrameFields, slotIdFor } from './13b-view-slots.ts';
-import { notifyHooksDisconnected, notifyHooksReconnected } from './19-hooks.ts';
 
 
 // ============================================================================
@@ -187,7 +186,7 @@ export class LiveViewSSE {
 
             // Hooks that got disconnected() (this stream dropped, or the
             // WebSocket did before this fallback opened) get reconnected().
-            notifyHooksReconnected();
+            window.djust.notifyHooksReconnected();
 
             // Track reconnections for form recovery
             if (this._hasConnectedBefore) {
@@ -279,7 +278,7 @@ export class LiveViewSSE {
             }
             // The stream dropped (EventSource retries by itself) or closed:
             // hooks get disconnected() once, as over WebSocket (#3656).
-            notifyHooksDisconnected();
+            window.djust.notifyHooksDisconnected();
         };
     }
 

@@ -70,7 +70,6 @@ import {
     slotFrameFields,
     slotIdFor,
 } from './13b-view-slots.ts';
-import { notifyHooksDisconnected, notifyHooksReconnected } from './19-hooks.ts';
 
 
 // ============================================================================
@@ -706,7 +705,7 @@ export class LiveViewWebSocket {
             // first one included: a failed first handshake or a socket that
             // dropped before a navigation reset connectedAt still left them
             // offline (#3656). A no-op for hooks that are not offline.
-            notifyHooksReconnected();
+            window.djust.notifyHooksReconnected();
 
             // Track reconnections (Phase 2.1: WebSocket Inspector)
             if (this.stats.connectedAt !== null) {
@@ -745,7 +744,7 @@ export class LiveViewWebSocket {
             document.body.classList.remove('dj-connected');
 
             // Notify hooks of disconnection
-            notifyHooksDisconnected();
+            window.djust.notifyHooksDisconnected();
 
             // An abnormal close cannot use this socket, but the normal
             // same-origin HTTP fallback still accepts events with CSRF checks.

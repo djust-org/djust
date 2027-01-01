@@ -301,3 +301,5 @@ function _bindModelIn(root: Root) {
 
 // Export
 window.djust.bindModelElements = bindModelElements;
+// What the core calls; absent until this module has run (#4526).
+window.djust._modelBinding = { bind: bindModelElements, flush: flushModelUpdates, cancel: cancelModelUpdates };

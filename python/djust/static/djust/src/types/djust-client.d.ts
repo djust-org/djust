@@ -26,7 +26,14 @@ interface DjustClient {
     _clientState: any;
     _clientVdomVersions: Record<string, number>;
     _domShapeForgetAll: () => void;
+    _destroyDetachedHooks?: typeof import('../19-hooks.ts')._destroyDetachedHooks;
     _drafts: any;
+    _firstUrl?: { pathname: string; search: string };
+    _modelBinding?: {
+        bind: typeof import('../20-model-binding.ts').bindModelElements;
+        flush: () => void;
+        cancel: () => void;
+    };
     _execListener: { handleDjustExec: (event: CustomEvent<any>) => void; };
     _exposeChunkScope: typeof import('../13c-chunk-loader.ts')._djustExposeChunkScope;
     _extractDjIfMarkerId: typeof import('../12-vdom-patch.ts')._extractDjIfMarkerId;
@@ -127,7 +134,7 @@ interface DjustClient {
     getActiveStreams: typeof import('../17-streaming.ts').getActiveStreams;
     getHook: typeof import('../19-hooks.ts').getHook;
     getSignificantChildren: typeof import('../12-vdom-patch.ts').getSignificantChildren;
-    globalLoadingManager: any;
+    globalLoadingManager: LoadingManager;
     handleEvent: typeof import('../11-event-handler.ts').handleEvent;
     handleStreamMessage: typeof import('../17-streaming.ts').handleStreamMessage;
     hooks: any;

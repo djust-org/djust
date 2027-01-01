@@ -27,7 +27,9 @@ const CHUNKS = ['uploads', 'virtual-list', 'cursor-overlay', 'tutorial', 'servic
     // #4519
     'js-commands', 'local-bindings', 'lazy-hydration', 'drafts', 'widgets', 'streaming',
     'child-view', 'dj-mutation', 'form-polish', 'activity', 'lazy-fill', 'colocated-hooks',
-    'audio', 'sticky-scroll', 'flash', 'server-functions', 'dj-layout'];
+    'audio', 'sticky-scroll', 'flash', 'server-functions', 'dj-layout',
+    // #4526
+    'hooks', 'model-binding', 'loading-states', 'navigation'];
 const NONCE = 'n0nce-4007';
 
 // Serves python/djust/static/djust/** for /static/djust/** (and /hashed/**,
@@ -130,7 +132,8 @@ describe('core bundle: chunks load only when used (#4007)', () => {
             bundle: 'client-core.min.js',
         });
         await until(() => window.djustInitialized, 'init');
-        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/cursor-overlay.min.js']);
+        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/cursor-overlay.min.js',
+            '/static/djust/chunks/hooks.min.js']);
         expect(typeof window.djust.hooks.CursorOverlay.mounted).toBe('function');
     });
 
@@ -271,7 +274,8 @@ describe('core bundle: features a patch renders after init (#4007)', () => {
         window.djust.reinitAfterDOMUpdate(tab);
         // mounted() adds the overlay and the measuring mirror to the hook element.
         await until(() => window.document.getElementById('co').children.length === 3, 'mounted hook');
-        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/cursor-overlay.js']);
+        expect(chunkRequests(loader)).toEqual(['/static/djust/chunks/cursor-overlay.js',
+            '/static/djust/chunks/hooks.js']);
     });
 
     it('a chunk URL from another origin is refused, not loaded', async () => {
@@ -517,7 +521,7 @@ describe('core bundle: the slice-3 chunks (#4519)', () => {
         ['drafts', '<form data-draft-enabled="true" data-draft-key="k"><input name="a" data-draft="true"></form>',
             (w) => !!w.djust._drafts],
         ['widgets', '<div dj-hook="DjustWidget" dj-hook-value-widget="notes"></div>',
-            (w) => !w.djust.widgets._djustStub && !!w.djust.hooks.DjustWidget],
+            (w) => !w.djust.widgets._djustStub && !!w.djust.hooks.DjustWidget, 'hooks'],
         ['streaming', '<div id="out" dj-stream="feed"></div>',
             (w) => !w.djust.handleStreamMessage._djustStub && typeof w.djust.getActiveStreams === 'function'],
         ['child-view', '<div dj-view="app.Child" data-djust-embedded="c1"></div>',
@@ -538,11 +542,12 @@ describe('core bundle: the slice-3 chunks (#4519)', () => {
             (w) => !w.djust.flash._djustStub],
     ];
 
-    for (const [name, markup, ready] of CASES) {
+    for (const [name, markup, ready, ...also] of CASES) {
         it(`${markup.slice(0, 48)} loads the ${name} chunk before init`, async () => {
             const { window, loader } = page(`<div dj-view="app.V">${markup}</div>`);
             await until(() => window.djustInitialized, 'init');
-            expect(chunkRequests(loader)).toEqual([`/static/djust/chunks/${name}.js`]);
+            expect(chunkRequests(loader)).toEqual(
+                [name, ...also].map((n) => `/static/djust/chunks/${n}.js`));
             expect(ready(window)).toBe(true);
         });
     }
@@ -659,6 +664,169 @@ describe('core bundle: the slice-3 chunks (#4519)', () => {
     });
 });
 
+describe('core bundle: hooks, dj-model, dj-loading and navigation (#4526)', () => {
+    const AUTO = '<meta name="djust-auto-navigate" content="1">';
+    const LOADED = {
+        'hooks': (w) => w.djust._activeHooks instanceof w.Map,
+        'model-binding': (w) => !!w.djust._modelBinding,
+        'loading-states': (w) => typeof w.djust.globalLoadingManager.register === 'function',
+        'navigation': (w) => !w.djust.navigation._djustStub,
+    };
+    for (const [name, markup, extraHead = ''] of [
+        ['hooks', '<div dj-hook="Chart"></div>'],
+        ['model-binding', '<input dj-model="q">'],
+        ['model-binding', '<input dj-model.lazy="q">'],
+        ['model-binding', '<div contenteditable dj-model.debounce-300="q"></div>'],
+        ['loading-states', '<p dj-loading="save">Saving</p>'],
+        ['loading-states', '<button dj-click="save" dj-loading.class="busy">Save</button>'],
+        ['navigation', '<a dj-navigate="/b/" href="/b/">b</a>'],
+        ['navigation', '<a dj-patch="?p=2">2</a>'],
+        ['navigation', '<a href="/b/">b</a>', AUTO],
+    ]) {
+        it(`${markup}${extraHead && ' under auto_navigate'} loads ${name} before init`, async () => {
+            const { window, loader } = page(`<div dj-view="app.V">${markup}</div>`, { extraHead });
+            await until(() => window.djustInitialized, 'init');
+            expect(chunkRequests(loader)).toEqual([`/static/djust/chunks/${name}.js`]);
+            expect(LOADED[name](window)).toBe(true);
+        });
+    }
+
+    it('plain links without auto_navigate, and auto_navigate without links, load nothing', async () => {
+        for (const [body, extraHead] of [['<a href="/b/">b</a>', ''], ['', AUTO]]) {
+            const { window, loader } = page(`<div dj-view="app.V">${body}</div>`, { extraHead });
+            await until(() => window.djustInitialized, 'init');
+            expect(chunkRequests(loader)).toEqual([]);
+        }
+    });
+
+    // A page with none of the features; then a patch puts `html` in it.
+    async function patched(html, options) {
+        const env = page('<div dj-view="app.V"><div id="tab"></div></div>', options);
+        await until(() => env.window.djustInitialized, 'init');
+        expect(chunkRequests(env.loader)).toEqual([]);
+        const tab = env.window.document.getElementById('tab');
+        tab.innerHTML = html;
+        env.patch = () => env.window.djust.reinitAfterDOMUpdate(tab);
+        return env;
+    }
+
+    it('a push event sent with the first hook waits until the hook is mounted', async () => {
+        const { window, loader, patch } = await patched('<div id="h" dj-hook="Chart"></div>', { hold: ['hooks'] });
+        const got = [];
+        window.djust.hooks = { Chart: {
+            mounted() { got.push('mounted'); this.handleEvent('points', (p) => got.push(p.n)); },
+            disconnected() { got.push('disconnected'); },
+        } };
+        window.djust.notifyHooksDisconnected();
+        patch();
+        for (const n of [1, 2]) {
+            await window.djust.liveViewInstance.handleMessage({
+                type: 'render', effects: [{ kind: 'push_event', event: 'points', payload: { n } }],
+            });
+        }
+        expect(got).toEqual([]);
+        loader.release('hooks');
+        await until(() => got.length >= 4, 'hook events');
+        expect(got).toEqual(['mounted', 'disconnected', 1, 2]);
+        expect(window.djust.getHook('#h').el.id).toBe('h');
+    });
+
+    it('a hook and the chunk that defines another one: nothing is reported missing', async () => {
+        const { window, loader, patch } = await patched(
+            '<div id="co" dj-hook="CursorOverlay"><textarea></textarea></div><div id="h" dj-hook="Mine"></div>',
+            { hold: ['cursor-overlay'] });
+        const warnings = [];
+        window.console.warn = (...a) => warnings.push(a.join(' '));
+        window.djust.hooks = { Mine: {} };
+        patch();
+        await until(() => window.djust._activeHooks, 'hooks chunk');
+        expect(window.djust.getHook('#h')).toBe(null);
+        loader.release('cursor-overlay');
+        await until(() => window.djust.getHook('#co') && window.djust.getHook('#h'), 'both hooks');
+        expect(warnings).toEqual([]);
+    });
+
+    it('the other hooks are mounted when a defining chunk fails', async () => {
+        const { window, patch } = await patched(
+            '<div dj-hook="CursorOverlay"><textarea></textarea></div><div id="h" dj-hook="Mine"></div>',
+            { chunkMap: {
+                'cursor-overlay': '/nowhere/chunks/missing.js', 'hooks': '/static/djust/chunks/hooks.js',
+            } });
+        window.console.error = window.console.warn = () => {};
+        window.djust.hooks = { Mine: {} };
+        patch();
+        await until(() => window.djust.getHook('#h'), 'hook');
+    });
+
+    it('the first dj-model field a patch renders is bound', async () => {
+        const { window, patch } = await patched('<input dj-model="q">');
+        const sent = [];
+        window.djust.liveViewInstance = { sendEvent: (name, params) => sent.push([name, params]) };
+        patch();
+        const input = window.document.querySelector('input');
+        await until(() => input._djustModelBound, 'binding');
+        input.value = 'abc';
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+        expect(JSON.parse(JSON.stringify(sent))).toEqual([['update_model', { field: 'q', value: 'abc' }]]);
+    });
+
+    it('an app that adds its own dj-model markup can ask for the binding', async () => {
+        const { window } = await patched('<input dj-model="q">');
+        window.djust.bindModelElements();
+        await until(() => window.document.querySelector('input')._djustModelBound, 'binding');
+    });
+
+    it('a button sent while dj-loading loads shows its state and is enabled again', async () => {
+        const { window, loader, patch } = await patched(
+            '<button dj-click="save" dj-loading.disable>Save</button><p id="p" dj-loading="save">Saving</p>',
+            { hold: ['loading-states'] });
+        const button = window.document.querySelector('button');
+        const shown = () => window.document.getElementById('p').style.display;
+        patch();
+        const manager = window.djust.globalLoadingManager;
+        manager.startLoading('save', button);
+        expect(button.disabled).toBe(true);
+        expect(window.document.body.classList.contains('djust-global-loading')).toBe(true);
+        loader.release('loading-states');
+        await until(() => manager.register && shown() === 'block', 'indicator');
+        manager.stopLoading('save', button);
+        expect(button.disabled).toBe(false);
+        expect(shown()).toBe('none');
+    });
+
+    it('a live_patch from the server on a page without links changes the URL', async () => {
+        const { window } = await patched('');
+        window.djust.navigation.handleNavigation({ action: 'live_patch', params: { page: 2 } });
+        await until(() => window.location.search === '?page=2', 'URL');
+    });
+
+    it('a live_redirect still goes there when the chunk does not load', async () => {
+        const { window } = await patched('', { chunkMap: { navigation: '/nowhere/chunks/missing.js' } });
+        window.console.error = () => {};
+        const asked = [];
+        window.djust.safeNavigationTarget = (url) => { asked.push(url); return null; };
+        window.djust.navigation.handleNavigation({
+            action: 'live_redirect', path: '/b/?a=1', params: { tag: ['x', 'y'], none: null },
+        });
+        await until(() => asked.length, 'navigation');
+        expect(asked).toEqual(['http://localhost/b/?a=1&tag=x&tag=y']);
+    });
+
+    it('the back button loads the chunk, which knows the page being left', async () => {
+        const { window } = await patched('');
+        const seen = [];
+        window.document.addEventListener('djust:path-changed', (e) => seen.push(e.detail.pathname));
+        window.history.pushState(null, '', '/page/?tab=2');
+        window.history.pushState(null, '', '/other/');
+        window.dispatchEvent(new window.PopStateEvent('popstate', { state: null }));
+        await until(() => !window.djust.navigation._djustStub, 'navigation chunk');
+        // The chunk compares with the URL the page was served at, not /other/.
+        window.djust.navigation.handleNavigation({ action: 'live_patch', path: '/page/' });
+        expect(seen).toEqual([]);
+        expect(window.location.pathname).toBe('/page/');
+    });
+});
+
 describe('full bundle (#4007)', () => {
     it('client.js holds every module and loads no chunk', async () => {
         const items = '<div data-key="1">a</div>';
@@ -698,7 +866,7 @@ describe('built chunks (#4007)', () => {
     for (const k of Object.getOwnPropertyNames(globalThis)) browserGlobals[k] = 'readonly';
     // Browser APIs JSDOM does not implement.
     for (const k of ['indexedDB', 'IDBKeyRange', 'caches', 'DataTransfer', 'matchMedia',
-        'IntersectionObserver', 'requestIdleCallback', 'requestAnimationFrame',
+        'IntersectionObserver', 'requestIdleCallback', 'requestAnimationFrame', 'EventSource',
         // window.djLog, set by 00-namespace.ts.
         'djLog']) browserGlobals[k] = 'readonly';
 
@@ -761,7 +929,10 @@ describe('built chunks (#4007)', () => {
             'globalThis.djust.extractColocatedHooks = extractAndRegister',
             'function startAudioLoader()', 'globalThis.djust.djStickyScroll = {',
             'const CONTAINER_ID = \'dj-flash-container\'',
-            'window.djust.call = call', 'globalThis.djust.djLayout = {']) {
+            'window.djust.call = call', 'globalThis.djust.djLayout = {',
+            // #4526
+            'window.djust.mountHooks = mountHooks', 'window.djust._modelBinding = {',
+            'Object.assign(globalLoadingManager, _loadingElements)', 'async function handlePopstate(']) {
             expect(full.includes(marker), marker).toBe(true);
             expect(core.includes(marker), marker).toBe(false);
         }

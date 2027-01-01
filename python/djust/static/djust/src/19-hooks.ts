@@ -595,6 +595,7 @@ window.djust.notifyHooksDisconnected = notifyHooksDisconnected;
 window.djust.notifyHooksReconnected = notifyHooksReconnected;
 window.djust.dispatchPushEventToHooks = dispatchPushEventToHooks;
 window.djust.destroyAllHooks = destroyAllHooks;
+window.djust._destroyDetachedHooks = _destroyDetachedHooks;
 // Use a getter so callers always see the live Map (initialized lazily)
 Object.defineProperty(window.djust, '_activeHooks', {
     get() { _ensureHooksInit(); return _activeHooks; },

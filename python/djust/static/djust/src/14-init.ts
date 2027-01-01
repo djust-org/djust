@@ -10,8 +10,6 @@ import { bindLiveViewEvents } from './09-event-binding.ts';
 import { globalLoadingManager } from './10-loading-states.ts';
 import { _installPageParameterContracts } from './11-event-handler.ts';
 import { _djustWithChunks } from './13c-chunk-loader.ts';
-import { mountHooks } from './19-hooks.ts';
-import { bindModelElements } from './20-model-binding.ts';
 
 
 // ============================================================================
@@ -197,10 +195,10 @@ function _djustInitNow() {
 
     // Mount dj-hook elements. A hook a later script registers is retried once
     // the document's deferred scripts have run, not warned about now (#3992).
-    mountHooks(document, { deferMissing: true });
+    window.djust.mountHooks(document, { deferMissing: true });
 
     // Bind dj-model elements
-    bindModelElements();
+    window.djust._modelBinding?.bind();
 
     // Initialize Draft Mode
     window.djust._drafts?.init();
