@@ -430,6 +430,7 @@ module = [
     "djust.performance",
     "djust.profiler",
     "djust.presence",
+    "djust.record_locking",
 ]
 ignore_errors = false
 disallow_untyped_defs = true

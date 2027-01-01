@@ -329,3 +329,16 @@ async def test_sse_async_result_with_a_full_page_request_sends_html():
     await runtime._render_async_result("tick", source="tick")
     assert [legacy_type(f) for f in _updates(transport.sent)] == ["html_update"], transport.sent
     assert view._force_full_html is False
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+async def test_sse_form_reset_outside_an_event_goes_out_with_its_own_frame():
+    """Not with the answer to the user's next event, which would clear their typing (#4531)."""
+    runtime, transport = await _mounted_event_runtime(OneShotTickView())
+    view = runtime.view_instance
+    transport.sent.clear()
+    view._should_reset_form = True
+    await runtime._render_async_result("tick", source="tick")
+    assert [f.get("reset_form") for f in _updates(transport.sent)] == [True], transport.sent
+    assert view._should_reset_form is False

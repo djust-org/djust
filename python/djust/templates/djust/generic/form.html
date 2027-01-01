@@ -3,13 +3,21 @@
 {% block content %}
 <main dj-root class="dj-generic">
     <h1>{{ ui.title }}</h1>
+    {% if record_lock and record_lock.other_editors %}
+    <div class="dj-record-lock-banner" data-lock-mode="{{ record_lock.mode }}" data-locked="{% if record_lock.locked_by_other %}true{% else %}false{% endif %}" role="{% if record_lock.locked_by_other %}alert{% else %}status{% endif %}" aria-live="{% if record_lock.locked_by_other %}assertive{% else %}polite{% endif %}" aria-atomic="true">
+        <span class="dj-record-lock-message">{{ record_lock.message }}</span>
+        {% if record_lock.can_take_over %}
+        <button type="button" class="dj-record-lock-takeover" dj-click="take_over_lock">Take over editing</button>
+        {% endif %}
+    </div>
+    {% endif %}
     {% if success_message %}<p class="dj-generic-success" role="status">{{ success_message }}</p>{% endif %}
     {% if error_message %}<p class="dj-generic-error" role="alert">{{ error_message }}</p>{% endif %}
     {% for error in form_errors %}<p class="dj-generic-error" role="alert">{{ error }}</p>{% endfor %}
     <form class="dj-generic-form" dj-submit="submit_form">
         {% csrf_token %}
         {% live_form view %}
-        <button type="submit" class="dj-generic-button">{{ ui.submit_label }}</button>
+        <button type="submit" class="dj-generic-button"{% if record_lock and record_lock.locked_by_other %} disabled{% endif %}>{{ ui.submit_label }}</button>
         {% if ui.cancel_url %}<a href="{{ ui.cancel_url|djust_url_attr }}">Cancel</a>{% endif %}
     </form>
 </main>

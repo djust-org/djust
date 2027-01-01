@@ -423,3 +423,52 @@ connection the restored view makes. If the user closes that tab inside the
 window they stay listed, with no `handle_presence_leave` and no peer
 notification, until it expires. Expiry has never run the hook, and a rolling
 deploy makes this routine for a minute, so expect it.
+
+## Record Locking (`RecordLockMixin`)
+
+For collaborative forms built on `LiveUpdateView` (or any `ModelFormMixin`
+view), drop `RecordLockMixin` in before `LiveUpdateView` to get automatic
+per-record presence tracking, live peer editor indicators, and optional
+exclusive edit locking:
+
+```python
+from djust import RecordLockMixin
+from djust.generic import LiveUpdateView
+
+class EditArticleView(RecordLockMixin, LiveUpdateView):
+    model = Article
+    fields = ["title", "body"]
+    record_lock_mode = "advisory"   # or "exclusive"
+    allow_lock_takeover = True      # exclusive mode: allow authorized takeover
+```
+
+- **Automatic tenant-scoped key**: Derives `record_lock:<app>.<model>:<pk>`
+  from `self.object` (with `presence_broadcast_scoped = True`), so peers on
+  different records never interfere.
+- **Advisory mode (default)**: Displays live editors (e.g.
+  `"Alice is editing this record"` or `"Alice is editing title"` when wired
+  with `dj-focus="set_editing_field"`) inside a polite `role="status"` banner
+  without blocking saves.
+- **Exclusive mode**: Grants the edit lock to the first active editor (or
+  whoever takes over via `take_over_lock`), renders an assertive `role="alert"`
+  read-only banner in `djust/generic/form.html`, disables the submit button,
+  and enforces the lock on the server in `form_valid()`. Override
+  `can_take_over_lock()` to restrict takeover (for example, to staff or owners).
+- **Old forms do not overwrite newer data** (exclusive mode): an editor who gets
+  the lock gets the form filled from the stored record again, so the previous
+  editor's save is kept. A save is also refused, and the form reloaded, when a
+  form field's stored value changed since the form was filled, whoever changed it.
+  What was typed is lost in both cases. In advisory mode the last save wins.
+- **Reconnects**: an editor who loses the connection or reloads the page gets
+  their lock back within 60 seconds, unless the editor who received it has
+  started typing. With several server processes this needs a shared Django cache.
+- **Names**: other editors see the full name, else the username. A name that
+  contains `@` is shown as "Another editor". Override
+  `get_editor_display_name()` to choose another name.
+- **Several processes**: needs `DJUST_CONFIG["PRESENCE_BACKEND"] = "redis"`. The
+  lock is released on disconnect or when the heartbeat expires.
+
+`mount()` must run the mixin's `super().mount()`, and an override of
+`form_valid()` must call `super().form_valid(form)`: the lock is checked there.
+In your own template, keep the edit form the only `<form>` under `dj-root`, so
+that the browser can tell which form a reload clears.
