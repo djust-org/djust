@@ -263,7 +263,8 @@ class _Replay:
 
     def _claim(self) -> bool:
         """Take this change for this call; answer the browser when it is taken already."""
-        scope = "%s.%s" % (type(self.view).__module__, type(self.view).__qualname__)
+        cls = type(self.view)
+        scope = "%s.%s" % (getattr(cls, "__module__", ""), cls.__qualname__)
         digest = hashlib.sha256(("%s|%s|%s" % (self.user, scope, self.id)).encode()).hexdigest()
         self.key = "djust:offline:" + digest
         try:
